@@ -1,12 +1,11 @@
-//! `startsWith`, `replace`, `units` and `show` of an integer, lowered natively (no bridge call),
+//! `startsWith`, `replace`, `units` and `show` of an integer, lowered natively,
 //! each held to bench-eval: value, trap, counts, and each budget cut one short, no block live. The
 //! strings have multi-byte code points, so the byte and code point counts differ.
 
 use crate::lir_common;
 use crate::run_common;
 
-use bench_lir::lower::LirEngine;
-use bench_rt::{Budget, Engine};
+use bench_rt::Budget;
 use lir_common::*;
 use run_common::*;
 
@@ -166,26 +165,7 @@ fn the_new_lowerings_hold_through_every_pass() {
 }
 
 #[test]
-fn none_of_the_four_is_bridged() {
-    let src = "fn main() -> int { let s = \"a-b😀\"\nlet n: int = 42\nreturn s.replace(\"-\", \"+\").units.count + (s.startsWith(\"a\") ? 1 : 0) + \"{n}\".chars.count }";
-    let src = src.replace(
-        "(s.startsWith(\"a\") ? 1 : 0)",
-        "(if s.startsWith(\"a\") { 1 } else { 0 })",
-    );
-    let c = checked(&src);
-    let p = lowered(&c, "main").expect("lowers to the IR");
-    let mut e = LirEngine::new(&p, &["main"]).expect("compiles").with_checked(&c);
-    let run = e.execute("main", Vec::new(), B);
-    assert!(run.result.is_ok(), "{:?}", run.result);
-    let calls = e.bridge_calls();
-    for name in ["replace", "units", "startsWith", "show"] {
-        assert!(calls.iter().all(|(n, _)| n != name), "{name}: {calls:?}");
-        assert!(e.lir().prims.iter().all(|p| p.name != name), "{name}");
-    }
-}
-
-#[test]
-fn a_char_or_a_string_shown_agrees_and_is_not_bridged() {
+fn a_char_or_a_string_shown_agrees() {
     for s in [
         "a",
         "é",
@@ -205,17 +185,10 @@ fn a_char_or_a_string_shown_agrees_and_is_not_bridged() {
     }
     same("fn main() -> String { let s = \"a\" + \"é\"\nreturn \"[{s}]\" }");
     same("fn main() -> String { let s = \"ab\"\nreturn \"{s}\" }");
-    let c = checked("fn main() -> String { let c: Char = \"é\".chars[0]\nlet s = \"x\" + \"y\"\nreturn \"{c}{s}\" }");
-    let p = lowered(&c, "main").expect("lowers to the IR");
-    let mut e = LirEngine::new(&p, &["main"]).expect("compiles").with_checked(&c);
-    let run = e.execute("main", Vec::new(), B);
-    assert!(run.result.is_ok(), "{:?}", run.result);
-    let calls = e.bridge_calls();
-    assert!(calls.iter().all(|(n, _)| n != "show"), "{calls:?}");
 }
 
 #[test]
-fn a_float_shown_is_still_bridged_and_still_agrees() {
+fn a_float_shown_agrees() {
     same("fn main() -> String { let x = 1.5\nreturn \"{x}\" }");
 }
 

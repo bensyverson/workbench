@@ -235,12 +235,21 @@ fn counted_recursion() -> Program {
     p
 }
 
-/// The interpreter ends a recursion past `MAX_FRAMES` (262,144) frames in a depth trap however large the
-/// depth budget; C has no such ceiling and recurses on the host's stack, so a 200,000-deep recursion that
-/// the interpreter finishes overflows an 8 MB stack, and a 300,000-deep one that the interpreter ends in a
-/// trap would need more than a depth trap to match.
+/// A C stack that holds the interpreter's frame ceiling of these small frames, even under the
+/// sanitizers' red zones (bench-rt's `NATIVE_STACK_CAP`).
+const DEEP_STACK: usize = bench_rt::NATIVE_STACK_CAP;
+
+fn deep(func: &str, n: i32, budget: Budget) -> Case {
+    let mut case = Case::new(func, &[Const::I32(n)], budget);
+    case.stack = Some(DEEP_STACK);
+    case
+}
+
+/// The interpreter ends a recursion past `MAX_FRAMES` (262,144) frames in a depth trap however large
+/// the depth budget, and C traps at the same frame with the same site and counts: a 200,000-deep
+/// recursion finishes, one a frame below the ceiling finishes, and one at it, past it and far past
+/// it trap.
 #[test]
-#[ignore = "C has no frame ceiling: its depth is the host's stack, a later leaf's to size or to cap"]
 fn a_recursion_deep_inside_a_large_depth_budget_ends_in_c_as_the_interpreter_ends_it() {
     let p = counted_recursion();
     let budget = Budget {
@@ -248,9 +257,91 @@ fn a_recursion_deep_inside_a_large_depth_budget_ends_in_c_as_the_interpreter_end
         depth: 400_000,
         cells: 10,
     };
-    for n in [200_000, 300_000] {
-        parity(&p, &[Case::new("rec", &[Const::I32(n)], budget)], &["-O0"], true);
-    }
+    let max = bench_lir::MAX_FRAMES as i32;
+    // `rec(n)` stacks n + 1 frames.
+    let cases = [200_000, max - 1, max, 300_000, 5].map(|n| deep("rec", n, budget));
+    let ends: Vec<End> = cases.iter().map(|c| interpret(&p, c).end).collect();
+    assert_eq!(ends, [End::Value, End::Value, End::Trap, End::Trap, End::Value]);
+    parity(&p, &cases, &["-O0"], true);
+}
+
+/// A recursion that never passed an `Enter` has no site: past the ceiling it is an internal error,
+/// as in the interpreter.
+#[test]
+fn an_uncounted_recursion_past_the_frame_ceiling_is_internal() {
+    let mut p = Program::default();
+    let mut b = FuncBuilder::new("loose", &[I32], &[], false);
+    let n = b.param(0);
+    let more = b.let_(I32, Op::Bin(BinKind::GtS, I32, n.into(), i32c(0)));
+    b.if_(more, |b| {
+        let m = b.let_(I32, Op::Bin(BinKind::Sub, I32, n.into(), i32c(1)));
+        b.emit(Stmt::Call {
+            dsts: vec![],
+            callee: Callee::Func(FuncId(0)),
+            args: vec![m.into()],
+        });
+    });
+    b.emit(Stmt::Return(vec![]));
+    p.add_func(b.finish());
+    let case = deep("loose", 300_000, big());
+    assert_eq!(interpret(&p, &case).end, End::Internal);
+    parity(&p, &[case, deep("loose", 1_000, big())], &["-O0"], true);
+}
+
+/// The other half of the interpreter's ceiling, `MAX_STACK_WORDS` locals over all frames: wide
+/// frames trap at the same frame in C.
+#[test]
+fn wide_frames_trap_at_the_interpreters_ceiling_of_local_words() {
+    let mut p = counted_recursion();
+    // Locals the function never uses still count.
+    p.funcs[0].locals.extend(std::iter::repeat_n(I32, 4_000));
+    let words = p.funcs[0].locals.len();
+    let frames = (bench_lir::interp::MAX_STACK_WORDS / words) as i32;
+    let budget = Budget {
+        steps: 10_000_000,
+        depth: 400_000,
+        cells: 10,
+    };
+    // At -O1 the unused locals cost no C stack, so the default thread's would nearly do; -O0 needs
+    // the large one and more, which is why this runs optimized.
+    let cases = [frames - 1, frames].map(|n| deep("rec", n, budget));
+    let ends: Vec<End> = cases.iter().map(|c| interpret(&p, c).end).collect();
+    assert_eq!(ends, [End::Value, End::Trap]);
+    parity(&p, &cases, &["-O1"], false);
+}
+
+/// The prelude's calls are frames too: a recursion that allocates and drops at every level traps
+/// inside the same call of it in C as in the interpreter, whole memory included, for every
+/// distance of the deepest level from the ceiling.
+#[test]
+fn the_frame_ceiling_inside_a_heap_operation_is_the_interpreters() {
+    let src = "bench 1\nfn down(n: int) -> int { let s = \"{n}\"\nif n == 0 { return s.chars.count }\nreturn down(n - 1) + 1 }\nfn main(n: int) -> int { return down(n) }\n";
+    let c = bench_check::check_source(src);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let ir = crate::run_common::lowered(&c, "main").expect("lowers");
+    let lir = bench_lir::lower::lower(&ir, &["main"]).expect("compiles");
+    let budget = Budget {
+        steps: 100_000_000,
+        depth: 400_000,
+        cells: 100_000_000,
+    };
+    let max = bench_lir::MAX_FRAMES as i32;
+    let cases: Vec<Case> = (max - 6..=max)
+        .map(|n| {
+            let mut case = deep("main#1", n, budget);
+            case.func = lir
+                .funcs
+                .iter()
+                .find(|f| f.name.starts_with("main#"))
+                .unwrap()
+                .name
+                .clone();
+            case
+        })
+        .collect();
+    let ends: Vec<End> = cases.iter().map(|c| interpret(&lir, c).end).collect();
+    assert!(ends.contains(&End::Trap) && ends.contains(&End::Value), "{ends:?}");
+    parity(&lir, &cases, &["-O1"], false);
 }
 
 /// A function with results that can fall off its end is the verifier's to rule out (the interpreter ends it

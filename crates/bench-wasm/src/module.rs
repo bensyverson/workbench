@@ -107,15 +107,7 @@ pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip, names: Names) ->
     let import_types: Vec<u32> = prog
         .imports
         .iter()
-        .map(|i| {
-            // A status import returns its status first, as a status function does.
-            let mut results = Vec::new();
-            if i.status {
-                results.push(val_type(ScalarTy::I32));
-            }
-            results.extend(types_of(&i.results));
-            types.of(types_of(&i.params), results)
-        })
+        .map(|i| types.of(types_of(&i.params), types_of(&i.results)))
         .collect();
     // The heartbeat, last of the function imports, in a module that ticks: a tick calls it (`Ctx::beat`).
     let ticks = !strip.charges
@@ -128,7 +120,6 @@ pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip, names: Names) ->
         name: RT_BEAT.into(),
         params: vec![],
         results: vec![],
-        status: false,
     };
     let beat_type = ticks.then(|| types.of(vec![], vec![]));
 

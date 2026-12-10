@@ -17,17 +17,10 @@ pub const MAX_FRAMES: usize = 1 << 18;
 /// cannot take gigabytes outside the region limit; past it, the same depth trap as `MAX_FRAMES`.
 pub const MAX_STACK_WORDS: usize = 1 << 25;
 
-/// The host's functions behind a program's imports (bench-math's and the like). `rt_chunk` is
-/// the machine's own and never reaches this, and neither does `rt_prim`: the machine serves it
-/// with the host's [`Imports::bridge`], since a bridged call needs the region and a nested call of
-/// the program's `rt_alloc`.
+/// The host's functions behind a program's imports (bench-math's and the like). `rt_chunk` and
+/// the blob reads' platform functions are the machine's own and never reach this.
 pub trait Imports {
     fn call(&mut self, import: &Import, args: &[Const]) -> Result<Vec<Const>, String>;
-    /// The running program's primitive bridge, if the host has one: without it a call of
-    /// `rt_prim` is an internal error.
-    fn bridge(&self) -> Option<&crate::bridge::Bridge> {
-        None
-    }
 }
 
 /// A host with no imports: any call of one is an internal error.

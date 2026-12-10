@@ -30,6 +30,9 @@ typedef struct Cx {
   uint8_t *mem;
   u32 mem_len;
   u32 mem_limit;
+  u32 frames;     /* calls of the Program's functions now open, and their locals: the frame ceiling */
+  u32 words;
+  u32 last_enter; /* one more than the site of the latest Enter, 0 before any */
   const char *why;
   jmp_buf fail;
 } Cx;
@@ -102,6 +105,20 @@ BFN int rb_charge_now(Cx *x, u64 n, u32 site) {
   if (n > left) { rb_trap(x, TRAP_CELLS, site); return 1; }
   return 0;
 }
+/* ---- the frame ceiling (the interpreter's MAX_FRAMES and MAX_STACK_WORDS) ----
+ * Every function pushes on entry and pops before it returns. A call past either bound traps `depth`
+ * at the latest Enter's site, from any depth, as the Halt does; with no Enter yet it is an internal
+ * error. A trap's status return does not pop: the run is over, and bench_begin clears the counts. */
+BFN void bench_push(Cx *x, u32 words) {
+  if (x->frames >= BENCH_MAX_FRAMES || (u64)x->words + words > BENCH_MAX_STACK_WORDS) {
+    if (x->last_enter) rb_trap(x, TRAP_DEPTH, x->last_enter - 1);
+    bench_die(x, "too many frames");
+  }
+  x->frames++;
+  x->words += words;
+}
+BFN void bench_pop(Cx *x, u32 words) { x->frames--; x->words -= words; }
+
 /* the LIR's Charge: held while a hold is open (saturating at i32::MAX), else counted; 1 on a trap */
 BFN int rb_charge(Cx *x, u64 n, u32 site) {
   i32 held = (i32)rb_get32(x, RB_HELD);

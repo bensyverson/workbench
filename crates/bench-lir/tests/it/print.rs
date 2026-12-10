@@ -48,7 +48,6 @@ fn every_node() -> Program {
         name: "sin".into(),
         params: vec![F64],
         results: vec![F64],
-        status: false,
     });
     let mut b = FuncBuilder::new("every", &[I32, F64], &[I32], true);
     let (x, y) = (b.param(0), b.param(1));

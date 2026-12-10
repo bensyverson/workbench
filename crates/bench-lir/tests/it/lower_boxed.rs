@@ -172,7 +172,7 @@ fn a_100000_deep_boxed_value_crosses_the_codec_both_ways_and_drops_on_a_256_kib_
 }
 
 #[test]
-fn temporaries_inout_boxes_and_bridged_primitives_over_boxes() {
+fn temporaries_inout_boxes_and_primitives_over_boxes() {
     for src in [
         // a field read of an owned temporary box
         "record N { v: int, next: N? }\nfn mk(i: int) -> N { return N(v: i, next: N(v: i + 1, next: none)) }\nfn main() -> int { return mk(4).v + mk(5).v }\nfn two() -> N? { return mk(5).next }",
@@ -180,7 +180,7 @@ fn temporaries_inout_boxes_and_bridged_primitives_over_boxes() {
         "record N { v: int, next: N? }\nfn bump(n: inout N) { n.v += 1\nif n.next != none { n.next.v += 10 } }\nfn main() -> (N, N) { let a = N(v: 1, next: N(v: 2, next: none))\nvar b = a\nbump(&b)\nbump(&b)\nreturn (a, b) }",
         // a boxed value as a list item, matched in a for loop
         "union L { nil, cons(h: int, t: L) }\nfn main() -> int { let xs: [L] = [.nil, .cons(h: 4, t: .nil), .cons(h: 5, t: .cons(h: 6, t: .nil))]\nvar s = 0\nfor x in xs { match x {\n.nil => { s += 100 }\n.cons(h, t) => { s += h }\n} }\nreturn s }",
-        // a primitive that goes through the bridge, given a box in a list
+        // a primitive over heap values, given a box in a list
         "union L { nil, cons(h: int, t: L) }\nfn main() -> [L] { let xs: [L] = [.nil, .cons(h: 4, t: .nil)]\nreturn xs.reversed() }",
     ] {
         same(src);

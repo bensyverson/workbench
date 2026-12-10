@@ -1,7 +1,7 @@
 //! The run block: the budgets' counters, the trap record and the heap's state, at one address in
-//! the shared memory (an imported global in wasm, `#[repr(C)]` in the core), so compiled code, the
-//! prelude and the core's bridge charge in one place. Every field is little-endian at the offset
-//! named here; the table is in the README.
+//! the shared memory (an imported global in wasm, `#[repr(C)]` in the core), so compiled code and
+//! the prelude charge in one place. Every field is little-endian at the offset named here; the
+//! table is in the README.
 
 use crate::lir::Mem;
 use bench_rt::TrapKind;
@@ -78,8 +78,7 @@ pub fn trap_kind(code: u32) -> Option<TrapKind> {
     code.checked_sub(1).and_then(|i| KINDS.get(i as usize).copied())
 }
 
-/// The memory the run block's operations read and write: the interpreter's region, or the core's
-/// memory under a compiled module (the primitive bridge).
+/// The memory the run block's operations read and write: the interpreter's region.
 pub trait BlockMem {
     fn load(&self, mem: Mem, addr: u32) -> Option<u64>;
     fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()>;
@@ -107,16 +106,6 @@ fn set_field<M: BlockMem + ?Sized>(m: &mut M, block: u32, off: u32, mem: Mem, bi
 pub fn record_trap<M: BlockMem + ?Sized>(m: &mut M, block: u32, kind: Option<TrapKind>, site: u32) -> Option<()> {
     set_field(m, block, TRAP_KIND, Mem::I32, u64::from(kind.map_or(0, trap_code)))?;
     set_field(m, block, TRAP_SITE, Mem::I32, u64::from(site))
-}
-
-/// The LIR's `Site`: a `memory` trap of the next allocation is reported at `site`.
-pub fn set_alloc_site<M: BlockMem + ?Sized>(m: &mut M, block: u32, site: u32) -> Option<()> {
-    set_field(m, block, ALLOC_SITE, Mem::I32, u64::from(site.wrapping_add(1)))
-}
-
-/// The trap the run block records, if any.
-pub fn recorded<M: BlockMem + ?Sized>(m: &M, block: u32) -> Option<TrapKind> {
-    trap_kind(field(m, block, TRAP_KIND, Mem::I32)? as u32)
 }
 
 /// Charges `n` cells at once, as bench-rt's `Meter::charge`: counted, then a `cells` trap

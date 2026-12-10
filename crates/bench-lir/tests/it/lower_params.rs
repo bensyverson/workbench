@@ -65,7 +65,7 @@ fn the_lowered_program_has_a_param_table_in_its_image() {
 
 /// `==`, a map's key and a set's member compare the copy a `Param` holds and ignore its
 /// reference, which a compare of the slots would not: a list, tuple, map or record that holds one,
-/// anywhere inside, is not compiled (a `contains` of one is bridged, which is bench-rt's own).
+/// anywhere inside, is not compiled (a `contains` of one compares the copies, as bench-rt does).
 #[test]
 fn a_param_held_behind_a_pointer_is_not_compared_or_keyed_by_its_slots() {
     let head = "bench 1\nlet boost = param(10, in: 0...100)\nrecord Inner { speed: Param<int> }\n";
@@ -83,6 +83,30 @@ fn a_param_held_behind_a_pointer_is_not_compared_or_keyed_by_its_slots() {
             Ok(_) => panic!("compiled, and would compare the reference slots: {body}"),
         }
     }
+}
+
+/// `contains`, `indexOf`, `lastIndexOf` and `startsWith` on a list that holds params compare what
+/// each copied and not the reference, before a set and after it.
+#[test]
+fn the_finds_of_a_list_of_params_compare_the_copies_as_bench_eval_does() {
+    let src = format!(
+        "{SRC}record Inner {{ speed: Param<int> }}
+fn finds() -> (bool, int?, int?, bool, bool) {{
+  let held = Inner(speed: boost)
+  let xs = [held, Inner(speed: boost)]
+  return (xs.contains(held), xs.indexOf(held), xs.lastIndexOf(held), xs.startsWith([held]), [cfg].contains(Cfg(speed: boost)))
+}}
+"
+    );
+    let c = checked(&src);
+    let ir = bench_ir::lower(&c, &["finds"]).unwrap();
+    let mut tree = bench_eval::Program::new(&c, bench_rt::Budget::default()).unwrap();
+    let mut lir = LirEngine::new(&ir, &["finds"]).unwrap().with_checked(&c);
+    assert_eq!(run(&mut tree, "finds", Vec::new()), run(&mut lir, "finds", Vec::new()));
+    set_all(&c, &mut tree);
+    set_all(&c, &mut lir);
+    assert_eq!(run(&mut tree, "finds", Vec::new()), run(&mut lir, "finds", Vec::new()));
+    assert_eq!(lir.live_blocks(), Some(0));
 }
 
 #[test]

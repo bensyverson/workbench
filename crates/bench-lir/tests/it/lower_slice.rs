@@ -1,12 +1,11 @@
-//! `slice` on a list or `Bytes`, lowered natively (no bridge call): a new list of the range, items
+//! `slice` on a list or `Bytes`, lowered natively: a new list of the range, items
 //! dup'd, the range's length charged as cells, clamped as bench-rt clamps (it never traps on a bad
 //! range). Each program against bench-eval (value, trap, counts, every cut budget, no block live).
 
 use crate::lir_common;
 use crate::run_common;
 
-use bench_lir::lower::LirEngine;
-use bench_rt::{Budget, Engine};
+use bench_rt::Budget;
 use lir_common::*;
 use run_common::*;
 
@@ -94,17 +93,4 @@ fn a_slice_charges_the_range_as_cells_and_traps_cells_at_the_call() {
     let t = tree(&c, "main", Vec::new(), tight);
     let r = lir_run(&c, &p, "main", Vec::new(), tight).expect("compiled");
     assert!(agree_n(&t, &r), "{} vs {}", account_n(&t), account_n(&r));
-}
-
-#[test]
-fn no_slice_call_is_bridged() {
-    let src = "fn main() -> int { let xs = [1, 2, 3, 4]\nlet s = [\"a\", \"b\"]\nlet b = Bytes([1, 2, 3])\nreturn xs.slice(1).count + s.slice(0, 1).count + b.slice(1).count }";
-    let c = checked(src);
-    let p = lowered(&c, "main").expect("lowers to the IR");
-    let mut e = LirEngine::new(&p, &["main"]).expect("compiles").with_checked(&c);
-    let run = e.execute("main", Vec::new(), B);
-    assert!(run.result.is_ok(), "{:?}", run.result);
-    let calls = e.bridge_calls();
-    assert!(calls.iter().all(|(n, _)| n != "slice"), "{calls:?}");
-    assert!(e.lir().prims.iter().all(|p| p.name != "slice"));
 }

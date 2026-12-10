@@ -1,6 +1,5 @@
 //! The run block's operations as Rust functions (`run_block::charge`, `fits`, `reserve`,
-//! `record_trap`): the one expansion the interpreter's `Charge`/`Reserve`/trap and the primitive
-//! bridge share, held to bench-rt's `Meter`.
+//! `record_trap`): the interpreter's `Charge`/`Reserve`/trap, held to bench-rt's `Meter`.
 
 use bench_lir::Region;
 use bench_lir::run_block as rb;
@@ -70,7 +69,7 @@ fn a_trap_record_holds_the_kind_and_the_site() {
     let b = r.run_block();
     assert_eq!(rb::record_trap(&mut r, b, Some(TrapKind::Index), 9), Some(()));
     assert_eq!(r.trap(), Some((TrapKind::Index, bench_lir::SiteId(9))));
-    // No kind (an internal error behind a bridged call) records code 0, which names no trap.
+    // No kind (an internal error) records code 0, which names no trap.
     assert_eq!(rb::record_trap(&mut r, b, None, 4), Some(()));
     assert_eq!(r.read_u32(b + rb::TRAP_KIND), 0);
     assert_eq!(r.read_u32(b + rb::TRAP_SITE), 4);

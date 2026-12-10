@@ -142,6 +142,22 @@ impl Lowerer<'_> {
         if super::param::holds_param(&self.ir.types, ty) {
             return Err(NotCompiled::new("== on a Param", at));
         }
+        self.eq_copies(em, ty, a, b, z, ptrs, at)
+    }
+
+    /// [`Lowerer::eq_values`] of any type, comparing what a `Param` copied and not its reference
+    /// (a record's reference slot has no field, so the walk passes it by).
+    #[allow(clippy::too_many_arguments)]
+    pub fn eq_copies(
+        &mut self,
+        em: &mut Emit,
+        ty: TypeId,
+        a: &[Operand],
+        b: &[Operand],
+        z: Z,
+        ptrs: Ptrs,
+        at: SrcSpan,
+    ) -> R<Operand> {
         let lay = self.lay(ty, at)?;
         self.eq_walk(em, ty, &lay.shape, &lay.flat, a, b, z, ptrs, at)
     }

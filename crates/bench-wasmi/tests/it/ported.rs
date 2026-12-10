@@ -26,3 +26,11 @@ fn every_ported_primitive_agrees_with_bench_eval_compiled() {
         bad.join("\n")
     );
 }
+
+#[test]
+fn the_blob_reads_agree_with_bench_eval_compiled() {
+    for (src, _) in ported_cases::blob_cases() {
+        let got = ask(&format!("bench 1\n{src}\n"), "main", "");
+        assert!(got.starts_with("ok compiled"), "{src}\n  {got}");
+    }
+}

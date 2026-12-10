@@ -36,14 +36,9 @@ pub trait CodecMem {
         let bytes = self.read_bytes(at.checked_add(items_at)?, n.checked_mul(unit)?)?;
         Some((n, bytes))
     }
-    /// `f` on the `len` bytes at `addr`, where they lie: a memory that owns its bytes lends them,
-    /// so a read allocates nothing. `f` must only look at the slice (copy from it): it runs while
-    /// the memory is borrowed, so it must not reach the memory again.
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        f(&self.read_bytes(addr, len)?);
-        Some(())
-    }
-    /// [`CodecMem::read_block`] lent: `f(count, items)`, under [`CodecMem::with_bytes`]'s rule.
+    /// [`CodecMem::read_block`] lent: `f(count, items)`, where the items lie when the memory owns
+    /// its bytes, so a read allocates nothing. `f` must only look at the slice (copy from it): it
+    /// runs while the memory is borrowed, so it must not reach the memory again.
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         let (n, bytes) = self.read_block(at, items_at, unit)?;
         f(n, &bytes);
@@ -56,7 +51,6 @@ pub trait ReadMem {
     fn load(&self, mem: Mem, addr: u32) -> Option<u64>;
     fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>>;
     fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)>;
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()>;
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()>;
 }
 
@@ -70,75 +64,23 @@ impl<M: CodecMem> ReadMem for M {
     fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)> {
         CodecMem::read_block(self, at, items_at, unit)
     }
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        CodecMem::with_bytes(self, addr, len, f)
-    }
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         CodecMem::with_block(self, at, items_at, unit, f)
     }
 }
 
-/// The most bytes a [`Window`] keeps on the stack: an args area is a few words, so a call's
-/// window allocates nothing.
-const INLINE: usize = 64;
-
-/// The bytes of a [`Window`]: inline when they fit.
-enum Held {
-    Inline([u8; INLINE], usize),
-    Heap(Vec<u8>),
-}
-
-impl Held {
-    /// Keeps `b`, in place when it fits.
-    fn keep(&mut self, b: &[u8]) {
-        match self {
-            Held::Inline(a, n) if b.len() <= INLINE => {
-                a[..b.len()].copy_from_slice(b);
-                *n = b.len();
-            }
-            _ => *self = Held::Heap(b.to_vec()),
-        }
-    }
-    fn as_slice(&self) -> &[u8] {
-        match self {
-            Held::Inline(a, n) => &a[..*n],
-            Held::Heap(v) => v,
-        }
-    }
-}
-
-/// A copy of a stretch of memory (an args area, a list's items) read in one access: loads inside
-/// it come from the copy, anything else from the memory behind it (what the items point to).
-pub struct Window<'a> {
+/// A copy of a stretch of memory (a list's items) read in one access: loads inside it come from
+/// the copy, anything else from the memory behind it (what the items point to).
+struct Window<'a> {
     behind: &'a dyn ReadMem,
     base: u32,
-    held: Held,
+    bytes: Vec<u8>,
 }
 
-impl<'a> Window<'a> {
-    /// The `len` bytes at `base` of `behind`.
-    pub fn new(behind: &'a dyn ReadMem, base: u32, len: u32) -> Option<Window<'a>> {
-        let mut w = Window {
-            behind,
-            base,
-            held: Held::Inline([0; INLINE], 0),
-        };
-        behind.with_bytes(base, len, &mut |b| w.held.keep(b))?;
-        Some(w)
-    }
-
-    /// `bytes`, which are the memory at `base`.
-    pub fn of(behind: &'a dyn ReadMem, base: u32, bytes: Vec<u8>) -> Window<'a> {
-        Window {
-            behind,
-            base,
-            held: Held::Heap(bytes),
-        }
-    }
-
+impl Window<'_> {
     fn inside(&self, addr: u32, len: u32) -> Option<&[u8]> {
         let off = addr.checked_sub(self.base)? as usize;
-        self.held.as_slice().get(off..off.checked_add(len as usize)?)
+        self.bytes.get(off..off.checked_add(len as usize)?)
     }
 }
 
@@ -167,22 +109,17 @@ impl ReadMem for Window<'_> {
             None => self.behind.read_block(at, items_at, unit),
         }
     }
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        match self.inside(addr, len) {
-            Some(b) => {
-                f(b);
-                Some(())
-            }
-            None => self.behind.with_bytes(addr, len, f),
-        }
-    }
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         if self.inside(at, items_at).is_none() {
             return self.behind.with_block(at, items_at, unit, f);
         }
         let n = ReadMem::load(self, Mem::I32, at.checked_add(4)?)? as u32;
         let (from, len) = (at.checked_add(items_at)?, n.checked_mul(unit)?);
-        self.with_bytes(from, len, &mut |b| f(n, b))
+        match self.inside(from, len) {
+            Some(b) => f(n, b),
+            None => f(n, &self.behind.read_bytes(from, len)?),
+        }
+        Some(())
     }
 }
 
@@ -243,58 +180,20 @@ impl Out<'_> {
 }
 
 /// What a read has built: boxes already read (by address), and the boxes a value needs that it
-/// has not built yet; and what the caller keeps from read to read (see [`ReadCx::pool`] and
-/// [`ReadCx::fixed`]).
+/// has not built yet.
 #[derive(Default)]
-pub struct ReadCx {
+struct ReadCx {
     resolved: BTreeMap<u32, Val>,
     missing: Vec<(TypeId, u32)>,
-    /// Strings nothing else holds, to be filled again instead of allocating one: the caller gives
-    /// each back (a string of a value it is done with) and the next read takes it.
-    pub pool: Vec<Rc<String>>,
-    /// Addresses where no *string block* ever changes while this context is used (a program's
-    /// constants image: its immortal blocks; other bytes in the range, such as a bridge's args
-    /// area, do change, and are never read as a string); empty by default. A string read from
-    /// inside it is remembered by address and shared
-    /// by the next read of it, so a constant argument is read once, not once a call.
-    pub fixed: std::ops::Range<u32>,
-    consts: [Option<(u32, Rc<String>)>; FIXED_SLOTS],
 }
 
-/// How many constant strings a context remembers (a direct-mapped table), and the longest.
-const FIXED_SLOTS: usize = 16;
-const FIXED_BYTES: usize = 1024;
-
-impl ReadCx {
-    /// The string block at `p`: remembered if it is in the fixed range, else filled from the
-    /// pool where it has a string.
-    fn str_at(&mut self, m: &dyn ReadMem, p: u32) -> Option<Rc<String>> {
-        let slot = (p as usize >> 2) % FIXED_SLOTS;
-        let fixed = self.fixed.contains(&p);
-        if fixed
-            && let Some((at, s)) = &self.consts[slot]
-            && *at == p
-        {
-            return Some(Rc::clone(s));
-        }
-        let rc = read_str(m, p, &mut self.pool)?;
-        if fixed && rc.len() <= FIXED_BYTES {
-            self.consts[slot] = Some((p, Rc::clone(&rc)));
-        }
-        Some(rc)
-    }
-}
-
-/// The string block at `p`, in a string from `pool` when it has one.
-fn read_str(m: &dyn ReadMem, p: u32, pool: &mut Vec<Rc<String>>) -> Option<Rc<String>> {
-    let mut rc = pool.pop().unwrap_or_default();
-    let s = Rc::get_mut(&mut rc)?;
-    s.clear();
-    let mut text = false;
+/// The string block at `p`.
+fn read_str(m: &dyn ReadMem, p: u32) -> Option<Rc<String>> {
+    let mut text = None;
     m.with_block(p, 12, 1, &mut |_, b| {
-        text = std::str::from_utf8(b).map(|t| s.push_str(t)).is_ok();
+        text = std::str::from_utf8(b).ok().map(|t| Rc::new(t.to_string()));
     })?;
-    text.then_some(rc)
+    text
 }
 
 /// The most boxes a read may hold waiting, so a cycle in memory ends the read instead of looping.
@@ -365,13 +264,8 @@ impl Codec<'_> {
     /// Writes `v` of type `ty` at `at`.
     pub fn write<M: CodecMem>(&self, m: &mut M, ty: TypeId, v: &Val, at: u32) -> Option<()> {
         let shape = layout(self.types, ty).ok()?.shape;
-        self.write_shaped(m, ty, &shape, v, at)
-    }
-
-    /// [`Codec::write`] with `ty`'s shape already made.
-    pub fn write_shaped<M: CodecMem>(&self, m: &mut M, ty: TypeId, shape: &Shape, v: &Val, at: u32) -> Option<()> {
         let mut pending = Out::default();
-        self.put(m, ty, shape, v, at, &mut pending)?;
+        self.put(m, ty, &shape, v, at, &mut pending)?;
         while let Some((bty, bv, p)) = pending.stack.pop() {
             let cl = box_contents(self.types, bty).ok()?;
             self.put(m, bty, &cl.shape, bv, p + align_up(4, cl.align), &mut pending)?;
@@ -385,22 +279,14 @@ impl Codec<'_> {
         self.read_shaped(m, ty, &shape, at)
     }
 
-    /// [`Codec::read`] with `ty`'s shape already made (the bridge makes each entry's once).
+    /// [`Codec::read`] with `ty`'s shape already made.
     pub fn read_shaped(&self, m: &dyn ReadMem, ty: TypeId, shape: &Shape, at: u32) -> Option<Val> {
-        self.read_shaped_in(m, ty, shape, at, &mut ReadCx::default())
-    }
-
-    /// [`Codec::read_shaped`] in a context the caller keeps from read to read, so a read sets up
-    /// nothing and fills a string from the context's pool instead of allocating one.
-    pub fn read_shaped_in(&self, m: &dyn ReadMem, ty: TypeId, shape: &Shape, at: u32, cx: &mut ReadCx) -> Option<Val> {
-        // A string is the common argument: read it without the general walk.
+        // A string is the common value: read it without the general walk.
         if let (Shape::Pointer { offset, .. }, Some(Ty::Str)) = (shape, self.types.get(ty)) {
             let p = m.load(Mem::I32, at.checked_add(*offset)?)? as u32;
-            return Some(Val::Str(cx.str_at(m, p)?));
+            return Some(Val::Str(read_str(m, p)?));
         }
-        cx.resolved.clear();
-        cx.missing.clear();
-        self.read_with(m, ty, shape, at, cx)
+        self.read_with(m, ty, shape, at, &mut ReadCx::default())
     }
 
     fn read_with(&self, m: &dyn ReadMem, ty: TypeId, shape: &Shape, at: u32, cx: &mut ReadCx) -> Option<Val> {
@@ -780,7 +666,7 @@ impl Codec<'_> {
             }
             (Ty::Str, Shape::Pointer { offset, .. }) => {
                 let p = m.load(Mem::I32, at + offset)? as u32;
-                Val::Str(cx.str_at(m, p)?)
+                Val::Str(read_str(m, p)?)
             }
             (Ty::List { elem, .. }, Shape::Pointer { offset, .. }) => {
                 let p = m.load(Mem::I32, at + offset)? as u32;
@@ -788,7 +674,11 @@ impl Codec<'_> {
                 let items_at = align_up(12, l.align);
                 // The items in one access; what they point to is read through the memory behind.
                 let (n, bytes) = m.read_block(p, items_at, l.size)?;
-                let items_in = Window::of(m, p + items_at, bytes);
+                let items_in = Window {
+                    behind: m,
+                    base: p + items_at,
+                    bytes,
+                };
                 let mut items = Vec::with_capacity(n as usize);
                 for i in 0..n {
                     items.push(self.get(&items_in, *elem, &l.shape, p + items_at + i * l.size, cx)?);

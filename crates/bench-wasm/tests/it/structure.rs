@@ -72,14 +72,12 @@ fn imports_are_memory_block_then_each_import_under_its_own_names() {
         name: "bm_sin".into(),
         params: vec![F64],
         results: vec![F64],
-        status: false,
     });
     p.add_import(Import {
         module: "env".into(),
         name: "rt_chunk".into(),
         params: vec![I32],
         results: vec![I32],
-        status: false,
     });
     let m = decode::decode(&encode_ok(&p, &[]));
     let names: Vec<(&str, &str)> = m.imports.iter().map(|i| (i.module.as_str(), i.name.as_str())).collect();
@@ -137,41 +135,10 @@ fn function_indices_follow_the_function_imports() {
         name: "g".into(),
         params: vec![],
         results: vec![],
-        status: false,
     });
     let m = decode::decode(&encode_ok(&p, &[FuncId(0)]));
     // One function import, so function 0 is index 1.
     assert_eq!(m.exports, vec![("twice".into(), 0, 1)]);
-}
-
-#[test]
-fn a_status_import_returns_its_status_first_and_a_call_passes_a_trap_up() {
-    let mut p = Program::default();
-    let imp = p.add_import(Import {
-        module: "env".into(),
-        name: "rt_prim".into(),
-        params: vec![I32],
-        results: vec![],
-        status: true,
-    });
-    let mut b = FuncBuilder::new("f", &[I32], &[I32], true);
-    let st = b.local(I32);
-    b.emit(Stmt::Call {
-        dsts: vec![st],
-        callee: Callee::Import(imp),
-        args: vec![l(0)],
-    });
-    b.emit(Stmt::Return(vec![st.into()]));
-    p.add_func(b.finish());
-    let m = decode::decode(&encode_ok(&p, &[FuncId(0)]));
-    let ImportKind::Func(t) = m.imports[2].kind else {
-        panic!("{:?}", m.imports[2].kind)
-    };
-    assert_eq!(m.types[t as usize], (vec![0x7f], vec![0x7f]), "(i32) -> (i32 status)");
-    let ops: Vec<u16> = decode::instrs(&m.bodies[0].code).iter().map(|i| i.op).collect();
-    // call, local.set status, then: local.get status, i32.const 2, i32.eq, if ... return.
-    let at = ops.iter().position(|o| *o == 0x10).expect("a call");
-    assert_eq!(&ops[at..at + 6], &[0x10, 0x21, 0x20, 0x41, 0x46, 0x04], "{ops:x?}");
 }
 
 #[test]

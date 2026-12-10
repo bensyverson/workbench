@@ -209,7 +209,7 @@ fn a_native_slice_agrees_on_every_call_of_a_cached_module_and_leaves_the_constan
 }
 
 #[test]
-fn bridged_strings_agree_on_every_call_of_a_cached_module_pooled_or_remembered() {
+fn strings_agree_on_every_call_of_a_cached_module() {
     let long = "x".repeat(5000);
     let src = [
         "bench 1",
@@ -344,7 +344,7 @@ fn a_param_set_after_a_call_with_another_set_reaches_the_same_cached_module() {
 }
 
 #[test]
-fn bridged_string_primitives_run_compiled_and_agree_at_every_cut_budget() {
+fn string_primitives_run_compiled_and_agree_at_every_cut_budget() {
     for (body, args) in [
         ("fn f(s: String) -> [String] { return s.split(\",\") }", "[\"a,b,,c\"]"),
         (
@@ -381,19 +381,6 @@ fn a_cells_trap_inside_split_and_repeat_reports_bench_eval_s_kind_and_place() {
     }
     let g = "bench 1\nfn f(n: int) -> int { return \"abc\".repeat(n).chars.count }\n";
     compiled(g, "f", "\"args\": [1000], \"cells\": 100");
-}
-
-#[test]
-fn the_bridge_counts_its_calls_per_primitive_in_the_module() {
-    let src =
-        "bench 1\nfn f(n: int) -> int { var k = 0\nfor i in 0..<n { k = k + \"{i:x}\".chars.count }\nreturn k }\n";
-    let r = ask(src, "f", "\"args\": [7], \"bare\": true");
-    assert!(r.starts_with("ok compiled"), "{r}");
-    assert!(
-        crate::case::bridge_text().contains(" format=7"),
-        "{}",
-        crate::case::bridge_text()
-    );
 }
 
 /// A request is built by `request`, so a malformed extra is the test's own mistake, not the engine's.

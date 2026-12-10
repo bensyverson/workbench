@@ -1,4 +1,4 @@
-//! Probes from review 55c of commit 03c6accf (the primitive bridge): each program runs in
+//! Probes from review 55c of commit 03c6accf (then the primitive bridge, since ported): each program runs in
 //! bench-eval and in the LIR engine, at the default budget and each count cut one short, with the
 //! live-block count asserted zero. A refused program is listed, never counted as agreeing.
 
@@ -101,9 +101,9 @@ fn sweep(name: &str, srcs: &[&str]) {
 }
 
 #[test]
-fn bridged_primitives_across_shapes() {
+fn string_primitives_across_shapes() {
     sweep(
-        "bridge",
+        "strings",
         &[
             "fn main() -> String { let s = \"a b\"\nreturn s.replace(s, s) }",
             "fn main() -> String { let s = \"  a b  \"\nreturn s.trim().trim().trim() }",

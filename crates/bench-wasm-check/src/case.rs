@@ -50,31 +50,8 @@ pub fn stats_text() -> String {
     })
 }
 
-/// The primitive bridge's counters as text: how many compiled calls threw with a bridged call
-/// open, then each primitive's bridged calls in the last case's module (`<name>=<calls>`).
-pub fn bridge_text() -> String {
-    format!(
-        "{}{}",
-        bench_wasm::engine::bridge_throws(),
-        BRIDGE.with(|b| b.borrow().clone())
-    )
-}
-
 fn num(req: &Value, key: &str, default: f64) -> f64 {
     req.get(key).and_then(Value::as_f64).unwrap_or(default)
-}
-
-thread_local! {
-    static BRIDGE: RefCell<String> = const { RefCell::new(String::new()) };
-}
-
-fn note_bridge(k: &Compiler, ir: &bench_ir::Program, entry: &str) {
-    let calls: String = k
-        .bridge_calls(ir, entry)
-        .iter()
-        .map(|(n, c)| format!(" {n}={c}"))
-        .collect();
-    BRIDGE.with(|b| *b.borrow_mut() = calls);
 }
 
 fn show(e: &bench_rt::Execution) -> String {
@@ -133,6 +110,12 @@ pub fn case(req: &Value) -> String {
         match json_to_val(&c, *ty, g) {
             Ok(v) => args.push(v),
             Err(e) => return format!("DIFF argument {name}: {e}"),
+        }
+    }
+    // The texts the host holds as blobs before the run, for the blob reads.
+    for text in req.get("blobs").and_then(Value::as_array).unwrap_or_default() {
+        if let Some(text) = text.as_str() {
+            bench_rt::blob::put(text.as_bytes().to_vec());
         }
     }
     if req.get("bare").is_some() {
@@ -204,7 +187,6 @@ pub fn case(req: &Value) -> String {
             }
             first.get_or_insert(k.slot_of(&ir, entry));
         }
-        note_bridge(k, &ir, entry);
         format!("ok {used} slot {}", first.flatten().map_or(-1, i64::from))
     })
 }
@@ -270,7 +252,6 @@ fn bare(
         }
         let ran = k.run(c, ir, entry, args, budget);
         let frame = k.locals_of(ir, entry).map_or(-1, i64::from);
-        note_bridge(k, ir, entry);
         let used = match ran.used {
             Used::Compiled => "compiled".to_string(),
             Used::Interpreted(why) => format!("interpreted: {why}"),

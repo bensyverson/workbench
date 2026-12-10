@@ -13,6 +13,9 @@ BFN void bench_begin(Cx *x, u64 steps, u64 cells, u32 depth) {
   if (start > x->mem_limit) bench_die(x, "the region is out of memory");
   memset(x->mem, 0, x->mem_len);
   x->mem_len = (u32)start;
+  x->frames = 0;
+  x->words = 0;
+  x->last_enter = 0;
   rb_set64(x, RB_STEPS_LEFT, steps);
   rb_set64(x, RB_CELLS_LEFT, cells);
   rb_set32(x, RB_DEPTH_LIMIT, depth);
@@ -34,6 +37,7 @@ BFUNC R_fidlildfifi f0_conv(Cx *x, u32 l0, u64 l1, float l2, double l3) {
   u32 l12 = 0;
   float l13 = 0.0;
   u32 l14 = 0;
+  bench_push(x, 15u);
   l4 = f32_of_bits(l0);
   l5 = bits_of_f32(l2);
   l6 = f64_of_bits(l1);
@@ -45,6 +49,6 @@ BFUNC R_fidlildfifi f0_conv(Cx *x, u32 l0, u64 l1, float l2, double l3) {
   l12 = f64_to_i32u((double)l2);
   l13 = (float)l1;
   l14 = (l0 ? l0 : 3u);
-  return (R_fidlildfifi){ l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14 };
+  { bench_pop(x, 15u); return (R_fidlildfifi){ l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14 }; }
 }
 

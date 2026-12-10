@@ -3,7 +3,7 @@
 // interpreter gave: status, trap kind and site, steps, cells, peak depth and the result area's
 // bytes. A program with heap values runs on a memory laid out as the interpreter's is (the run
 // block, the constants image, then chunks handed out in order, so every pointer in the result
-// is the same address); one that imports the core's bridge or a math function is validated only. Usage: node crates/bench-wasm/tests/lowered/run.mjs <path>. Exits 1 on any difference.
+// is the same address); one that imports the core's blob functions or a math function is validated only. Usage: node crates/bench-wasm/tests/lowered/run.mjs <path>. Exits 1 on any difference.
 import { readFileSync } from "node:fs";
 
 const cases = JSON.parse(readFileSync(process.argv[2], "utf8"));

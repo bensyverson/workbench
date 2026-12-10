@@ -1,7 +1,7 @@
-//! `startsWith`, `replace`, `units` and `show` of an integer on strings, natively (`str_fn.rs`
+//! `startsWith`, `replace` and `units` on strings, natively (`str_fn.rs`
 //! holds the loops), charging the cells bench-rt charges: `replace` reserves and then charges the
-//! code points of the text it makes, `units` charges the UTF-16 units it makes, `startsWith` and
-//! `show` charge nothing.
+//! code points of the text it makes, `units` charges the UTF-16 units it makes, `startsWith`
+//! charges nothing.
 
 use super::R;
 use super::equal::c32;
@@ -85,23 +85,5 @@ impl Fx<'_, '_> {
         self.str_call(StrFn::UnitsFill, vec![s, items]);
         self.release(&ev, sty, span)?;
         Ok(Ev::owned(vec![q]))
-    }
-
-    /// `show(x)` of an integer: its decimal text. `signed` is whether it reads as an `i32`.
-    pub fn int_show(&mut self, arg: ExprId, signed: bool) -> R<Ev> {
-        let v = self.expr(arg)?[0];
-        let flag = c32(i32::from(signed));
-        let f = if self.operand_ty(v) == ScalarTy::I64 {
-            StrFn::IntShow64
-        } else {
-            StrFn::IntShow
-        };
-        Ok(Ev::owned(vec![self.str_call(f, vec![v, flag])]))
-    }
-
-    /// `show(x)` of a `Char`: the one-character string.
-    pub fn char_show(&mut self, arg: ExprId) -> R<Ev> {
-        let v = self.expr(arg)?[0];
-        Ok(Ev::owned(vec![self.str_call(StrFn::CharStr, vec![v])]))
     }
 }

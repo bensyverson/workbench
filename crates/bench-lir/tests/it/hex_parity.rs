@@ -1,6 +1,6 @@
 //! `[str.hex]`: the hexadecimal formats print the same text on all three engines — the tree
-//! walker, the IR interpreter and the compiled LIR engine (whose `format` runs through the
-//! bridge, over the IR interpreter's own print) — with negative values in two's complement at
+//! walker, the IR interpreter and the compiled LIR engine (whose `format` is
+//! `lower/spec.rs`'s) — with negative values in two's complement at
 //! each type's width and zero-padded widths, at the budget and each count cut one short.
 
 use crate::lir_common;

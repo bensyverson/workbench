@@ -1,11 +1,11 @@
 //! bench-ir's corpus (the programs of bench-eval's tests) through the lowering and the emitter. A program
-//! that bridges a primitive is refused by name; every other emits C that compiles under `-std=c11 -Wall
+//! the lowering compiles emits C that compiles under `-std=c11 -Wall
 //! -Wextra -Werror`, and (a sample by default, all in the prerelease sweep) runs as the interpreter runs it.
 
 use crate::cc::{self, Cc};
 use crate::harness::{Case, parity};
 use crate::run_common::{self, Case as Program, corpus, lowered};
-use bench_c::{EmitError, Options, emit};
+use bench_c::{Options, emit};
 use bench_check::FileId;
 use bench_lir::lir;
 use std::sync::Mutex;
@@ -28,9 +28,9 @@ fn has_main(c: &bench_check::Checked) -> bool {
         .any(|d| matches!(d, bench_syntax::ast::Decl::Fn(f) if f.head.name == "main"))
 }
 
-/// The corpus programs with a `main` that lower to LIR and verify, and how many were refused by name.
-fn lowered_corpus() -> (Vec<Compiled>, usize, usize) {
-    let (mut out, mut bridged, mut not_lowered) = (Vec::new(), 0, 0);
+/// The corpus programs with a `main` that lower to LIR and verify, and how many do not lower.
+fn lowered_corpus() -> (Vec<Compiled>, usize) {
+    let (mut out, mut not_lowered) = (Vec::new(), 0);
     for Program { name, src, budget } in corpus() {
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
@@ -56,20 +56,10 @@ fn lowered_corpus() -> (Vec<Compiled>, usize, usize) {
                 res: (res_off, abi.result_size),
                 budget,
             }),
-            Err(EmitError::Bridged(names)) => {
-                let want: Vec<String> = {
-                    let mut v: Vec<String> = lir.prims.iter().map(|p| p.name.clone()).collect();
-                    v.dedup();
-                    v
-                };
-                assert_eq!(names, want, "{name}: refused by the wrong names");
-                assert!(!lir.prims.is_empty(), "{name}: refused as bridged but bridges nothing");
-                bridged += 1;
-            }
             Err(e) => panic!("{name}: {e}"),
         }
     }
-    (out, bridged, not_lowered)
+    (out, not_lowered)
 }
 
 /// Runs `job` over every item on as many threads as the machine has.
@@ -102,14 +92,10 @@ fn syntax_check(cc: &Cc, p: &Compiled, extra: &[&str]) -> Result<(), String> {
 }
 
 #[test]
-fn every_corpus_program_that_bridges_nothing_emits_c_that_compiles_without_a_warning() {
-    let (progs, bridged, _) = lowered_corpus();
-    println!("{} emit, {} refused as bridged", progs.len(), bridged);
-    assert!(progs.len() >= 40, "only {} corpus programs emit C", progs.len());
-    assert!(
-        bridged > 0,
-        "no corpus program bridges a primitive: the refusal is untested"
-    );
+fn every_corpus_program_that_lowers_emits_c_that_compiles_without_a_warning() {
+    let (progs, not_lowered) = lowered_corpus();
+    println!("{} emit, {not_lowered} not lowered", progs.len());
+    assert!(progs.len() >= 255, "only {} corpus programs emit C", progs.len());
     cc::gcc_missing_note();
     let ccs = cc::compilers();
     assert!(!ccs.is_empty(), "no C compiler on PATH");
@@ -148,7 +134,7 @@ fn run_parity(stride: usize, flags: &[&str], exact: bool) {
 
 /// The programs `pick` names of the corpus's `len`: the interpreter and C agree on value, trap, counts and memory.
 fn run_parity_of(pick: impl Fn(usize) -> Vec<usize>, flags: &[&str], exact: bool) {
-    let (progs, _, _) = lowered_corpus();
+    let (progs, _) = lowered_corpus();
     let picked: Vec<&Compiled> = pick(progs.len()).into_iter().map(|i| &progs[i]).collect();
     let failures = Mutex::new(Vec::new());
     parallel(&picked, |p| {
@@ -179,7 +165,7 @@ fn a_sample_of_the_corpus_runs_in_c_as_the_interpreter_runs_it() {
 
 #[test]
 #[ignore = "prerelease"]
-fn every_corpus_program_that_bridges_nothing_runs_in_c_as_the_interpreter_runs_it() {
+fn every_corpus_program_that_lowers_runs_in_c_as_the_interpreter_runs_it() {
     // The whole corpus under each flag set in full; else the first and last program and a seeded fifth of the rest,
     // drawn anew for each flag set.
     let sweep = Sweep::new();
@@ -221,7 +207,7 @@ fn a_sample_of_the_corpus_is_free_of_undefined_behavior_under_clangs_sanitizers(
 
 #[test]
 fn the_corpus_programs_that_emit_end_in_a_value_a_failure_or_a_trap_never_in_an_internal_error() {
-    let (progs, _, _) = lowered_corpus();
+    let (progs, _) = lowered_corpus();
     let mut ends = std::collections::BTreeMap::new();
     for p in &progs {
         let o = crate::harness::interpret(&p.lir, &entry_case(p));
@@ -240,7 +226,7 @@ fn the_corpus_programs_that_emit_end_in_a_value_a_failure_or_a_trap_never_in_an_
 /// step, cell or depth count would show as a different trap or none.
 #[test]
 fn budgets_at_the_exact_edge_trap_in_c_as_in_the_interpreter() {
-    let (progs, _, _) = lowered_corpus();
+    let (progs, _) = lowered_corpus();
     let picked: Vec<&Compiled> = progs.iter().step_by(3).collect();
     let failures = Mutex::new(Vec::new());
     parallel(&picked, |p| {

@@ -220,7 +220,6 @@ fn calls_return_several_results_and_imports_are_the_hosts() {
         name: "twice".into(),
         params: vec![F64],
         results: vec![F64],
-        status: false,
     });
     struct Twice;
     impl Imports for Twice {

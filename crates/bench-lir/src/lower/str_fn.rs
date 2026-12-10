@@ -7,6 +7,7 @@
 use super::Lowerer;
 use super::dec;
 use super::fmt;
+use super::spec;
 use super::str_more as more;
 use crate::lir::{BinKind, Const, FuncBuilder, FuncId, LocalId, Mem, Op, Operand, ScalarTy, Stmt};
 
@@ -56,6 +57,10 @@ pub(super) enum StrFn {
     DecShortest,
     Layout,
     ShowFloat,
+    Hex,
+    Zeros,
+    Commas,
+    ToFixed,
 }
 
 fn c(n: i32) -> Operand {
@@ -204,6 +209,18 @@ impl Lowerer<'_> {
                     self.str_fn(StrFn::Layout),
                 );
                 fmt::show_float(a, sh, s, l, dec::SCRATCH_BYTES as i32)
+            }
+            StrFn::Hex => spec::hex(),
+            StrFn::Zeros => spec::zeros(),
+            StrFn::Commas => spec::commas(),
+            StrFn::ToFixed => {
+                let (a, sh, r, s) = (
+                    self.str_fn(StrFn::DecAssign),
+                    self.str_fn(StrFn::DecShift),
+                    self.str_fn(StrFn::DecRoundNear),
+                    self.str_fn(StrFn::ShowFloat),
+                );
+                spec::to_fixed(a, sh, r, s)
             }
             StrFn::DecTrim => dec::trim(),
             StrFn::DecShr => {

@@ -10,7 +10,7 @@ use super::equal::c32;
 use super::fx::Fx;
 use super::own::Ev;
 use super::str_fn::StrFn;
-use crate::lir::{BinKind, Callee, Op, Operand, ScalarTy, Stmt, UnKind};
+use crate::lir::{BinKind, Callee, Mem, Op, Operand, ScalarTy, Stmt, UnKind};
 use bench_ir::{ExprId, SrcSpan, TypeId};
 use bench_rt::TrapKind;
 
@@ -28,14 +28,39 @@ impl Fx<'_, '_> {
         (Operand::Local(a), Operand::Local(b))
     }
 
-    /// A call of `f` whose arguments are not all `i32`, giving one `i32`.
-    fn str_call_wide(&mut self, f: StrFn, args: Vec<Operand>) -> Operand {
-        self.str_call(f, args)
-    }
-
     fn charge_cells(&mut self, n: Operand, span: SrcSpan) {
         let site = self.site(&[TrapKind::Cells], span);
         self.em.emit(Stmt::Charge { n, site });
+    }
+
+    /// Charges a count past 32 bits, as `Charge` would: counted in the run block, then `cells`.
+    /// A budget that holds it still has no room for the text it counts, which is `memory`.
+    fn charge_wide(&mut self, n: Operand, span: SrcSpan) {
+        let block = self.em.tmp(I32, Op::RunBlock);
+        let left = self.em.tmp(
+            ScalarTy::I64,
+            Op::Load {
+                mem: Mem::I64,
+                addr: block,
+                offset: crate::run_block::CELLS_LEFT,
+            },
+        );
+        let after = self
+            .em
+            .tmp(ScalarTy::I64, Op::Bin(BinKind::Sub, ScalarTy::I64, left, n));
+        self.em.emit(Stmt::Store {
+            mem: Mem::I64,
+            addr: block,
+            offset: crate::run_block::CELLS_LEFT,
+            value: after,
+        });
+        let over = self.em.tmp(I32, Op::Bin(BinKind::GtU, ScalarTy::I64, n, left));
+        self.trap_if(over, TrapKind::Cells, span);
+        let never = self.em.local(I32);
+        self.em.emit(Stmt::Alloc {
+            dst: never,
+            size: c32(-1),
+        });
     }
 
     /// A list block of `n` 32-bit items (a string list or a character list), `(block, items)`.
@@ -52,12 +77,8 @@ impl Fx<'_, '_> {
         Ok((q, items))
     }
 
-    /// `s.chars`: a list of the code points, charged by its length.
-    pub fn str_chars(&mut self, arg: ExprId, sty: TypeId, ty: TypeId, span: SrcSpan) -> R<Ev> {
-        let ev = self.ev(arg)?;
-        let s = ev.vals[0];
-        let n = self.load_u32(s, 8);
-        self.charge_cells(n, span);
+    /// A new list of the `n` characters of `s`.
+    pub(super) fn chars_list(&mut self, s: Operand, n: Operand, ty: TypeId, span: SrcSpan) -> R<Operand> {
         let (q, items) = self.alloc_words(n, ty, span)?;
         let f = self.lw.str_fn(StrFn::CharsFill);
         self.em.emit(Stmt::Call {
@@ -65,6 +86,16 @@ impl Fx<'_, '_> {
             callee: Callee::Func(f),
             args: vec![s, items],
         });
+        Ok(q)
+    }
+
+    /// `s.chars`: a list of the code points, charged by its length.
+    pub fn str_chars(&mut self, arg: ExprId, sty: TypeId, ty: TypeId, span: SrcSpan) -> R<Ev> {
+        let ev = self.ev(arg)?;
+        let s = ev.vals[0];
+        let n = self.load_u32(s, 8);
+        self.charge_cells(n, span);
+        let q = self.chars_list(s, n, ty, span)?;
         self.release(&ev, sty, span)?;
         Ok(Ev::owned(vec![q]))
     }
@@ -74,7 +105,7 @@ impl Fx<'_, '_> {
         let ev = self.ev(arg)?;
         let n = self.load_u32(ev.vals[0], 4);
         self.charge_cells(n, span);
-        let out = self.str_call(StrFn::FromChars, vec![ev.vals[0]]);
+        let out = self.str_call(StrFn::FromChars, vec![ev.vals[0], c32(0), n]);
         self.release(&ev, lty, span)?;
         Ok(Ev::owned(vec![out]))
     }
@@ -260,24 +291,26 @@ impl Fx<'_, '_> {
         let prod = self.em.tmp(ScalarTy::I64, Op::Bin(BinKind::Mul, ScalarTy::I64, wn, wk));
         let cap = Operand::Const(crate::lir::Const::I64(0xFFFF_FFFF));
         let over = self.em.tmp(I32, Op::Bin(BinKind::GtU, ScalarTy::I64, prod, cap));
-        let clamped = self.em.tmp(
-            ScalarTy::I64,
-            Op::Select {
-                cond: over,
-                a: cap,
-                b: prod,
-            },
-        );
+        self.em.open();
+        self.charge_wide(prod, span);
+        let then = self.em.close();
         let cells = self.em.tmp(
             I32,
             Op::Convert {
                 from: ScalarTy::I64,
                 to: I32,
                 signed: false,
-                a: clamped,
+                a: prod,
             },
         );
+        self.em.open();
         self.charge_cells(cells, span);
+        let els = self.em.close();
+        self.em.emit(Stmt::If {
+            cond: over,
+            then,
+            els: Some(els),
+        });
         let out = self.str_call(StrFn::Repeat, vec![s, k]);
         for (ev, t) in evs.iter().zip(tys) {
             self.release(ev, *t, span)?;
@@ -350,80 +383,6 @@ impl Fx<'_, '_> {
         self.em.emit(Stmt::Drop { value: sc, heap });
         self.release(&ev, sty, span)?;
         Ok(Ev::borrowed(vec![Operand::Local(found), Operand::Local(v)]))
-    }
-
-    /// `show(x)` of a float: the shortest decimal that reads back as `x`, laid out as
-    /// ECMAScript's `Number::toString` (`fmt.rs`). `single` is whether `x` is an `f32`.
-    pub fn float_show(&mut self, arg: ExprId, single: bool, ty: TypeId, span: SrcSpan) -> R<Ev> {
-        let v = self.expr(arg)?[0];
-        let (from, narrow) = if single {
-            (ScalarTy::F32, true)
-        } else {
-            (ScalarTy::F64, false)
-        };
-        let raw = self
-            .em
-            .tmp(if single { I32 } else { ScalarTy::I64 }, Op::Reinterpret { from, a: v });
-        let bits = if narrow {
-            self.em.tmp(
-                ScalarTy::I64,
-                Op::Convert {
-                    from: I32,
-                    to: ScalarTy::I64,
-                    signed: false,
-                    a: raw,
-                },
-            )
-        } else {
-            raw
-        };
-        let size = super::dec::SCRATCH_BYTES as i32 * 3;
-        let scratch = self.em.local(I32);
-        self.em.emit(Stmt::Alloc {
-            dst: scratch,
-            size: c32(size),
-        });
-        let sc = Operand::Local(scratch);
-        self.store_u32(sc, 4, c32(size - 12));
-        self.store_u32(sc, 8, c32(0));
-        let out = self.str_call_wide(StrFn::ShowFloat, vec![bits, c32(i32::from(single)), sc]);
-        let heap = self.heap_of(ty, span)?;
-        self.em.emit(Stmt::Drop { value: sc, heap });
-        Ok(Ev::owned(vec![out]))
-    }
-
-    /// `show(x)` of a `bool` or an enum member: the member's name (an ASCII or UTF-8 string made
-    /// by the branch of the member's index).
-    pub fn names_show(&mut self, arg: ExprId, names: &[String]) -> R<Ev> {
-        let v = self.expr(arg)?[0];
-        let out = self.em.local(I32);
-        for (i, name) in names.iter().enumerate() {
-            let hit = self.bin32(BinKind::Eq, v, c32(i as i32));
-            self.em.open();
-            let len = name.len() as i32;
-            self.em.emit(Stmt::Alloc {
-                dst: out,
-                size: c32(len + 12),
-            });
-            let q = Operand::Local(out);
-            self.store_u32(q, 4, c32(len));
-            self.store_u32(q, 8, c32(name.chars().count() as i32));
-            for (k, byte) in name.bytes().enumerate() {
-                self.em.emit(Stmt::Store {
-                    mem: crate::lir::Mem::I8U,
-                    addr: q,
-                    offset: 12 + k as u32,
-                    value: c32(i32::from(byte)),
-                });
-            }
-            let then = self.em.close();
-            self.em.emit(Stmt::If {
-                cond: hit,
-                then,
-                els: None,
-            });
-        }
-        Ok(Ev::owned(vec![Operand::Local(out)]))
     }
 
     /// `c.isSpace` of a `Char`.

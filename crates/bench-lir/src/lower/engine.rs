@@ -6,7 +6,6 @@
 use super::NotCompiled;
 use super::arith::host_math;
 use super::entry::entry_abi;
-use crate::bridge::Bridge;
 use crate::codec::Codec;
 use crate::interp::{Imports, LirError, NoImports, Returned};
 use crate::layout::align_up;
@@ -28,18 +27,12 @@ pub struct LirEngine<'p> {
     /// The params the host set (`set_param`), as their table bits; the rest keep their build value.
     params: Vec<(bench_rt::ParamId, u64)>,
     inits: InitMemo,
-    /// The primitive bridge, when the program calls `rt_prim`.
-    bridge: Option<Rc<Bridge>>,
 }
 
-/// The LIR engine's imports: bench-math's functions, and the program's primitive bridge.
-pub(crate) struct Host<'b>(pub(crate) Option<&'b Bridge>);
+/// The LIR engine's imports: bench-math's functions.
+pub(crate) struct Host;
 
-impl Imports for Host<'_> {
-    fn bridge(&self) -> Option<&Bridge> {
-        self.0
-    }
-
+impl Imports for Host {
     fn call(&mut self, import: &Import, args: &[Const]) -> Result<Vec<Const>, String> {
         let xs: Vec<f64> = args
             .iter()
@@ -66,9 +59,7 @@ impl<'p> LirEngine<'p> {
             copies: 0,
             params: Vec::new(),
             inits: InitMemo::default(),
-            bridge: None,
-        }
-        .with_bridge())
+        })
     }
 
     /// An engine over a program already lowered from `ir` (by [`super::lower`]), shared across
@@ -83,22 +74,7 @@ impl<'p> LirEngine<'p> {
             copies: 0,
             params: Vec::new(),
             inits: InitMemo::default(),
-            bridge: None,
         }
-        .with_bridge()
-    }
-
-    fn with_bridge(mut self) -> Self {
-        if !self.lir.prims.is_empty() {
-            self.bridge = Some(Rc::new(Bridge::new(self.ir, &self.lir)));
-        }
-        self
-    }
-
-    /// Bridged calls per primitive over every run of this engine (`Bridge::calls`); empty when
-    /// the program bridges none.
-    pub fn bridge_calls(&self) -> Vec<(String, u64)> {
-        self.bridge.as_ref().map(|b| b.calls()).unwrap_or_default()
     }
 
     /// Names a trap's function by the declaration that holds its span, as bench-eval does.
@@ -201,7 +177,7 @@ impl<'p> LirEngine<'p> {
         let run = m.call(
             wrapper,
             &[Const::I32(base as i32), Const::I32(res_at as i32)],
-            &mut Host(self.bridge.as_deref()),
+            &mut Host,
         );
         let counts = m.region().counts();
         bench_rt::credit_steps(counts.steps);

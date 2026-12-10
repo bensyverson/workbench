@@ -80,14 +80,12 @@ fn host_imports(p: &mut Program) -> (ImportId, ImportId) {
         name: "host_mix".into(),
         params: vec![F64, F64],
         results: vec![F64],
-        status: false,
     });
     let pair = p.add_import(Import {
         module: "env".into(),
         name: "host_pair".into(),
         params: vec![I32],
         results: vec![I32, I32],
-        status: false,
     });
     (mix, pair)
 }
@@ -319,7 +317,6 @@ fn memory() -> Case {
         name: "rt_chunk".into(),
         params: vec![I32],
         results: vec![I32],
-        status: false,
     });
     let mut b = FuncBuilder::new(
         "mem",

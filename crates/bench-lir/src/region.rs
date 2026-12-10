@@ -190,10 +190,6 @@ impl crate::codec::ReadMem for Region {
         let bytes = self.bytes(at.checked_add(items_at)?, n.checked_mul(unit)?)?;
         Some((n, bytes.to_vec()))
     }
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        f(self.bytes(addr, len)?);
-        Some(())
-    }
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         let n = self.load(Mem::I32, at.checked_add(4)?)? as u32;
         f(n, self.bytes(at.checked_add(items_at)?, n.checked_mul(unit)?)?);

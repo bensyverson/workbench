@@ -70,8 +70,6 @@ pub struct Host {
     /// The region `rt_chunk` and [`Backend::run_chunk`] serve now: 0 is the run's own list.
     owner: u32,
     regions: u32,
-    /// Set when a call into the module from host code (the allocator the bridge calls) trapped.
-    threw: bool,
 }
 
 impl Host {
@@ -83,7 +81,6 @@ impl Host {
             chunks: Vec::new(),
             owner: 0,
             regions: 0,
-            threw: false,
         }
     }
 
@@ -152,11 +149,6 @@ impl<C: AsContextMut<Data = Host>> Be<C> {
 
     fn func_at(&self, slot: u32) -> Option<Func> {
         self.ctx.as_context().data().table.get(slot as usize).copied().flatten()
-    }
-
-    /// Whether a call from the bridge into the module trapped since the last time this was asked.
-    pub(crate) fn take_threw(&mut self) -> bool {
-        std::mem::take(&mut self.ctx.as_context_mut().data_mut().threw)
     }
 
     /// A zeroed chunk of `min` bytes on `kind`'s list (a region's, when one is selected and the kind is the run's).
@@ -299,8 +291,7 @@ impl<C: AsContextMut<Data = Host>> Backend for Be<C> {
 
     fn call_entry(&mut self, slot: u32, args: u32, result: u32) -> Option<i32> {
         let f = self.func_at(slot)?.typed::<(i32, i32), i32>(&self.ctx).ok()?;
-        self.take_threw();
-        // An error is a trap (a limit, or the bridge's allocator failing): the thin layer's `None`.
+        // An error is a trap (a limit): the thin layer's `None`.
         f.call(&mut self.ctx, (args as i32, result as i32)).ok()
     }
 
@@ -310,10 +301,7 @@ impl<C: AsContextMut<Data = Host>> Backend for Be<C> {
         };
         match f.call(&mut self.ctx, size as i32) {
             Ok(address) => address as u32,
-            Err(_) => {
-                self.with_host(|h| h.threw = true);
-                0
-            }
+            Err(_) => 0,
         }
     }
 
@@ -324,9 +312,8 @@ impl<C: AsContextMut<Data = Host>> Backend for Be<C> {
         else {
             return;
         };
-        if f.call(&mut self.ctx, (address as i32, heap as i32)).is_err() {
-            self.with_host(|h| h.threw = true);
-        }
+        // A drop that traps leaves a block of a run about to be freed whole.
+        let _ = f.call(&mut self.ctx, (address as i32, heap as i32));
     }
 
     fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
@@ -345,11 +332,6 @@ impl<C: AsContextMut<Data = Host>> Backend for Be<C> {
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
         self.bytes_mut(addr, u32::try_from(bytes.len()).ok()?)?
             .copy_from_slice(bytes);
-        Some(())
-    }
-
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        f(self.bytes(addr, len)?);
         Some(())
     }
 

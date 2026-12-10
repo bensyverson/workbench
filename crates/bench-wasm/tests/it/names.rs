@@ -104,7 +104,6 @@ fn imports_shift_the_indexes_and_the_rest_of_the_module_is_unchanged() {
         name: "host".into(),
         params: vec![],
         results: vec![],
-        status: false,
     });
     let bare = encode(&p, &[FuncId(0)]).unwrap();
     let named = encode_named(&p, &[FuncId(0)], Strip::NONE).unwrap();

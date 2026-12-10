@@ -293,7 +293,6 @@ fn entries_of(src: &str, names: &[&str]) -> Vec<u64> {
         name: "entered".into(),
         params: vec![ScalarTy::I32],
         results: vec![],
-        status: false,
     });
     for f in lir.funcs.iter_mut() {
         if let Some(i) = names.iter().position(|n| f.name.starts_with(n)) {

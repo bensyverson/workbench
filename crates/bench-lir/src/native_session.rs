@@ -3,7 +3,6 @@
 //! It is what the compiled engine's session is held to natively, and the engine `cargo test` runs
 //! a Program's hooks on.
 
-use crate::bridge::Bridge;
 use crate::codec::CodecMem;
 use crate::interp::{LirError, NoImports, Returned};
 use crate::lir::{self, Const, FuncId, Mem};
@@ -23,12 +22,10 @@ pub struct LirSession {
     region: Region,
     wrappers: Vec<FuncId>,
     drop: FuncId,
-    bridge: Option<Rc<Bridge>>,
 }
 
 struct NativeHost<'a, 'p> {
     m: &'a mut Machine<'p>,
-    bridge: Option<&'a Bridge>,
     wrappers: &'a [FuncId],
     drop: FuncId,
 }
@@ -49,9 +46,6 @@ impl CodecMem for NativeHost<'_, '_> {
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
         self.m.write_bytes(addr, bytes)
     }
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        self.m.with_bytes(addr, len, f)
-    }
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         self.m.with_block(at, items_at, unit, f)
     }
@@ -66,11 +60,9 @@ impl ResidentHost for NativeHost<'_, '_> {
         let Some(w) = self.wrappers.get(i) else {
             return Ended::Internal;
         };
-        let r = self.m.call(
-            *w,
-            &[Const::I32(args as i32), Const::I32(result as i32)],
-            &mut Host(self.bridge),
-        );
+        let r = self
+            .m
+            .call(*w, &[Const::I32(args as i32), Const::I32(result as i32)], &mut Host);
         match r {
             Ok(Returned::Value(_)) => Ended::Status(crate::run_block::STATUS_OK),
             Ok(Returned::Failed(_)) => Ended::Status(crate::run_block::STATUS_FAILED),
@@ -130,12 +122,10 @@ impl LirSession {
             .as_ref()
             .map(|r| r.drop)
             .ok_or_else(|| OpenError::Program("no runtime".into()))?;
-        let bridge = (!lir.prims.is_empty()).then(|| Rc::new(Bridge::new(&ir, &lir)));
         let mut m = Machine::new(&lir);
         m.begin(Budget::default());
         let mut host = NativeHost {
             m: &mut m,
-            bridge: bridge.as_deref(),
             wrappers: &wrappers,
             drop,
         };
@@ -147,7 +137,6 @@ impl LirSession {
             region,
             wrappers,
             drop,
-            bridge,
         })
     }
 
@@ -158,7 +147,6 @@ impl LirSession {
             &mut self.res,
             &mut NativeHost {
                 m: &mut m,
-                bridge: self.bridge.as_deref(),
                 wrappers: &self.wrappers,
                 drop: self.drop,
             },

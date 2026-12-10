@@ -11,6 +11,28 @@ use bench_ir::{SrcSpan, Ty, TypeId, Value};
 pub(crate) const PARAM_STRIDE: u32 = 8;
 
 impl Lowerer<'_> {
+    /// The constant string `s` in the image (an immortal block, made once per text): its address.
+    pub fn str_data(&mut self, s: &str) -> Option<u32> {
+        if let Some(a) = self.strings.get(s) {
+            return Some(*a);
+        }
+        let at = self.data_alloc(12 + s.len() as u32);
+        self.put(at + 4, Mem::I32, s.len() as u64);
+        self.put(at + 8, Mem::I32, s.chars().count() as u64);
+        self.out.data[at as usize + 12..at as usize + 12 + s.len()].copy_from_slice(s.as_bytes());
+        let addr = self.data_base + at;
+        self.strings.insert(s.to_string(), addr);
+        Some(addr)
+    }
+
+    /// The program's `String` type (a lowering that makes a string has one in its table).
+    pub fn str_type(&self, at: SrcSpan) -> R<TypeId> {
+        (0..self.ir.types.len() as u32)
+            .map(TypeId)
+            .find(|t| matches!(self.ir.types.get(*t), Some(Ty::Str)))
+            .ok_or_else(|| NotCompiled::new("a text in a program with no String", at))
+    }
+
     /// The heap kind of a pointer type (a string, a list or a box), registered on first use.
     pub fn heap_id(&mut self, ty: TypeId, at: SrcSpan) -> R<HeapId> {
         if let Some(i) = self.heap_types.iter().position(|t| *t == ty) {
@@ -45,18 +67,7 @@ impl Lowerer<'_> {
     pub fn data_block(&mut self, ty: TypeId, v: &Value) -> Option<u32> {
         let ir = self.ir;
         match (ir.types.get(ty)?, v) {
-            (Ty::Str, Value::Str(s)) => {
-                if let Some(a) = self.strings.get(s) {
-                    return Some(*a);
-                }
-                let at = self.data_alloc(12 + s.len() as u32);
-                self.put(at + 4, Mem::I32, s.len() as u64);
-                self.put(at + 8, Mem::I32, s.chars().count() as u64);
-                self.out.data[at as usize + 12..at as usize + 12 + s.len()].copy_from_slice(s.as_bytes());
-                let addr = self.data_base + at;
-                self.strings.insert(s.clone(), addr);
-                Some(addr)
-            }
+            (Ty::Str, Value::Str(s)) => self.str_data(s),
             (Ty::List { elem, .. }, Value::List(xs)) => {
                 let l = crate::layout::layout(&ir.types, *elem).ok()?;
                 let items_at = align_up(12, l.align);

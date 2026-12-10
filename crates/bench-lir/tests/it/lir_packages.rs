@@ -428,6 +428,86 @@ pub language Sheet {
     assert!(text.contains("0:falsetruetruefalsefalsetrue"), "{text}");
 }
 
+/// `{<v>}` of a typed name's value prints its payload, whatever its type, and a value written under
+/// an untyped name that carries another type traps `name-type`: compiled as on bench-eval, at the
+/// default budget and with cells cut one short.
+#[test]
+fn typed_name_values_print_and_are_checked_on_write_compiled() {
+    let module = "name Col<T in int, f64, Char, bool, String> shared
+pub type Cells = [Col<T>: T]
+pub union Decl { a(c: new Col<int>), b(c: new Col<bool>), f(c: new Col<String>), g(c: new Col<f64>), h(c: new Col<Char>) }
+record State { row: Cells, n: String }
+pub builder Sheet { column: [Decl min 1] }
+fn declared(d: Decl) -> Col {
+  return match d {
+    .a(c) => c
+    .b(c) => c
+    .f(c) => c
+    .g(c) => c
+    .h(c) => c
+  }
+}
+pub language Sheet {
+  fn init(p: Sheet) -> State {
+    var row: Cells = []
+    for d in p.column {
+      match d {
+        .a(c) => { row[c] = -7 }
+        .b(c) => { row[c] = true }
+        .f(c) => { row[c] = \"s\" }
+        .g(c) => { row[c] = 0.1 }
+        .h(c) => { row[c] = 'z' }
+      }
+    }
+    return State(row: row, n: \"\")
+  }
+  fn step(st: inout State, p: Sheet, ks: [int max 8]) {
+    let cols = p.column.map(declared)
+    var out = \"\"
+    for i in ks {
+      if i < 5 {
+        let v = st.row[cols[i]]
+        if v != none { out += \"{v};\" }
+      } else {
+        let w = st.row[cols[i - 5]]
+        if w != none { st.row[cols[0]] = w }
+      }
+    }
+    st.n = out
+  }
+  fn text(st: State, p: Sheet) -> String { return st.n }
+}
+";
+    let progs = "use \"m.bench\" { Sheet }\npub let a = Sheet().a(w).b(x).f(y).g(z).h(q)\n";
+    let mut rig = Rig::source(progs, &[("m.bench", module)]);
+    rig.name = "a".to_string();
+    let p = rig.p();
+    let Outcome::Value(st) = run(&mut rig, "init", vec![p.clone()]).outcome else {
+        panic!("init failed")
+    };
+    let keys = |ks: &[i64]| list(ks.iter().map(|k| Val::Int(*k)).collect());
+    let h = run(&mut rig, "step", vec![st.clone(), p.clone(), keys(&[0, 1, 2, 3, 4, 5])]);
+    let after = h.inouts.into_iter().next().expect("state");
+    let Outcome::Value(out) = run(&mut rig, "text", vec![after, p.clone()]).outcome else {
+        panic!("text failed")
+    };
+    assert_eq!(out.show(), "\"-7;true;s;0.1;z;\"");
+    // A `bool`, a string, a float or a character under the `int` column's name traps.
+    for k in 6..10 {
+        let got = try_run(&mut rig, "step", vec![st.clone(), p.clone(), keys(&[k])]);
+        assert!(
+            trap_line(&got.expect_err("a name-type trap")).starts_with("trap name-type"),
+            "{k}"
+        );
+    }
+    let (budget, cells) = (rig.budget, rig.eval.counts().cells);
+    rig = rig.with_budget(Budget {
+        cells: cells.saturating_sub(1),
+        ..budget
+    });
+    let _ = try_run(&mut rig, "step", vec![st, p.clone(), keys(&[0, 1, 2, 3, 4])]);
+}
+
 /// Runs last by name: what the other tests in this binary compiled and refused is printed (run
 /// the binary with `--nocapture --test-threads=1` for the whole count).
 #[test]

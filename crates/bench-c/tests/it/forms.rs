@@ -112,7 +112,6 @@ pub fn mem_program() -> Program {
         name: "rt_chunk".into(),
         params: vec![I32],
         results: vec![I32],
-        status: false,
     });
     let mut b = FuncBuilder::new("mem", &[], &[I32, I32, I32, I32, I64, F64, F32, I32, I32, I32], false);
     let q = b.local(I32);
@@ -507,7 +506,6 @@ fn a_chunk_past_the_memory_limit_is_refused_with_0_in_c_as_in_the_interpreter() 
         name: "rt_chunk".into(),
         params: vec![I32],
         results: vec![I32],
-        status: false,
     });
     let mut b = FuncBuilder::new("grab", &[I32], &[I32], false);
     let q = b.local(I32);
@@ -541,7 +539,6 @@ pub fn math_program() -> Program {
                 name: n.to_string(),
                 params: vec![F64; a],
                 results: vec![F64],
-                status: false,
             })
         })
         .collect();
@@ -590,39 +587,13 @@ fn math_imports_call_the_c_library() {
 }
 
 #[test]
-fn bridged_primitives_are_refused_by_name() {
-    let mut p = Program::default();
-    p.add_import(Import {
-        module: "env".into(),
-        name: RT_PRIM.into(),
-        params: vec![I32; 4],
-        results: vec![I32],
-        status: true,
-    });
-    p.prims.push(PrimEntry {
-        name: "split".into(),
-        args: vec![],
-        result: bench_ir::TypeId(0),
-    });
-    p.prims.push(PrimEntry {
-        name: "trim".into(),
-        args: vec![],
-        result: bench_ir::TypeId(0),
-    });
-    let e = refused(&p);
-    assert_eq!(e, bench_c::EmitError::Bridged(vec!["split".into(), "trim".into()]));
-    assert!(e.to_string().contains("split, trim"), "{e}");
-    // and a program that bridges nothing, with the same import list but no table, still has no C for rt_prim
-    p.prims.clear();
-    assert_eq!(refused(&p), bench_c::EmitError::Bridged(vec!["rt_prim".into()]));
-    // an import with no library is refused by its name too
+fn an_import_with_no_c_library_is_refused_by_name() {
     let mut q = Program::default();
     q.add_import(Import {
         module: "env".into(),
         name: "mystery".into(),
         params: vec![],
         results: vec![],
-        status: false,
     });
     assert_eq!(
         refused(&q),

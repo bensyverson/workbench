@@ -363,14 +363,6 @@ impl<'p> Machine<'p> {
                         if dsts.len() != out.len() {
                             return internal(format!("{}: wrong result count", imp.name));
                         }
-                        if imp.status && out.first().map(|s| *s as u32 as i32) == Some(rb::STATUS_TRAPPED) {
-                            // The import wrote the record; a kind of 0 is its internal error.
-                            let site = SiteId(self.rb_u32(rb::TRAP_SITE));
-                            return match rb::trap_kind(self.rb_u32(rb::TRAP_KIND)) {
-                                Some(kind) => Err(Stop::Trap(kind, site)),
-                                None => internal(format!("{}: an internal error", imp.name)),
-                            };
-                        }
                         for (d, v) in dsts.iter().zip(out) {
                             set(locals, base, f, *d, v)?;
                         }
@@ -488,16 +480,8 @@ impl<'p> Machine<'p> {
             // 0 when refused: the prelude's allocator records `memory` and halts.
             return Ok(vec![u64::from(self.region.chunk(min).unwrap_or(0))]);
         }
-        if imp.status && imp.name == RT_PRIM {
-            let Some(bridge) = imports.bridge() else {
-                return internal("rt_prim with no bridge");
-            };
-            let &[prim, site, a, r] = args else {
-                return internal("rt_prim takes four arguments");
-            };
-            let block = self.region.run_block();
-            let status = bridge.call(self, block, prim as u32, site as u32, a as u32, r as u32);
-            return Ok(vec![u64::from(status as u32)]);
+        if imp.name == RT_BLOB_SIZE || imp.name == RT_BLOB_COPY {
+            return self.blob(&imp.name, args);
         }
         let consts: Vec<Const> = imp
             .params
@@ -510,8 +494,32 @@ impl<'p> Machine<'p> {
     }
 }
 
+impl Machine<'_> {
+    /// The blob reads' platform functions over bench-rt's store.
+    fn blob(&mut self, name: &str, args: &[u64]) -> Result<Vec<u64>, Stop> {
+        let arg = |i: usize| args.get(i).copied().unwrap_or(0) as u32;
+        let (at, len) = (arg(0), arg(1));
+        let Some(hash) = self.region.bytes(at, len).and_then(|b| std::str::from_utf8(b).ok()) else {
+            return internal("a blob hash outside memory");
+        };
+        if name == RT_BLOB_SIZE {
+            let size = bench_rt::blob::size(hash).map_or(-1, |n| n as i32);
+            return Ok(vec![u64::from(size as u32)]);
+        }
+        let (from, dst, n) = (arg(2), arg(3), arg(4));
+        let Some(bytes) = bench_rt::blob::read(hash, i64::from(from), i64::from(n)) else {
+            return internal("a blob read of no blob");
+        };
+        let Some(out) = self.region.bytes_mut(dst, bytes.len() as u32) else {
+            return internal("a blob read outside memory");
+        };
+        out.copy_from_slice(&bytes);
+        Ok(Vec::new())
+    }
+}
+
 /// The interpreter's memory as a codec's: blocks come from the program's own `rt_alloc`, called
-/// as a nested run of the machine (also from inside a running call: the primitive bridge).
+/// as a nested run of the machine.
 impl crate::codec::CodecMem for Machine<'_> {
     fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
         self.region.load(mem, addr)
@@ -531,10 +539,6 @@ impl crate::codec::CodecMem for Machine<'_> {
     }
     fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
         self.region.bytes(addr, len).map(<[u8]>::to_vec)
-    }
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        f(self.region.bytes(addr, len)?);
-        Some(())
     }
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         let n = self.region.load(Mem::I32, at.checked_add(4)?)? as u32;

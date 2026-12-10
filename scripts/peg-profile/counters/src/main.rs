@@ -1,5 +1,5 @@
 //! The PEG workload on the LIR engine (the lowering bench-wasm encodes): per size, wall time on the
-//! LIR and IR interpreters, bridged calls per primitive and copy-on-write copies; once, the widest
+//! LIR and IR interpreters, copy-on-write copies; once, the widest
 //! LIR frames, the primitive table and the encoded module's size with and without its name
 //! section. Writes the IR and LIR text beside the inputs.
 //!
@@ -44,10 +44,9 @@ fn main() {
     let text = bench_lir::print::print_program(&lir);
     std::fs::write(format!("{dir}/peg-{variant}.lir.txt"), &text).expect("write");
     println!(
-        "lower (IR to LIR) {lower_ms:.1} ms; {} LIR lines, {} functions, {} primitive table entries",
+        "lower (IR to LIR) {lower_ms:.1} ms; {} LIR lines, {} functions",
         text.lines().count(),
-        lir.funcs.len(),
-        lir.prims.len()
+        lir.funcs.len()
     );
     let mut fs: Vec<_> = lir
         .funcs
@@ -64,10 +63,6 @@ fn main() {
     println!("widest frames (locals, statements, function):");
     for f in fs.iter().take(6) {
         println!("  {:5} {:6} {}", f.0, f.1, f.2);
-    }
-    for p in &lir.prims {
-        let tys: Vec<String> = p.args.iter().map(|a| format!("{:?}", a.0)).collect();
-        println!("  prim {} ({})", p.name, tys.join(", "));
     }
     // The module the compiled engine would encode: the entry wrapper and the runtime's two exports.
     let rt = lir.runtime.clone().expect("the runtime");
@@ -102,11 +97,8 @@ fn main() {
         let t = Instant::now();
         let r = e.execute("pegWork", vals.clone(), budget);
         let ms = t.elapsed().as_secs_f64() * 1e3;
-        let mut calls = e.bridge_calls();
-        calls.sort_by_key(|c| std::cmp::Reverse(c.1));
-        let total: u64 = calls.iter().map(|c| c.1).sum();
         println!(
-            "n={n}: LIR interpreter {ms:.1} ms; steps {}, cells {}; copies {}; bridged calls {total} {calls:?}",
+            "n={n}: LIR interpreter {ms:.1} ms; steps {}, cells {}; copies {}",
             r.counts.steps,
             r.counts.cells,
             e.copies()

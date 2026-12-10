@@ -10,7 +10,7 @@ use super::fx::{Fx, Vals};
 use super::own::Ev;
 use super::shape::{load, store};
 use crate::lir::{BinKind, Op, Operand, ScalarTy, Stmt};
-use bench_ir::{ExprId, SrcSpan, TypeId};
+use bench_ir::{ExprId, SrcSpan, Ty, TypeId};
 use bench_rt::TrapKind;
 
 const I32: ScalarTy = ScalarTy::I32;
@@ -217,6 +217,99 @@ impl Fx<'_, '_> {
             self.release(ev, *t, span)?;
         }
         Ok(Ev::owned(vec![q]))
+    }
+
+    /// `min(list)` and `max(list)` (an optional item): a later item replaces the best so far only
+    /// when strictly better by the item type's order; floats combine as bench-math's `min` and
+    /// `max` (a NaN wins, `-0` is below `+0`). No cells.
+    pub fn list_extreme(&mut self, name: &str, args: &[ExprId], tys: &[TypeId], ty: TypeId, span: SrcSpan) -> R<Ev> {
+        let ev = self.ev(args[0])?;
+        let info = self.list_info(tys[0], span)?;
+        let item = match self.lw.ir.types.get(tys[0]) {
+            Some(Ty::List { elem, .. }) => self.lw.ir.types.get(*elem),
+            _ => None,
+        };
+        let (float, signed) = match item {
+            Some(Ty::Float(f)) => (Some(*f), false),
+            Some(Ty::Int(k)) => (None, k.signed()),
+            _ => (None, false),
+        };
+        let min = name == "min";
+        let p = ev.vals[0];
+        let n = self.load_u32(p, 4);
+        let found = self.bin32(BinKind::GtU, n, c32(0));
+        let lay = self.lay_of(ty, span)?;
+        let res = self.em.locals_of(&lay.flat);
+        for (r, t) in res.iter().zip(&lay.flat) {
+            self.em.set(*r, Op::Move(super::shape::zero(*t)));
+        }
+        if res.len() != 2 || info.item.flat.len() != 1 {
+            return self.err("a list extreme of items that are not one number", span);
+        }
+        self.em.set(res[0], Op::Move(found));
+        let at = info.item.flat[0];
+        let (stride, items_at, shape) = (info.stride, info.items_at, info.item.shape.clone());
+        let item_at = |fx: &mut Self, i: Operand| {
+            let addr = fx.item_addr(p, i, stride);
+            let x = fx.em.local(at);
+            load(&mut fx.em, &shape, &[x], addr, items_at);
+            Operand::Local(x)
+        };
+        let best = res[1];
+        self.em.open();
+        let first = item_at(self, c32(0));
+        self.em.set(best, Op::Move(first));
+        let rest = self.bin32(BinKind::Sub, n, c32(1));
+        self.counted_loop(rest, &mut |fx, i| {
+            let k = fx.bin32(BinKind::Add, i, c32(1));
+            let x = item_at(fx, k);
+            let acc = Operand::Local(best);
+            if float.is_some() {
+                let k = if min { BinKind::Min } else { BinKind::Max };
+                fx.em.set(best, Op::Bin(k, at, acc, x));
+            } else {
+                let k = match (min, signed) {
+                    (true, true) => BinKind::LtS,
+                    (true, false) => BinKind::LtU,
+                    (false, true) => BinKind::GtS,
+                    (false, false) => BinKind::GtU,
+                };
+                let better = fx.em.tmp(I32, Op::Bin(k, at, x, acc));
+                fx.em.set(
+                    best,
+                    Op::Select {
+                        cond: better,
+                        a: x,
+                        b: acc,
+                    },
+                );
+            }
+        });
+        // bench-math gives the one canonical NaN, whatever NaN it met.
+        if let Some(f) = float {
+            let acc = Operand::Local(best);
+            let number = self.em.tmp(I32, Op::Bin(BinKind::Eq, at, acc, acc));
+            let nan = Operand::Const(match f {
+                bench_ir::FloatTy::F64 => crate::lir::Const::F64(f64::NAN),
+                bench_ir::FloatTy::F32 => crate::lir::Const::F32(f32::NAN),
+            });
+            self.em.set(
+                best,
+                Op::Select {
+                    cond: number,
+                    a: acc,
+                    b: nan,
+                },
+            );
+        }
+        let then = self.em.close();
+        self.em.emit(Stmt::If {
+            cond: found,
+            then,
+            els: None,
+        });
+        self.release(&ev, tys[0], span)?;
+        Ok(Ev::borrowed(res.into_iter().map(Operand::Local).collect()))
     }
 
     /// A list block of `n` items with its count and capacity set and the items unwritten.

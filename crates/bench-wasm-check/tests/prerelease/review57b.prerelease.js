@@ -50,9 +50,8 @@ for (const [name, src] of Object.entries(PROGRAMS)) {
   }
 }
 
-// The bridge's scratch (Bridge::scratch) after a throw out of a bridged call that never unwinds:
-// alternate runs whose result allocation traps with runs that finish, over one cached module.
-test("a bridged primitive agrees after a throw mid-call, alternating cells budgets, through real wasm", () => {
+// Alternate runs whose result allocation traps with runs that finish, over one cached module.
+test("a primitive agrees after a trap mid-call, alternating cells budgets, through real wasm", () => {
   const core = load();
   const src = "bench 1\nfn f(s: String, n: int) -> String { return s.repeat(n) }\n";
   for (let round = 0; round < 6; round++) {

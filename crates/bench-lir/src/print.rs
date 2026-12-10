@@ -13,17 +13,12 @@ pub fn print_program(p: &Program) -> String {
     for (i, imp) in p.imports.iter().enumerate() {
         let _ = writeln!(
             out,
-            "import i{i} {}.{}({}) -> ({}){}",
+            "import i{i} {}.{}({}) -> ({})",
             imp.module,
             imp.name,
             tys(&imp.params),
-            tys(&imp.results),
-            if imp.status { " status" } else { "" }
+            tys(&imp.results)
         );
-    }
-    for (i, e) in p.prims.iter().enumerate() {
-        let args: Vec<String> = e.args.iter().map(|(t, at)| format!("t{}@{at}", t.0)).collect();
-        let _ = writeln!(out, "prim p{i} {}({}) -> t{}", e.name, args.join(", "), e.result.0);
     }
     for (i, s) in p.sites.iter().enumerate() {
         let kinds: Vec<&str> = s.kinds.iter().map(|k| k.code()).collect();

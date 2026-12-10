@@ -493,6 +493,9 @@ impl Fx<'_, '_> {
             let ok = self.em.tmp(I32, Op::Un(UnKind::Eqz, I32, bad));
             return Ok(Some(vec![ok, v]));
         }
+        if let Some(v) = self.bit_cast(name, &a)? {
+            return Ok(Some(vec![v]));
+        }
         let math1: Option<&str> = match name {
             "exp" | "log" | "sin" | "cos" | "tan" | "sign" | "roundHalfUp" | "roundHalfAway" | "roundHalfEven" => {
                 Some(name)
@@ -641,6 +644,59 @@ impl Fx<'_, '_> {
             }
             _ => return Ok(None),
         }]))
+    }
+}
+
+impl Fx<'_, '_> {
+    /// `f32FromBits`, `f64FromBits`, `f32Bits` and `f64Half`, the scalar bit casts of the `Bytes`
+    /// float accessors. bench-rt keeps an `f32` as the `f64` it widens to, which quiets a
+    /// signaling NaN, so both `f32` casts set the quiet bit of a NaN.
+    fn bit_cast(&mut self, name: &str, a: &[Vals]) -> R<Option<Operand>> {
+        Ok(Some(match name {
+            "f32FromBits" => {
+                let bits = self.quiet_f32(a[0][0]);
+                self.em.tmp(F32, Op::Reinterpret { from: I32, a: bits })
+            }
+            "f32Bits" => {
+                let bits = self.em.tmp(I32, Op::Reinterpret { from: F32, a: a[0][0] });
+                self.quiet_f32(bits)
+            }
+            "f64FromBits" => {
+                let (lo, hi) = (self.ext(a[0][0], false), self.ext(a[1][0], false));
+                let hi = self.bin(BinKind::Shl, I64, hi, c64(32));
+                let bits = self.bin(BinKind::Or, I64, hi, lo);
+                self.em.tmp(F64, Op::Reinterpret { from: I64, a: bits })
+            }
+            "f64Half" => {
+                let bits = self.em.tmp(I64, Op::Reinterpret { from: F64, a: a[0][0] });
+                let top = self.bin(BinKind::ShrU, I64, bits, c64(32));
+                let high = self.bin(BinKind::Ne, I32, a[1][0], c32(0));
+                let half = self.em.tmp(
+                    I64,
+                    Op::Select {
+                        cond: high,
+                        a: top,
+                        b: bits,
+                    },
+                );
+                self.narrow(half)
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    fn quiet_f32(&mut self, bits: Operand) -> Operand {
+        let magnitude = self.bin(BinKind::And, I32, bits, c32(0x7fff_ffff));
+        let nan = self.bin(BinKind::GtU, I32, magnitude, c32(0x7f80_0000));
+        let quiet = self.bin(BinKind::Or, I32, bits, c32(0x0040_0000));
+        self.em.tmp(
+            I32,
+            Op::Select {
+                cond: nan,
+                a: quiet,
+                b: bits,
+            },
+        )
     }
 }
 

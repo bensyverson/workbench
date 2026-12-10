@@ -6,7 +6,7 @@ use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
 use wb_base::parse;
 
-pub use wb_wasm::compiled::{WasmBackend, rt_beat, rt_chunk, rt_prim};
+pub use wb_wasm::compiled::{WasmBackend, rt_beat, rt_blob_copy, rt_blob_size, rt_chunk};
 
 thread_local! {
     static CLI_COMPILER: &'static RefCell<Compiler> = Box::leak(Box::new(RefCell::new(WasmBackend::compiler())));
@@ -108,11 +108,4 @@ pub unsafe extern "C" fn check_parity(ptr: *const u8, len: usize) -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn check_stats() -> usize {
     answer(crate::case::stats_text())
-}
-
-/// The primitive bridge's counters as text: how many compiled calls threw with a bridged call
-/// open, then each primitive's bridged calls in the last case's module (`<name>=<calls>`).
-#[unsafe(no_mangle)]
-pub extern "C" fn check_bridge() -> usize {
-    answer(crate::case::bridge_text())
 }

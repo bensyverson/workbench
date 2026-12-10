@@ -331,30 +331,15 @@ impl Fx<'_, '_> {
         let ir_int = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Int(bench_ir::IntTy::I32)));
         let is_char = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Char));
         let is_str = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Str));
+        let is_byte_list = |t: &TypeId, x: &TypeId| {
+            matches!(ir.types.get(*t), Some(Ty::Bytes))
+                && matches!(ir.types.get(*x), Some(Ty::Int(bench_ir::IntTy::U8)))
+        };
         let is_u16_list = |t: &TypeId| {
             matches!(ir.types.get(*t), Some(Ty::List { elem, max: None })
                 if matches!(ir.types.get(*elem), Some(Ty::Int(bench_ir::IntTy::U16))))
         };
-        // A map's or set's and the budget's forms stay native: the bridge cannot serve them.
-        let skip = super::bridge_forced()
-            && !matches!(
-                name,
-                "get"
-                    | "contains"
-                    | "keys"
-                    | "values"
-                    | "items"
-                    | "Set"
-                    | "Bytes"
-                    | "count"
-                    | "add"
-                    | "concat"
-                    | "show"
-                    | "startsWith"
-                    | "replace"
-                    | "units"
-            );
-        match (if skip { "" } else { name }, tys.as_slice()) {
+        match (name, tys.as_slice()) {
             ("get", [ta, _]) if is_map(ta) => return self.map_get(args, &tys, ty, span),
             ("get", [ta, tb]) if is_list(ta) && ir_int(tb) => {
                 return self.list_opt_item(At::Get, args, &tys, ty, span);
@@ -378,7 +363,7 @@ impl Fx<'_, '_> {
                 return Ok(Ev::borrowed(self.list_count(ev, *t, span)?));
             }
             ("contains" | "indexOf" | "lastIndexOf", [ta, tb])
-                if is_list(ta) && ta_elem(ir, *ta) == Some(*tb) && !super::param::holds_param(&ir.types, *tb) =>
+                if is_list(ta) && (ta_elem(ir, *ta) == Some(*tb) || is_byte_list(ta, tb)) =>
             {
                 return self.list_find(name, args, &tys, span);
             }
@@ -419,40 +404,26 @@ impl Fx<'_, '_> {
             ("toF64", [ta]) if is_str(ta) => return self.str_to_f64(args[0], *ta, span),
             ("isSpace", [ta]) if is_char(ta) => return self.char_is_space(args[0]),
             ("isDigit", [ta]) if is_char(ta) => return self.char_is_digit(args[0]),
-            ("show", [ta]) => {
-                match ir.types.get(*ta) {
-                    Some(Ty::Int(k)) => {
-                        return self.int_show(args[0], !matches!(k, bench_ir::IntTy::U32 | bench_ir::IntTy::U64));
-                    }
-                    Some(Ty::Char) => return self.char_show(args[0]),
-                    Some(Ty::Bool) => return self.names_show(args[0], &["false".to_string(), "true".to_string()]),
-                    Some(Ty::Enum { members, .. }) => return self.names_show(args[0], members),
-                    Some(Ty::Float(f)) if matches!(f, bench_ir::FloatTy::F32 | bench_ir::FloatTy::F64) => {
-                        return self.float_show(args[0], matches!(f, bench_ir::FloatTy::F32), ty, span);
-                    }
-                    // A string shows as itself.
-                    Some(Ty::Str) => return self.ev(args[0]),
-                    _ => {}
-                }
-            }
+            ("show", [ta]) => return self.show_value(args[0], *ta, span),
+            ("format", [_, _]) => return self.format_value(args, &tys, span),
+            ("min" | "max", [ta]) if is_list(ta) => return self.list_extreme(name, args, &tys, ty, span),
+            ("startsWith", [ta, ..]) if is_list(ta) => return self.list_starts_with(args, &tys, span),
+            ("charsOf", [ta]) if is_str(ta) => return self.chars_of(args[0], *ta, ty, span),
+            ("joinChars", [_, _, _]) => return self.join_chars(args, &tys, span),
+            ("rawBytes", [ta]) => return self.raw_bytes(args[0], *ta, span),
+            ("Bytes.count", [_]) => return self.bytes_zeroed(args[0], ty, span),
+            ("nameType", [_, _, _]) => return self.name_type(args, &tys, span),
+            ("hostBlobRead", [_, _, _]) => return self.host_blob_read(args, &tys, span),
+            ("hostBlobText", [_]) => return self.host_blob_text(args, &tys, span),
             ("concat", ts) if !ts.is_empty() && ts.iter().all(|t| matches!(ir.types.get(*t), Some(Ty::Str))) => {
                 return self.concat(args, &tys, span);
             }
             _ => {}
         }
-        // A primitive over heap values has no native lowering yet (but those above): the bridge.
-        let mut heap = false;
-        for t in tys.iter().chain(std::iter::once(&ty)) {
-            heap |= self.layout_has_ptr(*t, span)?;
-        }
-        if heap {
-            let evs = self.evs(args)?;
-            return self.bridged(name, &tys, ty, evs, span);
-        }
         let vs = self.exprs(args)?;
-        match self.prim(name, ty, &tys, vs.clone(), span)? {
+        match self.prim(name, ty, &tys, vs, span)? {
             Some(v) => Ok(Ev::borrowed(v)),
-            None => self.bridged(name, &tys, ty, vs.into_iter().map(Ev::borrowed).collect(), span),
+            None => self.err(format!("prim {name}"), span),
         }
     }
 }

@@ -1,12 +1,13 @@
-//! Review probe (revA84): a bridged call under every small call-depth limit and recursion depth.
+//! Review probe (revA84): an allocating primitive under every small call-depth limit and recursion depth.
 
 use bench_rt::Engine;
 use bench_wasmi::Limits;
 
-/// A bridged primitive at the bottom of a recursion, under a grid of call-depth limits and recursion depths: the
-/// nested allocator call can be the one that trips wasmi's limit. Whatever happens, the answer is the tree walker's.
+/// A primitive that allocates, at the bottom of a recursion, under a grid of call-depth limits and recursion
+/// depths: its allocator calls can be the ones that trip wasmi's limit. Whatever happens, the answer is the tree
+/// walker's.
 #[test]
-fn a_depth_limit_tripping_inside_a_bridged_call_still_answers_as_the_tree_walker() {
+fn a_depth_limit_tripping_inside_a_primitive_still_answers_as_the_tree_walker() {
     let src = "bench 1\nfn down(n: int, s: String) -> int { if n == 0 { return s.split(\",\").count }\nreturn down(n - 1, s) }\nfn top(n: int) -> int { return down(n, \"a,b,c\") }\n";
     let c = bench_check::check_source(src);
     assert!(c.ok());

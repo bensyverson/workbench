@@ -59,7 +59,6 @@ fn uniques_run(src: &str) -> u64 {
         name: "unique_ran".into(),
         params: vec![],
         results: vec![],
-        status: false,
     });
     for f in lir.funcs.iter_mut().filter(|f| !f.name.starts_with("rt_")) {
         for b in &mut f.blocks {

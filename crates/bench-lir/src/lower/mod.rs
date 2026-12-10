@@ -17,9 +17,10 @@
 
 mod arith;
 mod arith64;
+mod blob;
 mod borrow;
 mod boxed;
-mod bridge;
+mod core_prim;
 mod data;
 mod dec;
 mod emit;
@@ -46,7 +47,9 @@ mod place;
 mod rebase;
 mod rng;
 mod shape;
+mod show;
 mod slice;
+mod spec;
 mod stmt;
 mod stmt_loops;
 mod str_fn;
@@ -93,22 +96,6 @@ impl std::fmt::Display for NotCompiled {
 }
 
 pub(crate) type R<T> = Result<T, NotCompiled>;
-
-thread_local! {
-    /// Primitives the lowering bridges though it has a native form (a test of the bridge itself).
-    static FORCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Makes this thread's lowerings bridge every ported primitive (the bridge's own tests, until the
-/// bridge is deleted: leaf `czgkt5`).
-#[doc(hidden)]
-pub fn force_bridge(on: bool) {
-    FORCED.with(|f| f.set(on));
-}
-
-pub(crate) fn bridge_forced() -> bool {
-    FORCED.with(std::cell::Cell::get)
-}
 
 /// Lowers the entries (source names of `p.entries`) and everything they reach.
 pub fn lower(p: &Program, entries: &[&str]) -> Result<lir::Program, NotCompiled> {
@@ -163,11 +150,6 @@ pub(crate) struct Lowerer<'p> {
     str_cat: Option<lir::FuncId>,
     /// The string functions of `str_fn.rs`, written on first use.
     str_fns: HashMap<str_fn::StrFn, lir::FuncId>,
-    /// The bridge's import, once a primitive is bridged.
-    bridge_import: Option<ImportId>,
-    /// The primitive table's entries by name and types, and each entry's args and result areas.
-    prim_index: HashMap<(String, Vec<TypeId>, TypeId), u32>,
-    prim_areas: Vec<(u32, u32)>,
     /// Whether a type is boxed, and a boxed type's contents layout (`boxed.rs`).
     boxed: HashMap<TypeId, bool>,
     box_layouts: HashMap<TypeId, Rc<Layout>>,
@@ -175,6 +157,8 @@ pub(crate) struct Lowerer<'p> {
     eq_driver: Option<lir::FuncId>,
     eq_steps: HashMap<TypeId, (lir::HeapId, lir::FuncId)>,
     str_cmp: Option<lir::FuncId>,
+    /// `show`'s function for each structure type (`show.rs`).
+    show_fns: HashMap<TypeId, lir::FuncId>,
     /// The key hash: the driver (its body made at `finish`), each list or box type's step, and the
     /// string hash.
     hash_driver: Option<lir::FuncId>,
@@ -209,14 +193,12 @@ impl<'p> Lowerer<'p> {
             str_eq: None,
             str_cat: None,
             str_fns: HashMap::new(),
-            bridge_import: None,
-            prim_index: HashMap::new(),
-            prim_areas: Vec::new(),
             boxed: HashMap::new(),
             box_layouts: HashMap::new(),
             eq_driver: None,
             eq_steps: HashMap::new(),
             str_cmp: None,
+            show_fns: HashMap::new(),
             hash_driver: None,
             hash_steps: HashMap::new(),
             str_hash: None,
@@ -257,16 +239,25 @@ impl<'p> Lowerer<'p> {
         id
     }
 
+    /// bench-math's `name`, an import of `f64` functions.
     pub fn import(&mut self, name: &str, params: &[ScalarTy], results: &[ScalarTy]) -> ImportId {
+        self.import_from("bench_math", name, params, results)
+    }
+
+    /// One of the host's own functions (the blob reads').
+    pub fn platform(&mut self, name: &str, params: &[ScalarTy], results: &[ScalarTy]) -> ImportId {
+        self.import_from("env", name, params, results)
+    }
+
+    fn import_from(&mut self, module: &str, name: &str, params: &[ScalarTy], results: &[ScalarTy]) -> ImportId {
         if let Some(i) = self.imports.get(name) {
             return *i;
         }
         let id = self.out.add_import(Import {
-            module: "bench_math".into(),
+            module: module.into(),
             name: name.to_string(),
             params: params.to_vec(),
             results: results.to_vec(),
-            status: false,
         });
         self.imports.insert(name.to_string(), id);
         id

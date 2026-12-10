@@ -387,7 +387,7 @@ fn borrowed_operand_then_later_operand_changes_the_place() {
 /// Was `interpolation_of_strings_is_refused_today`: `show` of a String was refused, so `concat`
 /// (list.rs and expr_heap.rs) was never reached, and the probe asked that `concat` of one owned
 /// string be checked for releasing the value it returns (SUSPECTED) once it compiled. The
-/// primitive bridge (leaf LAGjfu) compiles `show`; the check is this: each program agrees with
+/// lowering compiles `show`; the check is this: each program agrees with
 /// bench-eval at every cut budget with zero live blocks after the result is read out.
 #[test]
 fn interpolation_of_strings_compiles_and_frees_what_it_made() {

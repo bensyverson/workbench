@@ -35,4 +35,5 @@ Environment knobs, for proving the comparison can fail: `C_SPIKE_CC_EXTRA="-ffp-
 
 - **A raw memory hash differs only where a NaN's sign bit differs** → expected at `-O1` and above (the compiler picks the operand order when two NaNs meet); `parity` counts it separately and the canonical state hash writes every NaN the same. (confirmed 2026-12-09)
 - **`cc` without `-ffp-contract=off` gives different bits in `sin`, `cos`, `exp`, `hypot3`** → keep the flag; 22 of 12,823 golden cases differ without it. (confirmed 2026-12-09)
+- **The spike no longer builds** → it measures the primitive bridge, retired by leaf `czgkt5`; check out `2ce44cae` to run it. (confirmed 2026-12-10)
 - **Timings move 2x between runs** → other agents build on this machine; print `uptime` beside a run and compare ratios within one. (confirmed 2026-12-09)

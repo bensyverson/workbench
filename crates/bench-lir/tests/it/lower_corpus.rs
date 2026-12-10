@@ -45,11 +45,10 @@ fn every_corpus_program_the_lir_compiles_runs_as_bench_eval_runs_it() {
         "compiled {compiled}, not lowered to IR {skipped}\nrefused by form:\n{}",
         refused.show()
     );
+    let prims: Vec<&String> = refused.0.keys().filter(|form| form.starts_with("prim ")).collect();
+    assert!(prims.is_empty(), "primitives with no lowering: {prims:?}");
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
-    assert!(
-        compiled >= 255,
-        "{compiled} (169 before the primitive bridge, 220 with it, 255 with maps, sets and Bytes)"
-    );
+    assert!(compiled >= 255, "{compiled} compiled");
 }
 
 /// Every `stride`th corpus program, from the first, runs once with each budget one short; returns `(compiled, trapped)`.

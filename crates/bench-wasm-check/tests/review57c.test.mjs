@@ -1,9 +1,8 @@
-// rev57c: the second half of the bridge's fixed cost through the real wasm. (1) The core's page hint
-// table and chunk lists: more modules than the cache keeps (so a module's state chunk is freed and
-// its address is reused by another's image) with bridged string primitives on constants in each.
-// (2) The constants memo is per module: two modules whose images put different strings at the same
-// offset must each read their own. (3) The memo and pool survive a throw out of compiled code in the
-// middle of a bridged call. Every answer must be "ok compiled" (agreed with bench-eval).
+// rev57c: constants and chunks through the real wasm. (1) The core's page hint table and chunk
+// lists: more modules than the cache keeps (so a module's state chunk is freed and its address is
+// reused by another's image) with string primitives on constants in each. (2) Two modules whose
+// images put different strings at the same offset must each read their own. (3) The core survives
+// a throw out of compiled code. Every answer must be "ok compiled" (agreed with bench-eval).
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ask, load, stats } from "./harness.mjs";
@@ -38,9 +37,8 @@ test("modules evicted and rebuilt at reused addresses still read their own const
   assert.ok(stats(core).evicted > before.evicted, "the cache evicted modules");
 });
 
-test("a constant past the memo's and the pool's limits, and a constant colliding in the memo", () => {
+test("many constants of one entry, and a constant longer than a chunk, each read right", () => {
   const core = load();
-  // Many constants of one entry: a direct-mapped table of 16 collides; each must still read right.
   const names = Array.from({ length: 40 }, (_, i) => `c${String(i).padStart(2, "0")}${"z".repeat(i * 3)}`);
   const big = "B".repeat(6000);
   const src = [
@@ -56,8 +54,8 @@ test("a constant past the memo's and the pool's limits, and a constant colliding
   }
 });
 
-// A run that changes "its" copy of a constant must leave the immortal block alone: the constants
-// memo remembers a string by its address in the image, so a write there would show as a stale read.
+// A run that changes "its" copy of a constant must leave the immortal block alone: the module's
+// image is shared by every call of it, so a write there would show in the next call.
 const MUTATE = [
   "bench 1",
   'let K: String = "hello world"',
@@ -66,7 +64,7 @@ const MUTATE = [
   "",
 ].join("\n");
 
-test("mutating a copy of a constant never changes what the memo remembers", () => {
+test("mutating a copy of a constant never changes the constant", () => {
   const core = load();
   for (let i = 0; i < 6; i++) {
     const r = ask1(core, MUTATE, "f", [i]);
@@ -77,7 +75,7 @@ test("mutating a copy of a constant never changes what the memo remembers", () =
 const DOWN =
   'bench 1\nfn down(n: int, s: String) -> int {\nlet t = s.trim()\nif "ab".startsWith("a") { }\nif n == 0 { return t.chars.count }\nreturn down(n - 1, s) + 1 }\n';
 
-test("the memo and pool are intact after a throw in the middle of a bridged call", () => {
+test("the core is intact after a throw in the middle of a deep recursion", () => {
   const core = load();
   for (let round = 0; round < 2; round++) {
     const r = ask1(core, DOWN, "down", [200000, " ab "], { depth: 200010, steps: 100000000, bare: true });

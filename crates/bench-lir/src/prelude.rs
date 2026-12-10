@@ -72,7 +72,6 @@ pub fn add_prelude(prog: &mut Program) -> Result<(), PreludeError> {
         name: RT_CHUNK.into(),
         params: vec![I32],
         results: vec![I32],
-        status: false,
     });
     let base = prog.funcs.len() as u32;
     let n = prog.heaps.len() as u32;

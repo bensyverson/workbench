@@ -1,7 +1,7 @@
 //! The translation unit: the constants the runtime needs, the runtime, the math prototypes, the result
 //! types, the constants image, `bench_begin`, then every function.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use bench_lir::lir::*;
@@ -10,7 +10,7 @@ use bench_lir::run_block as rb;
 use bench_rt::TrapKind;
 
 use crate::error::EmitError;
-use crate::func::{self, RT_CHUNK_NAME, c_name, math_import};
+use crate::func::{self, RT_CHUNK_NAME, c_name, math_import, platform_import};
 use crate::scalar;
 
 /// What the C is told beyond the Program.
@@ -29,6 +29,11 @@ pub struct Emitted {
     pub c: String,
     /// The math functions the code calls, by C name (`bm_sin`): link `MATH_C` for them.
     pub math: Vec<String>,
+    /// The platform functions the code calls, by C name, which the host defines:
+    /// `int32_t bench_blob_size(const uint8_t *hash, uint32_t len)` (the size of the blob whose hex
+    /// hash is those bytes, -1 for none) and
+    /// `void bench_blob_copy(const uint8_t *hash, uint32_t len, uint32_t from, uint8_t *dst, uint32_t n)`.
+    pub platform: Vec<String>,
     /// Each function of the Program, in order: how to call it from a wrapper.
     pub functions: Vec<FnInfo>,
     /// Bytes of `c` that are the Program's functions (not the runtime): a size to watch.
@@ -45,11 +50,26 @@ pub struct FnInfo {
     pub result: Option<String>,
 }
 
+/// The platform functions' prototypes and the emitted code's checked calls of them, in a unit that
+/// reads a blob.
+const PLATFORM_C: &str = "
+/* ---- the host's platform functions: the blob store ---- */
+i32 bench_blob_size(const uint8_t *hash, u32 len);
+void bench_blob_copy(const uint8_t *hash, u32 len, u32 from, uint8_t *dst, u32 n);
+BFN u32 rb_blob_size(Cx *x, u32 hash, u32 len) { chk(x, hash, len); return (u32)bench_blob_size(x->mem + hash, len); }
+BFN void rb_blob_copy(Cx *x, u32 hash, u32 len, u32 from, u32 dst, u32 n) {
+  chk(x, hash, len);
+  chk(x, dst, n);
+  bench_blob_copy(x->mem + hash, len, from, x->mem + dst, n);
+}
+";
+
 pub struct Unit<'a> {
     pub lir: &'a Program,
     pub opts: &'a Options<'a>,
     rtypes: BTreeMap<String, (bool, Vec<ScalarTy>)>,
     math: BTreeMap<&'static str, usize>,
+    platform: BTreeSet<&'static str>,
     protos: String,
     bodies: String,
 }
@@ -78,6 +98,10 @@ impl<'a> Unit<'a> {
 
     pub fn use_math(&mut self, sym: &'static str, arity: usize) {
         self.math.insert(sym, arity);
+    }
+
+    pub fn use_platform(&mut self, sym: &'static str) {
+        self.platform.insert(sym);
     }
 
     pub fn add_function(&mut self, proto: String, body: String) {
@@ -132,6 +156,13 @@ fn constants(data_base: u32) -> String {
         let _ = writeln!(s, "#define {n} {v}u");
     }
     let _ = writeln!(s, "#define TRAP_CELLS {}u", rb::trap_code(TrapKind::Cells));
+    let _ = writeln!(s, "#define TRAP_DEPTH {}u", rb::trap_code(TrapKind::Depth));
+    let _ = writeln!(s, "#define BENCH_MAX_FRAMES {}u", bench_lir::MAX_FRAMES);
+    let _ = writeln!(
+        s,
+        "#define BENCH_MAX_STACK_WORDS {}u",
+        bench_lir::interp::MAX_STACK_WORDS
+    );
     s
 }
 
@@ -159,6 +190,9 @@ BFN void bench_begin(Cx *x, u64 steps, u64 cells, u32 depth) {
   if (start > x->mem_limit) bench_die(x, \"the region is out of memory\");
   memset(x->mem, 0, x->mem_len);
   x->mem_len = (u32)start;
+  x->frames = 0;
+  x->words = 0;
+  x->last_enter = 0;
   rb_set64(x, RB_STEPS_LEFT, steps);
   rb_set64(x, RB_CELLS_LEFT, cells);
   rb_set32(x, RB_DEPTH_LIMIT, depth);
@@ -170,19 +204,10 @@ BFN void bench_begin(Cx *x, u64 steps, u64 cells, u32 depth) {
     s
 }
 
-/// The `rt_prim` bridge and any other import the C build has no library for, by name.
+/// Any import the C build has no library for, by name.
 fn check_imports(lir: &Program) -> Result<(), EmitError> {
-    let bridged = lir.imports.iter().any(|i| i.name == RT_PRIM);
-    if bridged || !lir.prims.is_empty() {
-        let mut names: Vec<String> = lir.prims.iter().map(|p| p.name.clone()).collect();
-        names.dedup();
-        if names.is_empty() {
-            names.push(RT_PRIM.to_string());
-        }
-        return Err(EmitError::Bridged(names));
-    }
     for imp in &lir.imports {
-        if imp.name != RT_CHUNK_NAME && math_import(&imp.name).is_none() {
+        if imp.name != RT_CHUNK_NAME && math_import(&imp.name).is_none() && platform_import(&imp.name).is_none() {
             return Err(EmitError::Import {
                 module: imp.module.clone(),
                 name: imp.name.clone(),
@@ -205,6 +230,7 @@ pub fn emit(lir: &Program, opts: &Options<'_>) -> Result<Emitted, EmitError> {
         opts,
         rtypes: BTreeMap::new(),
         math: BTreeMap::new(),
+        platform: BTreeSet::new(),
         protos: String::new(),
         bodies: String::new(),
     };
@@ -222,6 +248,9 @@ pub fn emit(lir: &Program, opts: &Options<'_>) -> Result<Emitted, EmitError> {
     c.push_str(crate::RUNTIME_C);
     c.push('\n');
     c.push_str(&u.math_decls());
+    if !u.platform.is_empty() {
+        c.push_str(PLATFORM_C);
+    }
     c.push_str("\n/* ---- the Program ---- */\n");
     c.push_str(&u.rtype_decls());
     c.push_str(&u.protos);
@@ -232,6 +261,7 @@ pub fn emit(lir: &Program, opts: &Options<'_>) -> Result<Emitted, EmitError> {
     c.push_str(&u.bodies);
     let functions_bytes = c.len() - functions_start;
     let math = u.math.keys().map(|s| s.to_string()).collect();
+    let platform = u.platform.iter().map(|s| s.to_string()).collect();
     let functions = lir
         .funcs
         .iter()
@@ -245,6 +275,7 @@ pub fn emit(lir: &Program, opts: &Options<'_>) -> Result<Emitted, EmitError> {
     Ok(Emitted {
         c,
         math,
+        platform,
         functions,
         functions_bytes,
     })

@@ -4,10 +4,9 @@
 //! interpolation, constructors, a map read).
 //!
 //! [`call_prim`] is the one dispatch for every primitive that needs nothing of an engine but a
-//! [`CoreHost`] and the type table: this interpreter calls it, and so does bench-lir's primitive
-//! bridge (compiled code's `env.rt_prim`), so a bridged primitive is this code, not a copy. Only
-//! the budget primitives (`charge`, `reserve`, `hold`, `settle`) stay here: they are the
-//! interpreter's own meter, and compiled code lowers them natively.
+//! [`CoreHost`] and the type table. The budget primitives (`charge`, `reserve`, `hold`,
+//! `settle`) stay here: they are the interpreter's own meter. Compiled code has each of these
+//! primitives as its own lowering (bench-lir), held to this one.
 
 use super::{Interp, Tracer};
 use crate::types::{FloatTy, Ty, TypeId, TypeTable};

@@ -72,7 +72,6 @@ fn heap_statement_goldens() {
         name: "rt_chunk".into(),
         params: vec![I32],
         results: vec![I32],
-        status: false,
     });
     let alloc = p.add_func(stub("rt_alloc", 1, 1));
     let free = p.add_func(stub("rt_free", 1, 0));

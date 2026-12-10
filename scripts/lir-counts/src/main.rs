@@ -37,8 +37,7 @@ struct Site {
     made_by: String,
 }
 
-struct Host<'b> {
-    bridge: Option<&'b bench_lir::bridge::Bridge>,
+struct Host {
     hits: Vec<u64>,
     /// Per counted id: how many times the value was null, and how many times it pointed into the
     /// constants image (immortal: `dup` and `drop` return at once on both).
@@ -47,10 +46,7 @@ struct Host<'b> {
     data: std::ops::Range<i64>,
 }
 
-impl Imports for Host<'_> {
-    fn bridge(&self) -> Option<&bench_lir::bridge::Bridge> {
-        self.bridge
-    }
+impl Imports for Host {
     fn call(&mut self, import: &Import, args: &[Const]) -> Result<Vec<Const>, String> {
         if import.name == "lir_count" {
             let [Const::I32(i), Const::I32(v)] = args else {
@@ -138,7 +134,6 @@ fn instrument(p: &Program) -> (Program, Vec<Site>) {
         name: "lir_count".into(),
         params: vec![ScalarTy::I32, ScalarTy::I32],
         results: vec![],
-        status: false,
     });
     let nf = q.funcs.len();
     // `v` is the pointer a `dup` or `drop` is given, else -1.
@@ -279,9 +274,7 @@ fn main() {
         types: &ir.types,
         params: &ir.params,
     };
-    let bridge = (!q.prims.is_empty()).then(|| bench_lir::bridge::Bridge::new(&ir, &q));
     let mut host = Host {
-        bridge: bridge.as_ref(),
         hits: vec![0; q.funcs.len() + sites.len()],
         null: vec![0; q.funcs.len() + sites.len()],
         immortal: vec![0; q.funcs.len() + sites.len()],
@@ -292,7 +285,7 @@ fn main() {
     };
     let mut m = Machine::new(&q);
     m.begin(budget);
-    write_params(&mut m, &q.params, &[]).expect("params");
+    write_params(&mut m, &q, &[]).expect("write the params");
     let res_off = align_up(abi.args_size, 16);
     let base = m.region_mut().chunk(res_off + abi.result_size + 16).expect("a chunk");
     let res_at = base + res_off;

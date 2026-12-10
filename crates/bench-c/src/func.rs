@@ -141,12 +141,16 @@ pub fn emit_func(u: &mut Unit<'_>, id: u32) -> R<()> {
             let _ = writeln!(text, "  (void)l{k};");
         }
     }
+    let _ = writeln!(text, "  bench_push(x, {}u);", f.locals.len());
     text.push_str(&body);
     // falling off the end: a status function returns 0; one with results cannot, so that is an internal error
     if !ends_in_exit(f) {
         if f.status {
+            let _ = writeln!(text, "  bench_pop(x, {}u);", f.locals.len());
             let _ = writeln!(text, "  return ({}){{ .s = 0 }};", fc.rt);
-        } else if !f.results.is_empty() {
+        } else if f.results.is_empty() {
+            let _ = writeln!(text, "  bench_pop(x, {}u);", f.locals.len());
+        } else {
             let _ = writeln!(
                 text,
                 "  bench_die(x, \"{} ends without a return\");",
@@ -375,6 +379,7 @@ impl FnCx<'_, '_> {
                 let note = self.site_note(*site);
                 let t = self.trap(rb::trap_code(TrapKind::Depth), *site);
                 self.line(d, &format!("{{ /* enter {note} */"));
+                self.line(d + 1, &format!("x->last_enter = {}u;", u64::from(site.0) + 1));
                 self.line(d + 1, "u32 depth = rb_get32(x, RB_DEPTH);");
                 self.line(d + 1, &format!("if ((u64)depth + 1 > rb_get32(x, RB_DEPTH_LIMIT)) {t}"));
                 self.line(d + 1, "rb_set32(x, RB_DEPTH, depth + 1);");
@@ -506,8 +511,9 @@ impl FnCx<'_, '_> {
         if vals.len() != self.f.results.len() {
             return invalid(format!("{}: a return of {} values", self.f.name, vals.len()));
         }
+        let pop = format!("bench_pop(x, {}u);", self.f.locals.len());
         if self.rt == "void" {
-            return Ok("return;".into());
+            return Ok(format!("{{ {pop} return; }}"));
         }
         let mut parts: Vec<String> = Vec::new();
         if self.f.status {
@@ -516,7 +522,7 @@ impl FnCx<'_, '_> {
         for v in vals {
             parts.push(self.opnd(v)?);
         }
-        Ok(format!("return ({}){{ {} }};", self.rt, parts.join(", ")))
+        Ok(format!("{{ {pop} return ({}){{ {} }}; }}", self.rt, parts.join(", ")))
     }
 
     fn call(&mut self, dsts: &[LocalId], callee: Callee, args: &[Operand], d: usize) -> R<()> {
@@ -564,8 +570,18 @@ impl FnCx<'_, '_> {
                 };
                 if imp.name == RT_CHUNK_NAME && dsts.len() == 1 && args.len() == 1 {
                     self.line(d, &format!("l{} = bench_chunk(x{argv});", dsts[0]));
+                } else if let Some((sym, arity, results)) = platform_import(&imp.name) {
+                    if args.len() != arity || dsts.len() != results {
+                        return invalid(format!("{}: import {} with the wrong shape", self.f.name, imp.name));
+                    }
+                    self.u.use_platform(sym);
+                    let call = format!("rb_{}(x{argv});", &sym["bench_".len()..]);
+                    match dsts.first() {
+                        Some(dst) => self.line(d, &format!("l{dst} = {call}")),
+                        None => self.line(d, &call),
+                    }
                 } else if let Some((sym, arity)) = math_import(&imp.name) {
-                    if args.len() != arity || dsts.len() != 1 || imp.status {
+                    if args.len() != arity || dsts.len() != 1 {
                         return invalid(format!("{}: import {} with the wrong shape", self.f.name, imp.name));
                     }
                     self.u.use_math(sym, arity);
@@ -585,3 +601,12 @@ impl FnCx<'_, '_> {
 
 /// The runtime's chunk import.
 pub const RT_CHUNK_NAME: &str = "rt_chunk";
+
+/// A platform function of the host's: its C name, arguments and results.
+pub fn platform_import(name: &str) -> Option<(&'static str, usize, usize)> {
+    match name {
+        RT_BLOB_SIZE => Some(("bench_blob_size", 2, 1)),
+        RT_BLOB_COPY => Some(("bench_blob_copy", 5, 0)),
+        _ => None,
+    }
+}

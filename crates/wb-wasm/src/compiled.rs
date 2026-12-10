@@ -38,7 +38,7 @@ impl Chunks {
     fn borrow(&self) -> &Vec<Chunk> {
         // SAFETY: the core is single-threaded, and every access is a short closure of this module
         // that calls nothing that reaches a chunk list again, so no `&mut` is live beside this.
-        // That includes the closures a caller lends to `with_bytes` and `with_block`: the trait
+        // That includes the closures a caller lends to `with_block`: the trait
         // makes them copy from the slice they are handed and gives them no way to the memory.
         unsafe { &*self.0.get() }
     }
@@ -133,13 +133,17 @@ pub extern "C" fn rt_beat() {
     bench_rt::beat();
 }
 
-/// The module's `rt_prim(prim, site, args, result) -> status`: the primitive bridge (bench-lir's
-/// one implementation, through bench-wasm's engine) over this core's memory and table, for a
-/// bench-rt primitive compiled code does not lower natively. It reaches the running module only
-/// through the context the engine publishes for the call, so no borrow is held across it.
+/// The module's `rt_blob_size(hash, len)`: the blob reads' platform function (bench-wasm's
+/// `blob_size` over this core's memory).
 #[unsafe(no_mangle)]
-pub extern "C" fn rt_prim(prim: u32, site: u32, args: u32, result: u32) -> i32 {
-    bench_wasm::engine::bridge_call(&mut WasmBackend, prim, site, args, result)
+pub extern "C" fn rt_blob_size(hash: u32, len: u32) -> i32 {
+    bench_wasm::engine::blob_size(&WasmBackend, hash, len)
+}
+
+/// The module's `rt_blob_copy(hash, len, from, dst, n)`: `blob_copy` over this core's memory.
+#[unsafe(no_mangle)]
+pub extern "C" fn rt_blob_copy(hash: u32, len: u32, from: u32, dst: u32, n: u32) {
+    bench_wasm::engine::blob_copy(&mut WasmBackend, hash, len, from, dst, n);
 }
 
 macro_rules! math1 {
@@ -348,10 +352,6 @@ impl Backend for WasmBackend {
             let r = c.slice(at.checked_add(items_at)?, n.checked_mul(unit)?)?;
             Some((n, c.mem[r].to_vec()))
         })?
-    }
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        // The closure only copies from the slice (the trait's rule), so it reaches no chunk list.
-        find(addr, len, |c, r| f(&c.mem[r]))
     }
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         let header = at.checked_add(4)?;

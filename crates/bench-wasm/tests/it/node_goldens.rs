@@ -423,7 +423,6 @@ fn calls_set_their_results_last_to_first_and_offset_by_the_imports() {
         name: "bm_pair".into(),
         params: vec![I32],
         results: vec![I32, F64],
-        status: false,
     });
     let mut b = FuncBuilder::new("f", &[I32], &[], false);
     let (x, y, z) = (b.local(I32), b.local(I32), b.local(F64));

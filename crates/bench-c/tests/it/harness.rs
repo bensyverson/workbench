@@ -24,6 +24,12 @@ pub struct Case {
     /// bytes, count 0 in the first word) and passes their addresses; `res_size` bytes are read back.
     pub entry: Option<(u32, u32)>,
     pub limit: u32,
+    /// The hashes of the blobs the C host holds (put in bench-rt's store first, which the
+    /// interpreter reads).
+    pub blobs: Vec<String>,
+    /// The C stack the case needs, when the default thread's is too small: the cases then run on a
+    /// thread of the largest asked for.
+    pub stack: Option<usize>,
 }
 
 impl Case {
@@ -34,6 +40,8 @@ impl Case {
             budget,
             entry: None,
             limit: LIMIT,
+            blobs: Vec::new(),
+            stack: None,
         }
     }
 }
@@ -168,11 +176,42 @@ fn c_print_bits(ty: ScalarTy, e: &str) -> String {
     format!("printf(\" %llx\", {v});")
 }
 
+/// The platform functions over the blobs the cases name, as bench-rt's store holds them.
+fn blob_store(cases: &[Case]) -> String {
+    let mut s = String::new();
+    let mut hashes: Vec<&String> = cases.iter().flat_map(|c| &c.blobs).collect();
+    hashes.sort();
+    hashes.dedup();
+    for (i, hash) in hashes.iter().enumerate() {
+        let bytes = bench_rt::blob::get(hash).expect("a blob put in the store");
+        let list: String = bytes.iter().map(|b| format!("{b},")).collect();
+        let _ = writeln!(s, "static const uint8_t blob_{i}[] = {{{list}0}};");
+    }
+    s.push_str("static int blob_at(const uint8_t *hash, u32 len, const uint8_t **bytes) {\n");
+    for (i, hash) in hashes.iter().enumerate() {
+        let size = bench_rt::blob::size(hash).unwrap_or(0);
+        let _ = writeln!(
+            s,
+            "  if (len == {}u && !memcmp(hash, \"{hash}\", len)) {{ *bytes = blob_{i}; return {size}; }}",
+            hash.len()
+        );
+    }
+    s.push_str("  return -1;\n}\n");
+    s.push_str(
+        "i32 bench_blob_size(const uint8_t *hash, u32 len) { const uint8_t *b; return blob_at(hash, len, &b); }\n",
+    );
+    s.push_str("void bench_blob_copy(const uint8_t *hash, u32 len, u32 from, uint8_t *dst, u32 n) {\n  const uint8_t *b; if (blob_at(hash, len, &b) >= 0) memcpy(dst, b + from, n);\n}\n");
+    s
+}
+
 /// The harness: a `case_K` function per case (arm the context, begin, call, print), and a `main` that runs
 /// them in order, each introduced by a `case K` line.
 pub fn harness(lir: &Program, em: &Emitted, cases: &[Case]) -> String {
     let mut s =
         String::from("\n/* ---- the test's host ---- */\n#include <stdio.h>\n#include <stdlib.h>\nstatic Cx x;\n");
+    if !em.platform.is_empty() {
+        s.push_str(&blob_store(cases));
+    }
     for (k, case) in cases.iter().enumerate() {
         let f = lir.find_func(&case.func).expect("function");
         let func = lir.func(f).unwrap();
@@ -243,11 +282,26 @@ pub fn harness(lir: &Program, em: &Emitted, cases: &[Case]) -> String {
         s.push_str("}\n");
     }
     let most = cases.iter().map(|c| c.limit).max().unwrap_or(LIMIT);
-    let _ = writeln!(s, "int main(void) {{\n  x.mem = calloc(1, {most}u);");
+    s.push_str("static void cases(void) {\n");
     for k in 0..cases.len() {
         let _ = writeln!(s, "  case_{k}();");
     }
-    s.push_str("  return 0;\n}\n");
+    s.push_str("}\n");
+    match cases.iter().filter_map(|c| c.stack).max() {
+        None => {
+            let _ = writeln!(
+                s,
+                "int main(void) {{\n  x.mem = calloc(1, {most}u);\n  cases();\n  return 0;\n}}"
+            );
+        }
+        Some(stack) => {
+            s.push_str("#include <pthread.h>\nstatic void *on_thread(void *p) { cases(); return p; }\n");
+            let _ = writeln!(
+                s,
+                "int main(void) {{\n  x.mem = calloc(1, {most}u);\n  pthread_attr_t a; pthread_t t;\n  if (pthread_attr_init(&a) || pthread_attr_setstacksize(&a, {stack}ull) || pthread_create(&t, &a, on_thread, 0)) return 2;\n  return pthread_join(t, 0) ? 3 : 0;\n}}"
+            );
+        }
+    }
     s
 }
 

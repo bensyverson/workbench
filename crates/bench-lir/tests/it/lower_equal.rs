@@ -182,7 +182,7 @@ fn two_100000_deep_equal_values_compare_on_a_256_kib_stack() {
 }
 
 #[test]
-fn contains_and_index_of_are_native_not_bridged() {
+fn contains_and_index_of_are_native() {
     let src = "bench 1\nfn main() -> (bool, int?, int?) { let xs = [[nan], [0.0], [nan]]\nreturn (xs.contains([-0.0]), xs.indexOf([nan]), xs.lastIndexOf([nan])) }\n";
     let c = bench_check::check_source(src);
     assert!(c.ok(), "{:?}", c.diagnostics);
@@ -190,5 +190,4 @@ fn contains_and_index_of_are_native_not_bridged() {
     let mut e = LirEngine::new(&p, &["main"]).expect("compiled").with_checked(&c);
     let r = e.execute("main", Vec::new(), B);
     assert!(matches!(r.result, Ok(Outcome::Value(_))), "{:?}", r.result);
-    assert_eq!(e.bridge_calls(), Vec::<(String, u64)>::new(), "no primitive is bridged");
 }

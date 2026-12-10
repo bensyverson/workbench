@@ -52,7 +52,7 @@ fn every_lowered_corpus_program_encodes_and_runs_as_the_interpreter_runs_it() {
         let wrapper = prog.find_func("entry$main").expect("wrapper");
         let bytes = bench_wasm::encode(&prog, &[wrapper]).expect("encodes");
         encoded += 1;
-        // Math functions other than `fmod` are bench-math's and `rt_prim` is the core's bridge;
+        // Math functions other than `fmod` are bench-math's and `rt_blob_*` are the core's;
         // the node runner has neither, so such a program is validated and not called.
         let servable = prog.imports.iter().all(|i| i.name == "rt_chunk" || i.name == "fmod");
         let counts = tree(&c, "main", Vec::new(), budget).counts;

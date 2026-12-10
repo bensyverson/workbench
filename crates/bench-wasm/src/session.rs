@@ -2,8 +2,7 @@
 //! module, a region that outlives each call, and `p` and the state in homes in it. The session's
 //! logic is bench-lir's (`bench_lir::session`, which the LIR interpreter's `LirSession` runs too);
 //! this file is the compiled side of it: the module's wrappers called through the core's table, the
-//! region kept apart from every run's chunks (`Backend::region_open`), and the bridge's context
-//! published for the length of each call.
+//! region kept apart from every run's chunks (`Backend::region_open`).
 //!
 //! A module's run block holds one session's allocator state at a time, so each session keeps its
 //! own copy of the block's bytes (`Live::image`) and the compiler swaps them when a different
@@ -12,11 +11,10 @@
 //! brings back). Everything else a session owns is in its own region. The module is cached under
 //! the same kind of key as any other, with the hooks' names in place of the entry's.
 
-use crate::engine::{Backend, Compiler, Published, Why, fits_stack};
+use crate::engine::{Backend, Compiler, Why, fits_stack};
 use bench_check::{Checked, TyId};
 use bench_ir::Program;
 use bench_lir::Mem;
-use bench_lir::bridge::Bridge;
 use bench_lir::codec::{CodecMem, ReadMem};
 use bench_lir::run_block as rb;
 use bench_lir::session::{CallError, Called, Ended, OpenError, Resident, ResidentHost};
@@ -45,7 +43,6 @@ struct WasmHost<'a> {
     first: u32,
     entries: u32,
     block: u32,
-    bridge: Option<Rc<Bridge>>,
 }
 
 impl WasmHost<'_> {
@@ -73,9 +70,6 @@ impl CodecMem for WasmHost<'_> {
     fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)> {
         self.b.read_block(at, items_at, unit)
     }
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        self.b.with_bytes(addr, len, f)
-    }
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         self.b.with_block(at, items_at, unit, f)
     }
@@ -91,10 +85,7 @@ impl ResidentHost for WasmHost<'_> {
 
     fn call_hook(&mut self, i: usize, args: u32, result: u32) -> Ended {
         let slot = self.first + i as u32;
-        let alloc = self.alloc_slot();
-        let published = Published::new(self.bridge.clone(), alloc, self.block);
         let status = self.b.call_entry(slot, args, result);
-        drop(published);
         match status.or_else(|| crate::engine::halted(&*self.b, self.block)) {
             Some(s) => Ended::Status(s),
             None => Ended::Threw,
@@ -128,9 +119,6 @@ impl ReadMem for ReadBack<'_> {
     }
     fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)> {
         self.0.read_block(at, items_at, unit)
-    }
-    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
-        self.0.with_bytes(addr, len, f)
     }
     fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
         self.0.with_block(at, items_at, unit, f)
@@ -174,7 +162,7 @@ impl Compiler {
         // A fresh run block: the allocator starts empty, the counters at the budget's defaults.
         let mut zero = vec![0u8; rb::SIZE as usize];
         zero[rb::HELD as usize..][..4].copy_from_slice(&u32::MAX.to_le_bytes());
-        let (first, entries, block, prog, bridge) = (m.first, m.entries, m.block, m.prog.clone(), m.bridge.clone());
+        let (first, entries, block, prog) = (m.first, m.entries, m.block, m.prog.clone());
         if self.backend.write_bytes(block, &zero).is_none() {
             self.backend.region_free(region);
             return Err(Why::Resources("the run block is not writable".into()));
@@ -185,7 +173,6 @@ impl Compiler {
             first,
             entries,
             block,
-            bridge,
         };
         let opened = Resident::open(&mut host, ir, prog, hooks, &p);
         self.backend.region_select(0);
@@ -259,7 +246,6 @@ impl Compiler {
             first: m.first,
             entries: m.entries,
             block: m.block,
-            bridge: m.bridge.clone(),
         };
         let called = live.res.call(&mut host, hook, ports, budget, checked);
         self.backend.region_select(0);
@@ -296,7 +282,6 @@ impl Compiler {
             first: m.first,
             entries: m.entries,
             block: m.block,
-            bridge: m.bridge.clone(),
         };
         let was_discarded = live.res.discarded();
         let done = live.res.set_state(&mut host, state);

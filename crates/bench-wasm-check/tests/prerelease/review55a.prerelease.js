@@ -2,7 +2,7 @@
 // compiled engine, through a script of param sets and bare calls on one cached module. Each must
 // agree with bench-eval and run compiled, except the ones that hold `==` on a Param or a list of
 // one, which fall back to the IR interpreter by design (and must still agree). `interp` (a string
-// made by `show`) fell back too until the primitive bridge (leaf LAGjfu) compiled `show`.
+// made by `show`) fell back too until the lowering compiled `show`.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ask, load } from "../harness.mjs";

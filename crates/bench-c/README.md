@@ -5,7 +5,7 @@ A verified `bench_lir::Program` turned into C11 text, and bench-math's fourteen 
 ```rust
 use bench_c::{emit, Options, MATH_C};
 
-let em = emit(&lir_program, &Options::default())?;   // Err(EmitError::Bridged(["split"])) if it bridges a primitive
+let em = emit(&lir_program, &Options::default())?;   // Err(EmitError::Import { .. }) for an import with no C
 std::fs::write("unit.c", &em.c)?;
 // cc -std=c11 -O1 -ffp-contract=off -Wall -Wextra -c unit.c
 // when em.math is not empty, also compile MATH_C (bench_math.c, same flags) and link with -lm
@@ -17,8 +17,8 @@ std::fs::write("unit.c", &em.c)?;
 |---|---|
 | `emit(&Program, &Options) -> Result<Emitted, EmitError>` | the C for a program that verifies (the verifier's findings are the caller's to rule out first); never panics on a bad one, it answers `EmitError::Invalid` |
 | `Options { line_of }` | a function from a span's file and byte offset to a source line, so a trap site's comment says `line 12`; without it the comment gives the bytes |
-| `Emitted { c, math, functions, functions_bytes }` | the unit's text; the `bm_*` functions it calls (link `MATH_C`); each LIR function as `FnInfo { name, symbol, result }`, to call it from a wrapper |
-| `EmitError` | `Bridged(names)`: the program bridges primitives (`Program::prims`, the `rt_prim` import) and a C build has no Rust, so each is refused by name until ported; `Import`: an import with no C library; `Invalid` |
+| `Emitted { c, math, platform, functions, functions_bytes }` | the unit's text; the `bm_*` functions it calls (link `MATH_C`); the platform functions it calls and the host defines (`bench_blob_size`, `bench_blob_copy`: a unit that reads a blob); each LIR function as `FnInfo { name, symbol, result }`, to call it from a wrapper |
+| `EmitError` | `Import`: an import with no C library; `Invalid` |
 | `RUNTIME_C`, `MATH_C`, `MATH_H` | `c/runtime.c` (already inside every unit), `c/bench_math.c` and its prototypes |
 
 ## The shape of the C
@@ -26,7 +26,8 @@ std::fs::write("unit.c", &em.c)?;
 - **One linear memory, the LIR's own addresses**, so the bytes, the run block and the hashes are the interpreter's and wasm's. A `Cx` holds `mem` (the host's buffer, `mem_limit` zero bytes), `mem_len`, and a `jmp_buf` for internal errors. **No globals**: every function takes `Cx *x`; the only file-scope object is the constants image, `const`. A later header wraps the body in open/init/step/close without a rewrite.
 - A LIR function is a C function `f<id>_<name>(Cx *x, <params>)` returning a struct of its status (`s`) and results (`r0`...), or `void`. A trap is `rb_trap(...)` and `return (R){ .s = 2 }`, as the status protocol says; locals are `l<n>`, declared at the top, structured control is `goto` (a `Block`'s label after it, a `Loop`'s before), `BrTable` a `switch`.
 - `bench_begin(x, steps, cells, depth)` starts a run as `Machine::begin` does (memory cleared, budgets written, the image placed at `Program::data_base`). `bench_chunk` is `rt_chunk`: 0 past `mem_limit`, and the prelude's allocator then records `memory` and runs `bench_halt` (the LIR's `Halt`: a `longjmp(x->fail)` like `bench_die`). **A host's `setjmp` branch reads the run block's trap record first**: a kind there (`RB_TRAP_KIND`) is the run's trap, at `RB_TRAP_SITE`; none is an internal error, `x->why`. `RB_ALLOC_SITE` holds the site plus one (bench-lir's README, "Out of memory"). The live params are bytes in the image, written by the host before a call; the C reads them like a constant.
-- Budgets are the run block's, as bench-rt's `Meter` counts. The heartbeat (`bench_rt::beat` at every `BEAT_STEPS`) is not emitted: a parent stops a runaway by killing the process. The `MAX_FRAMES` ceiling is not emitted either: recursion is C recursion, bounded by the depth budget, so the host gives the thread the stack it needs.
+- Budgets are the run block's, as bench-rt's `Meter` counts. The heartbeat (`bench_rt::beat` at every `BEAT_STEPS`) is not emitted: a parent stops a runaway by killing the process. 
+- **The frame ceiling is the interpreter's** (bench-lir's README, "Depth ceiling"): every function counts a frame and its locals' words on entry (`bench_push`) and uncounts them before it returns, and a call past `MAX_FRAMES` frames or `MAX_STACK_WORDS` words traps `depth` at the latest `Enter`'s site, with the interpreter's counts (the record is written and the run `longjmp`s, as on a halt); with no `Enter` yet it is an internal error. Recursion is C recursion, so **the host gives the thread a stack that holds the ceiling**: up to `MAX_FRAMES` frames of the widest function that recurses, or the run dies of the host's stack (the tests use bench-rt's `NATIVE_STACK_CAP`, 256 MiB; sizing and refusing is the host's, not this crate's).
 - **`-DBOUNDS`** checks every memory access, and an integer division by zero or of the lowest value by -1, and turns a bad one into an internal error (`bench_die`: `x->why`, then `longjmp(x->fail)`), the interpreter's `LirError::Internal`. Without it an access is unchecked and a division by zero gives 0.
 - `f32` is `float`, a float to an integer saturates (NaN gives 0), `Min`/`Max` are wasm's, `Nearest` is `nearbyint` (the default rounding mode).
 - Comments say what a reader needs: the LIR function name, each trap site's kinds, Bench function and span (and line).
@@ -46,8 +47,8 @@ Compile with **`-ffp-contract=off`** (both C files also say `#pragma STDC FP_CON
 | `tests/it/math.rs` | every case of `crates/bench-math/tests/golden` (sin, cos, tan, exp, log, sign, round, atan2, pow, hypot, hypot3: 28,919 cases) bit-exact at `-O0`, `-O1`, `-O2` under each compiler found, and the other two roundings and `fmod` against bench-math's Rust on a generated sample; a control that `-ffp-contract=fast` breaks the goldens on arm64, 30,000 random inputs per function against bench-math's Rust, and a sanitizer run (one signed left shift in `pow` was undefined) |
 | `tests/it/ops.rs` | every unary, binary, conversion and reinterpret at every type over edge values against `bench_lir::ops` |
 | `tests/it/forms.rs` | hand-built programs for control flow, memory widths, copy and fill, conversions, budgets (tick, enter, charge, hold, settle, reserve, trap, fail, status calls), the heap statements through the real prelude, math imports, the param table, bounds mode and an out-of-memory chunk: interpreter and C agree on value, how it ended, the trap record, counts, live blocks and a hash of all memory, at `-O0`, `-O1` and with `-DBOUNDS`; refusals by name |
-| `tests/it/corpus.rs` | bench-ir's corpus: the programs that bridge a primitive are refused by the primitive's name; every other (222 of 271 that lower) emits C that compiles under `-Wall -Wextra -Werror`, and a sample runs as the interpreter does. The sweep of all of them at three flag sets is `#[ignore = "prerelease"]` (about 13 s) |
-| `tests/it/probes.rs` | review probes: constant operands of every type (a negated negative constant once emitted `--c`), the hand-built programs under clang's sanitizers (`undefined`, `float-cast-overflow`, `address`, as `ops.rs`, `math.rs` and `corpus.rs` also run them), and an `#[ignore]`d probe that a 200,000-deep recursion overflows C's 8 MB stack where the interpreter finishes it |
+| `tests/it/corpus.rs` | bench-ir's corpus: every program that lowers emits C that compiles under `-Wall -Wextra -Werror`, and a sample runs as the interpreter does. The sweep of all of them at three flag sets is `#[ignore = "prerelease"]` |
+| `tests/it/probes.rs` | review probes: constant operands of every type (a negated negative constant once emitted `--c`), the hand-built programs under clang's sanitizers (`undefined`, `float-cast-overflow`, `address`, as `ops.rs`, `math.rs` and `corpus.rs` also run them), and the frame ceiling on a large stack: deep recursion at, below and past `MAX_FRAMES`, wide frames at `MAX_STACK_WORDS`, the ceiling met inside a heap operation, and uncounted runaway recursion |
 | `tests/it/golden.rs`, `tests/golden/*.c` | the emitted C of six small programs; `BLESS_GOLDEN=1` rewrites them, then read the diff by hand |
 
 ## Traps

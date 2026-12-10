@@ -332,10 +332,13 @@ fn utf8_len(b: &mut FuncBuilder, cp: LocalId) -> LocalId {
 
 /// `str_from_chars(list) -> s`: the string of a list of characters (32-bit items).
 pub(super) fn from_chars(put: FuncId) -> Func {
-    let mut b = FuncBuilder::new("str_from_chars", &[I32], &[I32], false);
-    let list = b.param(0);
-    let n = ld(&mut b, Mem::I32, list, 4);
+    let mut b = FuncBuilder::new("str_from_chars", &[I32; 3], &[I32], false);
+    let (list, from, to) = (b.param(0), b.param(1), b.param(2));
+    let n = bin(&mut b, BinKind::Sub, to, from);
     let (i, bytes) = (b.local(I32), b.local(I32));
+    // The first item of the run: its characters start at byte `12` of `list`.
+    let skip = bin(&mut b, BinKind::Shl, from, c(2));
+    let list = bin(&mut b, BinKind::Add, list, skip);
     b.loop_(|b, top| {
         let done = bin(b, BinKind::GeU, i, n);
         b.if_(done, |b| {

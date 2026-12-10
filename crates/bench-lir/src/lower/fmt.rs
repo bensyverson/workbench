@@ -161,7 +161,7 @@ pub(super) fn round(up: FuncId, down: FuncId, should: FuncId) -> Func {
 }
 
 /// The digit of `d` at `i`, or `0` (an ASCII zero) outside `0..nd`.
-fn digit_or_zero(b: &mut FuncBuilder, d: LocalId, i: LocalId, nd: LocalId) -> LocalId {
+pub(super) fn digit_or_zero(b: &mut FuncBuilder, d: LocalId, i: LocalId, nd: LocalId) -> LocalId {
     let r = b.local(I32);
     b.set(r, Op::Move(c(48)));
     let nonneg = bin(b, BinKind::GeS, i, c(0));
