@@ -114,6 +114,7 @@ pub enum AttrTy {
     Gesture,
     Drag,
     Over,
+    Drop,
 }
 
 impl AttrTy {
@@ -140,6 +141,7 @@ impl AttrTy {
             AttrTy::Gesture => "Gesture",
             AttrTy::Drag => "Drag",
             AttrTy::Over => "Over",
+            AttrTy::Drop => "Drop",
         }
     }
 }
@@ -279,7 +281,8 @@ attrs! {
     22: "on" Gesture Kit, TagSel::Any;
     23: "drag" Drag Kit, TagSel::NotNative;
     23: "over" Over Kit, TagSel::NotNative;
-    24: "key" Str Kit, TagSel::Any;
+    24: "drop" Drop Kit, TagSel::Any;
+    25: "key" Str Kit, TagSel::Any;
 }
 
 /// The attribute named `name` (a field of `Attrs`), if there is one.

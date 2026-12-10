@@ -9,6 +9,7 @@
 mod action_run;
 pub mod book;
 mod debug;
+mod files;
 mod frames;
 mod host_gate;
 pub(crate) mod log;
@@ -152,10 +153,14 @@ pub struct SessionRun {
     told: frames::Told,
     /// What a played control still has to send, each with the display seconds until its time (`book.rs`).
     book_pending: Vec<(f64, Event)>,
+    /// The files of a pick or drop the page is handing over (`files.rs`).
+    staged: Vec<crate::files::GivenFile>,
     /// Where the session runs and what a new run is held or refused for (`host_gate.rs`).
     host: host_gate::HostGate,
     /// Where the wall clock a run reads comes from (`wall.rs`).
     wall: WallSource,
+    /// How far the run has fallen behind that clock by being slow (`wall.rs`).
+    behind: wall::Behind,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.

@@ -19,6 +19,7 @@ pub mod drag_schema;
 pub mod dragger;
 pub mod events;
 pub mod file_accept;
+pub mod file_gestures;
 pub mod findings;
 pub mod grip_desk;
 pub mod grip_math;

@@ -776,6 +776,49 @@ impl crate::cx::Cx<'_> {
 }
 
 impl crate::cx::Cx<'_> {
+    /// `pick(<input>)` and `drop(<input>)` (`[host.gestures]`): `<input>` is a `.file` Control of the file (A097). An
+    /// argument that is no Control at all is the call's own type error.
+    pub(crate) fn check_file_gesture(&mut self, args: &[Arg], gesture: &str) {
+        let Some((name, kind)) = args.first().and_then(|a| self.control_kind(a)) else {
+            return;
+        };
+        if kind == "file" {
+            return;
+        }
+        let span = self.span(args[0].value);
+        self.err(
+            span,
+            codes::FILE_GESTURE,
+            format!("`{gesture}` takes a `.file` Control, and `{name}` is `.{kind}`."),
+            "Name a Control declared `control <input> = .file(…)`.",
+        );
+    }
+
+    /// The name and the kind of the Control `arg` names, read from the declaration in the syntax of its file.
+    fn control_kind(&self, arg: &Arg) -> Option<(String, String)> {
+        let ExprInfo {
+            res: Res::Control(ui), ..
+        } = self.info(arg.value).cloned()?
+        else {
+            return None;
+        };
+        let ExprKind::Ident(name) = self.ast()[arg.value].kind.clone() else {
+            return None;
+        };
+        let Decl::Ui { entries, .. } = decl_of(self.src, ui) else {
+            return None;
+        };
+        let ast = &self.src.files[ui.file.0 as usize].parsed.ast;
+        let value = entries.iter().find_map(|e| match e {
+            UiEntry::Control { head, value } if head.name == name => Some(*value),
+            _ => None,
+        })?;
+        match &ast[value].kind {
+            ExprKind::Dot { name: kind, .. } => Some((name, kind.clone())),
+            _ => None,
+        }
+    }
+
     /// `hold(<input>, <index>)` (`[gesture.hold]`): the Control is a `.triggers` or a `.buttons`, and a literal `<index>` is
     /// one of its places: a trigger's `index` (`first` up to `first + count - 1`) or a button's place in the record. The
     /// generic signature cannot say either, so the declaration is read here, in the syntax of the file that declares it.

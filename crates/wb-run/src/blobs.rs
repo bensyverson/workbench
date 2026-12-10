@@ -25,6 +25,17 @@ pub(crate) fn to_json(log: &RunLog) -> Option<Value> {
     for input in &log.inputs {
         held_hashes(&input.json_value(), &mut hashes);
     }
+    object_of(hashes)
+}
+
+/// The `blobs` object of the blobs one input's value names, which a log entry carries to a run that holds none of them.
+pub fn of_value(value: &Value) -> Option<Value> {
+    let mut hashes = BTreeSet::new();
+    held_hashes(value, &mut hashes);
+    object_of(hashes)
+}
+
+fn object_of(hashes: BTreeSet<String>) -> Option<Value> {
     let blobs: Vec<(String, Value)> = hashes
         .into_iter()
         .filter_map(|h| blob::get(&h).map(|b| (h, Value::string(base64::encode(&b)))))
@@ -32,8 +43,8 @@ pub(crate) fn to_json(log: &RunLog) -> Option<Value> {
     (!blobs.is_empty()).then(|| Value::object(blobs.iter().map(|(h, v)| (h.as_str(), v.clone()))))
 }
 
-/// Holds each blob of a record's `blobs` for this process, each checked against its hash.
-pub(crate) fn read_json(j: Option<&Value>) -> Result<(), String> {
+/// Holds each blob of a `blobs` object for this process, each checked against its hash.
+pub fn read_json(j: Option<&Value>) -> Result<(), String> {
     let Some(j) = j.filter(|j| !matches!(j, Value::Null)) else {
         return Ok(());
     };

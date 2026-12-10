@@ -289,7 +289,7 @@ impl<'a> Reader<'a> {
                     val: v.clone(),
                 })
             }
-            (AttrTy::Drag | AttrTy::Over, _) => Value::Opaque(v.clone()),
+            (AttrTy::Drag | AttrTy::Over | AttrTy::Drop, _) => Value::Opaque(v.clone()),
             _ => return Err(bad()),
         })
     }

@@ -14,6 +14,7 @@ mod controls_int;
 mod controls_to;
 mod diff;
 mod drag;
+mod files;
 mod golden;
 mod grips;
 mod hold_gesture;

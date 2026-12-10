@@ -16,7 +16,7 @@ const fn arg(verbs: &'static [Verb], arg: &'static str, doc: &'static str) -> Ar
 }
 
 /// The gestures that name an element.
-const GESTURES: &[Verb] = &[Verb::Press, Verb::Hold, Verb::Release, Verb::Drag];
+const GESTURES: &[Verb] = &[Verb::Press, Verb::Hold, Verb::Release, Verb::Drag, Verb::Drop];
 
 pub const ARG_DOCS: &[ArgDoc] = &[
     arg(
@@ -45,14 +45,14 @@ pub const ARG_DOCS: &[ArgDoc] = &[
         "a `.file` Control by its name (`<part>.<control>` in a workbench file)",
     ),
     arg(
-        &[Verb::Pick],
+        &[Verb::Pick, Verb::Drop],
         "path",
         "the file to give, or several with `multiple: true`, as `<file>,<file>`; read relative to where `wb run` runs",
     ),
     arg(
-        &[Verb::Pick],
+        &[Verb::Pick, Verb::Drop],
         "media",
-        "the media type to give each file; without it the file's extension names one (`\"\"` when unknown)",
+        "the media type to give each file, for a name whose extension names none (`\"\"` when unknown); it may not contradict the extension",
     ),
     arg(
         &[Verb::Control],
@@ -343,6 +343,10 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     (
         Verb::Pick,
         "The Control's `accept` and `multiple` hold, as in the page: a file they refuse is an error and plays nothing. The run record stores the file's bytes with it.",
+    ),
+    (
+        Verb::Drop,
+        "The element must carry `drop: drop(<input>)` (or be inside one that does; the generated form's file row does). The Control's `accept` and `multiple` hold, as for `pick`.",
     ),
     (
         Verb::Record,

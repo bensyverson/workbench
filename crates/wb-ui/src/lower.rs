@@ -51,6 +51,8 @@ pub struct Options<'a> {
     pub value_of: Option<ValueOf<'a>>,
     /// The `min`, `max` and `step` a bound input takes from its target where the element writes none (`[gesture.range]`).
     pub range_of: Option<RangeOf<'a>>,
+    /// The Controls whose pickers and drops the elements that name them carry (`file_gestures`).
+    pub files: Option<&'a [crate::controls::Control]>,
 }
 
 /// Lowers nodes, numbering the elements it makes in document order from 1 (`DomNode::src`).
@@ -211,6 +213,7 @@ impl<'a> Lowering<'a> {
                     Value::Str(k) if a.name == "key" => d.key = Some(k.clone()),
                     Value::Gesture(g) => gestures.on = Some(g.clone()),
                     Value::Opaque(val) if a.name == "drag" => gestures.drag = Some(val.clone()),
+                    Value::Opaque(val) if a.name == "drop" => gestures.drop = Some(val.clone()),
                     Value::Opaque(val) => gestures.over = Some(val.clone()),
                     Value::Vec2(p) if a.name == "from" => from = Some(*p),
                     Value::Vec2(p) if a.name == "at" => at = Some(*p),
@@ -265,7 +268,7 @@ impl<'a> Lowering<'a> {
         if matches!(&gestures.on, Some(g) if g.kind == GestureKind::Hold) {
             d.attrs.insert(hold_mark::ATTR.into(), String::new());
         }
-        if gestures.on.is_some() || gestures.drag.is_some() || gestures.over.is_some() {
+        if gestures.on.is_some() || gestures.drag.is_some() || gestures.over.is_some() || gestures.drop.is_some() {
             d.listens = listens_of(e, &gestures);
             d.gestures = Some(gestures);
         }
@@ -352,7 +355,8 @@ pub fn listens_of(e: &Element, g: &Gestures) -> Vec<u32> {
                 event::POINTER_UP,
                 event::POINTER_CANCEL,
             ]),
-            GestureKind::Other => {}
+            // the page opens the picker itself, inside the click (`file_gestures`)
+            GestureKind::Pick | GestureKind::Other => {}
         }
     }
     out.sort_unstable();

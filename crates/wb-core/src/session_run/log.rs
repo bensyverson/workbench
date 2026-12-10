@@ -73,7 +73,14 @@ pub fn entry_of(input: &Input, text: &mut String) -> LogEntry {
             *text = new.to_owned();
             Value::object(fields([t, ("edit", edit)], input.phase))
         }
-        _ => Value::object(fields([t, ("value", input.json_value().into_owned())], input.phase)),
+        _ => {
+            let json = input.json_value().into_owned();
+            // a file is logged by its blob's hash: the entry carries the bytes, for a run worker that holds none
+            let blobs = wb_run::blobs::of_value(&json);
+            let mut f = fields([t, ("value", json)], input.phase);
+            f.extend(blobs.map(|b| ("blobs", b)));
+            Value::object(f)
+        }
     };
     LogEntry {
         stamp: (input.t.as_f64() * 1000.0).round().max(0.0) as u64,
@@ -92,6 +99,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         .and_then(Value::as_str)
         .and_then(Seconds::parse)
         .ok_or("a log entry has no T")?;
+    wb_run::blobs::read_json(j.get("blobs"))?;
     let value = || j.get("value").cloned().unwrap_or(Value::Null);
     // the record's own reader refuses a phase that is neither one
     let phase = match j.get("phase") {
@@ -213,5 +221,43 @@ mod tests {
         assert_eq!(input_of(&e, &mut String::new()).expect("reads").phase, Phase::Commit);
         e.value = e.value.replace("null", "3");
         assert!(input_of(&e, &mut String::new()).is_err(), "a number is no phase");
+    }
+
+    /// A picked file is logged by its blob's hash, and the run worker that replays the log after a loss holds no blob:
+    /// the entry carries the bytes, and reading it holds them (`[host.blob]`: a record stores every blob it names).
+    #[test]
+    fn an_entry_that_names_a_blob_carries_it_to_a_worker_that_holds_none() {
+        let (hash, size) = bench_rt::blob::put(b"carried in the log".to_vec());
+        let value = Value::object([(
+            "blob",
+            Value::object([
+                ("size", Value::Number(size as f64)),
+                ("hash", Value::string(hash.clone())),
+            ]),
+        )]);
+        let at = Seconds::parse("1").expect("a time");
+        let e = entry_of(&Input::event(at, "files", value.clone()), &mut String::new());
+        assert!(e.value.contains("blobs"), "{}", e.value);
+        let back = input_of(&e, &mut String::new())
+            .expect("reads")
+            .json_value()
+            .into_owned();
+        assert_eq!(canonical(&back), canonical(&value));
+
+        // an entry whose bytes this process never held: reading it holds them
+        let bytes = b"only in the entry".to_vec();
+        let other = wb_base::sha256_hex(&bytes);
+        assert!(!bench_rt::blob::holds(&other));
+        let e = LogEntry {
+            stamp: 1000,
+            kind: log_kind::EVENT,
+            name: "files".into(),
+            value: format!(
+                r#"{{"T":"1","blobs":{{"{other}":"{}"}},"value":{{}}}}"#,
+                wb_base::base64::encode(&bytes)
+            ),
+        };
+        input_of(&e, &mut String::new()).expect("reads");
+        assert!(bench_rt::blob::holds(&other));
     }
 }

@@ -253,7 +253,6 @@ fn a_paused_run_does_not_log_the_clock_every_second_of_the_pause() {
 }
 
 #[test]
-#[ignore = "to file: T lagging the clock logs a drift entry about every 1/(1-speed) seconds; needs a design decision (revclk87)"]
 fn a_run_slower_than_the_clock_does_not_log_a_drift_every_few_seconds() {
     // the page manages 5 frames a second; a frame moves T by at most 1/15 s, so T runs at a third of real time
     let mut s = SessionRun::new().with_host(Place::Page, Vec::new());
@@ -268,4 +267,50 @@ fn a_run_slower_than_the_clock_does_not_log_a_drift_every_few_seconds() {
     }
     let n = wall_count(&s);
     assert!(n <= 5, "{n} clock entries in ten minutes at 5 frames a second");
+}
+
+/// A page that manages 5 frames a second from `from` to `to` ms of its clock, which reads `utc + ahead` plus the wall.
+fn crawl(s: &mut SessionRun, utc: i64, ahead: i64, from: u32, to: u32) {
+    let mut wall = from;
+    while wall <= to {
+        s.set_wall_browser((utc + ahead) as f64 + f64::from(wall), 0);
+        s.display_frame(f64::from(wall));
+        wall += 200;
+    }
+}
+
+#[test]
+fn a_clock_a_person_moves_on_a_slow_run_is_still_logged_once() {
+    let mut s = SessionRun::new().with_host(Place::Page, Vec::new());
+    let utc = instant("2026-03-02T03:00:00Z");
+    s.set_wall_browser(utc as f64, 0);
+    s.take(&job(), None);
+    crawl(&mut s, utc, 0, 0, 60_000);
+    let before = wall_count(&s);
+    // an hour forward, then an hour back from where it was
+    crawl(&mut s, utc, 3_600_000, 60_200, 70_000);
+    assert_eq!(wall_count(&s), before + 1);
+    crawl(&mut s, utc, 0, 70_200, 80_000);
+    assert_eq!(wall_count(&s), before + 2);
+}
+
+#[test]
+fn a_slow_run_that_slept_or_was_paused_logs_the_clock_again() {
+    let mut s = SessionRun::new().with_host(Place::Page, Vec::new());
+    let utc = instant("2026-03-02T03:00:00Z");
+    s.set_wall_browser(utc as f64, 0);
+    s.take(&job(), None);
+    crawl(&mut s, utc, 0, 0, 60_000);
+    let before = wall_count(&s);
+    // the machine sleeps ten minutes: one long gap, then frames again
+    crawl(&mut s, utc, 0, 660_000, 670_000);
+    assert_eq!(wall_count(&s), before + 1);
+    s.pause();
+    crawl(&mut s, utc, 0, 670_200, 700_000);
+    s.resume();
+    crawl(&mut s, utc, 0, 700_200, 710_000);
+    assert_eq!(wall_count(&s), before + 2);
+    // and the step after reads the clock as it is, not as far behind as the slow run was
+    let ms: i64 = field(&s, "ms").parse().unwrap();
+    assert!((utc + 710_000 - ms) < 10_000, "{ms} against {}", utc + 710_000);
 }

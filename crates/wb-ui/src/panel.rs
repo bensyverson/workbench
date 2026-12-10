@@ -59,6 +59,8 @@ struct Held {
     /// The gestures of `node`: the page's `gestures` are those of what it shows, until this is drawn.
     gestures: Vec<PanelGesture>,
     cell: (f64, f64),
+    /// The Controls a box's `pick` names.
+    files: Vec<crate::controls::Control>,
 }
 
 struct Shown {
@@ -83,6 +85,8 @@ pub struct Panel {
     tabs: HashMap<String, usize>,
     held: Option<Held>,
     gestures: Vec<PanelGesture>,
+    /// The Controls a box's `pick` names.
+    files: Vec<crate::controls::Control>,
     shown: Option<Shown>,
     metas: Vec<Meta>,
     rounds: usize,
@@ -104,6 +108,7 @@ impl Panel {
             tabs: HashMap::new(),
             held: None,
             gestures: Vec::new(),
+            files: Vec::new(),
             shown: None,
             metas: Vec::new(),
             rounds: 0,
@@ -151,6 +156,7 @@ impl Panel {
         self.held = Some(Held {
             node: read.node,
             gestures: read.gestures,
+            files: read.files,
             cell,
         });
         self.rounds = 0;
@@ -199,6 +205,7 @@ impl Panel {
             return self.failed(inspected.solved.diagnostics);
         }
         self.gestures = held.gestures.clone();
+        self.files = held.files.clone();
         self.shown = Some(Shown {
             root: inspected.solved.root,
             problems: inspected.problems,
@@ -244,7 +251,8 @@ impl Panel {
             paths: &mut self.paths,
             pins: &pins,
         };
-        let dom = draw_panel(&shown.root, &mut ctx);
+        let mut dom = draw_panel(&shown.root, &mut ctx);
+        crate::file_gestures::mark_files(&mut dom, &self.files);
         let outcome = match self.view.show(dom) {
             Ok(patches) => Outcome::Drawn(patches),
             Err(e) => Outcome::TooBig(e),

@@ -257,6 +257,10 @@ pub enum Request {
     BookRefused {
         message: String,
     },
+    /// Say `text` over the page.
+    Say {
+        text: String,
+    },
     /// Keep a GPU program: its GLSL text and an encoded [`crate::GpuTable`] under `id`.
     GpuProgram {
         id: u32,
@@ -464,6 +468,10 @@ impl Frame {
                 Request::BookRefused { message } => {
                     let (a, b) = blob.put(message.as_bytes());
                     [s::request::BOOK_REFUSED, a, b, 0, 0, 0, 0]
+                }
+                Request::Say { text } => {
+                    let (a, b) = blob.put(text.as_bytes());
+                    [s::request::SAY, a, b, 0, 0, 0, 0]
                 }
                 Request::GpuProgram { id, glsl, table } => {
                     let (a, b) = blob.put(glsl.as_bytes());
@@ -733,6 +741,9 @@ impl Frame {
                 s::request::BOOK => Request::Book { url: text(c[1], c[2])? },
                 s::request::BOOK_REFUSED => Request::BookRefused {
                     message: text(c[1], c[2])?,
+                },
+                s::request::SAY => Request::Say {
+                    text: text(c[1], c[2])?,
                 },
                 s::request::GPU_PROGRAM => Request::GpuProgram {
                     id: c[5],

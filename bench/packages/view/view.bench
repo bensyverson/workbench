@@ -81,7 +81,7 @@ export record Attrs {
   rows: int? = none, cols: int? = none, maxLength: int? = none, colspan: int? = none,
   rowspan: int? = none, open: bool? = none,
   // the kit's own ([gesture.one], [land.at], [node.key], [drag.over])
-  at: vec2? = none, on: Gesture? = none, drag: Drag? = none, over: Over? = none,
+  at: vec2? = none, on: Gesture? = none, drag: Drag? = none, over: Over? = none, drop: Drop? = none,
   from: vec2? = none, key: String? = none,
 }
 
@@ -150,6 +150,7 @@ export union Gesture {
   bind(target: String),
   play(control: String, shows: String),
   hold(control: String, index: int),
+  pick(control: String),
 }
 
 /// `on: grip(.<kind>(…))`: the element is a Grip's handle ([grip.handle]).
@@ -185,6 +186,20 @@ export fn play<R, T>(control: Control<R>, shows: T) -> Gesture {
 /// ([gesture.hold]).
 export fn hold<R>(control: Control<R>, index: int) -> Gesture {
   return .hold(control: "{control}", index: index)
+}
+
+/// `on: pick(<input>)`: a click opens the file picker for the `.file` Control `<input>` (bench/HOST.md
+/// [host.gestures]); any other Control is A097.
+export fn pick<R>(control: Control<R>) -> Gesture {
+  return .pick(control: "{control}")
+}
+
+/// `drop: drop(<input>)`: files dropped on the element play into the `.file` Control `<input>`
+/// (bench/HOST.md [host.gestures]).
+export record Drop { control: String }
+
+export fn drop<R>(control: Control<R>) -> Drop {
+  return Drop(control: "{control}")
 }
 
 /// What a drag's phase field is told ([drag.record]).

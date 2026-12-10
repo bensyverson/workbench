@@ -122,6 +122,7 @@ export function relayFromRun(f, r, to) {
       }));
     // a book link the run worker could not do: the editor core's Book pane says why
     case REQUEST.BOOK_REFUSED: void to.core("bookrefused", [f.str(r.a, r.b)]); return true;
+    case REQUEST.SAY: to.say(f.str(r.a, r.b)); return true;
     case REQUEST.OPEN: void to.core("openfile", [f.str(r.a, r.b), f.str(r.c, r.d), r.e]); return true;
     case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.RUN, b));
     case REQUEST.GPU_PROGRAM: return carry(f, r.c, r.d, (b) => to.gpu.program(r.e, f.str(r.a, r.b), b));

@@ -24,6 +24,7 @@ mod dock;
 mod dock_model;
 mod docs_encoding;
 mod downloads;
+mod file_in;
 mod fm_synth;
 mod form_pane;
 mod frame_cost;

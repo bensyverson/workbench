@@ -124,7 +124,10 @@ impl View {
 
     /// Reads nothing and runs nothing: `node` landed in `extent`, lowered and shown.
     pub fn render(&mut self, node: &Node, extent: Option<&Extent>, opts: &Options) -> Result<Rendered, TooBig> {
-        let landed = land(node, extent, opts);
+        let mut landed = land(node, extent, opts);
+        if let Some(controls) = opts.files {
+            crate::file_gestures::mark_files(&mut landed.dom, controls);
+        }
         let mut findings = landed.findings;
         findings.extend(duplicate_keys(node));
         let patches = self.show(landed.dom)?;

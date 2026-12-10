@@ -596,8 +596,8 @@ impl LiveBench {
     }
 
     /// Tells the parts the host's wall clock reads now (`WorkbenchRun::observe_wall`); true when one logged it.
-    pub fn observe_wall(&mut self, reading: wb_run::WallReading) -> Result<bool, wb_run::RunError> {
-        self.inner.run.observe_wall(reading)
+    pub fn observe_wall(&mut self, reading: wb_run::WallReading, behind_ms: i64) -> Result<bool, wb_run::RunError> {
+        self.inner.run.observe_wall_behind(reading, behind_ms)
     }
 
     /// The text in force.
@@ -641,6 +641,32 @@ impl LiveBench {
     /// An event on a node a pane made: a slider moved plays its value into the run.
     pub fn event(&mut self, ev: &Event) -> Vec<Patch> {
         self.inner.event(ev)
+    }
+
+    /// The files of one pick or drop into a part's `.file` Control, as the element at `node` named it; the second value
+    /// is why nothing was played.
+    pub fn give_files(
+        &mut self,
+        node: u32,
+        control: &str,
+        files: Vec<crate::files::GivenFile>,
+    ) -> (Vec<Patch>, Option<String>) {
+        self.inner.give_files(node, control, files)
+    }
+
+    /// Whether `node` is an element of the parts' Controls form.
+    pub fn in_form(&self, node: u32) -> bool {
+        self.inner.part_controls.as_ref().is_some_and(|pc| pc.in_form(node))
+    }
+
+    /// The elements of the parts' views that take dropped files, with the name each writes (for tests).
+    pub fn file_nodes(&self) -> Vec<(u32, String)> {
+        self.inner.file_nodes()
+    }
+
+    /// A part's state as JSON (for tests).
+    pub fn part_state_json(&self, part: &str) -> Option<wb_base::Value> {
+        self.inner.run.state_json(part)
     }
 
     /// A pointer-up with the page's viewport: a release off the page cancels a drag.
@@ -1324,6 +1350,52 @@ impl<'a> Inner<'a> {
             }
         }
         out.extend(self.nodes.take());
+        out
+    }
+
+    /// The files of one pick or drop: `node` is the element, which names the Control as the part's view writes it or as
+    /// the form does.
+    fn give_files(
+        &mut self,
+        node: u32,
+        control: &str,
+        files: Vec<crate::files::GivenFile>,
+    ) -> (Vec<Patch>, Option<String>) {
+        let part = self
+            .layers
+            .iter()
+            .flatten()
+            .find(|l| l.owns(node))
+            .map(|l| l.part.clone());
+        let Some(pc) = self.part_controls.as_mut() else {
+            return (
+                Vec::new(),
+                Some(format!("`{control}` is not a `.file` Control of this workbench")),
+            );
+        };
+        let name = part
+            .and_then(|p| pc.page_name(&p, control))
+            .unwrap_or_else(|| control.to_owned());
+        let (mut patches, why) = pc.give_files(&mut self.run, &name, files);
+        self.settle(None);
+        patches.extend(self.redraw());
+        (patches, why)
+    }
+
+    /// The elements of the parts' views that take dropped files, with the name each writes (for tests).
+    fn file_nodes(&self) -> Vec<(u32, String)> {
+        fn walk(d: &wb_ui::dom::DomNode, out: &mut Vec<(u32, String)>) {
+            if let Some(name) = d.attrs.get(wb_ui::file_gestures::DROP) {
+                out.push((d.id, name.clone()));
+            }
+            d.kids.iter().for_each(|k| walk(k, out));
+        }
+        let mut out = Vec::new();
+        for l in self.layers.iter().flatten() {
+            if let Some(d) = l.dom() {
+                walk(d, &mut out);
+            }
+        }
         out
     }
 

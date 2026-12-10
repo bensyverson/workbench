@@ -16,6 +16,7 @@ import { createCap } from "./cap.js";
 import { createQueues } from "./coalesce.js";
 import { createFramePace } from "./frame-pace.js";
 import { createAgent } from "./agent.js";
+import { createFiles } from "./files.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
 const now = () => performance.now();
@@ -218,6 +219,13 @@ const dom = createDom(root, {
       get log() { return eventLog ? eventLog.add : undefined; },
     });
   },
+});
+
+// a picked or dropped file goes to the run worker with the element's id (web/files.js)
+createFiles(document, {
+  idOf: (el) => dom.idOf(el),
+  give: (node, control, files) => queue.run.submit({ node, kind: 0, run: () => live("livefiles", [node, control, files]) }),
+  say,
 });
 
 /** The page's own storage for the editor core, which asks by key and bytes. */

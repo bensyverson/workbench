@@ -154,6 +154,7 @@ pub(crate) fn show(
     ck: &Checked,
     host: &mut RunHost<'_, '_>,
     drawn: &Drawn,
+    files: &[Control],
 ) -> Result<(Vec<Patch>, Vec<Finding>), String> {
     // a native input a view binds to a target shows the target's value now, and one it plays shows what the view
     // printed for it (`[gesture.play]`)
@@ -221,6 +222,7 @@ pub(crate) fn show(
             value_of: Some(&value),
             options_of: Some(&options),
             range_of: Some(&range),
+            files: None,
         };
         land(&drawn.node, drawn.extent.as_ref(), &opts)
     };
@@ -228,6 +230,7 @@ pub(crate) fn show(
     findings.extend(duplicate_keys(&drawn.node));
     let mut dom = landed.dom;
     mark_grips(&mut dom, &mut |g| read_move(ck, g).ok());
+    wb_ui::file_gestures::mark_files(&mut dom, files);
     mark_disabled(&mut dom, &mut |g| {
         let mv = read_move(ck, g).ok()?;
         GripDrag::disabled(host, &mv)

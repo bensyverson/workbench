@@ -136,3 +136,37 @@ fn a_blob_is_still_copied_and_replaced_whole() {
     );
     accepts("record Blob { size: i64, hash: String }\nfn f(b: inout Blob) { b.size = 1\nb.hash = \"x\" }");
 }
+
+const GESTURE_HEAD: &str = "use host { File }\nuse view { Node, View, el, text, pick, drop, send }\n\
+record State { n: int }\n\
+record Tap { go: bool }\n\
+pub builder B { speed: int in 1...5 = 1 }\n\
+pub language B {\n\
+  fn init(p: B) -> State { return State(n: 0) }\n\
+  fn step(st: inout State, p: B, rom: [File max 2], tap: [Tap max 2]) { st.n += rom.count + tap.count }\n\
+}\n\
+pub ui B {\n\
+  control rom = .file()\n\
+  control tap = .buttons()\n";
+
+fn gesture_ui(attrs: &str) -> String {
+    format!(
+        "{GESTURE_HEAD}  fn board(st: State, p: B, v: View) -> Node {{ return el(.div, .({attrs}), [text(\"x\")]) }}\n}}\n"
+    )
+}
+
+ok!(
+    pick_and_drop_name_a_file_control,
+    "host.gestures",
+    &gesture_ui("on: pick(rom), drop: drop(rom)")
+);
+
+#[test]
+fn pick_on_a_control_that_is_not_a_file_control_is_a_file_gesture_error() {
+    refuses(&gesture_ui("on: pick(tap)"), codes::FILE_GESTURE);
+}
+
+#[test]
+fn drop_on_a_control_that_is_not_a_file_control_is_a_file_gesture_error() {
+    refuses(&gesture_ui("drop: drop(tap)"), codes::FILE_GESTURE);
+}

@@ -30,7 +30,7 @@ pub(crate) fn take(job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> RunRep
 }
 
 /// Runs `f` on the session.
-fn session<T>(f: impl FnOnce(&mut SessionRun) -> T) -> T {
+pub(crate) fn session<T>(f: impl FnOnce(&mut SessionRun) -> T) -> T {
     SESSION.with(|s| f(&mut s.borrow_mut()))
 }
 

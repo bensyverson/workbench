@@ -28,7 +28,7 @@ pub(super) fn patches_frame(patches: Vec<Patch>) -> Frame {
 }
 
 /// A live views' reply as a frame: its patches and its commit.
-fn reply_frame(r: Reply) -> Frame {
+pub(super) fn reply_frame(r: Reply) -> Frame {
     Frame {
         patches: r.patches,
         commits: r.commit.into_iter().collect(),

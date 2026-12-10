@@ -172,6 +172,9 @@ table! {
         BOOK = 28,
         /// Why the run worker could not do a book link's command (additive, no `VERSION` bump): `a`/`b` the message (blob offset, length). The page hands it to the editor core's `book_refused`, which says it in the Book pane.
         BOOK_REFUSED = 29,
+        /// Say a short message over the page (additive, no `VERSION` bump): `a`/`b` the text (blob offset, length). A
+        /// file refused on an element of a view (`[host.file-control]`) is said this way.
+        SAY = 30,
     }
 }
 

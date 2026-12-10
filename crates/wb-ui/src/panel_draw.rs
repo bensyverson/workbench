@@ -226,6 +226,7 @@ fn acts(node: &mut DomNode, ctx: &mut Ctx, m: Meta, path: &str, gesture: Option<
             on: Some(g),
             drag: None,
             over: None,
+            drop: None,
             start: None,
         };
         let tag = tag(if slider { "input" } else { "div" }).expect("the table has div and input");

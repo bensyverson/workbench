@@ -65,6 +65,8 @@ pub struct PanelGesture {
 pub struct Read {
     pub node: Node,
     pub gestures: Vec<PanelGesture>,
+    /// The Controls the boxes name, for the pickers they open (`file_gestures`).
+    pub files: Vec<Control>,
 }
 
 /// Reads boxes of one checked program.
@@ -94,6 +96,7 @@ impl<'a> BoxReader<'a> {
         Ok(Read {
             node,
             gestures: walk.gestures,
+            files: opts.controls.to_vec(),
         })
     }
 

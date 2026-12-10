@@ -32,6 +32,8 @@ pub(super) enum Takes {
     Hold,
     Drag,
     Grip,
+    /// Files dropped on it, and no pointer gesture.
+    Drop,
 }
 
 /// One element of a view's rendered tree.
@@ -57,6 +59,10 @@ pub(super) struct Entry {
     /// The nodes at or above it that listen, nearest first, each with the event kinds it listens to.
     pub(super) chain: Vec<(u32, Vec<u32>)>,
     pub(super) takes: Takes,
+    /// The `.file` Control that files dropped here play into: its own `drop:`, else the nearest one above.
+    pub(super) drop: Option<String>,
+    /// Whether the `drop:` is on the element itself, which is what `names` lists.
+    pub(super) own_drop: bool,
     /// Where it landed: in frame units for a framed view, else in pixels from the box's top left.
     pub(super) point: Option<[f64; 2]>,
     /// The addresses a Grip's move writes.
@@ -71,6 +77,8 @@ struct Above {
     refusal: Option<String>,
     /// Their transforms, composed whatever they turn, down to its parent and its own; `None` once one cannot be read.
     exact: Option<hit::Affine>,
+    /// The nearest `drop:` at or above.
+    drop: Option<String>,
 }
 
 /// One rendered tree of a pane (a workbench pane stacks several): its elements and the box pointers are reported in.
@@ -284,16 +292,18 @@ pub(super) fn takes(n: &DomNode, chain: &[(u32, Vec<u32>)]) -> Takes {
     let Some(g) = n.gestures.as_ref().filter(|_| n.holds.is_none()) else {
         return Takes::Nothing;
     };
+    let otherwise = if g.drop.is_some() { Takes::Drop } else { Takes::Nothing };
     if !chain
         .iter()
         .any(|(_, k)| k.contains(&wb_abi::schema::event::POINTER_DOWN))
     {
-        return Takes::Nothing;
+        return otherwise;
     }
     match g.on.as_ref().map(|o| o.kind) {
         Some(GestureKind::Grip) => Takes::Grip,
         Some(GestureKind::Hold) => Takes::Hold,
         _ if g.drag.is_some() => Takes::Drag,
+        None => otherwise,
         _ => Takes::Press,
     }
 }
@@ -340,21 +350,25 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
             let exact = above
                 .exact
                 .and_then(|m| hit::exact_transform(n, k).ok().map(|t| hit::then(m, t)));
+            let drop = k.attrs.get(wb_ui::file_gestures::DROP).or(above.drop.as_ref()).cloned();
             let here = match (&above.refusal, hit::own_transform(n, k)) {
                 (None, Ok(t)) => Above {
                     matrix: hit::then(above.matrix, t),
                     refusal: None,
                     exact,
+                    drop,
                 },
                 (None, Err(step)) => Above {
                     matrix: above.matrix,
                     refusal: Some(step),
                     exact,
+                    drop,
                 },
                 (Some(r), _) => Above {
                     matrix: above.matrix,
                     refusal: Some(r.clone()),
                     exact,
+                    drop,
                 },
             };
             let point = lift.or_else(|| {
@@ -411,6 +425,8 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
             bounds,
             chain: chain.to_vec(),
             takes: takes(n, chain),
+            drop: above.drop.clone(),
+            own_drop: n.attrs.contains_key(wb_ui::file_gestures::DROP),
             point,
             writes: grips
                 .iter()
@@ -437,6 +453,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
         matrix: hit::IDENTITY,
         refusal: None,
         exact: Some(hit::IDENTITY),
+        drop: root.attrs.get(wb_ui::file_gestures::DROP).cloned(),
     };
     let mut acc = (
         vec![entry(root, pane, &chain, own_point(root), grips, &top)],
@@ -566,6 +583,8 @@ pub(crate) fn element_names(host: &Host) -> Vec<(String, String)> {
                 },
                 Takes::Drag => format!("drag {el} by=0,0"),
                 Takes::Hold => format!("hold {el} for=0.5"),
+                // a file is the script's to name, so the line is a comment until it does
+                Takes::Drop => format!("# drop {el} path=<file>"),
                 _ => format!("press {el}"),
             };
             let mut about = Vec::new();
@@ -588,6 +607,9 @@ pub(crate) fn element_names(host: &Host) -> Vec<(String, String)> {
                 (None, None) => line,
             };
             out.push((line, about.join(" ")));
+            if e.own_drop && e.takes != Takes::Drop {
+                out.push((format!("# drop {el} path=<file>"), String::new()));
+            }
         }
     }
     out

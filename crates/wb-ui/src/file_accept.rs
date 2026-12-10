@@ -1,6 +1,6 @@
 //! What a `.file` Control accepts (bench/HOST.md `[host.file-control]`): its `accept` list holds media types
-//! (`text/plain`), `<type>/*` and extensions (`.csv`); an empty list takes any file. One rule for the picker's filter,
-//! a drop, and `wb run`'s `pick`.
+//! (`text/plain`), `<type>/*` and extensions (`.csv`); an empty list takes any file. One rule, the browser picker's,
+//! for the page's picker and drop and for `wb run`'s `pick` and `drop`.
 
 /// Whether a file called `name`, of media type `media` (`""` when unknown), is one `accept` takes.
 pub fn accepts(accept: &[String], name: &str, media: &str) -> bool {
@@ -12,7 +12,7 @@ pub fn accepts(accept: &[String], name: &str, media: &str) -> bool {
     accept.iter().any(|a| {
         let a = a.trim().to_ascii_lowercase();
         if let Some(ext) = a.strip_prefix('.') {
-            name.len() > ext.len() + 1 && name.ends_with(&format!(".{ext}"))
+            name.ends_with(&format!(".{ext}"))
         } else if let Some(kind) = a.strip_suffix("/*") {
             media.strip_prefix(kind).is_some_and(|rest| rest.starts_with('/'))
         } else {
@@ -43,6 +43,36 @@ pub fn media_of(name: &str) -> &'static str {
     }
 }
 
+/// The media type a file has: what the place reports, else what the extension names (a browser reports `""` for a type
+/// it does not know).
+pub fn media_for(name: &str, reported: &str) -> String {
+    if reported.is_empty() {
+        media_of(name).to_string()
+    } else {
+        reported.to_string()
+    }
+}
+
+/// Why the files `(name, reported media)` may not be played into the Control `control`, or `None` when they all may. The
+/// files of one pick or drop are taken or refused together.
+pub fn refusal(control: &str, accept: &[String], multiple: bool, files: &[(&str, &str)]) -> Option<String> {
+    if files.len() > 1 && !multiple {
+        return Some(format!(
+            "`{control}` takes one file at a time, and {} were given",
+            files.len()
+        ));
+    }
+    files
+        .iter()
+        .find(|(name, media)| !accepts(accept, name, &media_for(name, media)))
+        .map(|(name, _)| {
+            format!(
+                "`{name}` is not a file `{control}` takes: it accepts {}",
+                describe(accept)
+            )
+        })
+}
+
 /// The accept list as the person reads it: `.txt, image/*`, or `any file`.
 pub fn describe(accept: &[String]) -> String {
     if accept.is_empty() {
@@ -66,14 +96,14 @@ mod tests {
     }
 
     #[test]
-    fn an_extension_matches_the_name_case_insensitively_and_needs_a_stem() {
+    fn an_extension_matches_the_end_of_the_name_case_insensitively() {
         let a = list(&[".CSV"]);
         assert!(accepts(&a, "Data.csv", ""));
         assert!(accepts(&a, "data.CSV", "anything"));
         assert!(!accepts(&a, "data.csv.txt", ""));
         assert!(
-            !accepts(&a, ".csv", ""),
-            "a name that is only the extension has no stem"
+            accepts(&a, ".csv", ""),
+            "the browser's picker takes a name that is only the extension"
         );
         assert!(!accepts(&a, "csv", ""));
     }
@@ -93,6 +123,31 @@ mod tests {
         assert_eq!(media_of("a.PNG"), "image/png");
         assert_eq!(media_of("a.ch8"), "");
         assert_eq!(media_of("noext"), "");
+    }
+
+    #[test]
+    fn a_files_media_is_what_the_place_reports_else_what_its_extension_names() {
+        assert_eq!(
+            media_for("a.csv", "application/vnd.ms-excel"),
+            "application/vnd.ms-excel"
+        );
+        assert_eq!(media_for("a.csv", ""), "text/csv");
+        assert_eq!(media_for("a.ch8", ""), "");
+    }
+
+    #[test]
+    fn a_pick_is_refused_whole_when_one_file_is_not_taken() {
+        let a = list(&[".csv"]);
+        let two = [("a.csv", ""), ("b.csv", "")];
+        assert_eq!(refusal("data", &a, true, &two), None);
+        assert_eq!(
+            refusal("data", &a, false, &two).unwrap(),
+            "`data` takes one file at a time, and 2 were given"
+        );
+        assert_eq!(
+            refusal("data", &a, true, &[("a.csv", ""), ("p.png", "image/png")]).unwrap(),
+            "`p.png` is not a file `data` takes: it accepts .csv"
+        );
     }
 
     #[test]

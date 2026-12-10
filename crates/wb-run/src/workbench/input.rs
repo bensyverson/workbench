@@ -59,12 +59,17 @@ impl<'a> WorkbenchRun<'a> {
     /// Tells every part that takes a `WallTime` what the host's clock reads at T (`Run::observe_wall`): each logs its own
     /// entry, addressed `<part>.host.date`, when its reading is the first or has drifted. True when any part logged.
     pub fn observe_wall(&mut self, reading: crate::WallReading) -> Result<bool, RunError> {
+        self.observe_wall_behind(reading, 0)
+    }
+
+    /// [`observe_wall`](Self::observe_wall) with the time the run itself lost (`Run::observe_wall_behind`).
+    pub fn observe_wall_behind(&mut self, reading: crate::WallReading, behind_ms: i64) -> Result<bool, RunError> {
         let entries: Vec<Input> = self
             .parts
             .iter()
             .zip(&self.names)
             .filter_map(|(part, name)| {
-                let mut entry = part.wall_entry(reading, self.last_instant)?;
+                let mut entry = part.wall_entry(reading, self.last_instant, behind_ms)?;
                 entry.name = format!("{name}.{}", crate::WALL_INPUT);
                 Some(entry)
             })

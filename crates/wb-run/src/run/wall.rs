@@ -1,7 +1,7 @@
 //! The wall clock (bench/HOST.md `[host.date]`, `[host.date-log]`): a `WallTime` parameter of `step`. The host reads the
 //! clock and the zone and tells the run (`observe_wall`); the run logs a reading only when it is the first or has drifted
-//! more than a second from the last logged one advanced by T, so a replay, which reads the log alone, sees the same
-//! `WallTime` at every step.
+//! more than a second from the last logged one advanced by T (and by the time the run itself lost, which the host
+//! measures), so a replay, which reads the log alone, sees the same `WallTime` at every step.
 //!
 //! A logged entry says the clock at its stamp. The run holds it as the clock at T = 0 (the entry less its stamp), so a step
 //! at `t` reads that plus `t`, and a rewind, which restores held values, restores the clock with them.
@@ -48,7 +48,14 @@ impl<'a> Run<'a> {
     /// the first reading, the zone changed, or it is more than a second from the clock the log implies (the last logged
     /// reading advanced by T); a Program without one logs nothing. True when it logged.
     pub fn observe_wall(&mut self, reading: WallReading) -> Result<bool, RunError> {
-        match self.wall_entry(reading, None) {
+        self.observe_wall_behind(reading, 0)
+    }
+
+    /// [`observe_wall`](Self::observe_wall) for a host that has measured that the run's T fell `behind_ms` milliseconds
+    /// behind its clock since the last logged reading, by running slower than it (`[host.date-log]`): that much is no
+    /// drift. An entry that is logged holds the reading as it is.
+    pub fn observe_wall_behind(&mut self, reading: WallReading, behind_ms: i64) -> Result<bool, RunError> {
+        match self.wall_entry(reading, None, behind_ms) {
             Some(entry) => self.input(entry).map(|()| true),
             None => Ok(false),
         }
@@ -57,7 +64,12 @@ impl<'a> Run<'a> {
     /// The entry `observe_wall` would log for `reading`, or `None` when the log already implies it (or the Program takes
     /// no clock): a composed run logs it under its part's address, and passes the last instant any part ran (`composed_last`),
     /// which its own log refuses a stamp at or before.
-    pub(crate) fn wall_entry(&self, reading: WallReading, composed_last: Option<Seconds>) -> Option<Input> {
+    pub(crate) fn wall_entry(
+        &self,
+        reading: WallReading,
+        composed_last: Option<Seconds>,
+        behind_ms: i64,
+    ) -> Option<Input> {
         if !self
             .cur
             .lang
@@ -76,7 +88,7 @@ impl<'a> Run<'a> {
             .and_then(|l| entry_clock(&l.input).map(|(epoch, offset)| (epoch + now - millis(l.input.t), offset)));
         if let Some((implied, offset)) = known
             && offset == reading.offset_minutes
-            && (implied - reading.epoch_ms).abs() <= DRIFT_MS
+            && (reading.epoch_ms - implied - behind_ms).abs() <= DRIFT_MS
         {
             return None;
         }

@@ -134,6 +134,20 @@ export function makeCore(x) {
       const [p, n] = putBytes(ev);
       try { return x.live_event(p, n); } finally { free(p, n); }
     },
+    // the files of one pick or drop for the `.file` Control `control`, named by the element `node` (`[host.file-control]`)
+    livefiles: (/** @type {number} */ node, /** @type {string} */ control, /** @type {{ name: string, type: string, bytes: Uint8Array }[]} */ files) => {
+      if (typeof x.live_files !== "function") return 0; // a core older than the page's modules takes no file
+      tellWall();
+      const text = (/** @type {string} */ s) => new TextEncoder().encode(s);
+      for (const f of files) {
+        const [p, n] = putBytes(text(f.name));
+        const [q, m] = putBytes(text(f.type));
+        const [r, o] = putBytes(f.bytes);
+        try { x.live_file_add(p, n, q, m, r, o); } finally { free(p, n); free(q, m); free(r, o); }
+      }
+      const [p, n] = putBytes(text(control));
+      try { return x.live_files(node, p, n); } finally { free(p, n); }
+    },
     // where the page runs and what it denies, for the run worker's session (`wb run --deny` on the page)
     livehost: (/** @type {string} */ place, /** @type {string} */ deny) => {
       if (typeof x.live_host !== "function") return 0; // a core older than the page's modules knows no place

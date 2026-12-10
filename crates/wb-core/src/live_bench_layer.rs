@@ -295,7 +295,7 @@ impl LayerPane {
             .cache
             .with(|ck, p| draw(ck, p, &self.part, &self.view, state, &pv))?;
         let ck = host.cache.checked();
-        let (patches, _findings) = show(&mut self.ui, &ck, host, &drawn)?;
+        let (patches, _findings) = show(&mut self.ui, &ck, host, &drawn, &self.controls)?;
         self.extent = drawn.extent;
         Ok(patches)
     }

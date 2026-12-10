@@ -4,6 +4,7 @@
 pub mod agent;
 #[cfg(target_arch = "wasm32")]
 pub mod compiled;
+mod files;
 pub mod gpu;
 mod live;
 pub use live::{live_event, live_show};

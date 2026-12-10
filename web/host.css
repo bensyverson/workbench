@@ -211,6 +211,9 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-ctl button { font: inherit; padding: 5px 16px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--fg); cursor: pointer; touch-action: none; }
 .wb-ctl button:hover { border-color: var(--muted); }
 .wb-ctl button:active { background: var(--line); }
+/* the `.file` Control's row: the last file's name, and why the last one was refused */
+.wb-file-name { color: var(--muted); overflow-wrap: anywhere; }
+.wb-refused { flex-basis: 100%; color: var(--err); }
 /* the value column is a fixed width: a number never stretches the grid, and its digits stay in line */
 .wb-val { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .wb-unit { flex: none; width: 3.4em; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

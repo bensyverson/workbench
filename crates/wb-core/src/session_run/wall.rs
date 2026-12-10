@@ -7,6 +7,43 @@ use super::SessionRun;
 use wb_host::{Capability, WallInstant};
 use wb_run::{Seconds, WallReading};
 
+/// A gap between two readings longer than this is not the run's own slowness: the machine slept, the page was hidden or
+/// the run was paused or idle.
+const LONGEST_SLOW_GAP_MS: i64 = 1000;
+
+/// How far the run's T has fallen behind the host's clock by running slower than it, since the clock was last logged: the
+/// sum, over each short gap between readings in which T advanced, of the gap less the advance. A gap that is long, or in
+/// which the clock went back, is a jump and is not counted, so it shows as drift.
+#[derive(Debug, Default)]
+pub(super) struct Behind {
+    /// The reading and T the next gap is measured from.
+    from: Option<(i64, Seconds)>,
+    ms: i64,
+}
+
+impl Behind {
+    fn measure(&mut self, epoch_ms: i64, t: Seconds) -> i64 {
+        let Some((from_ms, from_t)) = self.from else {
+            self.from = Some((epoch_ms, t));
+            return self.ms;
+        };
+        let gap = epoch_ms - from_ms;
+        let advanced = t.floor_div(Seconds::MILLI) - from_t.floor_div(Seconds::MILLI);
+        let short = (0..=LONGEST_SLOW_GAP_MS).contains(&gap);
+        if advanced < 0 {
+            // moved back: the clock is judged afresh
+            self.ms = 0;
+        } else if short && advanced == 0 {
+            // an event between two frames: the gap is measured to the next advance
+            return self.ms;
+        } else if short {
+            self.ms = (self.ms + gap - advanced).max(0);
+        }
+        self.from = Some((epoch_ms, t));
+        self.ms
+    }
+}
+
 /// Where a session's wall clock comes from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WallSource {
@@ -108,14 +145,19 @@ impl SessionRun {
         if self.host.denies(Capability::Date) || self.replaying() {
             return;
         }
-        let Some(reading) = self.wall.reading(self.run_t()) else {
+        let t = self.run_t();
+        let Some(reading) = self.wall.reading(t) else {
             return;
         };
+        let behind = self.behind.measure(reading.epoch_ms, t);
         // a refusal (an input stamp the run took already) leaves the run on the clock the log implies: the next reading logs it
-        let _ = match (self.live.as_mut(), self.bench.as_mut()) {
-            (Some(l), _) => l.observe_wall(reading),
-            (None, Some(b)) => b.observe_wall(reading),
+        let logged = match (self.live.as_mut(), self.bench.as_mut()) {
+            (Some(l), _) => l.observe_wall(reading, behind),
+            (None, Some(b)) => b.observe_wall(reading, behind),
             (None, None) => Ok(false),
         };
+        if matches!(logged, Ok(true)) {
+            self.behind.ms = 0;
+        }
     }
 }

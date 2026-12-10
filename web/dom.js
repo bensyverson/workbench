@@ -772,7 +772,7 @@ export function createDom(root, hooks) {
     if (updatingOn) updating(true, keep);
   }
 
-  return { apply, reset, setKeys, updating, holdUpdating, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, viewportOf };
+  return { apply, reset, setKeys, updating, holdUpdating, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, idOf: (/** @type {Node} */ el) => ids.get(el), clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, viewportOf };
 }
 
 /**

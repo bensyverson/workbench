@@ -35,6 +35,7 @@ pub enum Verb {
     Record,
     Now,
     Pick,
+    Drop,
 }
 
 /// Where a command may come from.
@@ -462,6 +463,16 @@ pub const VERBS: &[VerbSpec] = &[
         &["media"],
         FILES,
         None,
+    ),
+    spec(
+        Verb::Drop,
+        "drop",
+        "drop a file on an element that takes drops, as if a person dragged it there",
+        &["path"],
+        &[one(ELEMENT)],
+        &["view", "media"],
+        FILES,
+        Some(element_rule),
     ),
 ];
 

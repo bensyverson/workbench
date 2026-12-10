@@ -1,0 +1,27 @@
+bench 1
+use host { File, asBytes, window, asText }
+use view { Node, View, el, text, drop }
+
+record State { total: int, name: String, head: int, text: String, size: i64 }
+pub builder B { speed: int in 1...5 = 1 }
+pub language B {
+  fn init(p: B) -> State { return State(total: 0, name: "", head: 0, text: "", size: 0) }
+  fn step(st: inout State, p: B, files: [File max 2]) {
+    for f in files {
+      st.name = f.name
+      st.size = f.blob.size
+      for x in f.blob.asBytes() { st.total += int(x) }
+      st.head = f.blob.window(1, 2).count
+      st.text = f.blob.asText() ?? "not text"
+    }
+  }
+}
+pub let b = B()
+
+pub ui B {
+  control files = .file()
+  /// Sum
+  fn sum(st: State, p: B, v: View) -> Node {
+    return el(.div, .(drop: drop(files)), [text("{st.name} {st.total}")])
+  }
+}

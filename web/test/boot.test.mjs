@@ -31,6 +31,7 @@ test("the page boots, plots, offers a download and survives a panic", async () =
   await import("../boot.js");
 
   await until("the chrome", () => root.find("select").length === 2);
+  assert.equal(doc.listeners.drop.length, 1, "files are listened for once, so a drop is given once");
   await until("the picker's options", () => root.find("option").length >= 3);
   await until("the plot", () => root.find("path").length === 1 && /216 points/.test(root.textContent));
   assert.match(root.textContent, /ok/);

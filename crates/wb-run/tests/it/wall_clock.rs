@@ -346,3 +346,18 @@ fn a_record_read_back_from_its_text_replays_the_wall_time() {
     assert!(again.diverged.is_none(), "{:?}", again.diverged);
     assert_eq!(seen(&again.run), want);
 }
+
+#[test]
+fn lag_the_run_itself_caused_is_no_drift_and_a_jump_past_it_is() {
+    let mut run = start(".tick(seconds: 1.0)");
+    run.observe_wall(reading(E0, 0)).unwrap();
+    run.run_until(s(2, 1)).unwrap();
+    // two seconds of T took the host ten: eight of them the run's own
+    assert!(!run.observe_wall_behind(reading(E0 + 10_000, 0), 8_000).unwrap());
+    assert!(!run.observe_wall_behind(reading(E0 + 10_900, 0), 8_000).unwrap());
+    assert!(
+        run.observe_wall_behind(reading(E0 + 11_500, 0), 8_000).unwrap(),
+        "past the lag by over a second"
+    );
+    assert_eq!(wall_entries(&run).len(), 2);
+}

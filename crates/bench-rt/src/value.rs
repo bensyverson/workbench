@@ -594,6 +594,15 @@ fn seq<'a>(parts: &mut Vec<Piece<'a>>, open: Piece<'a>, items: impl Iterator<Ite
     }
 }
 
+/// Whether `d` is the `host` package's `Blob`.
+fn is_blob(ck: &bench_check::Checked, d: bench_check::DeclRef) -> bool {
+    ck.decl_name(d) == Some("Blob")
+        && ck
+            .files
+            .get(d.file.0 as usize)
+            .is_some_and(|f| f.pkg.as_deref() == Some("host"))
+}
+
 impl Val {
     pub fn str(s: &str) -> Val {
         Val::Str(Rc::new(s.to_string()))
@@ -688,6 +697,15 @@ impl Val {
                     parts.push(Piece::Owned(format!("vec{n}f({})", items.join(", "))));
                 }
                 Val::Param(id, _) if ids => parts.push(Piece::Owned(format!("{{param#{}}}", id.0))),
+                // a `Blob` is its digest and size, not its record (bench/HOST.md `[host.blob]`)
+                Val::Record(r) if ck.is_some_and(|c| is_blob(c, r.decl)) => {
+                    let size = r.fields.first().map_or(0, Val::as_int);
+                    let digits = match r.fields.get(1) {
+                        Some(Val::Str(h)) => h.chars().take(6).collect::<String>(),
+                        _ => String::new(),
+                    };
+                    parts.push(Piece::Owned(format!("blob {digits} ({size} bytes)")));
+                }
                 // `show` prints a reference as the record it copied.
                 Val::Record(r) | Val::Param(_, r) => {
                     let names = ck.and_then(|c| match c.decl(r.decl) {

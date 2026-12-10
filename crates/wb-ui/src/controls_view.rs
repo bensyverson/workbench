@@ -65,6 +65,16 @@ pub fn read_generated(g: &Gesture) -> Option<Generated> {
     })
 }
 
+/// `on: pick(<control>)` of the generated form's file button.
+pub fn file_gesture(control: &str) -> Value {
+    gesture(GestureKind::Pick, control, "file", None, "")
+}
+
+/// `drop: drop(<control>)` of the generated form's file row.
+pub fn file_drop(control: &str) -> Value {
+    Value::Opaque(Val::Str(Rc::new(control.to_owned())))
+}
+
 /// What a form is drawn from: its Control, the instance's key and the value it shows.
 pub(crate) struct Cx<'a> {
     pub control: &'a Control,
@@ -165,7 +175,7 @@ fn auto_value(c: &Control, now: &str) -> Option<Field> {
 }
 
 /// One Control's form, or `None` for a kind the generated view does not draw (a `record` one).
-fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
+fn form(c: &Control, key: Option<&str>, shown: Option<&Field>, note: Option<String>) -> Option<Node> {
     // `[control.auto]`: while an optional target is `none` the box is checked and the field shows the Program's pick
     let auto_on = matches!(shown, Some(Field::Auto(_)));
     let picked = c.field_shows(shown);
@@ -291,8 +301,28 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
         Kind::Vector => multi::vector(&cx, shown),
         Kind::Points { .. } => multi::points(&cx, shown),
         Kind::Pick => multi::pick(&cx),
-        // the file Control's row waits on the pick and drop gestures: no row is drawn yet
-        Kind::Record | Kind::File { .. } => return None,
+        // a button that opens the place's picker, the last file's name and why the last one was refused; the row takes a
+        // drop too (`[host.file-control]`)
+        Kind::File { multiple, .. } => {
+            let label = if *multiple { "Choose files…" } else { "Choose file…" };
+            let mut cell = vec![Node::el(
+                "button",
+                vec![("on", file_gesture(&c.name))],
+                vec![text(label)],
+            )];
+            if let Some(Field::Str(name)) = shown {
+                cell.push(Node::el("span", vec![class("wb-file-name")], vec![text(name)]));
+            }
+            if let Some(why) = &note {
+                cell.push(Node::el(
+                    "span",
+                    vec![class("wb-refused"), ("title", Value::Str(why.clone()))],
+                    vec![text(why)],
+                ));
+            }
+            cell
+        }
+        Kind::Record => return None,
     };
     let mut body = body;
     body.extend(auto_box);
@@ -310,25 +340,40 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
         Node::el("div", vec![class(ctl)], body),
     ];
     kids.extend(value_cell);
-    Some(Node::el("div", vec![class("wb-row")], kids))
+    let mut row = vec![class("wb-row")];
+    if matches!(c.kind, Kind::File { .. }) {
+        row.push(("drop", file_drop(&c.name)));
+    }
+    Some(Node::el("div", row, kids))
 }
 
 /// What a Control (and instance) shows: the state's value now.
 pub type Shown<'a> = &'a dyn Fn(&str, Option<&str>) -> Option<Field>;
 
+/// What the form says beside a Control: why the last file given to it was refused.
+pub type Noted<'a> = &'a dyn Fn(&str) -> Option<String>;
+
 /// The view: a column of the Controls' forms in declaration order, a keyed Control's one for each
 /// instance.
 pub fn controls_view(controls: &[Control], shown: Shown) -> Node {
+    controls_view_noted(controls, shown, &|_| None)
+}
+
+/// [`controls_view`] with the notes of `[host.file-control]`.
+pub fn controls_view_noted(controls: &[Control], shown: Shown, notes: Noted) -> Node {
     let mut kids = Vec::new();
     for c in controls {
         match &c.instances {
             Some(instances) => {
                 for i in instances {
                     let s = shown(&c.name, Some(&i.key)).or_else(|| i.value.clone());
-                    kids.extend(form(c, Some(&i.key), s.as_ref()));
+                    kids.extend(form(c, Some(&i.key), s.as_ref(), notes(&c.name)));
                 }
             }
-            None => kids.extend(form(c, None, shown(&c.name, None).or_else(|| c.first_value()).as_ref())),
+            None => {
+                let s = shown(&c.name, None).or_else(|| c.first_value());
+                kids.extend(form(c, None, s.as_ref(), notes(&c.name)));
+            }
         }
     }
     Node::el("div", vec![class("wb-form")], kids)

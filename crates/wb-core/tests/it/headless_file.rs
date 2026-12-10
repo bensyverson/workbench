@@ -80,3 +80,46 @@ fn a_pick_is_in_the_run_record_with_its_blob() {
     let text = batch_text(&b);
     assert!(text.contains("run.json"), "{text}");
 }
+
+#[test]
+fn drop_plays_the_file_on_an_element_that_takes_drops_as_a_person_would() {
+    let mut p = page();
+    let b = p.run_script(
+        "drop label=\"drop here\" path=notes.txt\n\
+         expect state=files value=1\n\
+         expect state=name has=notes.txt\n",
+    );
+    assert!(!b.failed(), "{}", batch_text(&b));
+    // a child of the drop target is part of it
+    let b = p.run_script("drop el=board/zone/hint path=more.txt\nexpect state=files value=2\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+}
+
+#[test]
+fn drop_holds_the_controls_rules_and_needs_a_drop_target() {
+    let mut p = page();
+    let why = refusal(&p.run_script("drop el=board/zone path=data.bin\n"));
+    assert!(why.contains("data.bin") && why.contains(".txt"), "{why}");
+    let why = refusal(&p.run_script("drop el=board/out path=notes.txt\n"));
+    assert!(why.contains("board/out") && why.contains("drop"), "{why}");
+    let why = refusal(&p.run_script("drop el=board/zone path=notes.txt,more.txt\n"));
+    assert!(why.contains("one file"), "{why}");
+    let b = p.run_script("expect state=files value=0\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+}
+
+#[test]
+fn names_lists_the_drop_targets() {
+    let mut p = page();
+    let b = p.run_script("names\n");
+    assert!(batch_text(&b).contains("board/zone"), "{}", batch_text(&b));
+}
+
+#[test]
+fn media_may_not_contradict_the_type_the_extension_names() {
+    let mut p = page();
+    let why = refusal(&p.run_script("pick input=rom path=notes.txt media=image/png\n"));
+    assert!(why.contains("text/plain") && why.contains("image/png"), "{why}");
+    let b = p.run_script("pick input=rom path=notes.txt media=text/plain\nexpect state=files value=1\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+}

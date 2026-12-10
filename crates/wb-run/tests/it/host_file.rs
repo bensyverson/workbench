@@ -124,3 +124,64 @@ fn a_record_whose_blob_does_not_match_its_hash_is_refused() {
     let e = RunRecord::from_json(&wb_base::parse(&bad).unwrap()).expect_err("refused");
     assert!(e.contains("blob") && e.contains("hash"), "{e}");
 }
+
+#[test]
+fn a_blob_prints_as_its_first_six_digits_and_its_size() {
+    let _held = held();
+    let ck = checked(
+        "
+use host { File }
+record State { last: File?, blob: Blob? }
+pub builder B { speed: int in 1...5 = 1 }
+pub language B {
+  fn init(p: B) -> State { return State(last: none, blob: none) }
+  fn step(st: inout State, p: B, files: [File max 2]) {
+    for f in files { st.last = f
+      st.blob = f.blob }
+  }
+}
+pub let b = B()
+"
+        .replace("use host { File }", "use host { File, Blob }")
+        .as_str(),
+    );
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    let f = file_json("notes.txt", b"hello");
+    run.input(Input::event(s(1, 4), "files", json(&f))).unwrap();
+    run.run_until(s(1, 2)).unwrap();
+    let shown = run.state().show_in(ck);
+    assert!(shown.contains("blob 2cf24d (5 bytes)"), "{shown}");
+    assert!(shown.contains("notes.txt"), "{shown}");
+}
+
+/// The page's core (compiled, in wasm) plays the same Program and file in `web/test/files-core.test.mjs`: both hold
+/// the one hash in `web/test/fixtures/file-sum.hash`, so the engines here and the page agree.
+#[test]
+fn the_hash_the_page_core_is_held_to_is_every_engines_hash() {
+    let _held = held();
+    let program = include_str!("../../../../web/test/fixtures/file-sum.bench");
+    let want = include_str!("../../../../web/test/fixtures/file-sum.hash").trim();
+    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+        let ck = Box::leak(Box::new(bench_check::check(
+            "file-sum.bench",
+            program,
+            &bench_check::MemorySources::new(),
+        )));
+        assert!(ck.ok(), "{:#?}", ck.diagnostics);
+        let mut run = Run::start(
+            ck,
+            "b",
+            RunOptions {
+                engine,
+                ..RunOptions::default()
+            },
+        )
+        .unwrap();
+        let f = file_json("notes.txt", b"hello");
+        run.input(Input::event(s(1, 1000), "files", json(&f))).unwrap();
+        run.run_until(s(1, 2)).unwrap();
+        let record = run.record();
+        let last = record.hashes.last().and_then(|h| h.hash).expect("a final hash");
+        assert_eq!(wb_run::hex(&last), want, "{engine:?}");
+    }
+}

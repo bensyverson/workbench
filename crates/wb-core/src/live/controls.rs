@@ -275,7 +275,7 @@ impl Inner<'_> {
         named.lets_go.iter().all(|slot| !held.on.contains(slot))
     }
 
-    fn deliver_value(&mut self, control: &str, value: wb_base::Value) {
+    pub(super) fn deliver_value(&mut self, control: &str, value: wb_base::Value) {
         let input = self.stamped(control, value.clone());
         // an input made from an earlier point discards the later history, once the run would take it; what the log held
         // down at that point and the page has let go of is released first, so no note stays on for good
@@ -292,7 +292,7 @@ impl Inner<'_> {
 
     /// The input for `control` stamped where the next one goes: at the next block the run has not made on an audio run
     /// (`[audio.inputs]`, however short a block is), else a millisecond on.
-    fn stamped(&self, control: &str, value: wb_base::Value) -> Input {
+    pub(super) fn stamped(&self, control: &str, value: wb_base::Value) -> Input {
         let now = self.run.t();
         let t = match self.run.clock() {
             wb_run::Clock::Audio { .. } => self.run.grid_at(),

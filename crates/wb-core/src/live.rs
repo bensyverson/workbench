@@ -16,6 +16,7 @@ mod controls;
 mod debug;
 #[cfg(test)]
 mod device_gesture;
+mod files;
 mod gesture;
 mod gpu_findings;
 mod holds;
@@ -49,7 +50,7 @@ use wb_panel::DEFAULT_CELL;
 use wb_run::{CompilerRef, Driver, EngineKind, HashEvery, Pacing, Run, RunOptions, Source, language_of};
 use wb_ui::controls::{Control, Field, Kind};
 use wb_ui::controls_hold::Held;
-use wb_ui::controls_view::{controls_view, options_of, value_of};
+use wb_ui::controls_view::{controls_view_noted, options_of, value_of};
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{GripDesk, Outcome, grip_at};
 use wb_ui::grip_target::read_move;
@@ -198,6 +199,8 @@ struct Inner<'a> {
     player: Player<controls::Recorder>,
     /// What the generated controls view shows of each Control (and instance): the last value played.
     shown: BTreeMap<(String, Option<String>), Field>,
+    /// Why the last files given to each `.file` Control were refused, which the form says beside it.
+    file_notes: BTreeMap<String, String>,
     /// The buttons and triggers of the generated controls view that a pointer holds.
     held: Held,
     /// The text the gesture in flight (a Control's preview or a param slider's drag) began on, and its owner: its commit is
@@ -586,6 +589,17 @@ impl Live {
         self.inner.show_all(first)
     }
 
+    /// Plays the files of one pick or drop into the `.file` Control `control` (`[host.file-control]`); the second value
+    /// is why nothing was played.
+    pub fn give_files(&mut self, control: &str, files: Vec<crate::files::GivenFile>) -> (Reply, Option<String>) {
+        self.inner.give_files(control, files)
+    }
+
+    /// Whether `node` is an element of the generated controls view.
+    pub fn in_form(&self, node: u32) -> bool {
+        self.inner.view_of(node).is_some_and(|i| self.inner.views[i].generated)
+    }
+
     /// An event of the page on a node a view made.
     pub fn event(&mut self, ev: &Event) -> Reply {
         self.inner.event(ev)
@@ -728,6 +742,7 @@ impl<'a> Inner<'a> {
             cell: DEFAULT_CELL,
             player: Player::new(controls.clone(), controls::Recorder::default()),
             shown: BTreeMap::new(),
+            file_notes: BTreeMap::new(),
             held: Held::new(),
             control_base: None,
             previewing: false,
@@ -978,8 +993,9 @@ impl<'a> Inner<'a> {
             View::new(host_id, range_of(self.chosen), VIEW_NODE_SPAN),
         );
         let shown = {
+            let controls = self.controls.clone();
             let mut host = self.host();
-            show(&mut view, &ck, &mut host, &drawn)
+            show(&mut view, &ck, &mut host, &drawn, &controls)
         };
         self.view = view;
         let (patches, _findings) = shown?;
@@ -1035,12 +1051,14 @@ impl<'a> Inner<'a> {
                     .or_else(|| shown_map.get(&(c.to_owned(), k.map(str::to_owned))))
                     .cloned()
             };
-            let node = controls_view(&self.controls, &shown);
+            let notes = &self.file_notes;
+            let node = controls_view_noted(&self.controls, &shown, &|c| notes.get(c).cloned());
             let value = value_of(&self.controls, &shown);
             let options = options_of(&self.controls, &shown);
             let opts = Options {
                 value_of: Some(&value),
                 options_of: Some(&options),
+                files: Some(&self.controls),
                 ..Options::default()
             };
             self.view.render(&node, None, &opts)

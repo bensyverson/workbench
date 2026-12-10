@@ -98,6 +98,9 @@ pub enum GestureKind {
     /// `Gesture`, and what the generated controls view makes for its buttons and triggers. Its value is the kit's own
     /// tuple (`controls_view::gesture`), whichever made it.
     Hold,
+    /// A click that opens the picker of a `.file` Control (`[host.gestures]`). The page opens it, from the attributes
+    /// [`crate::file_gestures`] writes, so the core hears nothing of the click.
+    Pick,
     /// A case of `Gesture` this crate does not know: it is kept and plays nothing.
     Other,
 }
@@ -111,6 +114,7 @@ impl GestureKind {
             "bind" => GestureKind::Bind,
             "play" => GestureKind::Play,
             "hold" => GestureKind::Hold,
+            "pick" => GestureKind::Pick,
             _ => GestureKind::Other,
         }
     }

@@ -1,6 +1,6 @@
 bench 1
 use host { File, asBytes, asText }
-use view { Node, View, el, text }
+use view { Node, View, el, text, drop }
 
 record State { total: int, name: String, text: String, files: int }
 pub builder Reader { stepf: f64 in 0...1 = 0.5 }
@@ -21,6 +21,9 @@ pub let reader = Reader()
 pub ui Reader {
   control rom = .file(accept: [".txt", "image/*"], multiple: false)
   fn board(st: State, p: Reader, v: View) -> Node {
-    return el(.div, .(), [text("{st.name}: {st.total}")])
+    return el(.div, .(), [
+      el(.div, .(key: "zone", drop: drop(rom)), [el(.span, .(key: "hint"), [text("drop here")])]),
+      el(.div, .(key: "out"), [text("{st.name}: {st.total}")]),
+    ])
   }
 }

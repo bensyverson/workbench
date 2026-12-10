@@ -13,7 +13,7 @@ use wb_run::{Composed, Input, RunError, Seconds, WorkbenchRun};
 use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::{Control, Field, Record};
 use wb_ui::controls_hold::Held;
-use wb_ui::controls_view::{controls_view, options_of, value_of};
+use wb_ui::controls_view::{controls_view_noted, options_of, value_of};
 use wb_ui::hold_marks::{Downs, Marker, Source};
 use wb_ui::keys::{KeyState, Pressed, declared_key_map};
 use wb_ui::lower::Options;
@@ -75,6 +75,8 @@ pub(crate) struct PartControls {
     player: Player<Deliveries>,
     held: Held,
     shown: BTreeMap<(String, Option<String>), Field>,
+    /// Why the last files given to each `.file` Control were refused.
+    file_notes: BTreeMap<String, String>,
     ui: View,
     /// Each Control's name on the page, and the inputs (`<part>.<input>`) its records play.
     targets: BTreeMap<String, Vec<String>>,
@@ -135,6 +137,7 @@ impl PartControls {
             player: Player::new(all, Deliveries::default()),
             held: Held::new(),
             shown: BTreeMap::new(),
+            file_notes: BTreeMap::new(),
             ui: View::new(host, first, wb_abi::schema::VIEW_NODE_SPAN),
             targets,
             refused: None,
@@ -147,7 +150,7 @@ impl PartControls {
 
     /// The page's name of `control` of `part`: the shared Control that plays it, or the part's own `<part>.<control>`;
     /// none when the page leaves it out (`.hide`).
-    fn page_name(&self, part: &str, control: &str) -> Option<String> {
+    pub(crate) fn page_name(&self, part: &str, control: &str) -> Option<String> {
         let key = format!("{part}.{control}");
         let name = self.shared.get(&key).cloned().unwrap_or(key);
         self.player.controls().iter().any(|c| c.name == name).then_some(name)
@@ -270,18 +273,53 @@ impl PartControls {
                 .or_else(|| shown_map.get(&(c.to_owned(), k.map(str::to_owned))))
                 .cloned()
         };
-        let node = controls_view(&controls, &shown);
+        let notes = &self.file_notes;
+        let node = controls_view_noted(&controls, &shown, &|c| notes.get(c).cloned());
         let value = value_of(&controls, &shown);
         let options = options_of(&controls, &shown);
         let opts = Options {
             value_of: Some(&value),
             options_of: Some(&options),
+            files: Some(&controls),
             ..Options::default()
         };
         self.ui
             .render(&node, None, &opts)
             .map(|r| r.patches)
             .map_err(|t| format!("the controls make {} nodes, more than a view may hold", t.nodes))
+    }
+
+    /// The files of one pick or drop for the Control `name` (the page's name): each is logged as an input of each port it
+    /// plays, as a record is. The patches that redraw the form, and why nothing was played.
+    pub fn give_files(
+        &mut self,
+        run: &mut WorkbenchRun<'_>,
+        name: &str,
+        files: Vec<crate::files::GivenFile>,
+    ) -> (Vec<Patch>, Option<String>) {
+        let mut why = crate::files::refused(self.player.controls(), name, &files);
+        if why.is_none() {
+            for file in files {
+                let shown = file.name.clone();
+                self.refused = None;
+                self.log_value(run, name, file.record());
+                if let Some(e) = self.refused.take() {
+                    why = Some(format!("{} {}", e.code, e.message));
+                    break;
+                }
+                self.shown.insert((name.to_owned(), None), Field::Str(shown));
+            }
+        }
+        match &why {
+            Some(w) => self.file_notes.insert(name.to_owned(), w.clone()),
+            None => self.file_notes.remove(name),
+        };
+        (self.draw().unwrap_or_default(), why)
+    }
+
+    /// Whether `node` is an element of the form.
+    pub fn in_form(&self, node: u32) -> bool {
+        self.ui.node(node).is_some()
     }
 
     /// An event on the form: what it plays goes into the run as inputs of the part's Event input, a millisecond on, and the
@@ -355,6 +393,11 @@ impl PartControls {
                 return;
             }
         };
+        self.log_value(run, control, value);
+    }
+
+    /// Logs `value` as an input of each port the Control plays, a millisecond on, and runs the instant it makes.
+    fn log_value(&mut self, run: &mut WorkbenchRun<'_>, control: &str, value: wb_base::Value) {
         let now = run.t();
         let t = now.plus(Seconds::MILLI).unwrap_or(now);
         // an input of the part with sound is stamped at the next block it has not made, and made by the device's pull
