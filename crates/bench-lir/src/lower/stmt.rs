@@ -260,7 +260,14 @@ impl Fx<'_, '_> {
                         Pat::Char(c) => *c as i32,
                         Pat::Str(_) => 0,
                     };
-                    self.em.tmp(I32, Op::Bin(BinKind::Eq, I32, sv[0], c32(want)))
+                    if self.operand_ty(sv[0]) == crate::lir::ScalarTy::I64 {
+                        let n = if let Pat::Int(n) = pat { *n } else { 0 };
+                        let k = Operand::Const(crate::lir::Const::I64(n));
+                        self.em
+                            .tmp(I32, Op::Bin(BinKind::Eq, crate::lir::ScalarTy::I64, sv[0], k))
+                    } else {
+                        self.em.tmp(I32, Op::Bin(BinKind::Eq, I32, sv[0], c32(want)))
+                    }
                 }
             };
             self.em.open();

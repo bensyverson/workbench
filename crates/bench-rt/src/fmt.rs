@@ -159,6 +159,16 @@ impl Big {
     }
 }
 
+/// An integer with `digits` places: its own digits, then zeros. A 64-bit integer keeps every digit,
+/// which `to_fixed` of its `f64` would not.
+pub fn int_to_fixed(v: i128, digits: usize) -> String {
+    if digits == 0 {
+        v.to_string()
+    } else {
+        format!("{v}.{}", "0".repeat(digits))
+    }
+}
+
 /// `x.toFixed(digits)`: the exact value rounded to `digits` places, a tie going away from zero;
 /// a negative that rounds to zero keeps its sign. `1e21` and above print as `String(x)` does.
 pub fn to_fixed(x: f64, digits: usize) -> String {

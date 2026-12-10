@@ -331,6 +331,14 @@ impl Reader<'_, '_> {
                     found(j)
                 ))),
             },
+            // A number is an `f64`: past 53 bits it may stand for another integer than the one written.
+            (TyKind::Int(t), Value::Number(x)) if t.bits() == 64 && x.abs() >= num::F64_WHOLE_LIMIT => {
+                Err(self.fail(format!(
+                    "expected {}, got {} (a number of more than 53 bits is written as a string of digits)",
+                    ck.types.show(ty),
+                    found(j)
+                )))
+            }
             (TyKind::Int(t), Value::Number(x)) => match num::float_to_int(*t, *x) {
                 Ok(i) => Ok(Val::Int(i)),
                 Err(_) => Err(self.fail(format!(

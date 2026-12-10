@@ -449,12 +449,11 @@ impl<'a> Machine<'a> {
             Some(TyKind::Float(FloatTy::F32))
         );
         let text = match v {
-            Val::Int(i) => match f.decimals {
-                Some(n) => fmt::to_fixed(*i as f64, n),
-                None => match fr.info(expr).map(|i| self.kind(i.ty)) {
-                    Some(TyKind::Int(t)) => num::read(*t, *i).to_string(),
-                    _ => i.to_string(),
-                },
+            Val::Int(i) => match (fr.info(expr).map(|i| self.kind(i.ty)), f.decimals) {
+                (Some(TyKind::Int(t)), Some(n)) => fmt::int_to_fixed(num::read(*t, *i), n),
+                (_, Some(n)) => fmt::to_fixed(*i as f64, n),
+                (Some(TyKind::Int(t)), None) => num::read(*t, *i).to_string(),
+                (_, None) => i.to_string(),
             },
             Val::F64(x) => match f.decimals {
                 Some(n) => fmt::to_fixed(*x, n),

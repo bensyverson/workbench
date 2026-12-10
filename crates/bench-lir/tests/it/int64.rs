@@ -281,6 +281,32 @@ const CASES: &[(&str, &str)] = &[
         "fn main() -> String { let a: i64 = -9223372036854775808\nreturn \"{a} {i64(5)}\" }",
         "-9223372036854775808 5",
     ),
+    // review 86: a decimals format reads a `u64` by type and keeps all of a 64-bit integer's digits
+    (
+        "fn main() -> String { let a: u64 = 18446744073709551615\nlet b: i64 = 9007199254740993\nlet c: i64 = -9223372036854775808\nreturn \"{a:.2} {b:.1} {c:.0} {a + 0:.0}\" }",
+        "18446744073709551615.00 9007199254740993.0 -9223372036854775808 18446744073709551615",
+    ),
+    // review 86: the products and differences a mutation of the overflow checks let through
+    (
+        "fn main() -> i64 { let a: i64 = -1\nlet b: i64 = -9223372036854775808\nreturn a * b }",
+        "trap overflow",
+    ),
+    (
+        "fn main() -> i64 { let a: i64 = -9223372036854775808\nlet b: i64 = -1\nreturn a * b }",
+        "trap overflow",
+    ),
+    (
+        "fn main() -> String { let a: u64 = 18446744073709551615\nlet b: u64 = 9223372036854775808\nreturn \"{a - 1} {a - b} {b - 1} {a - a}\" }",
+        "18446744073709551614 9223372036854775807 9223372036854775807 0",
+    ),
+    (
+        "fn main() -> u64 { let a: u64 = 9223372036854775807\nlet b: u64 = 9223372036854775808\nreturn a - b }",
+        "trap overflow",
+    ),
+    (
+        "fn main() -> u64 { let a: u64 = 2\nlet e: u64 = 18446744073709551615\nreturn a ** e }",
+        "trap overflow",
+    ),
 ];
 
 /// The tree's account for `src`, and that the IR interpreter agrees with it.

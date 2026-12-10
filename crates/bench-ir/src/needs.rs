@@ -29,6 +29,8 @@ pub enum Need {
     Fail,
     /// A `u8`, `u16` or `i16`: widths a GPU has no integer of.
     SmallInt,
+    /// An `i64` or `u64`: a GPU has no 64-bit integer.
+    WideInt,
     /// A float `%`: GLSL's `mod` floors where Bench truncates.
     FloatRem,
     /// A saturating `+|` or `-|`: they never trap, but GLSL has no form of them.
@@ -46,6 +48,7 @@ impl Need {
             Need::Trap => "trap",
             Need::Fail => "fail",
             Need::SmallInt => "small-int",
+            Need::WideInt => "wide-int",
             Need::FloatRem => "float-rem",
             Need::Saturating => "saturating",
         }
@@ -277,6 +280,7 @@ fn type_need(p: &Program, t: TypeId) -> Vec<Need> {
         // `vec2` to `vec4` hold `f64` components; `vec2f` to `vec4f` hold `f32` (`[decide.vectors-f32]`).
         Ty::Vec(v) if v.of == crate::types::FloatTy::F64 => out.push(Need::F64),
         Ty::Int(IntTy::U8 | IntTy::U16 | IntTy::I16) => out.push(Need::SmallInt),
+        Ty::Int(IntTy::I64 | IntTy::U64) => out.push(Need::WideInt),
         Ty::Str => out.push(Need::Text),
         Ty::Bytes | Ty::Map { .. } | Ty::Set { .. } | Ty::List { max: None, .. } => out.push(Need::Heap),
         _ => {}

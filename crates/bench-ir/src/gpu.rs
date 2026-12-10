@@ -7,7 +7,7 @@
 //!
 //! Codes (the retired JS lir module's, where the meaning carries over): `R001` an `f64`, `R002` a value or
 //! statement a GPU has no form for (text, a map, a list with no `max`, a recursive type, a `while`,
-//! failure, `u8`, `u16`, `i16`), `R004` recursion, `R006` a float `%`, `R007` an operation that can trap, `R009` a
+//! failure, `u8`, `u16`, `i16`, `i64`, `u64`), `R004` recursion, `R006` a float `%`, `R007` an operation that can trap, `R009` a
 //! function value the check cannot follow to its definition.
 
 use crate::ir::Program;
@@ -211,6 +211,11 @@ fn describe(n: Need) -> (&'static str, &'static str, &'static str) {
         Need::SmallInt => (
             R_NO_FORM,
             "a `u8`, `u16` or `i16`",
+            "A GPU has `int` and `u32`: use one of them.",
+        ),
+        Need::WideInt => (
+            R_NO_FORM,
+            "an `i64` or `u64`",
             "A GPU has `int` and `u32`: use one of them.",
         ),
         Need::FloatRem => (

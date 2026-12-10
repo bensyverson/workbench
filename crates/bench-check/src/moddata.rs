@@ -83,8 +83,17 @@ fn walk(src: &Sources, sema: &mut Sema, ty: TyId, j: &Value, path: &mut String, 
                 _ => Ok(()),
             }
         }
+        // A 64-bit integer is a string of digits, as the reader takes it (`[num.wide]`).
+        (TyKind::Int(t), Value::String(text))
+            if t.bits() == 64
+                && !text.starts_with('+')
+                && text.parse::<i128>().is_ok_and(|v| (t.min()..=t.max()).contains(&v)) =>
+        {
+            Ok(())
+        }
         (TyKind::Int(t), Value::Number(x)) => {
-            if x.fract() == 0.0 && *x >= t.min() as f64 && *x <= t.max() as f64 && x.abs() <= 9007199254740992.0 {
+            // Below 2^53 a whole `f64` is the one integer it reads as: a 64-bit one past that is a string.
+            if x.fract() == 0.0 && *x >= t.min() as f64 && *x <= t.max() as f64 && x.abs() < 9007199254740992.0 {
                 Ok(())
             } else {
                 fail(

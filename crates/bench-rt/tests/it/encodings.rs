@@ -541,3 +541,28 @@ fn json_reading_of_a_64_bit_integer_takes_digits_and_small_numbers_and_refuses_t
     assert!(read(src, r#""9223372036854775808""#).is_err());
     assert!(matches!(read(src, "-3"), Ok(Val::Int(-3))));
 }
+
+#[test]
+fn json_reading_of_a_64_bit_integer_refuses_a_number_that_is_not_exact() {
+    // review 86: a JSON number is an `f64`, so past 53 bits it may be another integer than the one
+    // written (`9007199254740993` reads as 2^53); only the string form is exact there.
+    let src = "fn probe(x: i64) -> i64 { return x }";
+    assert!(matches!(read(src, "9007199254740991"), Ok(Val::Int(9007199254740991))));
+    assert!(matches!(
+        read(src, "-9007199254740991"),
+        Ok(Val::Int(-9007199254740991))
+    ));
+    for bad in [
+        "9007199254740993",
+        "9007199254740992",
+        "1000000000000000000",
+        "-9007199254740992",
+    ] {
+        assert!(read(src, bad).is_err(), "{bad}");
+    }
+    let src = "fn probe(x: u64) -> u64 { return x }";
+    assert!(matches!(read(src, "9007199254740991"), Ok(Val::Int(9007199254740991))));
+    for bad in ["9007199254740992", "18446744073709549568"] {
+        assert!(read(src, bad).is_err(), "{bad}");
+    }
+}

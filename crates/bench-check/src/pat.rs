@@ -22,7 +22,7 @@ pub(crate) struct Subject {
 pub(crate) enum Key {
     Wild,
     Index(u32),
-    Int(i64),
+    Int(i128),
     Char(char),
     Str(String),
     Ok,
@@ -257,7 +257,7 @@ impl Cx<'_> {
         }
         let t = self.expr(e, Some(subj.ty));
         let key = match (&self.ast()[e].kind, subj.kind) {
-            (ExprKind::Int { value, .. }, MatchKind::Int) => Key::Int(*value as i64),
+            (ExprKind::Int { value, raw }, MatchKind::Int) => Key::Int(bench_syntax::lexer::int_value(raw, *value)),
             (ExprKind::Char(Some(c)), MatchKind::Char) => Key::Char(*c),
             (ExprKind::String(parts), MatchKind::String) => match parts.as_slice() {
                 [] => Key::Str(String::new()),

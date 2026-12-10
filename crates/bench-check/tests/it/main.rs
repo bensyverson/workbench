@@ -83,3 +83,4 @@ mod values;
 mod views_actions;
 mod views_decls;
 mod views_paths;
+mod wide_data;

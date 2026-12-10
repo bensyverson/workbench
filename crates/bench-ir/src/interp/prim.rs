@@ -272,12 +272,11 @@ fn print<H: CoreHost>(
     let t = ty.and_then(|t| types.get(t));
     let f32_ty = matches!(t, Some(Ty::Float(FloatTy::F32)));
     let text = match v {
-        Val::Int(i) => match f.decimals {
-            Some(n) => fmt::to_fixed(*i as f64, n),
-            None => match t {
-                Some(Ty::Int(it)) => it.read(*i).to_string(),
-                _ => i.to_string(),
-            },
+        Val::Int(i) => match (t, f.decimals) {
+            (Some(Ty::Int(it)), Some(n)) => fmt::int_to_fixed(it.read(*i), n),
+            (_, Some(n)) => fmt::to_fixed(*i as f64, n),
+            (Some(Ty::Int(it)), None) => it.read(*i).to_string(),
+            (_, None) => i.to_string(),
         },
         Val::F64(x) => match f.decimals {
             Some(n) => fmt::to_fixed(*x, n),

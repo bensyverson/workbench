@@ -161,6 +161,9 @@ pub fn float_binop(op: BinaryOp, f32_ty: bool, a: f64, b: f64) -> f64 {
     if f32_ty { f32r(r) } else { r }
 }
 
+/// 2^53: a whole `f64` below it is the only integer it can stand for.
+pub const F64_WHOLE_LIMIT: f64 = 9007199254740992.0;
+
 /// `int(<x>)`, `u8(<x>)` ... of a float: it must be whole and in range.
 pub fn float_to_int(t: IntTy, x: f64) -> Result<i64, TrapKind> {
     // 2^127 is far past every integer type; below it `x as i128` is exact for a whole `x`.

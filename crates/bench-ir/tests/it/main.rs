@@ -45,6 +45,7 @@ mod parity_packages;
 mod parity_ports;
 mod parity_seeds;
 mod rev64_msgs_probes;
+mod rev86_findings;
 mod review50_ho_probes;
 mod review50_interp_probes;
 mod review50_probes;
