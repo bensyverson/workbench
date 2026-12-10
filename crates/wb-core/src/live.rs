@@ -994,13 +994,19 @@ impl<'a> Inner<'a> {
             &mut self.view,
             View::new(host_id, range_of(self.chosen), VIEW_NODE_SPAN),
         );
+        // a view that trapped left a stopped banner in the box, and the fresh view does not know it: clear the box first,
+        // so the banner goes with the tree made again in it (leaf xCyZ7k)
+        let banner = view.dom().is_none();
         let shown = {
             let controls = self.controls.clone();
             let mut host = self.host();
             show(&mut view, &ck, &mut host, &drawn, &controls)
         };
         self.view = view;
-        let (patches, _findings) = shown?;
+        let (mut patches, _findings) = shown?;
+        if banner {
+            patches.insert(0, Patch::Clear { id: host_id });
+        }
         self.draw_surfaces();
         Ok(patches)
     }

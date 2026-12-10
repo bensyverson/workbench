@@ -53,6 +53,7 @@ mod headless_shot_image;
 mod headless_stacked_addressing;
 mod headless_trap;
 mod headless_view_spelling;
+mod headless_view_trap;
 mod hold80_head_releases;
 mod honest;
 mod js_defects_controls;

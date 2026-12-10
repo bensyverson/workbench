@@ -3,13 +3,13 @@
 //! entry, as `wb-ui`'s render check does (`render_check.rs`, which keeps its own copy private).
 
 use crate::live_host::RunHost;
-use bench_check::{Checked, TyId, UiEntryKind};
+use bench_check::{Checked, FileId, TyId, UiEntryKind};
 use bench_eval::json::{json_to_val, val_to_json};
-use bench_eval::{Outcome, Program, UiItem, Val};
+use bench_eval::{Outcome, Program, RunError, UiItem, Val};
 use bench_rt::fmt::js_f64;
 use std::cell::RefCell;
 use wb_abi::Patch;
-use wb_base::Value;
+use wb_base::{OffsetMap, Span, Value};
 use wb_ui::control_input::{bind_target, play_shows};
 use wb_ui::controls::{Control, Field};
 use wb_ui::findings::{Finding, duplicate_keys};
@@ -27,6 +27,46 @@ use wb_ui::view::View;
 pub(crate) struct Drawn {
     pub node: Node,
     pub extent: Option<Extent>,
+}
+
+/// Where a span is, as a person reads it: the file's path and its line and column (`wb bench`'s own place, without a
+/// package host).
+fn place(ck: &Checked, file: FileId, span: Span) -> String {
+    let f = ck.file(file);
+    match OffsetMap::new(&f.text).position(span.start) {
+        Some(p) => format!("{}:{}:{}", f.path, p.line, p.column + 1),
+        None => format!("{}:@{}", f.path, span.start),
+    }
+}
+
+/// A run error as a person reads: a trap's kind, what it means and where it happened (the CLI's `trap <kind>: <message>`
+/// line), never Rust's debug text.
+fn say(ck: &Checked, e: &RunError) -> String {
+    match e {
+        RunError::Trap(t) => format!(
+            "trap {}: {} at {}{}",
+            t.kind.code(),
+            t.kind.message(),
+            place(ck, t.file, t.span),
+            if t.function.is_empty() {
+                String::new()
+            } else {
+                format!(" in `{}`", t.function)
+            }
+        ),
+        RunError::Internal(i) => format!(
+            "the interpreter does not run this form at {} (a kit bug)",
+            place(ck, i.file, i.span)
+        ),
+        RunError::NotChecked => "the program has findings, so it does not run".to_string(),
+        RunError::NoSuchFunction(n) => format!("there is no function `{n}`"),
+        RunError::DataFile { name, message, .. } => {
+            format!("the file `{name}` cannot be read: {message}")
+        }
+        RunError::Arity { expected, got } => {
+            format!("the call takes {expected} arguments, not {got}")
+        }
+    }
 }
 
 /// Calls the entry `name` (a view or a panel) of the part `part`'s `ui` blocks on `state` and the Program value `program_value`, with
@@ -67,7 +107,7 @@ fn call_entry(
                 frame,
                 vec![state.clone(), program_value.clone()],
             )
-            .map_err(|e| format!("frame `{frame}` stopped: {e:?}"))?;
+            .map_err(|e| format!("frame `{frame}` stopped: {}", say(ck, &e)))?;
         let Outcome::Value(v) = got else {
             return Err(format!("frame `{frame}` failed"));
         };
@@ -81,7 +121,7 @@ fn call_entry(
     let view_val = json_to_val(ck, view_ty, &Value::object(fields))?;
     let out = program
         .call_ui(root, kind, name, vec![state.clone(), program_value.clone(), view_val])
-        .map_err(|e| format!("`{name}` stopped: {e:?}"))?;
+        .map_err(|e| format!("`{name}` stopped: {}", say(ck, &e)))?;
     let Outcome::Value(val) = out else {
         return Err(format!("`{name}` failed"));
     };
