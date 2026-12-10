@@ -456,7 +456,7 @@ impl RunRecord {
         if let Some(p) = &self.params {
             fields.push(("params", params_to_json(p)));
         }
-        if let Some(b) = crate::blobs::to_json(&self.log) {
+        if let Some(b) = crate::blobs::to_json(&self.log.inputs) {
             fields.push(("blobs", b));
         }
         if let Some(m) = self.rebuild_params.as_ref().filter(|m| !m.is_empty()) {

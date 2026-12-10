@@ -761,6 +761,11 @@ impl LiveBench {
     /// Whether the page should send display frames: a run on the display's clock, some part of it clocked (a tick or
     /// frames), that plays. A workbench of demand parts (`.clock(.none)`, or none clocked) takes none.
     pub fn wants_frames(&self) -> bool {
+        self.inner.desk.is_dragging() || self.paces()
+    }
+
+    /// Whether T follows the page's clock: a run on the display's clock, some part of it clocked, that plays.
+    pub fn paces(&self) -> bool {
         let i = &*self.inner;
         let clocked = i
             .composed
@@ -768,7 +773,7 @@ impl LiveBench {
             .iter()
             .any(|p| p.clock == "frame" || p.clock.starts_with("tick"));
         let sounds = i.run.audio_format().is_some();
-        i.desk.is_dragging() || (i.run.pacing() == Pacing::Display && (clocked || sounds) && !i.driver.paused())
+        i.run.pacing() == Pacing::Display && (clocked || sounds) && !i.driver.paused()
     }
 
     /// What the run's half of the status line says: T in seconds on a display's clock, else (clock none) how many inputs
@@ -1409,9 +1414,18 @@ impl<'a> Inner<'a> {
                 Some(format!("`{control}` is not a `.file` Control of this workbench")),
             );
         };
-        let name = part
-            .and_then(|p| pc.page_name(&p, control))
-            .unwrap_or_else(|| control.to_owned());
+        // a part's element names the part's own Control: one the page leaves out plays nothing, not another part's
+        // Control that happens to have its name
+        let name = match part {
+            Some(p) => match pc.page_name(&p, control) {
+                Some(name) => name,
+                None => {
+                    let why = format!("`{control}` of `{p}` is not on this workbench's page");
+                    return (Vec::new(), Some(why));
+                }
+            },
+            None => control.to_owned(),
+        };
         let (mut patches, why) = pc.give_files(&mut self.run, &name, files);
         self.settle(None);
         patches.extend(self.redraw());

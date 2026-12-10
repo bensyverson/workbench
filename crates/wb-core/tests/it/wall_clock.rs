@@ -314,3 +314,71 @@ fn a_slow_run_that_slept_or_was_paused_logs_the_clock_again() {
     let ms: i64 = field(&s, "ms").parse().unwrap();
     assert!((utc + 710_000 - ms) < 10_000, "{ms} against {}", utc + 710_000);
 }
+
+// ---- only a playing clocked run's frames measure its slowness ----
+
+/// A run on `clock` whose step takes files and keeps the time it read.
+fn given_on(clock: &str) -> SessionRun {
+    let text = format!(
+        "bench 1
+use host {{ File, WallTime, localMs }}
+use view {{ Node, View, el, text }}
+
+record State {{ ms: i64 = 0 }}
+pub builder Day {{ x: int = 0 }}
+pub language Day {{
+  fn clock(p: Day) -> Clock {{ return {clock} }}
+  fn init(p: Day) -> State {{ return State() }}
+  fn step(st: inout State, p: Day, files: [File max 4], w: WallTime) {{ st.ms = localMs(w) }}
+}}
+pub let day = Day()
+
+pub ui Day {{
+  control files = .file()
+  /// Day
+  fn count(st: State, p: Day, v: View) -> Node {{ return el(.div, .(), [text(\"{{st.ms}}\")]) }}
+}}
+"
+    );
+    let mut s = SessionRun::new().with_host(Place::Page, Vec::new());
+    s.set_wall_browser(NOON as f64, 0);
+    assert_eq!(s.take(&RunJob { text, ..job() }, None).taken, Taken::Opened);
+    s.display_frame(0.0);
+    s
+}
+
+/// A file given every 800 ms of the clock for ten minutes; the answer is how far the last step's time is from the clock.
+fn off_after_giving(s: &mut SessionRun) -> i64 {
+    let mut wall = 0;
+    while wall < 600_000 {
+        wall += 800;
+        s.set_wall_browser((NOON + wall) as f64, 0);
+        let file = wb_core::files::GivenFile {
+            name: "a".into(),
+            media: String::new(),
+            bytes: vec![1],
+        };
+        assert_eq!(s.give_files(0, "files", vec![file]).1, None);
+    }
+    (NOON + wall - field(s, "ms").parse::<i64>().unwrap()).abs()
+}
+
+#[test]
+fn a_demand_run_a_person_keeps_busy_reads_the_clock_not_a_frozen_one() {
+    let off = off_after_giving(&mut given_on(".demand"));
+    assert!(
+        off <= 2000,
+        "{off} ms from the clock after ten minutes of an input every 800 ms"
+    );
+}
+
+#[test]
+fn inputs_to_a_paused_run_do_not_take_the_pause_for_slowness() {
+    let mut s = given_on(".tick(seconds: 0.25)");
+    s.pause();
+    let off = off_after_giving(&mut s);
+    assert!(
+        off <= 2000,
+        "{off} ms from the clock after ten paused minutes of inputs"
+    );
+}

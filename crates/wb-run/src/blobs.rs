@@ -1,7 +1,7 @@
 //! The blobs a record carries (bench/HOST.md `[host.blob]`): a log names a file's bytes by their hash, so the record
 //! stores them, and a replay on another machine and another engine reaches the same hashes from the record alone.
 
-use crate::log::RunLog;
+use crate::log::Input;
 use bench_rt::blob;
 use std::collections::BTreeSet;
 use wb_base::{Value, base64, sha256_hex};
@@ -20,9 +20,9 @@ fn held_hashes(v: &Value, out: &mut BTreeSet<String>) {
 
 /// The record's `blobs` object, `{ "<hash>": "<base64 bytes>" }`, of every blob the log's inputs name; `None` for a
 /// log that names none, so a record without files writes as it always did.
-pub(crate) fn to_json(log: &RunLog) -> Option<Value> {
+pub(crate) fn to_json(inputs: &[Input]) -> Option<Value> {
     let mut hashes = BTreeSet::new();
-    for input in &log.inputs {
+    for input in inputs {
         held_hashes(&input.json_value(), &mut hashes);
     }
     object_of(hashes)

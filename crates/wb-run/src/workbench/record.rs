@@ -123,6 +123,9 @@ impl WorkbenchRecord {
             });
             fields.insert("versions".to_owned(), Value::Array(versions.collect()));
         }
+        if let (Value::Object(fields), Some(blobs)) = (&mut out, crate::blobs::to_json(&self.inputs)) {
+            fields.insert("blobs".to_owned(), blobs);
+        }
         out
     }
 
@@ -215,6 +218,7 @@ impl WorkbenchRecord {
             .enumerate()
             .map(|(i, x)| Input::from_json(x, &format!("$.inputs[{i}]")))
             .collect::<Result<_, _>>()?;
+        crate::blobs::read_json(j.get("blobs"))?;
         let init = pairs(j.get("init").unwrap_or(&Value::Null), "$.init")?;
         let mut instants = Vec::new();
         for (i, x) in array(j.get("instants"), "$.instants")?.iter().enumerate() {

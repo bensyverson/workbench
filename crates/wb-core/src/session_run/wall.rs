@@ -12,8 +12,9 @@ use wb_run::{Seconds, WallReading};
 const LONGEST_SLOW_GAP_MS: i64 = 1000;
 
 /// How far the run's T has fallen behind the host's clock by running slower than it, since the clock was last logged: the
-/// sum, over each short gap between readings in which T advanced, of the gap less the advance. A gap that is long, or in
-/// which the clock went back, is a jump and is not counted, so it shows as drift.
+/// sum, over each short gap between frames in which T advanced, of the gap less the advance. A gap that is long, or in
+/// which the clock went back, is a jump and is not counted, so it shows as drift. Only the frames of a clocked run that
+/// plays are measured: in any other T moves with the inputs, not the clock, so what it lags by is not slowness.
 #[derive(Debug, Default)]
 pub(super) struct Behind {
     /// The reading and T the next gap is measured from.
@@ -34,7 +35,7 @@ impl Behind {
             // moved back: the clock is judged afresh
             self.ms = 0;
         } else if short && advanced == 0 {
-            // an event between two frames: the gap is measured to the next advance
+            // a frame that moved no T (the next tick is not due): the gap is measured to the next advance
             return self.ms;
         } else if short {
             self.ms = (self.ms + gap - advanced).max(0);
@@ -135,12 +136,19 @@ impl SessionRun {
     pub(super) fn sync_wall_for_frame(&mut self) {
         let paused = self.live.as_ref().is_some_and(|l| l.paused()) || self.bench.as_ref().is_some_and(|b| b.paused());
         if !paused {
-            self.sync_wall();
+            let paced = self.live.as_ref().is_some_and(|l| l.timeline().is_some())
+                || self.bench.as_ref().is_some_and(|b| b.paces());
+            self.tell_wall(paced);
         }
     }
 
-    /// Tells the run what the clock reads now (before a frame, an event, and a new run's first instant).
+    /// Tells the run what the clock reads now (before an event, and a new run's first instant).
     pub(super) fn sync_wall(&mut self) {
+        self.tell_wall(false);
+    }
+
+    /// `paced`: the reading comes with a frame of a run whose T follows the clock, so it measures the run's slowness.
+    fn tell_wall(&mut self, paced: bool) {
         // a recovery replays a log that holds the clock it read: nothing is added to it until the replay is over
         if self.host.denies(Capability::Date) || self.replaying() {
             return;
@@ -149,7 +157,11 @@ impl SessionRun {
         let Some(reading) = self.wall.reading(t) else {
             return;
         };
-        let behind = self.behind.measure(reading.epoch_ms, t);
+        let behind = if paced {
+            self.behind.measure(reading.epoch_ms, t)
+        } else {
+            self.behind.ms
+        };
         // a refusal (an input stamp the run took already) leaves the run on the clock the log implies: the next reading logs it
         let logged = match (self.live.as_mut(), self.bench.as_mut()) {
             (Some(l), _) => l.observe_wall(reading, behind),

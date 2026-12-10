@@ -225,3 +225,48 @@ fn a_workbench_parts_file_control_takes_files_from_its_view_and_the_form() {
     let state = s.bench().expect("a workbench").part_state_json("one").expect("a part");
     assert_eq!(wb_base::canonical(&state), r#"{"bytes":"6","files":3}"#);
 }
+
+fn open_workbench(entry: &str) -> SessionRun {
+    let files = vec![RunFile {
+        pkg: 0,
+        path: "tally/tally.bench".into(),
+        bytes: TALLY.into(),
+    }];
+    let mut s = SessionRun::new();
+    s.take(&job("w.bench", entry, files), None);
+    s.show_frame(0);
+    s
+}
+
+#[test]
+fn a_workbench_record_stores_the_files_its_log_names() {
+    let mut s = open_workbench(ENTRY);
+    assert_eq!(s.give_files(0, "one.inbox", vec![given("a.txt", b"stored")]).1, None);
+    let record = s.bench().expect("a workbench").record().to_json();
+    let blob = record.get("blobs").and_then(|b| b.get(&wb_base::sha256_hex(b"stored")));
+    assert!(blob.is_some(), "a replay elsewhere holds no blob: {record:?}");
+}
+
+const TWO: &str = "bench 1
+use workbench { Workbench }
+use tally { Tally }
+let a = Tally()
+let b = Tally()
+pub let w = Workbench()
+  .part(a)
+  .part(b)
+  .hide(a.in.inbox)
+  .wire(from: page.out.inbox, to: b.in.inbox)
+  .show(.row(items: [(1, a.view.board), (1, b.view.board), (1, .controls)]))
+";
+
+#[test]
+fn a_drop_on_a_part_whose_control_is_hidden_plays_into_no_other_part() {
+    let mut s = open_workbench(TWO);
+    // the first part's view comes first
+    let node = s.bench().expect("a workbench").file_nodes()[0].0;
+    let (_, why) = s.give_files(node, "inbox", vec![given("a.txt", b"x")]);
+    assert!(why.is_some(), "`a`'s Control is hidden");
+    let state = s.bench().expect("a workbench").part_state_json("b").expect("a part");
+    assert_eq!(wb_base::canonical(&state), r#"{"bytes":"0","files":0}"#);
+}
