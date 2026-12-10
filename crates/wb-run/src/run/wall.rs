@@ -48,15 +48,16 @@ impl<'a> Run<'a> {
     /// the first reading, the zone changed, or it is more than a second from the clock the log implies (the last logged
     /// reading advanced by T); a Program without one logs nothing. True when it logged.
     pub fn observe_wall(&mut self, reading: WallReading) -> Result<bool, RunError> {
-        match self.wall_entry(reading) {
+        match self.wall_entry(reading, None) {
             Some(entry) => self.input(entry).map(|()| true),
             None => Ok(false),
         }
     }
 
     /// The entry `observe_wall` would log for `reading`, or `None` when the log already implies it (or the Program takes
-    /// no clock): a composed run logs it under its part's address.
-    pub(crate) fn wall_entry(&self, reading: WallReading) -> Option<Input> {
+    /// no clock): a composed run logs it under its part's address, and passes the last instant any part ran (`composed_last`),
+    /// which its own log refuses a stamp at or before.
+    pub(crate) fn wall_entry(&self, reading: WallReading, composed_last: Option<Seconds>) -> Option<Input> {
         if !self
             .cur
             .lang
@@ -80,7 +81,11 @@ impl<'a> Run<'a> {
             return None;
         }
         // an instant that already ran at T takes no input, so the entry goes a millisecond later
-        let stamp = match self.last_instant {
+        let last = match (self.last_instant, composed_last) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        let stamp = match last {
             Some(last) if last >= self.t => last.plus(Seconds::MILLI).unwrap_or(last),
             _ => self.t,
         };

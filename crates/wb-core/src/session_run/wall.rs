@@ -92,6 +92,16 @@ impl SessionRun {
         self.wall.reading(Seconds::ZERO)
     }
 
+    /// What a frame or an audio pull tells the run: nothing while the run is paused, since T stands still and the browser's
+    /// clock does not, so every second of the pause would log a drift. An event still tells it (a step it takes reads the
+    /// clock), and so does the first frame after a resume.
+    pub(super) fn sync_wall_for_frame(&mut self) {
+        let paused = self.live.as_ref().is_some_and(|l| l.paused()) || self.bench.as_ref().is_some_and(|b| b.paused());
+        if !paused {
+            self.sync_wall();
+        }
+    }
+
     /// Tells the run what the clock reads now (before a frame, an event, and a new run's first instant).
     pub(super) fn sync_wall(&mut self) {
         // a recovery replays a log that holds the clock it read: nothing is added to it until the replay is over

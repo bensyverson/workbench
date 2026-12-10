@@ -87,8 +87,15 @@ pub fn parse_instant(text: &str) -> Result<WallInstant, String> {
     let offset_minutes = match &text[19..] {
         "Z" => 0,
         zone if zone.len() == 6 && (zone.starts_with('+') || zone.starts_with('-')) => {
-            let h = zone[1..3].parse::<i64>().ok().filter(|_| zone.as_bytes()[3] == b':');
-            let m = zone[4..6].parse::<i64>().ok();
+            // digits only: `parse` alone would take a second sign (`++5:00`)
+            let digits = |s: &str| {
+                s.bytes()
+                    .all(|c| c.is_ascii_digit())
+                    .then(|| s.parse::<i64>().ok())
+                    .flatten()
+            };
+            let h = digits(&zone[1..3]).filter(|_| zone.as_bytes()[3] == b':');
+            let m = digits(&zone[4..6]);
             match (h, m) {
                 (Some(h), Some(m)) if h <= 23 && m <= 59 => {
                     let east = h * 60 + m;

@@ -114,3 +114,11 @@ fn the_text_of_an_instant_reads_back_and_the_settings_take_it() {
     assert!(s.set_now("tomorrow").is_err());
     assert_eq!(s.now_offset_minutes, -420, "a refused instant changes nothing");
 }
+
+#[test]
+fn a_zone_with_a_sign_inside_its_digits_is_not_an_instant() {
+    for zone in ["++5:00", "+-5:00", "+05:-9", "+05:+9", "+0 :00"] {
+        let text = format!("2026-01-01T12:00:00{zone}");
+        assert!(wb_host::parse_instant(&text).is_err(), "{text}");
+    }
+}

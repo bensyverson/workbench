@@ -64,7 +64,7 @@ impl<'a> WorkbenchRun<'a> {
             .iter()
             .zip(&self.names)
             .filter_map(|(part, name)| {
-                let mut entry = part.wall_entry(reading)?;
+                let mut entry = part.wall_entry(reading, self.last_instant)?;
                 entry.name = format!("{name}.{}", crate::WALL_INPUT);
                 Some(entry)
             })

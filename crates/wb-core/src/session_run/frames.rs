@@ -133,7 +133,7 @@ impl SessionRun {
 
     /// A display frame at the page's clock `wall_ms` (`live_frame`): a clocked run advances, a drag's preview is flushed.
     pub fn display_frame(&mut self, wall_ms: f64) -> Frame {
-        self.sync_wall();
+        self.sync_wall_for_frame();
         let since = self
             .last_wall
             .map_or(super::book::TAP_SECONDS, |w| ((wall_ms - w) / 1000.0).max(0.0));
@@ -250,7 +250,7 @@ impl SessionRun {
         if self.live().is_none() && self.bench().is_none() {
             return None;
         }
-        self.sync_wall();
+        self.sync_wall_for_frame();
         let made = self.pull_audio(blocks.min(MOST_BLOCKS_A_PULL));
         let mut f = Frame::default();
         if let Some(first) = made.first() {

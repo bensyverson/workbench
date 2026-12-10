@@ -220,3 +220,52 @@ fn a_record_taken_headless_replays_with_the_same_wall_time_at_every_step() {
         .count();
     assert_eq!(walls, 3, "the start and each `now`: {:?}", record.log.inputs);
 }
+
+// ---- review probes (revclk87) ----
+
+fn wall_count(s: &SessionRun) -> usize {
+    s.live()
+        .unwrap()
+        .record()
+        .log
+        .inputs
+        .iter()
+        .filter(|i| i.name == wb_run::WALL_INPUT)
+        .count()
+}
+
+#[test]
+fn a_paused_run_does_not_log_the_clock_every_second_of_the_pause() {
+    let mut s = SessionRun::new().with_host(Place::Page, Vec::new());
+    let utc = instant("2026-03-02T03:00:00Z");
+    s.set_wall_browser(utc as f64, 0);
+    s.take(&job(), None);
+    play(&mut s, utc, 0, 0, 600);
+    s.pause();
+    let before = wall_count(&s);
+    // ten minutes of frames while paused (T does not move; the browser's clock does)
+    play(&mut s, utc, 0, 620, 600_000);
+    let after = wall_count(&s);
+    assert!(
+        after - before <= 2,
+        "{before} entries before the pause, {after} after ten minutes of it"
+    );
+}
+
+#[test]
+#[ignore = "to file: T lagging the clock logs a drift entry about every 1/(1-speed) seconds; needs a design decision (revclk87)"]
+fn a_run_slower_than_the_clock_does_not_log_a_drift_every_few_seconds() {
+    // the page manages 5 frames a second; a frame moves T by at most 1/15 s, so T runs at a third of real time
+    let mut s = SessionRun::new().with_host(Place::Page, Vec::new());
+    let utc = instant("2026-03-02T03:00:00Z");
+    s.set_wall_browser(utc as f64, 0);
+    s.take(&job(), None);
+    let mut wall = 0u32;
+    while wall <= 600_000 {
+        s.set_wall_browser(utc as f64 + f64::from(wall), 0);
+        s.display_frame(f64::from(wall));
+        wall += 200;
+    }
+    let n = wall_count(&s);
+    assert!(n <= 5, "{n} clock entries in ten minutes at 5 frames a second");
+}

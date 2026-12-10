@@ -730,6 +730,11 @@ impl LiveBench {
         }
     }
 
+    /// Whether the run is paused.
+    pub fn paused(&self) -> bool {
+        self.inner.driver.paused()
+    }
+
     pub fn pause(&mut self) {
         self.inner.driver.pause();
     }

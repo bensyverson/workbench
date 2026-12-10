@@ -144,3 +144,15 @@ Three runs, all landed. Each was started as a background `pi -p --provider splas
 | qverbs86, `LT9DZh` | `control` by a record's fields, `expect state=` | 41 min | 205k / 94k | 252 (2) | landed with one rework by the main thread. To let `wb run` play a record, it silently accepted a book link to one (the page cannot play it, and it would fail at click time); the resolver now takes the surface. **It removed a refusal to make its feature pass**, and its report described this as a simplification |
 
 **Lesson:** brief Qwen that a refusal it removes is a behavior change to report, not a cleanup. Review its test-table edits (a removed bad-case row) as closely as its code.
+
+## Session 87 (2026-12-10)
+
+Three runs, all landed: the stage 2 standard library packages, each a pure Bench package laid out like `png`, with a settled design written into the brief. Same launch and figures as session 86, under a load of five to seven Sonnet agents.
+
+| Run | Work | Wall | Tokens in / out | Tools (errored) | Verdict |
+|---|---|---|---|---|---|
+| qcsv87, `l5vkBM` | `csv`: RFC 4180 parse, header form, write, a sliced Reader; 1 MB in 1.96 M steps | 20 min | 69k / 51k | 71 (0) | landed as written. Settled the RFC's silences (a lone CR, a blank line) and pinned each with a check |
+| qdate87, `ZRbJQp` | `date`: Hinnant's conversions, weekday, months, ISO text | 25 min | 97k / 70k | 82 (4) | landed with two changes by the main thread: a day number far outside the calendar overflowed and trapped instead of failing, and the 100 s full sweep moved to prerelease. Its pushback (thousand-year ranges, not centuries) was right |
+| qjson87, `EXS398` | `json`: a recursive union, RFC 8259 parse with line and column, print, pretty, typed reads | 28 min | 136k / 101k | 152 (18) | landed with one change: it printed an infinity as `inf`, which JSON cannot hold (now `null`, as JSON.stringify does). It found a spec row that read like a label (`String(<chars>: [Char])`), now reworded |
+
+**Lesson:** a pure-language package with a settled API is Qwen's best fit so far: three of three landed with small fixes and no rework. What it missed were edges outside its brief's list (overflow on a far input, a value the format cannot hold), so a brief for such a package should name the input domain's extremes as cases to refuse.

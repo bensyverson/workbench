@@ -245,3 +245,104 @@ fn a_workbench_logs_the_clock_under_the_part_and_a_replay_agrees() {
     assert_eq!(last(&again.run), (E0 + 2000).to_string());
     let _ = composed::LENSBENCH;
 }
+
+// ---- review probes (revclk87) ----
+
+const BEAT: &str = r#"bench 1
+record State { n: int = 0 }
+export builder Beat { x: int = 0 }
+pub language Beat {
+  fn clock(p: Beat) -> Clock { return .tick(seconds: 1.0) }
+  fn init(p: Beat) -> State { return State() }
+  fn step(st: inout State, p: Beat) { st.n += 1 }
+  fn text(st: State, p: Beat) -> String { return "{st.n}" }
+}
+"#;
+
+#[test]
+fn a_workbench_logs_a_drift_though_another_part_ran_an_instant_at_that_t() {
+    use crate::composed::fixture;
+    let dated = DATED.replace("seconds: 1.0", "seconds: 3.0");
+    let m = bench_check::MemorySources::new()
+        .with_package("dated", &dated)
+        .with_package("beat", BEAT);
+    let entry = "bench 1\nuse workbench { Workbench }\nuse dated { Dated }\nuse beat { Beat }\nlet d = Dated()\nlet b = Beat()\npub let w = Workbench()\n  .part(d)\n  .part(b)\n  .show(d)\n";
+    let f = fixture(&m, entry, "w");
+    let mut run = wb_run::WorkbenchRun::start(&f.ck, &f.composed, RunOptions::default()).unwrap();
+    run.observe_wall(reading(E0, 0)).unwrap();
+    run.run_until(s(2, 1));
+    // the laptop slept; Beat's instant at 2 s already ran
+    let logged = run.observe_wall(reading(E0 + 2000 + 600_000, 0));
+    assert!(matches!(logged, Ok(true)), "{logged:?}");
+    run.run_until(s(7, 1));
+    let record = run.record();
+    let again = wb_run::replay_workbench(&f.ck, &f.composed, &record, RunOptions::default()).unwrap();
+    assert!(again.diverged.is_none(), "{:?}", again.diverged);
+    assert_eq!(again.run.state_json("d"), run.state_json("d"));
+    assert!(again.run.state_json("d").is_some());
+}
+
+#[test]
+fn a_rebuild_that_drops_and_regains_the_wall_time_replays_and_rewinds() {
+    use wb_run::{Seconds, Source};
+    let with = program(".tick(seconds: 1.0)");
+    let without = "record State { seen: [i64 max 64] = [], offset: int = 0, steps: int = 0 }\npub builder B { x: int = 0 }\npub language B {\n  fn clock(p: B) -> Clock { return .tick(seconds: 1.0) }\n  fn init(p: B) -> State { return State() }\n  fn step(st: inout State, p: B) { st.steps += 1 }\n}\npub let b = B()\n";
+    let src = |t: &str| {
+        let provider = Box::leak(Box::new(bench_check::MemorySources::new()));
+        Source::new(
+            provider,
+            "main.bench",
+            Box::leak(format!("bench 1\n{t}").into_boxed_str()),
+        )
+    };
+    let mut run = Run::start_source(&src(&with), "b", RunOptions::default()).unwrap();
+    run.observe_wall(reading(E0, 0)).unwrap();
+    run.run_until(s(2, 1)).unwrap();
+    run.rebuild_now(&format!("bench 1\n{without}")).unwrap();
+    run.run_until(s(4, 1)).unwrap();
+    run.rebuild_now(&format!("bench 1\n{with}")).unwrap();
+    run.observe_wall(reading(E0 + 4000, 0)).unwrap();
+    run.run_until(s(7, 1)).unwrap();
+    let want = run.hashes().to_vec();
+    let record = run.record();
+    let again = wb_run::replay_source(&src(&with), &record, RunOptions::default()).unwrap();
+    assert!(again.diverged.is_none(), "{:?}", again.diverged);
+    assert_eq!(again.run.hashes(), &want[..]);
+    let mut run = again.run;
+    run.rewind(Seconds::new(1, 1).unwrap(), wb_run::Later::Keep).unwrap();
+    run.run_until(s(7, 1)).unwrap();
+    assert_eq!(run.hashes(), &want[..]);
+}
+
+#[test]
+fn a_workbench_rewind_restores_each_parts_wall_time() {
+    use crate::composed::fixture;
+    let m = bench_check::MemorySources::new().with_package("dated", DATED);
+    let entry = "bench 1\nuse workbench { Workbench }\nuse dated { Dated }\nlet d = Dated()\npub let w = Workbench()\n  .part(d)\n  .show(d)\n";
+    let f = fixture(&m, entry, "w");
+    let mut run = wb_run::WorkbenchRun::start(&f.ck, &f.composed, RunOptions::default()).unwrap();
+    run.observe_wall(reading(E0, 0)).unwrap();
+    run.run_until(s(2, 1));
+    run.observe_wall(reading(E0 + 2000 + 90_000, 60)).unwrap();
+    run.run_until(s(5, 1));
+    let want = run.state_json("d");
+    run.rewind(s(1, 1), wb_run::Later::Keep);
+    run.run_until(s(5, 1));
+    assert_eq!(run.state_json("d"), want);
+    let again = wb_run::replay_workbench(&f.ck, &f.composed, &run.record(), RunOptions::default()).unwrap();
+    assert!(again.diverged.is_none(), "{:?}", again.diverged);
+    assert_eq!(again.run.state_json("d"), want);
+}
+
+#[test]
+fn a_record_read_back_from_its_text_replays_the_wall_time() {
+    let mut run = start(".tick(seconds: 1.0)");
+    run.observe_wall(reading(E0 - 86_400_000 * 40_000, -570)).unwrap();
+    run.run_until(s(3, 1)).unwrap();
+    let want = seen(&run);
+    let record = run.record();
+    let back = wb_run::RunRecord::from_json(&wb_base::parse(&record.to_text()).unwrap()).unwrap();
+    let again = replay(checked(&program(".tick(seconds: 1.0)")), &back, RunOptions::default()).unwrap();
+    assert!(again.diverged.is_none(), "{:?}", again.diverged);
+    assert_eq!(seen(&again.run), want);
+}
