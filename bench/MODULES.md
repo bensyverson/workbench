@@ -205,7 +205,34 @@ pub let <program> = <B>()
 ```
 
 - **[program.let]** **The Program's name is the name of its `let`.** The `let` needs no type (a Program's type is its chain's), and may have one.
-- **[program.file]** One file may hold several Programs. A Program file may also hold top-level `let`s and functions that the chain uses.
+- **[program.file]** One file may hold several Programs. A Program file may also hold top-level `let`s and functions that the chain uses. **One file holds a whole Program** — builder, state, `language` block, `ui` block and the `let` — every declaration `pub`, never `export` (A054 gives the fix):
+
+  ```
+  bench 1
+  use view { Node, View }
+
+  pub builder <B> {
+    <field>: <T> = <default>,
+  }
+
+  pub record <State> {
+    <field>: <T> = <default>,
+  }
+
+  pub language <B> {
+    fn init(p: <B>) -> <State> { … }
+    fn step(st: inout <State>, p: <B>, <input>: [<Rec> max <n>]) { … }
+    fn text(st: <State>, p: <B>) -> String { … }
+  }
+
+  pub ui <B> {                                // optional: with no `ui` block the page shows the `text` hook ([ui.block])
+    fn <view>(st: <State>, p: <B>, v: View) -> Node { … }
+    control <input> = .<kind>(…)
+  }
+
+  pub let <name> = <B>()
+    .<field>(<value>)
+  ```
 - **[program.no-kind-import]** A Program writes its names bare without importing their kinds: the place's type finds the kind (`[name.place]`). It imports only the builders and functions it names.
 
 ## Build time and run time
@@ -283,7 +310,7 @@ pub language <B> {
 - **[lang.state]** `<State>` is a record you declare: what the run remembers between steps and changes. `init` makes the first one, and its return type is the run's state. Constructing it omits every `out <port> = <path>` field (`[port.out-path]`: giving one is refused); a plain `out <port>: <T>` field is given like any other. A record from a library that you keep in the state can be made empty with `<Rec>()` when every one of its fields has a default, so a library meant for this gives them.
 - **[lang.program-not-copied]** **What the Program says needs no copy in the state:** `text` gets `p`, and so do the views, which draw the state and the Program together (views are Bench). Keep in the state only what running changes.
 - **[lang.clock]** `Clock` is `.tick(seconds: <n>)` (step at a fixed rate), `.frame` (step once per screen frame) or `.demand` (step only when an input arrives or a param changes). `.audio(rate: <int>, block: <int>)` steps once per block of samples the page plays; see "Audio out", below. **An edit of the Program's text keeps a clocked run's state** (`.tick`, `.frame`, `.audio`): the edited Program steps the state it had, so a hook that reads `p` sees the edit at the next step, and a copy `init` made does not change. A `.demand` run runs `init` again on each edit, as does one whose state record's type changed.
-- **[lang.text]** `text` describes the run in a few lines, for a model reading the screen.
+- **[lang.text]** `text` describes the run in a few lines, for a model reading the screen. **The hook and the view package's `text` node may share the name**: a file may `use view { …, text }` and hold a `text` hook at once — the kit calls the hook, and a bare `text(…)` a view writes reaches the imported node, so neither needs a rename.
 
 ## Ports: how a running Program talks to the page and to other packages
 
