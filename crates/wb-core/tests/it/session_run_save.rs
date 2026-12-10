@@ -365,3 +365,78 @@ fn an_answer_to_a_paused_run_waits_for_its_next_instant_and_moves_no_time() {
     let state = s.bench().unwrap().state_json("a").unwrap();
     assert_eq!(state.get("said").and_then(|v| v.as_str()), Some("done"));
 }
+
+const GAIN: &str = "bench 1
+use host { Save, Saved }
+use view { Node, View, el, text }
+
+record Gain { value: f64 in 0...9 = 1 }
+record State { sets: int }
+export builder Pic { x: int = 0 }
+pub language Pic {
+  fn clock(p: Pic) -> Clock { return .demand }
+  fn init(p: Pic) -> State { return State(sets: 0) }
+  fn step(st: inout State, p: Pic, gain: [Gain last 1], asks: inout [Save max 2], answers: [Saved max 2]) {
+    for g in gain {
+      st.sets += 1
+      asks.push(Save(name: \"out.txt\", media: \"text/plain\", bytes: \"x\".utf8))
+    }
+  }
+}
+
+pub ui Pic {
+  control gain = .number
+  /// Board
+  fn board(st: State, p: Pic, v: View) -> Node { return el(.div, .(), [text(\"{st.sets}\")]) }
+}
+";
+
+const GAINS: &str = "bench 1
+use workbench { Workbench }
+use pic { Pic }
+let a = Pic()
+pub let w = Workbench()
+  .part(a)
+  .show(.row(items: [(1, a.view.board), (1, .controls)]))
+";
+
+#[test]
+fn a_code_edit_that_puts_a_pick_back_offers_nothing_again() {
+    let files = |text: &str| {
+        vec![wb_abi::RunFile {
+            pkg: 0,
+            path: "pic/pic.bench".into(),
+            bytes: text.into(),
+        }]
+    };
+    let mut j = job(1, GAINS);
+    j.files = files(GAIN);
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    s.take(&j, None);
+    s.show_frame(0);
+    fn slider(d: &wb_ui::dom::DomNode) -> Option<u32> {
+        if d.markup().starts_with("<input") {
+            return Some(d.id);
+        }
+        d.kids.iter().find_map(slider)
+    }
+    let node = slider(s.bench().expect("a workbench").controls_dom().expect("the form")).expect("a slider");
+    let set = wb_abi::Event {
+        kind: wb_abi::schema::event::CHANGE_VALUE,
+        value: "4".into(),
+        ..super::session_run_host::click(node)
+    };
+    let mut r = s.event_frame(&set).expect("the form").requests;
+    r.extend(s.requests());
+    assert_eq!(offers(&r).len(), 1, "the person's pick saves");
+
+    // a state of another shape is derived again from `init`, and the pick the form shows is put back
+    let mut edit = job(2, GAINS);
+    edit.files = files(&GAIN.replace("{ sets: int }", "{ sets: int, extra: int = 0 }"));
+    s.take(&edit, None);
+    let mut r = s.requests();
+    r.extend(s.show_frame(0).requests);
+    let state = s.bench().expect("a workbench").part_state_json("a").expect("a part");
+    assert_eq!(wb_base::canonical(&state), r#"{"extra":0,"sets":1}"#, "put back");
+    assert!(offers(&r).is_empty(), "{r:?}");
+}

@@ -192,11 +192,35 @@ fn refusal(why: &VerbError, line: usize) -> String {
 /// has no folder (the host checked it).
 fn save_into(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     let to = dir.join(name);
-    let beside = dir.join(format!("{name}.part"));
     std::fs::create_dir_all(dir)
-        .and_then(|()| std::fs::write(&beside, bytes))
-        .and_then(|()| std::fs::rename(&beside, &to))
+        .and_then(|()| write_beside(dir, bytes))
+        .and_then(|beside| {
+            std::fs::rename(&beside, &to).inspect_err(|_| {
+                let _ = std::fs::remove_file(&beside);
+            })
+        })
         .map_err(|e| format!("cannot write `{}`: {e}", to.display()))
+}
+
+/// `bytes` in a new file of `dir`: one that was there, a person's file or a link out of the folder, is not written.
+fn write_beside(dir: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
+    let mut n = 0u32;
+    loop {
+        let path = dir.join(format!(".wb-save-{}-{n}", std::process::id()));
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => {
+                return match std::io::Write::write_all(&mut file, bytes) {
+                    Ok(()) => Ok(path),
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&path);
+                        Err(e)
+                    }
+                };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// `--store`'s file and the text it holds.

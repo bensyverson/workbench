@@ -107,6 +107,10 @@ impl<'a> Run<'a> {
     /// earlier request that went with it is logged again.
     pub(super) fn branched(&mut self) {
         for was in self.effects.branch(self.last_instant) {
+            // one released from the held history and not yet applied is still in the log
+            if self.log.iter().any(|l| l.input == was) {
+                continue;
+            }
             let mut input = was.clone();
             input.t = self.outcome_stamp(self.t);
             let at = input.t;

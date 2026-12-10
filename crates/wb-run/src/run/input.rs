@@ -26,7 +26,16 @@ impl<'a> Run<'a> {
             && self.cur.lang.step.is_some()
             && self.woken(at, self.params_changed, &self.queues, &self.values);
         if wakes {
-            self.run_step(at, Vec::new())?;
+            let made = self.emitted.len();
+            let ran = self.run_step(at, Vec::new());
+            // putting an input back asks the host for nothing: its requests were the input's own (`[host.effect-when]`)
+            let mut later = self.emitted.split_off(made);
+            later.retain(|e| {
+                let port = self.cur.lang.ports.iter().find(|p| p.name == e.port);
+                !port.is_some_and(|p| matches!(p.effect, Some(PortEffect::Request(_))))
+            });
+            self.emitted.append(&mut later);
+            ran?;
         }
         Ok(())
     }

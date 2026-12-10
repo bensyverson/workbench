@@ -124,3 +124,32 @@ fn out_needs_a_folder() {
     assert_eq!(o.status.code(), Some(2), "{}", out(&o));
     assert!(out(&o).contains("`--out` needs a folder"), "{}", out(&o));
 }
+
+const SAVE_ONE: &str = "control name=go file=report.csv\nexpect text=report value=\"done report.csv\"\n";
+
+#[test]
+fn a_persons_file_beside_the_saved_one_is_left_alone() {
+    let dir = Dir::new("beside");
+    std::fs::create_dir_all(dir.0.join("files")).expect("mkdir");
+    std::fs::write(dir.0.join("files/report.csv.part"), "mine").expect("write");
+    let o = dir.run(&["--out", "files"], SAVE_ONE);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(
+        std::fs::read(dir.0.join("files/report.csv.part")).expect("kept"),
+        b"mine"
+    );
+    assert_eq!(std::fs::read(dir.0.join("files/report.csv")).expect("written"), b"a,b");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_folder_is_not_written_through() {
+    let dir = Dir::new("link");
+    std::fs::create_dir_all(dir.0.join("files")).expect("mkdir");
+    std::fs::write(dir.0.join("outside"), "keep").expect("write");
+    std::os::unix::fs::symlink("../outside", dir.0.join("files/report.csv.part")).expect("link");
+    let o = dir.run(&["--out", "files"], SAVE_ONE);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(std::fs::read(dir.0.join("outside")).expect("kept"), b"keep");
+    assert_eq!(std::fs::read(dir.0.join("files/report.csv")).expect("written"), b"a,b");
+}

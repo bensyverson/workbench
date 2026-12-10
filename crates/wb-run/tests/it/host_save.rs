@@ -336,3 +336,67 @@ fn every_engine_hands_out_the_same_requests_and_takes_the_same_outcomes() {
     assert_eq!(play(EngineKind::Ir), want);
     assert_eq!(play(EngineKind::Lir), want);
 }
+
+const TICKING: &str = r#"
+use host { Save, Saved }
+record Ev { name: String = "" }
+record State { done: int = 0 }
+pub builder B { x: int = 0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: B) -> State { return State() }
+  fn step(st: inout State, p: B, ev: [Ev max 4], asks: inout [Save max 4], answers: [Saved max 4]) {
+    for e in ev { asks.push(Save(name: e.name, media: "text/plain", bytes: e.name.utf8)) }
+    for a in answers { st.done += 1 }
+  }
+}
+pub let b = B()
+"#;
+
+/// A branch made after the held history gave the log its outcome back, but before the grid instant that applies it.
+#[test]
+fn a_branch_does_not_log_again_an_outcome_still_waiting_in_the_log() {
+    let mut run = Run::start(checked(TICKING), "b", RunOptions::default()).unwrap();
+    run.input(Input::event(s(1, 20), "ev", json(r#"{"name": "a.txt"}"#)))
+        .unwrap();
+    run.run_until(s(1, 10)).unwrap();
+    let asked = run.take_requests().remove(0);
+    assert!(matches!(run.answer(&asked, &Outcome::Done), Answered::Logged(_)));
+    run.run_until(s(1, 2)).unwrap();
+    run.rewind(s(1, 10), Later::Keep).unwrap();
+    run.run_until(s(15, 100)).unwrap();
+    run.drop_later();
+    run.run_until(s(1, 1)).unwrap();
+    assert_eq!(run.log_from(0).iter().filter(|i| i.name == "answers").count(), 1);
+    assert_eq!(state(&run), r#"{"done":1}"#);
+}
+
+#[test]
+fn a_workbench_branch_does_not_log_again_an_outcome_still_waiting_in_the_log() {
+    let m = MemorySources::new().with_package(
+        "ticking",
+        "bench 1\nuse host { Save, Saved }\nrecord Ev { name: String = \"\" }\nrecord St { done: int = 0 }\n\
+         export builder Saver { x: int = 0 }\npub language Saver {\n\
+         fn clock(p: Saver) -> Clock { return .tick(seconds: 0.1) }\n\
+         fn init(p: Saver) -> St { return St() }\n\
+         fn text(st: St, p: Saver) -> String { return \"{st.done}\" }\n\
+         fn step(st: inout St, p: Saver, ev: [Ev max 4], asks: inout [Save max 4], answers: [Saved max 4]) {\n\
+         for e in ev { asks.push(Save(name: e.name, media: \"text/plain\", bytes: e.name.utf8)) }\n\
+         for a in answers { st.done += 1 }\n  }\n}\n",
+    );
+    let entry = "bench 1\nuse workbench { Workbench }\nuse ticking { Saver }\nlet a = Saver()\n\
+        pub let w = Workbench()\n  .part(a)\n  .show(a)\n";
+    let f = fixture(&m, entry, "w");
+    let mut run = WorkbenchRun::start(&f.ck, &f.composed, RunOptions::default()).unwrap();
+    run.input(Input::event(s(1, 20), "a.ev", json(r#"{"name": "a.txt"}"#)))
+        .unwrap();
+    run.run_until(s(1, 10));
+    let asked = run.take_requests().remove(0);
+    assert!(matches!(run.answer(&asked, &Outcome::Done), Answered::Logged(_)));
+    run.run_until(s(1, 2));
+    run.rewind(s(1, 10), Later::Keep);
+    run.run_until(s(15, 100));
+    run.drop_later();
+    run.run_until(s(1, 1));
+    assert_eq!(part_state(&run, "a"), r#"{"done":1}"#);
+}
