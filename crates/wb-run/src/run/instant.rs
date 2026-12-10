@@ -180,9 +180,12 @@ impl<'a> Run<'a> {
         self.dropped = dropped;
         let args = match made {
             Ok(args) => args,
-            Err(e) => {
-                // The state is as the last step left it: that step's hash is kept for the stop.
-                let _ = self.seal_tail();
+            Err(mut e) => {
+                // The state is as the last step left it: that step's hash is kept for the stop; a state
+                // that does not encode is the stop's own error, as after a step.
+                if let Err(why) = self.seal_tail() {
+                    e = hash_error(why, Some(t));
+                }
                 self.stopped = Some(e.clone());
                 return Err(e);
             }
@@ -206,7 +209,9 @@ impl<'a> Run<'a> {
                     Err(lost) => e = lost,
                     // the state is back as the last step left it: that step's hash is kept for the stop
                     Ok(()) => {
-                        let _ = self.seal_tail();
+                        if let Err(why) = self.seal_tail() {
+                            e = hash_error(why, Some(t));
+                        }
                     }
                 }
                 self.stopped = Some(e.clone());

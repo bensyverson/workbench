@@ -196,6 +196,31 @@ fn compare(now: &WorkbenchRecord, was: &WorkbenchRecord) -> (Option<RunError>, O
 
 fn differ(now: &WorkbenchRecord, was: &WorkbenchRecord, interval: &mut Option<WorkbenchInterval>) -> Option<RunError> {
     let diverged = |message: String, t: Option<Seconds>| Some(RunError { code: N005, message, t });
+    // A sparse record keeps each part's final step hash (`record()` seals it); one that does not was cut or its
+    // state did not encode at the end.
+    if was.hash_every != crate::log::HashEvery::Step {
+        for part in was
+            .instants
+            .iter()
+            .flat_map(|x| x.parts.iter().map(|(p, _)| p))
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            let last = was
+                .instants
+                .iter()
+                .rev()
+                .find_map(|x| x.parts.iter().find(|(p, _)| p == part).map(|(_, h)| (x.t, h)));
+            if let Some((t, None)) = last {
+                return diverged(
+                    format!(
+                        "the record keeps no state hash for part `{part}`'s final step at {}",
+                        t.text()
+                    ),
+                    Some(t),
+                );
+            }
+        }
+    }
     if let (Some(a), Some(b)) = (&now.params, &was.params) {
         for (part, params) in b {
             let message = match a.get(part) {

@@ -56,6 +56,9 @@ impl<'a> Run<'a> {
             && let Some(last) = out.last_mut()
             && last.hash.is_none()
         {
+            // `record()` cannot return an error: a state that does not encode leaves the hash unset on purpose, and
+            // a replay refuses a sparse record whose final step keeps none. Every place that can seal earlier stops the
+            // run on that failure.
             last.hash = self.cur.engine.hash().ok();
         }
         out

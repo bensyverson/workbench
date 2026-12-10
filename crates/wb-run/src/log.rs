@@ -496,6 +496,13 @@ impl RunRecord {
                 .and_then(Seconds::parse)
                 .ok_or_else(|| format!("{at}: expected \"<n>/<d>\""))
         };
+        let hash_every = match j.get("hashEvery") {
+            None | Some(Value::Null) => HashEvery::Step,
+            Some(v) => v
+                .as_str()
+                .and_then(HashEvery::parse)
+                .ok_or("$.hashEvery: expected step, checkpoints or end")?,
+        };
         let mut hashes = Vec::new();
         for (i, h) in j
             .get("hashes")
@@ -520,7 +527,8 @@ impl RunRecord {
             hashes.push(StepHash {
                 t: time_at(h.get("T"), &format!("{at}.T"))?,
                 hash: match h.get("hash") {
-                    None | Some(Value::Null) => None,
+                    // only a sparse record may leave a step's hash out; a per-step one is damaged without it
+                    None | Some(Value::Null) if hash_every != HashEvery::Step => None,
                     v => Some(hash_at(v, &format!("{at}.hash"))?),
                 },
                 inputs,
@@ -555,13 +563,6 @@ impl RunRecord {
         let params = match j.get("params") {
             None | Some(Value::Null) => None,
             Some(v) => Some(params_from_json(v, "$.params")?),
-        };
-        let hash_every = match j.get("hashEvery") {
-            None | Some(Value::Null) => HashEvery::Step,
-            Some(v) => v
-                .as_str()
-                .and_then(HashEvery::parse)
-                .ok_or("$.hashEvery: expected step, checkpoints or end")?,
         };
         Ok(RunRecord {
             log,

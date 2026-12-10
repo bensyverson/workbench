@@ -492,7 +492,7 @@ impl<'a> Run<'a> {
             }
             Tried::Fresh(Some(b), f) => {
                 let mut ev = event(&b, true, Vec::new());
-                ev.state = Some(self.install(*f, t, true));
+                ev.state = self.install(*f, t, true);
                 self.build_events.push(ev);
             }
         }
@@ -506,9 +506,14 @@ impl<'a> Run<'a> {
     /// record's type is the same, and init's state is dropped; else `init`'s state stands. The
     /// mark in `rebuild_inits` is the hash of the state left in force, so a replay that chooses
     /// otherwise diverges.
-    pub(super) fn install(&mut self, mut fresh: Fresh<'a>, t: Seconds, keep: bool) -> StateFate {
+    ///
+    /// `None` when the state the last step made does not encode: its hash is kept before the state goes, so
+    /// the run stops there (N004, as after a step) with the old build in force.
+    pub(super) fn install(&mut self, mut fresh: Fresh<'a>, t: Seconds, keep: bool) -> Option<StateFate> {
         // The state the last step made is about to go: its hash is kept now if the run kept none.
-        let _ = self.seal_tail();
+        if self.seal_or_stop(t).is_err() {
+            return None;
+        }
         let fate = if keep {
             fresh.keep_state_of(&self.cur)
         } else {
@@ -672,7 +677,7 @@ impl<'a> Run<'a> {
         self.params_changed = false;
         self.stopped = None;
         self.rebase();
-        fate
+        Some(fate)
     }
 
     /// Brings the epoch `id` into force from the parked ones.

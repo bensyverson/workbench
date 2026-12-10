@@ -174,6 +174,17 @@ fn differ(run: &Run, record: &RunRecord, interval: &mut Option<Interval>) -> Opt
             );
         }
     }
+    // A sparse record always keeps its final step's hash (`record()` seals it); one that does not was cut or its
+    // state did not encode at the end, and nothing after the last kept hash would be checked.
+    if record.hash_every != crate::log::HashEvery::Step
+        && let Some(last) = record.hashes.last()
+        && last.hash.is_none()
+    {
+        return diverged(
+            Some(last.t),
+            format!("the record keeps no state hash for its final step at {}", last.t.text()),
+        );
+    }
     let (now, then) = (run.hashes(), &record.hashes);
     // The step after which the last hash that agreed was kept.
     let mut agreed: Option<usize> = None;

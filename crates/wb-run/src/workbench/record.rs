@@ -168,6 +168,13 @@ impl WorkbenchRecord {
                 })
                 .collect()
         };
+        let hash_every = match j.get("hashEvery") {
+            None | Some(Value::Null) => HashEvery::Step,
+            Some(v) => v
+                .as_str()
+                .and_then(HashEvery::parse)
+                .ok_or("$.hashEvery: expected step, checkpoints or end")?,
+        };
         // an instant's parts: `[part, hash]`, or `[part]` (or a null hash) where the run kept none
         let entries = |v: &Value, at: &str| -> Result<Vec<PartHash>, String> {
             array(Some(v), at)?
@@ -180,7 +187,9 @@ impl WorkbenchRecord {
                         .filter(|p| matches!(p.len(), 1 | 2))
                         .ok_or(format!("{at}: expected [part, hash]"))?;
                     let h = match p.get(1) {
-                        None | Some(Value::Null) => None,
+                        // only a sparse record may leave a hash out; a per-step one is damaged without it
+                        None | Some(Value::Null) if hash_every != HashEvery::Step => None,
+                        None | Some(Value::Null) => return Err(format!("{at}: expected a hash (`hashEvery` is step)")),
                         Some(h) => Some(
                             h.as_str()
                                 .and_then(unhex)
@@ -207,13 +216,6 @@ impl WorkbenchRecord {
             .map(|(i, x)| Input::from_json(x, &format!("$.inputs[{i}]")))
             .collect::<Result<_, _>>()?;
         let init = pairs(j.get("init").unwrap_or(&Value::Null), "$.init")?;
-        let hash_every = match j.get("hashEvery") {
-            None | Some(Value::Null) => HashEvery::Step,
-            Some(v) => v
-                .as_str()
-                .and_then(HashEvery::parse)
-                .ok_or("$.hashEvery: expected step, checkpoints or end")?,
-        };
         let mut instants = Vec::new();
         for (i, x) in array(j.get("instants"), "$.instants")?.iter().enumerate() {
             let at = format!("$.instants[{i}]");

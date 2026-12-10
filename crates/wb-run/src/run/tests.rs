@@ -248,3 +248,85 @@ fn recovery_checks_its_base_when_the_run_hashes_only_at_checkpoints() {
         assert_eq!(e.code, N004);
     }
 }
+
+/// The engine in force, which loses its state in a step and, once the state is written back, hashes it three times (the base
+/// check and the two replayed steps) and then fails: the seal of the last good step at the stop.
+struct SealFails<'a> {
+    inner: Option<Box<dyn Hooks<'a> + 'a>>,
+    lost: bool,
+    steps: u32,
+    since_set: std::cell::Cell<Option<u32>>,
+}
+
+impl<'a> Hooks<'a> for SealFails<'a> {
+    fn clock(&mut self, build: &mut bench_eval::Program<'_>) -> Result<Val, Fault> {
+        self.inner.as_mut().expect("an engine").clock(build)
+    }
+    fn init(&mut self, build: &mut bench_eval::Program<'_>) -> Result<(), Fault> {
+        self.inner.as_mut().expect("an engine").init(build)
+    }
+    fn step(&mut self, build: &mut bench_eval::Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+        // the first two steps run (the one at 1/4 keeps no hash); the third loses the state
+        self.steps += 1;
+        if self.steps != 3 {
+            return self.inner.as_mut().expect("an engine").step(build, ports);
+        }
+        self.lost = true;
+        Err(Fault::Failed(Val::Int(0)))
+    }
+    fn text(&mut self, build: &mut bench_eval::Program<'_>) -> Result<Val, Fault> {
+        self.inner.as_mut().expect("an engine").text(build)
+    }
+    fn hash(&self) -> Result<[u8; 32], String> {
+        match self.since_set.get() {
+            Some(n) if n >= 3 => Err("forced".to_string()),
+            Some(n) => {
+                self.since_set.set(Some(n + 1));
+                self.inner.as_ref().expect("an engine").hash()
+            }
+            None => self.inner.as_ref().expect("an engine").hash(),
+        }
+    }
+    fn state(&self) -> Option<Val> {
+        match self.lost {
+            true => None,
+            false => self.inner.as_ref().and_then(|i| i.state()),
+        }
+    }
+    fn set_state(&mut self, state: Val) -> bool {
+        self.lost = false;
+        self.since_set.set(Some(0));
+        self.inner.as_mut().expect("an engine").set_state(state)
+    }
+    fn set_param(&mut self, build: &mut bench_eval::Program<'_>, id: ParamId, value: Val) -> bool {
+        self.inner.as_mut().expect("an engine").set_param(build, id, value)
+    }
+    fn counts(&self) -> Counts {
+        self.inner.as_ref().map_or(Counts::default(), |i| i.counts())
+    }
+}
+
+/// A stop keeps the last good step's hash; when that hash cannot be made the stop says so (N004, the state does not
+/// encode) instead of leaving the step unhashed for a record to drop.
+#[test]
+fn a_seal_that_fails_at_a_stop_is_the_stops_error() {
+    let ck = check("main.bench", TICKS, &MemorySources::new());
+    assert!(ck.ok());
+    let options = RunOptions {
+        hash_every: crate::log::HashEvery::Checkpoints,
+        ..RunOptions::default()
+    };
+    let mut run = Run::start(&ck, "b", options).expect("starts");
+    let inner = std::mem::replace(&mut run.cur.engine, Box::new(FailingHash { inner: None }));
+    run.cur.engine = Box::new(SealFails {
+        inner: Some(inner),
+        lost: false,
+        steps: 0,
+        since_set: std::cell::Cell::new(None),
+    });
+    let e = run
+        .run_until(Seconds::new(1, 1).expect("seconds"))
+        .expect_err("the step faults");
+    assert_eq!(e.code, N004, "{e:?}");
+    assert!(e.message.contains("does not encode"), "{}", e.message);
+}

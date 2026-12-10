@@ -490,3 +490,85 @@ fn bisect_names_the_part_and_instant_of_a_composed_interval() {
     assert_eq!(Some(found.instant), want, "{found:?}");
     assert_eq!(found.part, part);
 }
+
+/// Remove every `"hash":"<64 hex>"` member from a record's text.
+fn strip_hashes(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find(r#","hash":""#) {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 9..];
+        rest = &after[after.find('"').unwrap() + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[test]
+fn a_per_step_record_without_its_step_hashes_is_refused_reading_and_a_sparse_one_reads() {
+    for (hash_every, refused) in [(HashEvery::Step, true), (HashEvery::Checkpoints, false)] {
+        let text = strip_hashes(&seeded_run(hash_every, EngineKind::Tree).record().to_text());
+        assert!(!text.contains(r#""hash":"#));
+        let read = RunRecord::from_json(&wb_base::parse(&text).unwrap());
+        match (refused, read) {
+            (true, Err(why)) => assert!(why.contains("$.hashes[0].hash"), "names the step: {why}"),
+            (false, Ok(_)) => {}
+            (refused, read) => panic!("{hash_every:?}: refused {refused}, got {:?}", read.map(|_| ())),
+        }
+    }
+}
+
+#[test]
+fn a_per_step_composed_record_without_a_part_hash_is_refused_reading() {
+    for (hash_every, refused) in [(HashEvery::Step, true), (HashEvery::Checkpoints, false)] {
+        let text = camera_tapped(hash_every).record().to_text();
+        // in the instants, `["part","<hash>"]` becomes `["part"]`
+        let from = text.find(r#""instants""#).unwrap();
+        let mut cut = text[..from].to_string();
+        let mut rest = &text[from..];
+        while let Some(i) = rest.find(r#"",""#) {
+            let after = &rest[i + 3..];
+            if after.len() > 65 && after.as_bytes()[64] == b'"' && after[..64].bytes().all(|b| b.is_ascii_hexdigit()) {
+                cut.push_str(&rest[..i + 1]);
+                rest = &after[65..];
+            } else {
+                cut.push_str(&rest[..i + 3]);
+                rest = after;
+            }
+        }
+        cut.push_str(rest);
+        let read = wb_run::WorkbenchRecord::from_json(&wb_base::parse(&cut).unwrap());
+        match (refused, read) {
+            (true, Err(why)) => assert!(why.contains("$.instants["), "names the step: {why}"),
+            (false, Ok(_)) => {}
+            (refused, read) => panic!("{hash_every:?}: refused {refused}, got {:?}", read.map(|_| ())),
+        }
+    }
+}
+
+#[test]
+fn a_sparse_record_whose_final_step_keeps_no_hash_does_not_replay() {
+    let mut record = seeded_run(HashEvery::Checkpoints, EngineKind::Tree).record();
+    record.hashes.last_mut().unwrap().hash = None;
+    let e = replay(ck(), &record, Default::default())
+        .unwrap()
+        .diverged
+        .expect("refused");
+    assert_eq!(e.code, "N005");
+    assert!(e.message.contains("final step"), "{}", e.message);
+    // a per-step record is judged step by step, as before
+    let ok = seeded_run(HashEvery::Step, EngineKind::Tree).record();
+    assert!(replay(ck(), &ok, Default::default()).unwrap().diverged.is_none());
+}
+
+#[test]
+fn a_sparse_composed_record_whose_part_keeps_no_final_hash_does_not_replay() {
+    let mut record = camera_tapped(HashEvery::Checkpoints).record();
+    let last = record.instants.last_mut().unwrap();
+    last.parts[0].1 = None;
+    let e = crate::composed_rebuild::replay_camera_record(&record)
+        .diverged
+        .expect("refused");
+    assert_eq!(e.code, "N005");
+    assert!(e.message.contains("final step"), "{}", e.message);
+}
