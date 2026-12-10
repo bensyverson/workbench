@@ -135,7 +135,9 @@ export function summary(results, wall, top) {
     `rust: ${new Set(results.map((r) => r.bin)).size} binaries, ${sum.passed} passed, ${sum.failed} failed, ${sum.ignored} ignored` +
     ` in ${wall.toFixed(1)}s; slowest: ${slowest}\n`;
   if (failed.length) text += `failed: ${failed.map((r) => r.bin.name).join(", ")}\n`;
-  return { ok: failed.length === 0, text };
+  // a run that found no binary (cargo's output changed, say) tested nothing: not a pass
+  if (results.length === 0) text += "rust-tests: no test binaries were found in cargo's build output\n";
+  return { ok: failed.length === 0 && results.length > 0, text };
 }
 
 /** @param {string[]} argv */

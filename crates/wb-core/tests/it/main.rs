@@ -143,6 +143,7 @@ mod rev80_probes;
 mod reva81_head_releases;
 mod reva81_refused_version;
 mod revc81_button_sources;
+mod revc84_live_parts;
 mod review64_probes;
 mod review_bench_probes;
 mod review_control_to_probes;

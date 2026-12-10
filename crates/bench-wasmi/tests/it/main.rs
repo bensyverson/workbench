@@ -36,5 +36,7 @@ mod cases;
 mod cli;
 mod common;
 mod parity_runs;
+mod review_probes;
+mod review_probes2;
 mod sessions;
 mod workbenches;

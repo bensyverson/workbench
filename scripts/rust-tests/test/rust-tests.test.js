@@ -146,3 +146,9 @@ test("runPhased runs every binary at once without its timed_ tests, then each bi
   );
   assert.match(summary(results, 1, 1).text, /^rust: 2 binaries, 8 passed/);
 });
+
+test("a run of no binaries is a failure: a gate that ran nothing must not pass", () => {
+  const none = summary([], 0, 3);
+  assert.equal(none.ok, false);
+  assert.match(none.text, /no test binaries/);
+});
