@@ -806,3 +806,48 @@ bad!(
     codes::MISMATCH,
     &f("let a = u == \"a\"")
 );
+
+// ---- i64 and u64: [types.table], [num.convert] ----
+ok!(
+    wide_literals_at_their_limits_ok,
+    "num.wide",
+    &f(
+        "let a: i64 = 9223372036854775807\nlet d: i64 = -9223372036854775808\nlet e: u64 = 18446744073709551615\nlet g: u64 = 0xffffffffffffffff"
+    )
+);
+bad!(
+    wide_literal_past_i64_bad,
+    "num.wide",
+    codes::LITERAL_RANGE,
+    &f("let a: i64 = 9223372036854775808")
+);
+bad!(
+    wide_literal_past_u64_bad,
+    "types.table",
+    codes::LITERAL_RANGE,
+    &f("let a: u64 = 18446744073709551616")
+);
+bad!(
+    wide_literal_negative_u64_bad,
+    "types.table",
+    codes::LITERAL_RANGE,
+    &f("let a: u64 = -1")
+);
+ok!(
+    wide_conversions_ok,
+    "num.convert",
+    "fn f(i: int, u: u32, a: i64, b: u64, x: f64) {\nlet p = i64(i)\nlet q = u64(u)\nlet r = int(a)\nlet s = u64(a)\nlet t = i64(b)\nlet v = f64(a)\nlet w = f64RoundHalfEven(b)\nlet y = i64(x)\nlet z = u64(x)\n}"
+);
+bad!(
+    wide_and_narrow_never_mix_bad,
+    "num.no-mix",
+    "A008",
+    "fn f(i: int, a: i64) {\nlet s = a + i\n}"
+);
+bad!(
+    wide_to_f32_is_not_offered_bad,
+    "num.convert",
+    codes::MISMATCH,
+    "fn f(a: i64) {\nlet s = f32(a)\n}",
+    "rounding a 64-bit integer twice"
+);

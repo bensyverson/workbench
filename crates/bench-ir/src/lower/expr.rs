@@ -140,7 +140,7 @@ impl Fx<'_, '_> {
         }
         match node {
             K::Bounds { .. } => Err(self.unsupported(sp, "`in:` bounds (Bench stage 2)")),
-            K::Int { value, .. } => self.number(*value, self.need(ty, sp)?),
+            K::Int { value, raw } => self.int_literal(*value, raw, self.need(ty, sp)?),
             K::Float { value, .. } => self.number(*value, self.need(ty, sp)?),
             K::Bool(b) => {
                 let t = self.need(ty, sp)?;
@@ -217,6 +217,22 @@ impl Fx<'_, '_> {
 
     fn need(&self, ty: Option<TypeId>, sp: Span) -> R<TypeId> {
         ty.ok_or_else(|| self.internal(sp, "an expression with no lowerable type"))
+    }
+
+    /// An integer literal: a 64-bit one is read from its digits (an `f64` holds 53 bits).
+    fn int_literal(&mut self, v: f64, raw: &str, t: TypeId) -> R<ExprId> {
+        let inner = match self.kind(t) {
+            Ty::Opt(i) => i,
+            _ => t,
+        };
+        if let Ty::Int(it) = self.kind(inner)
+            && it.bits() == 64
+        {
+            let held = bench_syntax::lexer::int_value(raw, v) as i64;
+            let e = self.e(inner, ExprKind::Lit(Value::Int(held)));
+            return Ok(if inner != t { self.e(t, ExprKind::Wrap(e)) } else { e });
+        }
+        self.number(v, t)
     }
 
     /// A number literal, typed by where it stands.

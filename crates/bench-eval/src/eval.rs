@@ -76,9 +76,13 @@ impl<'a> Machine<'a> {
             return self.eval_path(fr, id);
         }
         match &e.kind {
-            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Ok(match info.map(|i| self.kind(i.ty)) {
+            ExprKind::Int { value, raw } | ExprKind::Float { value, raw } => Ok(match info.map(|i| self.kind(i.ty)) {
                 Some(TyKind::Float(FloatTy::F32)) => Val::F64(num::f32r(*value)),
                 Some(TyKind::Float(_)) => Val::F64(*value),
+                // A 64-bit literal is read from its digits: an `f64` holds 53 bits.
+                Some(TyKind::Int(t)) if t.bits() == 64 => {
+                    Val::Int(num::held(bench_syntax::lexer::int_value(raw, *value)))
+                }
                 _ => Val::Int(*value as i64),
             }),
             ExprKind::String(parts) => self.eval_string(fr, id, parts),
@@ -447,7 +451,10 @@ impl<'a> Machine<'a> {
         let text = match v {
             Val::Int(i) => match f.decimals {
                 Some(n) => fmt::to_fixed(*i as f64, n),
-                None => i.to_string(),
+                None => match fr.info(expr).map(|i| self.kind(i.ty)) {
+                    Some(TyKind::Int(t)) => num::read(*t, *i).to_string(),
+                    _ => i.to_string(),
+                },
             },
             Val::F64(x) => match f.decimals {
                 Some(n) => fmt::to_fixed(*x, n),
@@ -507,7 +514,7 @@ impl<'a> Machine<'a> {
         let b = self.eval(fr, r)?;
         match (&a, &b) {
             (Val::F64(x), Val::F64(y)) => return Ok(self.float_binary(fr, id, op, *x, *y)),
-            (Val::Int(x), Val::Int(y)) => return self.int_binary(fr, id, op, *x, *y),
+            (Val::Int(x), Val::Int(y)) => return self.int_binary(fr, id, l, op, *x, *y),
             _ => {}
         }
         let ord = |want: &[Ordering]| Ok(Val::Bool(val_cmp(&a, &b).is_some_and(|o| want.contains(&o))));
@@ -545,14 +552,22 @@ impl<'a> Machine<'a> {
     }
 
     /// A binary operator on two integers: what `val_eq`, `val_cmp` and `arith` give for them.
-    fn int_binary(&self, fr: &Frame<'a>, id: ExprId, op: BinaryOp, x: i64, y: i64) -> R {
+    fn int_binary(&self, fr: &Frame<'a>, id: ExprId, l: ExprId, op: BinaryOp, x: i64, y: i64) -> R {
+        // A `u64` is held as its bits, so an order reads the operands' type.
+        let ord = || {
+            let t = match fr.info(l).map(|i| self.kind(i.ty)) {
+                Some(TyKind::Int(t)) => *t,
+                _ => bench_check::IntTy::Int,
+            };
+            num::int_cmp(t, x, y)
+        };
         Ok(Val::Bool(match op {
             BinaryOp::Eq => x == y,
             BinaryOp::Ne => x != y,
-            BinaryOp::Lt => x < y,
-            BinaryOp::Le => x <= y,
-            BinaryOp::Gt => x > y,
-            BinaryOp::Ge => x >= y,
+            BinaryOp::Lt => ord().is_lt(),
+            BinaryOp::Le => ord().is_le(),
+            BinaryOp::Gt => ord().is_gt(),
+            BinaryOp::Ge => ord().is_ge(),
             _ => {
                 let t = match fr.info(id).map(|i| self.kind(i.ty)) {
                     Some(TyKind::Int(t)) => *t,

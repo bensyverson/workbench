@@ -366,7 +366,9 @@ impl Fx<'_, '_> {
             ("units", [ta]) if is_str(ta) && is_u16_list(&ty) => return self.str_units(args[0], *ta, ty, span),
             ("show", [ta]) => {
                 match ir.types.get(*ta) {
-                    Some(Ty::Int(k)) => return self.int_show(args[0], !matches!(k, bench_ir::IntTy::U32)),
+                    Some(Ty::Int(k)) => {
+                        return self.int_show(args[0], !matches!(k, bench_ir::IntTy::U32 | bench_ir::IntTy::U64));
+                    }
                     Some(Ty::Char) => return self.char_show(args[0]),
                     // A string shows as itself.
                     Some(Ty::Str) => return self.ev(args[0]),

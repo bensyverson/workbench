@@ -134,7 +134,7 @@ impl Cx<'_> {
         }
         if let Some(v) = self.simple_literal(lit)
             && let TyKind::Int(i) = self.kind(other).clone()
-            && !(v >= i.min() && v <= i.max())
+            && !(v >= i.min() as f64 && v <= i.max() as f64)
         {
             return None;
         }

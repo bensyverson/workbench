@@ -759,8 +759,8 @@ impl<'a> Program<'a> {
                 (lo, hi) = (l, h);
             }
             if let Some(i) = types.int_ty(types.decay(t)) {
-                lo = lo.max(i.min());
-                hi = hi.min(i.max());
+                lo = lo.max(i.min() as f64);
+                hi = hi.min(i.max() as f64);
             }
         }
         if let Some((l, h)) = param_range {

@@ -18,6 +18,8 @@ fn builtin(name: &str) -> Option<TyId> {
         "u16" => U16,
         "i16" => I16,
         "u32" => U32,
+        "i64" => I64,
+        "u64" => U64,
         "f64" => F64,
         "f32" => F32,
         "bool" => BOOL,

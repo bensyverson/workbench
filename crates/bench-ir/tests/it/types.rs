@@ -76,8 +76,8 @@ fn integer_ranges() {
     assert!(IntTy::U8.fits_in(IntTy::U8));
     assert!(!IntTy::U32.fits_in(IntTy::I32));
     assert!(!IntTy::I16.fits_in(IntTy::U32));
-    assert_eq!(IntTy::I32.min(), i32::MIN as i64);
-    assert_eq!(IntTy::U32.max(), u32::MAX as i64);
+    assert_eq!(IntTy::I32.min(), i32::MIN as i128);
+    assert_eq!(IntTy::U32.max(), u32::MAX as i128);
 }
 
 #[test]

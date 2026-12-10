@@ -84,7 +84,7 @@ fn walk(src: &Sources, sema: &mut Sema, ty: TyId, j: &Value, path: &mut String, 
             }
         }
         (TyKind::Int(t), Value::Number(x)) => {
-            if x.fract() == 0.0 && *x >= t.min() && *x <= t.max() {
+            if x.fract() == 0.0 && *x >= t.min() as f64 && *x <= t.max() as f64 && x.abs() <= 9007199254740992.0 {
                 Ok(())
             } else {
                 fail(

@@ -321,7 +321,7 @@ impl<'a> Walk<'a> {
                     }
                 }
                 (Pat::Int(v), Kind::Int(i)) => {
-                    if *v < i.min() || *v > i.max() {
+                    if i.read(*v) < i.min() || i.read(*v) > i.max() {
                         bad(self, format!("{v} does not fit {}", i.name()));
                     }
                     self.check_binds(at, arm, None);

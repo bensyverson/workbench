@@ -10,6 +10,14 @@ use bench_check::{FloatTy, TyId, TyKind};
 use bench_math as m;
 use std::rc::Rc;
 
+/// The integer type of a number's kind (`int` when it is not one).
+fn int_ty(kind: Option<&TyKind>) -> bench_check::IntTy {
+    match kind {
+        Some(TyKind::Int(t)) => *t,
+        _ => bench_check::IntTy::Int,
+    }
+}
+
 fn vec_of(n: u8, f: impl Fn(usize) -> f64) -> Val {
     Val::Vec(n, Rc::new([f(0), f(1), f(2), f(3)]))
 }
@@ -38,20 +46,25 @@ pub(crate) trait MathOps: CoreHost {
         let y = args.get(1).map_or(f64::NAN, Val::as_f64);
         let float1 = |f: fn(f64) -> f64| Some(Ok(Val::F64(round(f(x)))));
         match (name, &args[0]) {
+            ("f64RoundHalfEven", Val::Int(i)) => {
+                return Some(Ok(Val::F64(num::int_to_f64_rounded(int_ty(kind), *i))));
+            }
             ("abs", Val::Int(i)) => {
-                let t = match kind {
-                    Some(TyKind::Int(t)) => *t,
-                    _ => bench_check::IntTy::Int,
-                };
+                let t = int_ty(kind);
                 return Some(
-                    num::int_neg(t, -(i.abs()))
-                        .map(|_| Val::Int(i.abs()))
+                    num::int_abs(t, *i)
+                        .map(Val::Int)
                         .map_err(|k| self.trap_at(cx.fid, k, cx.span)),
                 );
             }
             ("min" | "max", Val::Int(a)) => {
-                let b = args[1].as_int();
-                return Some(Ok(Val::Int(if name == "min" { *a.min(&b) } else { *a.max(&b) })));
+                let (b, t) = (args[1].as_int(), int_ty(kind));
+                let a_first = if name == "min" {
+                    num::int_cmp(t, *a, b).is_le()
+                } else {
+                    num::int_cmp(t, *a, b).is_ge()
+                };
+                return Some(Ok(Val::Int(if a_first { *a } else { b })));
             }
             ("min" | "max", Val::F64(_)) => {
                 return Some(Ok(Val::F64(if name == "min" { m::min(x, y) } else { m::max(x, y) })));
@@ -60,11 +73,12 @@ pub(crate) trait MathOps: CoreHost {
                 let better = |a: &Val, b: &Val| match (a, b) {
                     (Val::F64(p), Val::F64(q)) => Val::F64(if name == "min" { m::min(*p, *q) } else { m::max(*p, *q) }),
                     _ => {
-                        let pick_b = if name == "min" {
-                            b.as_int() < a.as_int()
-                        } else {
-                            b.as_int() > a.as_int()
+                        let t = match kind {
+                            Some(TyKind::List { elem, .. }) => int_ty(Some(self.kind(*elem))),
+                            _ => bench_check::IntTy::Int,
                         };
+                        let ord = num::int_cmp(t, b.as_int(), a.as_int());
+                        let pick_b = if name == "min" { ord.is_lt() } else { ord.is_gt() };
                         if pick_b { b.clone() } else { a.clone() }
                     }
                 };

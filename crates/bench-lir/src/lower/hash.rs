@@ -77,6 +77,26 @@ fn fmix(em: &mut Emit, h: Operand) -> Operand {
     bin(em, BinKind::Xor, h, s)
 }
 
+/// A 64-bit integer's two words, low then high.
+fn mix_i64(em: &mut Emit, acc: LocalId, x: Operand) {
+    let half = |em: &mut Emit, a: Operand| {
+        em.tmp(
+            I32,
+            Op::Convert {
+                from: I64,
+                to: I32,
+                signed: false,
+                a,
+            },
+        )
+    };
+    let lo = half(em, x);
+    let high = em.tmp(I64, Op::Bin(BinKind::ShrU, I64, x, Operand::Const(Const::I64(32))));
+    let hi = half(em, high);
+    mix(em, acc, lo);
+    mix(em, acc, hi);
+}
+
 /// A float's two words: `-0` as `0`, every `nan` as one `nan`.
 fn mix_f64(em: &mut Emit, acc: LocalId, x: Operand) {
     let nan = em.tmp(I32, Op::Bin(BinKind::Ne, F64, x, x));
@@ -147,6 +167,7 @@ impl Lowerer<'_> {
                 let x = v[*slot as usize];
                 match flat[*slot as usize] {
                     ScalarTy::F64 => mix_f64(em, acc, x),
+                    ScalarTy::I64 => mix_i64(em, acc, x),
                     ScalarTy::F32 => {
                         let wide = em.tmp(
                             F64,

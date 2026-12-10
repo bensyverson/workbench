@@ -490,3 +490,54 @@ fn the_bytes_of_every_generated_value_are_pinned() {
         "e10acca81241b53953baadfa085fb15323b42e08915b02913f3fb259ff4f774c"
     );
 }
+
+// ---- 64-bit integers ----
+
+#[test]
+fn a_64_bit_integer_is_a_string_of_digits_in_json_and_reads_back() {
+    let src = "record R { at: i64, size: u64, n: int }\nfn probe(x: R) -> R { return x }";
+    let c = checked(src);
+    let ty = param_ty(&c, "probe");
+    // A `u64` is held as its bits: all ones is the largest value.
+    let v = Val::Record(Rc::new(Rec {
+        decl: match c.types.kind(ty) {
+            bench_check::TyKind::Record(d) => *d,
+            other => panic!("{other:?}"),
+        },
+        index: 0,
+        fields: vec![Val::Int(i64::MIN), Val::Int(-1), Val::Int(-5)],
+    }));
+    let j = val_to_json(&c, ty, &v).unwrap();
+    assert_eq!(
+        canonical(&j),
+        r#"{"at":"-9223372036854775808","n":-5,"size":"18446744073709551615"}"#
+    );
+    let back = from_json(&c, ty, &parse(&canonical(&j)).unwrap()).unwrap();
+    assert!(same_value_zero(&v, &back), "{}", back.show());
+    // The binary form holds all 64 bits and decodes to the same value.
+    let bytes = encode(&c, ty, &v).unwrap();
+    assert!(same_value_zero(&v, &decode(&c, ty, &bytes).unwrap()));
+}
+
+#[test]
+fn json_reading_of_a_64_bit_integer_takes_digits_and_small_numbers_and_refuses_the_rest() {
+    let src = "fn probe(x: u64) -> u64 { return x }";
+    assert!(matches!(read(src, r#""18446744073709551615""#), Ok(Val::Int(-1))));
+    assert!(matches!(read(src, "7"), Ok(Val::Int(7))));
+    for bad in [
+        r#""18446744073709551616""#,
+        r#""-1""#,
+        r#""+5""#,
+        r#""1.5""#,
+        r#""x""#,
+        "-1",
+        "1e30",
+        "1.5",
+    ] {
+        assert!(read(src, bad).is_err(), "{bad}");
+    }
+    let src = "fn probe(x: i64) -> i64 { return x }";
+    assert!(matches!(read(src, r#""-9223372036854775808""#), Ok(Val::Int(i64::MIN))));
+    assert!(read(src, r#""9223372036854775808""#).is_err());
+    assert!(matches!(read(src, "-3"), Ok(Val::Int(-3))));
+}

@@ -89,6 +89,8 @@ fn to_json(ck: &Checked, ty: TyId, v: &Val, depth: usize) -> Result<Value, Strin
     match (kind, v) {
         (_, Val::None | Val::Unit) => Ok(Value::Null),
         (TyKind::Float(f), Val::F64(x)) => Ok(float_json(*x, *f == FloatTy::F32)),
+        // A 64-bit integer is a string of digits: the kit's JSON holds numbers as `f64`, which keeps 53 bits.
+        (TyKind::Int(t), Val::Int(i)) if t.bits() == 64 => Ok(Value::String(num::read(*t, *i).to_string())),
         (_, Val::Int(i)) => Ok(Value::Number(*i as f64)),
         (_, Val::F64(x)) => Ok(float_json(*x, false)),
         (_, Val::Bool(b)) => Ok(Value::Bool(*b)),
@@ -321,6 +323,14 @@ impl Reader<'_, '_> {
         }
         match (kind, j) {
             (TyKind::Unit, Value::Null) => Ok(Val::Unit),
+            (TyKind::Int(t), Value::String(text)) if t.bits() == 64 => match text.parse::<i128>() {
+                Ok(v) if num::fits(*t, v) && !text.starts_with('+') => Ok(Val::Int(num::held(v))),
+                _ => Err(self.fail(format!(
+                    "expected {}, got {} (a whole number in range, written as a string of digits)",
+                    ck.types.show(ty),
+                    found(j)
+                ))),
+            },
             (TyKind::Int(t), Value::Number(x)) => match num::float_to_int(*t, *x) {
                 Ok(i) => Ok(Val::Int(i)),
                 Err(_) => Err(self.fail(format!(

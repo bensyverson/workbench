@@ -29,6 +29,10 @@ impl Fx<'_, '_> {
     }
 
     pub fn ext(&mut self, a: Operand, signed: bool) -> Operand {
+        // A 64-bit integer is already as wide as the extension.
+        if self.operand_ty(a) == I64 {
+            return a;
+        }
         self.em.tmp(
             I64,
             Op::Convert {
@@ -54,8 +58,8 @@ impl Fx<'_, '_> {
 
     /// Traps `kind` when the `i64` `r` is outside `ity`'s range.
     fn range(&mut self, r: Operand, ity: IntTy, kind: TrapKind, span: SrcSpan) {
-        let lo = self.bin(BinKind::LtS, I64, r, c64(ity.min()));
-        let hi = self.bin(BinKind::GtS, I64, r, c64(ity.max()));
+        let lo = self.bin(BinKind::LtS, I64, r, c64(ity.min() as i64));
+        let hi = self.bin(BinKind::GtS, I64, r, c64(ity.max() as i64));
         let bad = self.bin(BinKind::Or, I32, lo, hi);
         self.trap_if(bad, kind, span);
     }
@@ -63,7 +67,7 @@ impl Fx<'_, '_> {
     /// `v` (an `i32`) reduced to `ity`'s width.
     fn wrap_to(&mut self, ity: IntTy, v: Operand) -> Operand {
         match ity {
-            IntTy::I32 | IntTy::U32 => v,
+            IntTy::I32 | IntTy::U32 | IntTy::I64 | IntTy::U64 => v,
             IntTy::U8 => self.bin(BinKind::And, I32, v, c32(0xff)),
             IntTy::U16 => self.bin(BinKind::And, I32, v, c32(0xffff)),
             IntTy::I16 => {
@@ -88,6 +92,9 @@ impl Fx<'_, '_> {
     }
 
     pub fn int_op(&mut self, op: IntOp, ity: IntTy, a: Operand, b: Option<Operand>, span: SrcSpan) -> R<Operand> {
+        if ity.bits() == 64 {
+            return Ok(self.int_op64(op, ity, a, b, span));
+        }
         let sg = ity.signed();
         let b = b.unwrap_or(c32(0));
         Ok(match op {
@@ -149,13 +156,13 @@ impl Fx<'_, '_> {
                 let k = if op == IntOp::AddS { BinKind::Add } else { BinKind::Sub };
                 let (x, y) = (self.ext(a, sg), self.ext(b, sg));
                 let r = self.bin(k, I64, x, y);
-                let lo = self.bin(BinKind::LtS, I64, r, c64(ity.min()));
-                let hi = self.bin(BinKind::GtS, I64, r, c64(ity.max()));
+                let lo = self.bin(BinKind::LtS, I64, r, c64(ity.min() as i64));
+                let hi = self.bin(BinKind::GtS, I64, r, c64(ity.max() as i64));
                 let r = self.em.tmp(
                     I64,
                     Op::Select {
                         cond: lo,
-                        a: c64(ity.min()),
+                        a: c64(ity.min() as i64),
                         b: r,
                     },
                 );
@@ -163,7 +170,7 @@ impl Fx<'_, '_> {
                     I64,
                     Op::Select {
                         cond: hi,
-                        a: c64(ity.max()),
+                        a: c64(ity.max() as i64),
                         b: r,
                     },
                 );
@@ -314,6 +321,9 @@ impl Fx<'_, '_> {
     }
 
     pub fn convert(&mut self, kind: ConvKind, from: TypeId, to: TypeId, a: Operand, span: SrcSpan) -> R<Operand> {
+        if let Some(r) = self.convert64(kind, from, to, a, span)? {
+            return Ok(r);
+        }
         let types = &self.lw.ir.types;
         let (src, dst) = (types.get(from), types.get(to));
         Ok(match (kind, src, dst) {
@@ -489,6 +499,12 @@ impl Fx<'_, '_> {
             }
             _ => None,
         };
+        if name == "f64RoundHalfEven"
+            && let Some(Ty::Int(i)) = tys.first().and_then(|t| types.get(*t))
+        {
+            let i = *i;
+            return Ok(Some(vec![self.int_to_f64_rounded(i, op(0))]));
+        }
         Ok(Some(vec![match (name, first) {
             ("charge", _) => {
                 // The meter reads a count unsigned; the primitive clamps a negative one to 0.
@@ -553,6 +569,7 @@ impl Fx<'_, '_> {
                 let Some(Ty::Int(i)) = types.get(tys[0]) else {
                     return Ok(None);
                 };
+                let wide = if i.bits() == 64 { I64 } else { I32 };
                 let k = match (name == "min", i.signed()) {
                     (true, true) => BinKind::LtS,
                     (true, false) => BinKind::LtU,
@@ -561,9 +578,9 @@ impl Fx<'_, '_> {
                 };
                 // bench-rt picks the second operand only when it is strictly better.
                 let (x, y) = (op(0), op(1));
-                let pick_y = self.bin(k, I32, y, x);
+                let pick_y = self.bin(k, wide, y, x);
                 self.em.tmp(
-                    I32,
+                    wide,
                     Op::Select {
                         cond: pick_y,
                         a: y,

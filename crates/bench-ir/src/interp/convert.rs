@@ -19,6 +19,8 @@ pub(super) fn check_int(t: IntTy) -> CheckInt {
         IntTy::U16 => CheckInt::U16,
         IntTy::I16 => CheckInt::I16,
         IntTy::U32 => CheckInt::U32,
+        IntTy::I64 => CheckInt::I64,
+        IntTy::U64 => CheckInt::U64,
     }
 }
 

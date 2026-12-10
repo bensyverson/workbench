@@ -195,6 +195,7 @@ fn int_mem(t: IntTy) -> Mem {
         IntTy::I16 => Mem::I16S,
         IntTy::U16 => Mem::I16U,
         IntTy::I32 | IntTy::U32 => Mem::I32,
+        IntTy::I64 | IntTy::U64 => Mem::I64,
     }
 }
 

@@ -236,8 +236,8 @@ pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
     };
     match ck.types.int_ty(base) {
         Some(w) => Bounds {
-            min: Some(lo.max(w.min())),
-            max: Some(hi.min(w.max())),
+            min: Some(lo.max(w.min() as f64)),
+            max: Some(hi.min(w.max() as f64)),
             whole: true,
         },
         None => Bounds {

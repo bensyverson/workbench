@@ -62,8 +62,13 @@ impl Fx<'_, '_> {
             return self.err("range over a non-integer", span);
         };
         let signed = it.signed();
-        let cur = self.em.local(I32);
-        let stop = self.em.local(I32);
+        let (wide, one) = if it.bits() == 64 {
+            (crate::lir::ScalarTy::I64, Operand::Const(crate::lir::Const::I64(1)))
+        } else {
+            (I32, c32(1))
+        };
+        let cur = self.em.local(wide);
+        let stop = self.em.local(wide);
         self.em.set(cur, Op::Move(vs[0][0]));
         self.em.set(stop, Op::Move(vs[1][0]));
         let depth = self.scopes.len();
@@ -76,7 +81,7 @@ impl Fx<'_, '_> {
             I32,
             Op::Bin(
                 if signed { BinKind::GeS } else { BinKind::GeU },
-                I32,
+                wide,
                 Operand::Local(cur),
                 Operand::Local(stop),
             ),
@@ -86,8 +91,7 @@ impl Fx<'_, '_> {
         self.em.set(counter[0], Op::Move(Operand::Local(cur)));
         let inner = self.sub(body)?;
         self.close_loop(brk, top, cont, inner);
-        self.em
-            .set(cur, Op::Bin(BinKind::Add, I32, Operand::Local(cur), c32(1)));
+        self.em.set(cur, Op::Bin(BinKind::Add, wide, Operand::Local(cur), one));
         self.em.emit(Stmt::Br(top));
         self.finish_loop(brk, top);
         Ok(())

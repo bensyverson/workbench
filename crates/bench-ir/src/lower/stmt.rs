@@ -502,7 +502,7 @@ impl Fx<'_, '_> {
             return Err(self.internal(sp, "a literal pattern that is not one"));
         };
         Ok(PatternKindLit(match &self.cfile().parsed.ast[*e].kind {
-            K::Int { value, .. } => Pat::Int(*value as i64),
+            K::Int { value, raw } => Pat::Int(bench_syntax::lexer::int_value(raw, *value) as i64),
             K::Char(Some(c)) => Pat::Char(*c),
             K::String(parts) => Pat::Str(
                 parts

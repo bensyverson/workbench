@@ -52,6 +52,7 @@ pub fn zeros(flat: &[ScalarTy]) -> Vec<Operand> {
 fn scalar_const(types: &TypeTable, ty: TypeId, v: &Value) -> Option<Operand> {
     let c = match (types.get(ty)?, v) {
         (Ty::Bool, Value::Bool(b)) => Const::I32(i32::from(*b)),
+        (Ty::Int(it), Value::Int(i)) if it.bits() == 64 => Const::I64(*i),
         (Ty::Int(_), Value::Int(i)) => Const::I32(*i as i32),
         (Ty::Char, Value::Char(c)) => Const::I32(*c as i32),
         (Ty::Enum { .. }, Value::Enum(i)) => Const::I32(*i as i32),

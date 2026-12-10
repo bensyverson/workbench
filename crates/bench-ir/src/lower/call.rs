@@ -536,6 +536,8 @@ impl Fx<'_, '_> {
                 };
                 conv(self, kind, a, to)
             }
+            // A 64-bit integer has an `f64` of its own only when it is exact: `conversion` otherwise.
+            (Ty::Int(f), Ty::Float(FloatTy::F64)) if f.bits() == 64 => conv(self, ConvKind::Checked, a, to),
             (Ty::Int(_), Ty::Float(FloatTy::F64)) => conv(self, ConvKind::Widen, a, to),
             (Ty::Int(_), Ty::Float(FloatTy::F32)) => {
                 let f64_ = self.tys().float(FloatTy::F64);

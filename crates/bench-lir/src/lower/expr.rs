@@ -190,6 +190,7 @@ impl Fx<'_, '_> {
         let types = &self.lw.ir.types;
         let float = matches!(types.get(ty), Some(Ty::Float(_)));
         let signed = matches!(types.get(ty), Some(Ty::Int(i)) if i.signed());
+        let unsigned64 = matches!(types.get(ty), Some(Ty::Int(bench_ir::IntTy::U64)));
         if float {
             let (a, b) = (self.widen_f64(a, ty), self.widen_f64(b, ty));
             let t = ScalarTy::F64;
@@ -208,6 +209,10 @@ impl Fx<'_, '_> {
         let k = match op {
             CmpOp::Eq => BinKind::Eq,
             CmpOp::Ne => BinKind::Ne,
+            CmpOp::Lt if unsigned64 => BinKind::LtU,
+            CmpOp::Le if unsigned64 => BinKind::LeU,
+            CmpOp::Gt if unsigned64 => BinKind::GtU,
+            CmpOp::Ge if unsigned64 => BinKind::GeU,
             CmpOp::Lt => BinKind::LtS,
             CmpOp::Le => BinKind::LeS,
             CmpOp::Gt => BinKind::GtS,

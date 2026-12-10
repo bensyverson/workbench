@@ -201,6 +201,27 @@ pub fn js_number(text: &str) -> f64 {
     }
 }
 
+/// An integer literal's exact value from its text (`raw`, with its `-` when it was folded in): a
+/// `f64` holds only 53 bits, so a 64-bit literal is read from the digits. A form that is no whole
+/// number in digits (an exponent, a fraction) falls back to `value`.
+pub fn int_value(raw: &str, value: f64) -> i128 {
+    let (neg, digits) = match raw.strip_prefix('-') {
+        Some(d) => (true, d),
+        None => (false, raw),
+    };
+    let (radix, body) = match digits.as_bytes() {
+        [b'0', b'x' | b'X', ..] => (16, &digits[2..]),
+        [b'0', b'b' | b'B', ..] => (2, &digits[2..]),
+        [b'0', b'o' | b'O', ..] => (8, &digits[2..]),
+        _ => (10, digits),
+    };
+    match i128::from_str_radix(body, radix) {
+        Ok(v) if neg => -v,
+        Ok(v) => v,
+        Err(_) => value as i128,
+    }
+}
+
 /// `JSON.stringify` of one character, as the "unexpected character" message prints it.
 fn json_char(c: char) -> String {
     match c {

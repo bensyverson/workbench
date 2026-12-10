@@ -38,7 +38,8 @@ impl Interval {
         self.lo.is_finite() && self.hi.is_finite()
     }
     fn within(self, ity: IntTy) -> bool {
-        self.finite() && self.lo >= ity.min() as f64 && self.hi <= ity.max() as f64
+        // An `f64` interval cannot say a 64-bit result fits: nothing is proven for them.
+        ity.bits() < 64 && self.finite() && self.lo >= ity.min() as f64 && self.hi <= ity.max() as f64
     }
 }
 
@@ -183,7 +184,9 @@ impl<'a> Analysis<'a> {
             })
         };
         let known = match &x.kind {
-            ExprKind::Lit(Value::Int(i)) => Some(Interval::point(*i as f64)),
+            ExprKind::Lit(Value::Int(i)) if self.int_ty(e).is_none_or(|t| t.bits() < 64) => {
+                Some(Interval::point(*i as f64))
+            }
             ExprKind::Lit(Value::F32(v)) if v.is_finite() => Some(Interval::point(*v as f64)),
             ExprKind::Lit(Value::F64(v)) if v.is_finite() => Some(Interval::point(*v)),
             ExprKind::Clamp { a, lo, hi } => {

@@ -14,7 +14,7 @@ use wb_base::OrderedMap;
 
 pub(crate) const CORE_PATH: &str = "core";
 
-const NUMBERS: [&str; 7] = ["int", "u8", "u16", "i16", "u32", "f64", "f32"];
+const NUMBERS: [&str; 9] = ["int", "u8", "u16", "i16", "u32", "i64", "u64", "f64", "f32"];
 const FLOATS: [&str; 2] = ["f64", "f32"];
 
 /// Functions that take any number of items after the first argument.
@@ -96,6 +96,7 @@ pub(crate) fn core_source() -> String {
             ));
         }
     }
+    s.push_str("fn f64RoundHalfEven(x: i64) -> f64 {}\nfn f64RoundHalfEven(x: u64) -> f64 {}\n");
     s.push_str("fn cross(a: vec3, b: vec3) -> vec3 {}\n");
     for v in ["vec2", "vec3", "vec4"] {
         s.push_str(&format!(

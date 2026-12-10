@@ -237,7 +237,7 @@ pub(super) fn value_matches(types: &TypeTable, value: &Value, ty: TypeId) -> Res
             | (Value::Bytes(_), Ty::Bytes)
             | (Value::None, Ty::Opt(_)) => {}
             (Value::Int(n), Ty::Int(i)) => {
-                if *n < i.min() || *n > i.max() {
+                if i.read(*n) < i.min() || i.read(*n) > i.max() {
                     return Err(format!("{n} does not fit {}", i.name()));
                 }
             }

@@ -274,7 +274,10 @@ fn print<H: CoreHost>(
     let text = match v {
         Val::Int(i) => match f.decimals {
             Some(n) => fmt::to_fixed(*i as f64, n),
-            None => i.to_string(),
+            None => match t {
+                Some(Ty::Int(it)) => it.read(*i).to_string(),
+                _ => i.to_string(),
+            },
         },
         Val::F64(x) => match f.decimals {
             Some(n) => fmt::to_fixed(*x, n),

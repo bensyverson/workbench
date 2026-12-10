@@ -91,7 +91,12 @@ impl Fx<'_, '_> {
     pub fn int_show(&mut self, arg: ExprId, signed: bool) -> R<Ev> {
         let v = self.expr(arg)?[0];
         let flag = c32(i32::from(signed));
-        Ok(Ev::owned(vec![self.str_call(StrFn::IntShow, vec![v, flag])]))
+        let f = if self.operand_ty(v) == ScalarTy::I64 {
+            StrFn::IntShow64
+        } else {
+            StrFn::IntShow
+        };
+        Ok(Ev::owned(vec![self.str_call(f, vec![v, flag])]))
     }
 
     /// `show(x)` of a `Char`: the one-character string.

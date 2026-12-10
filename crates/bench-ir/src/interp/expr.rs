@@ -186,9 +186,10 @@ impl<T: Tracer> Interp<'_, T> {
                 let xs = self.pop_n(args.len())?;
                 self.vec_op(*op, *vty, xs)?
             }
-            ExprKind::Cmp { op, .. } => {
+            ExprKind::Cmp { op, a: ea, .. } => {
                 let b = self.pop()?;
                 let a = self.pop()?;
+                let unsigned64 = matches!(self.prog.types.get(self.expr_of(f, *ea)?.ty), Some(Ty::Int(IntTy::U64)));
                 // `[num.ieee]`: `!=` is the negation of `==`, so a NaN is unequal to everything.
                 let ne = *op == CmpOp::Ne;
                 let want: &[Ordering] = match op {
@@ -199,7 +200,11 @@ impl<T: Tracer> Interp<'_, T> {
                     CmpOp::Eq => &[Ordering::Equal],
                     CmpOp::Ne => &[],
                 };
-                let got = val_cmp(&a, &b);
+                let got = match (&a, &b) {
+                    // A `u64` is held as its bits, so it orders as unsigned.
+                    (Val::Int(x), Val::Int(y)) if unsigned64 => Some((*x as u64).cmp(&(*y as u64))),
+                    _ => val_cmp(&a, &b),
+                };
                 Val::Bool(if ne {
                     got != Some(Ordering::Equal)
                 } else {
@@ -215,9 +220,10 @@ impl<T: Tracer> Interp<'_, T> {
                 Val::Bool(!val_eq(&self.pop()?, &b))
             }
             ExprKind::Not(_) => Val::Bool(!self.pop()?.as_bool()),
-            ExprKind::Convert { kind, .. } => {
+            ExprKind::Convert { kind, a: ea } => {
                 let a = self.pop()?;
-                self.convert(*kind, ex.ty, a)?
+                let from = self.expr_of(f, *ea)?.ty;
+                self.convert(*kind, from, ex.ty, a)?
             }
             ExprKind::Wrap(_) | ExprKind::Retype(_) => self.pop()?,
             ExprKind::Clamp { lo, hi, .. } => match self.pop()? {
@@ -380,7 +386,7 @@ impl<T: Tracer> Interp<'_, T> {
         let x = a.as_int();
         let r = match (op, b) {
             (IntOp::Neg, _) => num::int_neg(t, x),
-            (IntOp::Abs, _) => num::int_neg(t, -x.abs()),
+            (IntOp::Abs, _) => num::int_abs(t, x),
             (IntOp::Not, _) => Ok(num::int_not(t, x)),
             (_, Some(b)) => {
                 let bop = match op {
@@ -409,18 +415,23 @@ impl<T: Tracer> Interp<'_, T> {
         r.map(Val::Int).map_err(|k| self.trap(k))
     }
 
-    fn convert(&self, kind: ConvKind, to: crate::types::TypeId, a: Val) -> R {
+    fn convert(&self, kind: ConvKind, from: crate::types::TypeId, to: crate::types::TypeId, a: Val) -> R {
         let target = self.prog.types.get(to);
+        let from_int = match self.prog.types.get(from) {
+            Some(Ty::Int(f)) => super::convert::check_int(*f),
+            _ => bench_check::IntTy::Int,
+        };
         let r = match (kind, target, &a) {
             (ConvKind::Widen, Some(Ty::Float(_)), v) => Ok(Val::F64(v.as_f64())),
             (ConvKind::Widen | ConvKind::ExactFloat, _, _) => Ok(a),
             (ConvKind::Round, _, v) => Ok(Val::F64(num::f32r(v.as_f64()))),
             (ConvKind::Checked, Some(Ty::Int(t)), Val::Int(i)) => {
-                num::int_to_int(super::convert::check_int(*t), *i).map(Val::Int)
+                num::int_to_int(from_int, super::convert::check_int(*t), *i).map(Val::Int)
             }
             (ConvKind::Checked, Some(Ty::Int(t)), Val::F64(x)) => {
                 num::float_to_int(super::convert::check_int(*t), *x).map(Val::Int)
             }
+            (ConvKind::Checked, Some(Ty::Float(_)), Val::Int(i)) => num::int_to_f64(from_int, *i).map(Val::F64),
             _ => return Err(self.internal_here()),
         };
         r.map_err(|k| self.trap(k))

@@ -15,6 +15,8 @@ pub enum IntTy {
     U16,
     I16,
     U32,
+    I64,
+    U64,
 }
 
 impl IntTy {
@@ -25,26 +27,45 @@ impl IntTy {
             IntTy::U16 => "u16",
             IntTy::I16 => "i16",
             IntTy::U32 => "u32",
+            IntTy::I64 => "i64",
+            IntTy::U64 => "u64",
         }
     }
-    pub fn min(self) -> f64 {
+    /// The smallest value, exact (`u64`'s largest does not fit an `i64`, so the bounds are `i128`).
+    pub fn min(self) -> i128 {
         match self {
-            IntTy::Int => -2147483648.0,
-            IntTy::I16 => -32768.0,
-            _ => 0.0,
+            IntTy::Int => i32::MIN as i128,
+            IntTy::I16 => i16::MIN as i128,
+            IntTy::I64 => i64::MIN as i128,
+            _ => 0,
         }
     }
-    pub fn max(self) -> f64 {
+    pub fn max(self) -> i128 {
         match self {
-            IntTy::Int => 2147483647.0,
-            IntTy::U8 => 255.0,
-            IntTy::U16 => 65535.0,
-            IntTy::I16 => 32767.0,
-            IntTy::U32 => 4294967295.0,
+            IntTy::Int => i32::MAX as i128,
+            IntTy::U8 => u8::MAX as i128,
+            IntTy::U16 => u16::MAX as i128,
+            IntTy::I16 => i16::MAX as i128,
+            IntTy::U32 => u32::MAX as i128,
+            IntTy::I64 => i64::MAX as i128,
+            IntTy::U64 => u64::MAX as i128,
         }
+    }
+    /// The width in bits.
+    pub fn bits(self) -> u32 {
+        match self {
+            IntTy::U8 => 8,
+            IntTy::U16 | IntTy::I16 => 16,
+            IntTy::Int | IntTy::U32 => 32,
+            IntTy::I64 | IntTy::U64 => 64,
+        }
+    }
+    /// Whether a value of this type can be wider than an `f64` holds exactly (`[num.convert]`).
+    pub fn past_f64(self) -> bool {
+        self.bits() > 53
     }
     pub fn signed(self) -> bool {
-        matches!(self, IntTy::Int | IntTy::I16)
+        matches!(self, IntTy::Int | IntTy::I16 | IntTy::I64)
     }
 }
 
@@ -192,6 +213,8 @@ pub const VEC4: TyId = TyId(16);
 pub const VEC2F: TyId = TyId(17);
 pub const VEC3F: TyId = TyId(18);
 pub const VEC4F: TyId = TyId(19);
+pub const I64: TyId = TyId(20);
+pub const U64: TyId = TyId(21);
 
 /// The interner. Ids index `kinds`.
 pub struct Types {
@@ -236,6 +259,8 @@ impl Types {
             TyKind::VecF(2),
             TyKind::VecF(3),
             TyKind::VecF(4),
+            TyKind::Int(IntTy::I64),
+            TyKind::Int(IntTy::U64),
         ] {
             t.intern(k);
         }

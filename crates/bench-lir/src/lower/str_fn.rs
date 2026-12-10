@@ -19,6 +19,7 @@ pub(super) enum StrFn {
     UnitsCount,
     UnitsFill,
     IntShow,
+    IntShow64,
     CharStr,
 }
 
@@ -80,6 +81,7 @@ impl Lowerer<'_> {
             StrFn::UnitsCount => units_count(),
             StrFn::UnitsFill => units_fill(),
             StrFn::IntShow => int_show(),
+            StrFn::IntShow64 => int_show64(),
             StrFn::CharStr => char_str(),
         };
         let id = self.out.add_func(func);
@@ -392,6 +394,67 @@ fn int_show() -> crate::lir::Func {
         store(b, Mem::I8U, to, 12, ch);
         b.set(rest, Op::Bin(BinKind::DivU, I32, rest.into(), c(10)));
         let more = bin(b, BinKind::Ne, rest, c(0));
+        b.if_(more, |b| b.emit(Stmt::Br(top)));
+        b.emit(Stmt::Return(vec![p.into()]));
+    });
+    b.emit(Stmt::Return(vec![p.into()]));
+    b.finish()
+}
+
+/// `int_show64(v, signed) -> s`: the decimal text of the `i64` `v`, read as a `u64` when `signed` is 0.
+fn int_show64() -> crate::lir::Func {
+    const I64: ScalarTy = ScalarTy::I64;
+    let c64 = |n: i64| Operand::Const(Const::I64(n));
+    let mut b = FuncBuilder::new("int_show64", &[I64, I32], &[I32], false);
+    let (v, signed) = (b.param(0), b.param(1));
+    let below = b.let_(I32, Op::Bin(BinKind::LtS, I64, v.into(), c64(0)));
+    let neg = bin(&mut b, BinKind::And, below, signed);
+    let flipped = b.let_(I64, Op::Bin(BinKind::Sub, I64, c64(0), v.into()));
+    let mag = b.let_(
+        I64,
+        Op::Select {
+            cond: neg.into(),
+            a: flipped.into(),
+            b: v.into(),
+        },
+    );
+    // Digits: one, and one more for each power of ten the magnitude reaches (up to 10^19).
+    let mut digits = b.let_(I32, Op::Move(c(1)));
+    let mut power: u64 = 10;
+    for _ in 0..19 {
+        let reach = b.let_(I32, Op::Bin(BinKind::GeU, I64, mag.into(), c64(power as i64)));
+        digits = bin(&mut b, BinKind::Add, digits, reach);
+        power = power.wrapping_mul(10);
+    }
+    let len = bin(&mut b, BinKind::Add, digits, neg);
+    let size = bin(&mut b, BinKind::Add, len, c(12));
+    let p = b.local(I32);
+    b.emit(Stmt::Alloc {
+        dst: p,
+        size: size.into(),
+    });
+    store(&mut b, Mem::I32, p, 4, len);
+    store(&mut b, Mem::I32, p, 8, len);
+    b.if_(neg, |b| store(b, Mem::I8U, p, 12, c(45)));
+    let (rest, at) = (b.let_(I64, Op::Move(mag.into())), b.local(I32));
+    b.set(at, Op::Move(len.into()));
+    b.loop_(|b, top| {
+        b.set(at, Op::Bin(BinKind::Sub, I32, at.into(), c(1)));
+        let d = b.let_(I64, Op::Bin(BinKind::RemU, I64, rest.into(), c64(10)));
+        let d = b.let_(
+            I32,
+            Op::Convert {
+                from: I64,
+                to: I32,
+                signed: false,
+                a: d.into(),
+            },
+        );
+        let ch = bin(b, BinKind::Add, d, c(48));
+        let to = bin(b, BinKind::Add, p, at);
+        store(b, Mem::I8U, to, 12, ch);
+        b.set(rest, Op::Bin(BinKind::DivU, I64, rest.into(), c64(10)));
+        let more = b.let_(I32, Op::Bin(BinKind::Ne, I64, rest.into(), c64(0)));
         b.if_(more, |b| b.emit(Stmt::Br(top)));
         b.emit(Stmt::Return(vec![p.into()]));
     });

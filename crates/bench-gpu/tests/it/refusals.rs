@@ -94,6 +94,18 @@ fn r002_a_string_an_unbounded_list_and_a_map() {
 }
 
 #[test]
+fn r002_a_64_bit_integer_is_refused() {
+    for ty in ["i64", "u64"] {
+        let body = format!("let n: {ty} = 5\nreturn vec4f(f32(f64RoundHalfEven(n + 1)), 0.0, 0.0, 1.0)");
+        let (_, r) = refusals("", &body);
+        assert!(
+            r.iter().any(|n| n.code == Code::R002 && n.message.contains(ty)),
+            "{ty}: {r:?}"
+        );
+    }
+}
+
+#[test]
 fn r002_a_pixel_input_or_result_of_the_wrong_shape() {
     let b = build(
         "fn p(x: f32) -> vec4f { return vec4f(x, 0.0, 0.0, 1.0) }\nfn q(uv: vec2f) -> f32 { return uv.x }",

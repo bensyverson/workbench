@@ -452,9 +452,10 @@ impl CmpOp {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConvKind {
-    /// Exact: an integer to a wider integer, or to `f64`.
+    /// Exact: an integer to a wider integer, or an integer of at most 53 bits to `f64`.
     Widen,
-    /// Traps `conversion` when not whole or out of range: a number to an integer.
+    /// Traps `conversion` when not whole or out of range: a number to an integer; or when a
+    /// 64-bit integer has no `f64` of its own.
     Checked,
     /// `f64` to `f32`.
     Round,

@@ -439,7 +439,8 @@ impl<'a> Walk<'a> {
         let (f, g) = (self.ty(from), self.ty(to));
         let ok = match (kind, f, g) {
             (ConvKind::Widen, Some(Ty::Int(a)), Some(Ty::Int(b))) => a.fits_in(*b),
-            (ConvKind::Widen, Some(Ty::Int(_)), Some(Ty::Float(FloatTy::F64))) => true,
+            (ConvKind::Widen, Some(Ty::Int(a)), Some(Ty::Float(FloatTy::F64))) => a.bits() < 64,
+            (ConvKind::Checked, Some(Ty::Int(a)), Some(Ty::Float(FloatTy::F64))) => a.bits() == 64,
             (ConvKind::Checked, Some(Ty::Int(_) | Ty::Float(_)), Some(Ty::Int(_))) => true,
             (ConvKind::Round, Some(Ty::Float(FloatTy::F64)), Some(Ty::Float(FloatTy::F32))) => true,
             (ConvKind::ExactFloat, Some(Ty::Float(FloatTy::F32)), Some(Ty::Float(FloatTy::F64))) => true,

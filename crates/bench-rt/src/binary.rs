@@ -115,6 +115,8 @@ fn int_width(t: IntTy) -> (u8, usize) {
         IntTy::U16 => (2, 2),
         IntTy::I16 => (3, 2),
         IntTy::U32 => (4, 4),
+        IntTy::I64 => (5, 8),
+        IntTy::U64 => (6, 8),
     }
 }
 

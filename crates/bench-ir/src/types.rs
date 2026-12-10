@@ -19,6 +19,8 @@ pub enum IntTy {
     U16,
     I16,
     U32,
+    I64,
+    U64,
 }
 
 impl IntTy {
@@ -29,25 +31,52 @@ impl IntTy {
             IntTy::U16 => "u16",
             IntTy::I16 => "i16",
             IntTy::U32 => "u32",
+            IntTy::I64 => "i64",
+            IntTy::U64 => "u64",
         }
     }
     pub fn signed(self) -> bool {
-        matches!(self, IntTy::I32 | IntTy::I16)
+        matches!(self, IntTy::I32 | IntTy::I16 | IntTy::I64)
     }
-    pub fn min(self) -> i64 {
+    /// The width in bits.
+    pub fn bits(self) -> u32 {
         match self {
-            IntTy::I32 => i32::MIN as i64,
-            IntTy::I16 => i16::MIN as i64,
+            IntTy::U8 => 8,
+            IntTy::U16 | IntTy::I16 => 16,
+            IntTy::I32 | IntTy::U32 => 32,
+            IntTy::I64 | IntTy::U64 => 64,
+        }
+    }
+    /// The smallest and largest values, exact (`u64`'s largest does not fit an `i64`).
+    pub fn min(self) -> i128 {
+        match self {
+            IntTy::I32 => i32::MIN as i128,
+            IntTy::I16 => i16::MIN as i128,
+            IntTy::I64 => i64::MIN as i128,
             _ => 0,
         }
     }
-    pub fn max(self) -> i64 {
+    pub fn max(self) -> i128 {
         match self {
-            IntTy::I32 => i32::MAX as i64,
-            IntTy::I16 => i16::MAX as i64,
-            IntTy::U8 => u8::MAX as i64,
-            IntTy::U16 => u16::MAX as i64,
-            IntTy::U32 => u32::MAX as i64,
+            IntTy::I32 => i32::MAX as i128,
+            IntTy::I16 => i16::MAX as i128,
+            IntTy::U8 => u8::MAX as i128,
+            IntTy::U16 => u16::MAX as i128,
+            IntTy::U32 => u32::MAX as i128,
+            IntTy::I64 => i64::MAX as i128,
+            IntTy::U64 => u64::MAX as i128,
+        }
+    }
+    /// `v` as the type holds it (`u64`: its bits in an `i64`), when it is in range.
+    pub fn held(self, v: i128) -> Option<i64> {
+        (self.min() <= v && v <= self.max()).then_some(v as i64)
+    }
+    /// The value a held integer stands for.
+    pub fn read(self, held: i64) -> i128 {
+        if self == IntTy::U64 {
+            i128::from(held as u64)
+        } else {
+            i128::from(held)
         }
     }
     /// True when every value of `self` is a value of `to`.

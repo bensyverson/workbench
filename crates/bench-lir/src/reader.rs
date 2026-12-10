@@ -107,7 +107,9 @@ pub struct LayoutReader<'a> {
 }
 
 fn int_of(bits: u64, t: IntTy) -> i64 {
-    if t.signed() {
+    if t.bits() == 64 {
+        bits as i64
+    } else if t.signed() {
         i64::from(bits as u32 as i32)
     } else {
         i64::from(bits as u32)

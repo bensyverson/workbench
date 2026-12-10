@@ -36,6 +36,7 @@ Bench is a language for computation that must give the same answer in a browser,
 |---|---|
 | `int` | a 32-bit signed integer, the default |
 | `u8`, `u16`, `i16`, `u32` | sized integers, for bytes, hashes and small targets |
+| `i64`, `u64` | 64-bit integers, for epoch milliseconds, file sizes and counts past 2^31; `int` stays 32 bits (`[num.wide]`) |
 | `f64`, `f32` | 64- and 32-bit floats |
 | `bool` | `true`, `false` |
 | `String` | text |
@@ -62,7 +63,8 @@ Bench is a language for computation that must give the same answer in a browser,
 - **[num.literal-default]** With no context, `3` is an `int` and `3.0` is an `f64`.
 - **[num.literal-syntax]** Exponents are written `1e-6`. Hexadecimal is `0x<digits>` (`0xd800`), an integer of whatever integer type its place needs.
 - **[num.no-mix]** **Two types never mix.** `<int> + <f64>` is refused, and so is `<u8> + <int>`.
-- **[num.convert]** Convert by naming the type: `f64(<n>)` is exact, and so is any conversion to an integer type that holds every value of the source (**widening**: `int(<u16>)`, `u32(<u8>)`). Every other conversion (`int(<x>)` of a float, `u8(<n>)` of an `int`) traps unless the value is whole and in range.
+- **[num.convert]** Convert by naming the type: `f64(<n>)` is exact for an integer of at most 53 bits (`[num.wide]` for the 64-bit ones), and so is any conversion to an integer type that holds every value of the source (**widening**: `int(<u16>)`, `u32(<u8>)`). Every other conversion (`int(<x>)` of a float, `u8(<n>)` of an `int`) traps unless the value is whole and in range.
+- **[num.wide]** **`i64` and `u64`** are integers like the others: checked arithmetic that traps `overflow`, `+% -% *%` and `+| -|`, bit operations, `**`, `abs`, `min` and `max`, ordered comparison (a `u64` as unsigned), and conversion by naming the type (`i64(<int>)` and `u64(<u32>)` are widening; `int(<i64>)`, `u64(<i64>)` and `i64(<u64>)` trap `conversion` when the value does not fit). A literal past 53 bits is exact (`9223372036854775807`, `0xffffffffffffffff`). **`f64(<i64>)` and `f64(<u64>)` trap `conversion` unless the integer is exactly an `f64`** (a value past 2^53 usually is not); the rounding form is **`f64RoundHalfEven(<n>)`**, the nearest `f64` with a half going to the even neighbor, named for its rule as `[num.round]` asks. `f32(<i64>)` is refused (rounding twice can differ from rounding once): go through `f64`. In JSON (a result, a port, state, a data file) a 64-bit integer is a string of digits (`"18446744073709551615"`), because the kit's JSON holds numbers as `f64`; a reader also takes a whole number of at most 53 bits. A `gpu` function that holds one is refused with `R002`. `{<n>}` prints them in full; a list of them has no text form (`[decide.interpolation-types]`).
 - **[num.compare-types]** **No comparison across types without an explicit conversion.** `==`, `!=`, `<`, `<=`, `>` and `>=` take two operands of one numeric type, as every other operator does (`[num.no-mix]`): convert one side first (`f64(<n>) < <x>`, `[num.convert]`).
 - **[num.operators]** Operators: `+ - * / % **`, unary `-`, comparisons `== != < <= > >=`, and compound assignment `+= -= *= /= %=`.
 - **[num.div-rem-pow]** `/` on integers truncates toward zero. `%` is the remainder with the dividend's sign, on integers and floats (`-7 % 12` is `-7`; `5.5 % 2.0` is `1.5`), as in JavaScript. `**` is a power (`2 ** 10`; on integers the exponent must be 0 or more).

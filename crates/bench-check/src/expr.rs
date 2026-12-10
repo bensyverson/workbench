@@ -153,7 +153,8 @@ impl Cx<'_> {
         let target = strip_optional(self, exp);
         let ty = match target.map(|t| self.kind(t).clone()) {
             Some(TyKind::Int(i)) => {
-                if !(value >= i.min() && value <= i.max() && value.fract() == 0.0) {
+                let exact = bench_syntax::lexer::int_value(raw, value);
+                if !(value.fract() == 0.0 && (i.min()..=i.max()).contains(&exact)) {
                     self.err(
                         span,
                         codes::LITERAL_RANGE,

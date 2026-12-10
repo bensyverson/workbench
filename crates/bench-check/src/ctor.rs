@@ -774,6 +774,15 @@ impl Cx<'_> {
                 &tip,
             );
         }
+        if target == F32 && matches!(self.kind(t), TyKind::Int(i) if i.past_f64()) {
+            let shown = self.show(t);
+            self.err(
+                span,
+                codes::MISMATCH,
+                format!("`f32(<{shown}>)` is not offered: rounding a 64-bit integer twice (to `f64`, then to `f32`) can differ from rounding once."),
+                "Convert to `f64` first: `f64(<n>)` when it is exact, or `f64RoundHalfEven(<n>)`; then `f32(...)` of that.",
+            );
+        }
         let call = CallInfo {
             target: CallTarget::Convert(target),
             args: vec![CallArg { expr: v, inout: false }],

@@ -182,8 +182,29 @@ impl<'a> Machine<'a> {
             CallTarget::Convert(t) => {
                 let to_f32 = matches!(self.kind(*t), TyKind::Float(FloatTy::F32));
                 match (self.kind(*t), &first) {
-                    (TyKind::Int(it), Val::Int(i)) => num::int_to_int(*it, *i).map(Val::Int),
+                    (TyKind::Int(it), Val::Int(i)) => {
+                        let from = match ci
+                            .args
+                            .first()
+                            .map(|a| self.kind(fr.info(a.expr).map_or(bench_check::ty::ERROR, |x| x.ty)))
+                        {
+                            Some(TyKind::Int(f)) => *f,
+                            _ => bench_check::IntTy::Int,
+                        };
+                        num::int_to_int(from, *it, *i).map(Val::Int)
+                    }
                     (TyKind::Int(it), Val::F64(x)) => num::float_to_int(*it, *x).map(Val::Int),
+                    (TyKind::Float(FloatTy::F64), Val::Int(i)) => {
+                        let from = match ci
+                            .args
+                            .first()
+                            .map(|a| self.kind(fr.info(a.expr).map_or(bench_check::ty::ERROR, |x| x.ty)))
+                        {
+                            Some(TyKind::Int(f)) => *f,
+                            _ => bench_check::IntTy::Int,
+                        };
+                        num::int_to_f64(from, *i).map(Val::F64)
+                    }
                     (TyKind::Float(_), v) => {
                         let x = v.as_f64();
                         Ok(Val::F64(if to_f32 { num::f32r(x) } else { x }))

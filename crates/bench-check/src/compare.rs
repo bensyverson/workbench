@@ -11,15 +11,14 @@ use bench_syntax::ast::*;
 use wb_base::{Applicability, Edit, Span};
 
 /// Whether every value of `from` converts to `to` unchanged: an integer into an integer type that
-/// holds its range, any integer into `f64`, an integer of at most 24 bits into `f32`, `f32` into `f64`.
+/// holds its range, any integer of at most 53 bits into `f64`, an integer of at most 24 bits into `f32`, `f32` into `f64`.
 fn exact(from: &TyKind, to: &TyKind) -> bool {
     const F32_WHOLE: f64 = 16_777_216.0;
     match (from, to) {
         (TyKind::Int(a), TyKind::Int(b)) => b.min() <= a.min() && a.max() <= b.max(),
-        (TyKind::Int(_), TyKind::Float(FloatTy::F64)) | (TyKind::Float(FloatTy::F32), TyKind::Float(FloatTy::F64)) => {
-            true
-        }
-        (TyKind::Int(a), TyKind::Float(FloatTy::F32)) => -F32_WHOLE <= a.min() && a.max() <= F32_WHOLE,
+        (TyKind::Int(a), TyKind::Float(FloatTy::F64)) => !a.past_f64(),
+        (TyKind::Float(FloatTy::F32), TyKind::Float(FloatTy::F64)) => true,
+        (TyKind::Int(a), TyKind::Float(FloatTy::F32)) => -F32_WHOLE <= a.min() as f64 && a.max() as f64 <= F32_WHOLE,
         _ => false,
     }
 }

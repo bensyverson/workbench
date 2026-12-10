@@ -668,6 +668,8 @@ fn int_ty(i: ty::IntTy) -> IntTy {
         ty::IntTy::U16 => IntTy::U16,
         ty::IntTy::I16 => IntTy::I16,
         ty::IntTy::U32 => IntTy::U32,
+        ty::IntTy::I64 => IntTy::I64,
+        ty::IntTy::U64 => IntTy::U64,
     }
 }
 
