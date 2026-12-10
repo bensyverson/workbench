@@ -44,6 +44,10 @@ pub const CODES: &[Code] = &[
         "K025",
         "A package holds one path twice: its file list names the same path more than once, and no copy is picked",
     ),
+    error(
+        "K026",
+        "A manifest's targets names a profile the kit has none of (found by `wb check`, which knows the profiles)",
+    ),
     warning(
         "K023",
         "A .bench file the package holds that the manifest's modules does not list: the package is the files it lists",

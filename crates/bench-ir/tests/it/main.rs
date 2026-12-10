@@ -44,6 +44,7 @@ mod parity_gen;
 mod parity_packages;
 mod parity_ports;
 mod parity_seeds;
+mod profiles;
 mod rev64_msgs_probes;
 mod rev86_findings;
 mod review50_ho_probes;

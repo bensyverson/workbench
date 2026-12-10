@@ -48,6 +48,10 @@ const TEST_FILES: &[(&str, &str)] = &[
 
 const EXEMPT: &[(&str, &str)] = &[
     (
+        "pkg.targets",
+        "the manifest and `wb check`, not the module checker: wb-package's manifest tests and wb-cli's target_profiles.rs",
+    ),
+    (
         "frame.ports",
         "the composition: tags are compared on ports by wb-workbench (leaf 3UM9Wl); bench-check keeps each tag (`CheckedFile::tags`)",
     ),

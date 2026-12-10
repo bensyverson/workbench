@@ -20,6 +20,7 @@ const KEYS: &[&str] = &[
     "modules",
     "examples",
     "refusals",
+    "targets",
     "files",
     "origin",
 ];
@@ -55,6 +56,9 @@ pub struct Manifest {
     /// Programs that must check clean: the package's regression suite.
     pub examples: Vec<String>,
     pub refusals: Vec<Refusal>,
+    /// The kit's target profiles the package promises to run on (`wb check` holds its Programs to each). Only the
+    /// spelling is checked here; whether the kit has a profile of the name is the checker's, which knows the profiles.
+    pub targets: Vec<String>,
     pub files: FileHashes,
     pub origin: Vec<OriginEntry>,
 }
@@ -62,6 +66,12 @@ pub struct Manifest {
 fn is_name(s: &str) -> bool {
     let mut chars = s.chars();
     matches!(chars.next(), Some('a'..='z')) && chars.all(|c| matches!(c, 'a'..='z' | '0'..='9'))
+}
+
+/// A profile name: lowercase letters, digits and hyphens, starting with a letter.
+fn is_profile_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some('a'..='z')) && chars.all(|c| matches!(c, 'a'..='z' | '0'..='9' | '-'))
 }
 
 fn is_numeric_id(s: &str) -> bool {
@@ -171,6 +181,38 @@ impl Check {
             if let Some(p) = self.path(Some(item), &format!("\"{key}[{i}]\"")) {
                 named.push(p.to_string());
                 out.push(p.to_string());
+            }
+        }
+        out
+    }
+
+    fn targets(&mut self, v: &Value) -> Vec<String> {
+        let fix =
+            "write \"targets\": [\"full\"]: the names of the kit's target profiles (`wb check --help` lists them)";
+        let Value::Array(items) = v else {
+            self.bad("\"targets\" must be an array of profile names".into(), fix);
+            return vec![];
+        };
+        let mut out: Vec<String> = Vec::new();
+        for (i, item) in items.iter().enumerate() {
+            match item {
+                Value::String(n) if is_profile_name(n) => {
+                    if out.contains(n) {
+                        self.bad(format!("\"targets\" names \"{n}\" twice"), "name each profile once");
+                    } else {
+                        out.push(n.clone());
+                    }
+                }
+                other => {
+                    let got = match other {
+                        Value::String(n) => format!(" (got \"{n}\")"),
+                        _ => String::new(),
+                    };
+                    self.bad(
+                        format!("\"targets[{i}]\" must be a profile name: lowercase letters, digits and hyphens, starting with a letter{got}"),
+                        fix,
+                    );
+                }
             }
         }
         out
@@ -405,6 +447,16 @@ impl Check {
     }
 }
 
+/// The K026 finding for `package`'s manifest promising a profile the kit has none of; `known` are the kit's profile names.
+pub fn unknown_target(package: &str, name: &str, known: &[&str]) -> PackageDiagnostic {
+    diag(
+        "K026",
+        format!("package `{package}` promises the target \"{name}\", and the kit has no profile of that name"),
+        format!("name one of the kit's profiles in \"targets\": {}", known.join(", ")),
+        Some(MANIFEST_PATH),
+    )
+}
+
 /// Reads and checks a manifest's text. A leading byte order mark is ignored.
 pub fn check_manifest(text: &str) -> Result<Manifest, Vec<PackageDiagnostic>> {
     manifest_from(text, PackageSource::Delivered).map(|(m, _)| m)
@@ -540,6 +592,7 @@ pub(crate) fn manifest_from(
         .get("refusals")
         .map(|v| c.refusals(v, &examples, &mut named))
         .unwrap_or_default();
+    let targets = m.get("targets").map(|v| c.targets(v)).unwrap_or_default();
     let origin = m.get("origin").map(|v| c.origin(v)).unwrap_or_default();
     let files = match m.get("files") {
         None => {
@@ -594,6 +647,7 @@ pub(crate) fn manifest_from(
                 modules,
                 examples,
                 refusals,
+                targets,
                 files,
                 origin,
             },

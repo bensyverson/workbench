@@ -248,6 +248,36 @@ fn examples_are_bench_file_paths() {
 }
 
 #[test]
+fn targets_are_profile_names_the_kit_checks_later() {
+    assert!(run(&with("targets", None)).unwrap().targets.is_empty());
+    assert!(run(&with("targets", Some("[]"))).is_ok());
+    let m = run(&with("targets", Some(r#"["full","gpu"]"#))).unwrap();
+    assert_eq!(m.targets, ["full", "gpu"]);
+    // the name's own spelling is checked here, whether a profile has it is `wb check`'s
+    assert!(run(&with("targets", Some(r#"["esp32-c3"]"#))).is_ok());
+    refused(&with("targets", Some(r#""gpu""#)), "K002", "array");
+    refused(&with("targets", Some("[1]")), "K002", "targets[0]");
+    refused(&with("targets", Some(r#"["GPU"]"#)), "K002", "targets[0]");
+    refused(&with("targets", Some(r#"[""]"#)), "K002", "targets[0]");
+    refused(&with("targets", Some(r#"["gpu","gpu"]"#)), "K002", "twice");
+}
+
+#[test]
+fn a_target_the_kit_has_no_profile_of_is_k026_naming_the_known_ones() {
+    let d = wb_package::unknown_target("logger", "esp32", &["full", "gpu"]);
+    assert_eq!(d.code, "K026");
+    assert_eq!(d.severity, wb_base::Severity::Error);
+    assert_eq!(d.file.as_deref(), Some(MANIFEST_PATH));
+    assert!(
+        d.message.contains("logger") && d.message.contains("esp32"),
+        "{}",
+        d.message
+    );
+    assert!(d.fix.contains("full, gpu"), "{}", d.fix);
+    assert!(CODES.iter().any(|c| c.code == "K026"));
+}
+
+#[test]
 fn refusals_are_a_module_and_a_code() {
     assert!(run(&with("refusals", None)).is_ok());
     assert!(

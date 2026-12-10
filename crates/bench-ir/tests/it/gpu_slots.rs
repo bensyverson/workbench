@@ -3,7 +3,7 @@
 //! functions it came through; the same function written the allowed way passes.
 
 use crate::run_common::*;
-use bench_ir::{Need, SlotFinding, check_gpu_slots};
+use bench_ir::{Need, ProfileFinding, check_gpu_slots};
 
 /// A builder with a `gpu` field, a function taking a `gpu` function, and a top-level param.
 const MODULE: &str = "pub builder Shader { pixel: gpu (vec2f) -> vec4f }\n\
@@ -12,7 +12,7 @@ let gain = param(0.5, in: 0.0...1.0)\n\
 fn run(f: gpu (vec2f) -> vec4f) -> vec4f { return f(vec2f(0.0, 0.0)) }\n\
 fn grey(v: f32) -> vec4f { return vec4f(v, v, v, 1.0) }\n";
 
-fn findings(tail: &str) -> (Vec<SlotFinding>, String) {
+fn findings(tail: &str) -> (Vec<ProfileFinding>, String) {
     let c = checked(&format!("{MODULE}{tail}"));
     let text = c.files[0].text.clone();
     (check_gpu_slots(&c), text)

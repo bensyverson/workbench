@@ -257,8 +257,9 @@ fn needs_of_a_lambda_see_through_the_functions_it_calls() {
         ns.iter()
             .any(|n| n.need == Need::Trap && p.funcs[n.via[0].index()].name == "pos")
     );
-    assert!(!bench_ir::refused(&ns, &[]).is_empty());
-    assert!(bench_ir::refused(&ns, &[Need::F64, Need::Trap, Need::Heap, Need::Text]).is_empty());
+    assert!(!ns.is_empty());
+    let granted = [Need::F32, Need::F64, Need::Trap, Need::Heap, Need::Text];
+    assert!(ns.iter().all(|n| granted.contains(&n.need)));
 }
 
 #[test]

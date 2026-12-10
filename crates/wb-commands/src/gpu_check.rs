@@ -13,21 +13,7 @@ pub fn gpu_findings(c: &Checked) -> Vec<FileDiagnostic> {
         return Vec::new();
     }
     let found = bench_ir::check_gpu_slots(c);
-    let mut out: Vec<FileDiagnostic> = found
-        .iter()
-        .map(|f| FileDiagnostic {
-            file: f.span.file,
-            diagnostic: Diagnostic {
-                code: f.code.to_string(),
-                severity: Severity::Error,
-                message: f.message.clone(),
-                tip: f.tip.clone(),
-                range: f.span.range,
-                edits: Vec::new(),
-                applicability: Applicability::Safe,
-            },
-        })
-        .collect();
+    let mut out: Vec<FileDiagnostic> = found.iter().map(crate::target_check::finding_diagnostic).collect();
     out.extend(lowering_refusals(c, &found));
     out
 }
@@ -35,7 +21,7 @@ pub fn gpu_findings(c: &Checked) -> Vec<FileDiagnostic> {
 /// What the page's own lowering refuses of a function value the slot check passed: its needs are fine, but a core function
 /// with no GLSL form (R003) or captures that fill more uniform rows than a fragment shader is promised (R008) are found only
 /// when the shader is lowered, which is what the page does for a surface, so the check does it too.
-fn lowering_refusals(c: &Checked, found: &[bench_ir::SlotFinding]) -> Vec<FileDiagnostic> {
+fn lowering_refusals(c: &Checked, found: &[bench_ir::ProfileFinding]) -> Vec<FileDiagnostic> {
     let Ok((program, slots)) = bench_ir::lower_gpu_slots(c) else {
         return Vec::new();
     };

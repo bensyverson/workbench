@@ -22,16 +22,33 @@ pub fn uses_of_program(ck: &Checked, decl: DeclRef) -> CapabilitySet {
 
 /// [`uses_of_program`] by the table `defs`.
 pub fn uses_of_program_with(defs: &[Def], ck: &Checked, decl: DeclRef) -> CapabilitySet {
-    let Some(DeclInfo::Const { ty }) = ck.decl(decl) else {
-        return CapabilitySet::new();
-    };
-    let TyKind::Record(root) = ck.types.kind(*ty) else {
-        return CapabilitySet::new();
-    };
-    match ck.languages.iter().find(|l| l.root == *root) {
+    match language_of(ck, decl) {
         Some(lang) => uses_with(defs, ck, lang),
         None => CapabilitySet::new(),
     }
+}
+
+/// The `language` block of the Program the `let` `decl` holds; `None` for a `let` that holds no Program.
+pub fn language_of(ck: &Checked, decl: DeclRef) -> Option<&LanguageInfo> {
+    let Some(DeclInfo::Const { ty }) = ck.decl(decl) else {
+        return None;
+    };
+    let TyKind::Record(root) = ck.types.kind(*ty) else {
+        return None;
+    };
+    ck.languages.iter().find(|l| l.root == *root)
+}
+
+/// The top-level `let` called `name` (a workbench's part, `[wb.part-let]`), in the first file that has one.
+pub fn let_named(ck: &Checked, name: &str) -> Option<DeclRef> {
+    ck.files.iter().enumerate().find_map(|(fi, f)| {
+        (0..f.decls.len() as u32)
+            .map(|index| DeclRef {
+                file: bench_check::FileId(fi as u32),
+                index,
+            })
+            .find(|d| ck.decl_name(*d) == Some(name) && matches!(ck.decl(*d), Some(DeclInfo::Const { .. })))
+    })
 }
 
 /// `host.date`: a `step` parameter of the `host` package's `WallTime` (HOST.md `[host.date]`; the checker's A095 holds
@@ -73,17 +90,8 @@ pub fn uses_of_parts<'n>(ck: &Checked, names: impl IntoIterator<Item = &'n str>)
 pub fn uses_of_parts_with<'n>(defs: &[Def], ck: &Checked, names: impl IntoIterator<Item = &'n str>) -> CapabilitySet {
     let mut set = CapabilitySet::new();
     for name in names {
-        for (fi, f) in ck.files.iter().enumerate() {
-            let found = (0..f.decls.len() as u32)
-                .map(|index| DeclRef {
-                    file: bench_check::FileId(fi as u32),
-                    index,
-                })
-                .find(|d| ck.decl_name(*d) == Some(name) && matches!(ck.decl(*d), Some(DeclInfo::Const { .. })));
-            if let Some(d) = found {
-                set.extend(&uses_of_program_with(defs, ck, d));
-                break;
-            }
+        if let Some(d) = let_named(ck, name) {
+            set.extend(&uses_of_program_with(defs, ck, d));
         }
     }
     set

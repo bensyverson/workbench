@@ -1,0 +1,215 @@
+//! Target profiles on the command line (`bench_ir::profile`, bench/MODULES.md "Target profiles"): `wb check` prints a
+//! Program's needs, `--target <profile>` holds what its hooks run to a profile, and a package manifest's `targets` is a
+//! promise `wb check` holds it to. The workbench they must serve is a sensor logger: a non-game that samples on a timer
+//! and writes a CSV, checked against `full` today and an ESP32 profile later.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use wb_package::hash_bytes;
+
+const WB: &str = env!("CARGO_BIN_EXE_wb");
+
+fn wb(args: &[&str]) -> Output {
+    Command::new(WB).args(args).output().expect("run wb")
+}
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+fn code(o: &Output) -> i32 {
+    o.status.code().expect("exit code")
+}
+
+/// Samples on a timer, keeps its readings (an unbounded list of `f64`) and writes them as CSV text.
+const LOGGER: &str = "bench 1
+record State { n: int, readings: [f64], label: String }
+export builder Logger { every: int in 1...10 = 1 }
+fn scale(x: f64) -> f64 { return x * 0.5 }
+pub language Logger {
+  fn clock(p: Logger) -> Clock { return .tick(seconds: 1.0) }
+  fn init(p: Logger) -> State { return State(n: 0, readings: [f64](), label: \"sensor\") }
+  fn step(st: inout State, p: Logger, t: Time) {
+    st.n += p.every
+    st.readings.push(scale(f64(st.n)))
+  }
+  fn text(st: State, p: Logger) -> String {
+    var csv = \"n,value\\n\"
+    for r in st.readings { csv = csv + \"{r}\\n\" }
+    return csv
+  }
+}
+";
+
+/// A Program that does nothing the target could lack.
+const IDLE: &str = "bench 1
+record State { n: int }
+export builder Idle { x: int in 1...5 = 1 }
+pub language Idle {
+  fn init(p: Idle) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Idle) { }
+}
+";
+
+fn root(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("wb-target-tests")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    dir
+}
+
+fn put(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    std::fs::write(path, text).expect("write");
+}
+
+/// `packages/<name>/` holding one module, its manifest hashed; `targets` is the manifest's promise.
+fn package(dir: &Path, name: &str, text: &str, targets: Option<&str>) {
+    let file = format!("{name}.bench");
+    let base = dir.join("packages").join(name);
+    put(&base.join(&file), text);
+    let targets = targets.map_or(String::new(), |t| format!(", \"targets\": {t}"));
+    let manifest = format!(
+        "{{\"name\": \"{name}\", \"version\": \"1.0.0\", \"modules\": [\"{file}\"]{targets}, \"files\": {{\"{file}\": \"{}\"}}}}",
+        hash_bytes(text.as_bytes())
+    );
+    put(&base.join("wb-package.json"), &manifest);
+}
+
+/// A workbench file over one part of `pkg`, shown as its state.
+fn workbench(dir: &Path, pkg: &str, builder: &str) -> String {
+    let text = format!(
+        "bench 1\nuse workbench {{ Workbench }}\nuse {pkg} {{ {builder} }}\nlet part = {builder}()\npub let w = Workbench()\n  .part(part)\n  .show(.state)\n"
+    );
+    let path = dir.join("w.bench");
+    put(&path, &text);
+    path.to_string_lossy().into_owned()
+}
+
+fn logger(name: &str, targets: Option<&str>) -> String {
+    let dir = root(name);
+    package(&dir, "logger", LOGGER, targets);
+    workbench(&dir, "logger", "Logger")
+}
+
+#[test]
+fn check_prints_the_programs_needs_beside_its_uses() {
+    let file = logger("needs", None);
+    let o = wb(&["check", &file]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("needs: "))
+        .unwrap_or_else(|| panic!("{text}"));
+    for need in ["f32", "f64", "heap", "text", "trap"] {
+        assert!(line.contains(need), "{line}");
+    }
+    let (uses, needs) = (text.find("\nuses: "), text.find("\nneeds: "));
+    assert!(uses.is_some() && needs > uses, "needs follows uses: {text}");
+    let j = wb(&["check", "--json", &file]);
+    assert!(out(&j).contains("\"needs\":{\"w\":["), "{}", out(&j));
+}
+
+#[test]
+fn check_says_needs_none_for_a_program_that_asks_nothing() {
+    let dir = root("needs-none");
+    package(&dir, "idle", IDLE, None);
+    let file = workbench(&dir, "idle", "Idle");
+    let o = wb(&["check", &file]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("\nneeds: none\n"), "{}", out(&o));
+}
+
+#[test]
+fn the_sensor_logger_passes_target_full() {
+    let file = logger("full", None);
+    let o = wb(&["check", &file, "--target", "full"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(!out(&o).contains(" R0"), "{}", out(&o));
+}
+
+#[test]
+fn target_gpu_refuses_f64_text_and_a_heap_list_each_with_its_code_and_a_tip() {
+    let file = logger("gpu", None);
+    let o = wb(&["check", &file, "--target", "gpu"]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(text.contains(" R001 "), "{text}");
+    assert!(text.contains(" R002 "), "{text}");
+    assert!(text.contains(" R007 "), "{text}");
+    assert!(text.contains("`gpu` target"), "{text}");
+    assert!(text.contains("tip: A GPU has no `f64`"), "{text}");
+}
+
+/// A Program whose only need beyond the integers is a trap behind a call.
+const STAMPED: &str = "bench 1
+record State { n: int }
+fn stamp(x: int) -> int { return x + 1 }
+export builder Stamped { x: int in 1...5 = 1 }
+pub language Stamped {
+  fn init(p: Stamped) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Stamped) { st.n = stamp(st.n) }
+}
+";
+
+#[test]
+fn a_refusal_names_the_call_chain_to_its_cause() {
+    let dir = root("chain");
+    package(&dir, "stamped", STAMPED, None);
+    let file = workbench(&dir, "stamped", "Stamped");
+    let o = wb(&["check", &file, "--target", "gpu"]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains(" R007 "), "{}", out(&o));
+    assert!(out(&o).contains("through `stamp`"), "{}", out(&o));
+    assert!(out(&o).contains("(`x + 1`)"), "the cause's span: {}", out(&o));
+}
+
+#[test]
+fn target_may_repeat_and_unknown_names_are_refused_with_the_known_ones() {
+    let file = logger("repeat", None);
+    let o = wb(&["check", &file, "--target", "full", "--target", "gpu"]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let o = wb(&["check", &file, "--target", "esp32"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("esp32"), "{}", err(&o));
+    assert!(err(&o).contains("full") && err(&o).contains("gpu"), "{}", err(&o));
+    let o = wb(&["check", &file, "--target"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+}
+
+#[test]
+fn the_help_lists_the_profiles() {
+    let o = wb(&["check", "--help"]);
+    assert_eq!(code(&o), 0);
+    assert!(out(&o).contains("--target"), "{}", out(&o));
+    assert!(out(&o).contains("full") && out(&o).contains("gpu"), "{}", out(&o));
+}
+
+#[test]
+fn a_manifest_promise_is_held_by_wb_check() {
+    let file = logger("promise-gpu", Some("[\"gpu\"]"));
+    let o = wb(&["check", &file]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains(" R001 "), "{}", out(&o));
+    assert!(
+        out(&o).contains("`logger`") && out(&o).contains("gpu"),
+        "names the package: {}",
+        out(&o)
+    );
+    let file = logger("promise-full", Some("[\"full\"]"));
+    let o = wb(&["check", &file]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
+
+#[test]
+fn a_manifest_promise_of_an_unknown_profile_is_an_error() {
+    let file = logger("promise-unknown", Some("[\"esp32\"]"));
+    let o = wb(&["check", &file]);
+    assert_ne!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let all = format!("{}{}", out(&o), err(&o));
+    assert!(all.contains("esp32") && all.contains("full, gpu"), "{all}");
+}

@@ -11,7 +11,7 @@ fn an_addition_that_starts_with_a_conversion_gets_the_arithmetic_tip() {
     let c = bench_check::check_source(full);
     assert!(c.ok(), "{:?}", c.diagnostics);
     let f = check_gpu_slots(&c);
-    let at = |s: &bench_ir::SlotFinding| full[s.span.range.start..s.span.range.end].to_string();
+    let at = |s: &bench_ir::ProfileFinding| full[s.span.range.start..s.span.range.end].to_string();
     for s in &f {
         println!("{} @ `{}`: {} || {}", s.code, at(s), s.message, s.tip);
     }

@@ -76,7 +76,7 @@ fn each_trapping_operation_of_a_gpu_function_is_its_own_finding() {
     let f = check_gpu_slots(&c);
     let traps: Vec<_> = f.iter().filter(|s| s.code == "R007").collect();
     assert_eq!(traps.len(), 3, "{f:#?}");
-    let at = |s: &bench_ir::SlotFinding| full[s.span.range.start..s.span.range.end].to_string();
+    let at = |s: &bench_ir::ProfileFinding| full[s.span.range.start..s.span.range.end].to_string();
     let mut shown: Vec<String> = traps.iter().map(|s| at(s)).collect();
     shown.sort();
     assert_eq!(shown, ["int(uv.x)", "n * 2", "n + 1"]);
@@ -97,7 +97,7 @@ fn a_trapping_conversion_tip_names_floor_clamp_convert() {
     let c = bench_check::check_source(full);
     assert!(c.ok(), "{:?}", c.diagnostics);
     let f = check_gpu_slots(&c);
-    let at = |s: &bench_ir::SlotFinding| full[s.span.range.start..s.span.range.end].to_string();
+    let at = |s: &bench_ir::ProfileFinding| full[s.span.range.start..s.span.range.end].to_string();
     let conv = f.iter().find(|s| at(s) == "int(uv.x)").expect("the conversion");
     for word in ["floor", "clamped", "[gpu.whole]"] {
         assert!(conv.tip.contains(word), "{word}: {}", conv.tip);

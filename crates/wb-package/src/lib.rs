@@ -17,5 +17,5 @@ pub use check::{
 };
 pub use codes::{CODES, PackageDiagnostic};
 pub use hash::{FileHashes, content_key, hash_bytes};
-pub use manifest::{MANIFEST_PATH, Manifest, OriginEntry, Refusal, check_manifest};
+pub use manifest::{MANIFEST_PATH, Manifest, OriginEntry, Refusal, check_manifest, unknown_target};
 pub use zip::{ZipEntry, ZipError, crc32, zip_stored};

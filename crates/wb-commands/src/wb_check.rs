@@ -29,7 +29,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         Err(o) => return o,
     };
     if a.help {
-        return Output::ok(help::WB_CHECK_HELP);
+        return Output::ok(help::wb_check_help());
     }
     let file = a.file.unwrap_or_default();
     let loaded = match load(Verb::Check, file, a.json, host) {
@@ -46,6 +46,9 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     let mut lines = String::new();
     // What each workbench uses of its place (`[host.by-use]`): the union of its parts', found from the checked file.
     let mut uses: Vec<(String, Value)> = Vec::new();
+    // What each workbench asks of its target (`needs:`), the profile check's findings, each shown once.
+    let mut needs: Vec<(String, Value)> = Vec::new();
+    let mut shown: Vec<(String, wb_base::Span)> = Vec::new();
     // The checker's own warnings belong to the file: shown once, with the first workbench's rows.
     let own = file_warnings(c);
     if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &own) {
@@ -97,6 +100,43 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             let set = wb_host::uses_of_parts(c, r.parts.iter().map(|p| p.name.as_str()));
             lines.push_str(&set.uses_line());
             lines.push('\n');
+            // The profile check over what the parts run: findings once each, then the `needs:` line.
+            let part_names: Vec<&str> = r.parts.iter().map(|p| p.name.as_str()).collect();
+            let t = crate::target_check::check_parts(c, host, &part_names, &a.targets);
+            let fresh: Vec<_> = t
+                .diagnostics
+                .iter()
+                .filter(|d| {
+                    let key = (d.diagnostic.code.clone() + &d.diagnostic.message, d.diagnostic.range);
+                    let new = !shown.contains(&key);
+                    if new {
+                        shown.push(key);
+                    }
+                    new
+                })
+                .cloned()
+                .collect();
+            rows.push_str(&diagnostic_rows(c, host, &loaded.text, &fresh));
+            let warns = fresh
+                .iter()
+                .filter(|d| d.diagnostic.severity == Severity::Warning)
+                .count();
+            errors += fresh.len() - warns;
+            warnings += warns;
+            if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &fresh) {
+                diagnostics.extend(ds.into_iter().map(|mut d| {
+                    if let Value::Object(o) = &mut d {
+                        o.insert("workbench".to_string(), Value::string(name.clone()));
+                    }
+                    d
+                }));
+            }
+            lines.push_str(&t.needs_line());
+            lines.push('\n');
+            needs.push((
+                name.clone(),
+                Value::Array(t.needs.iter().flatten().map(|n| Value::string(n.name())).collect()),
+            ));
             uses.push((
                 name.clone(),
                 Value::Array(set.iter().map(|k| Value::string(k.id())).collect()),
@@ -126,6 +166,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             ("diagnostics", Value::Array(diagnostics)),
             ("problems", Value::Array(problems)),
             ("uses", Value::object(uses)),
+            ("needs", Value::object(needs)),
         ]);
         return Output {
             stdout: crate::book_check::with_book_json(canonical(&doc) + "\n", book.as_ref()),

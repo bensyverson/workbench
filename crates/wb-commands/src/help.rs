@@ -65,8 +65,14 @@ example
   wb:print?pane=board
 ";
 
-pub(crate) const WB_CHECK_HELP: &str = "\
-wb check <file> [--workbench NAME] [--json]
+/// `wb check --help`, with the kit's profiles listed.
+pub(crate) fn wb_check_help() -> String {
+    let profiles: Vec<&str> = bench_ir::profiles().iter().map(|p| p.name).collect();
+    WB_CHECK_HELP.replace("@PROFILES@", &profiles.join(", "))
+}
+
+const WB_CHECK_HELP: &str = "\
+wb check <file> [--workbench NAME] [--target PROFILE]... [--json]
 
 Checks a workbench file: the file and every file it `use`s, then builds every part, then composes
 each workbench (or the one named) and judges its wires, loops, queues, params, clock, edges and
@@ -77,11 +83,19 @@ Warnings print beside the rows and do not change the exit code.
 Exit 0 when each composes, 1 when a finding is an error, the file does not check or build, or it holds
 no workbench, 2 usage (`--workbench` names none of the file's), 4 when the file cannot be read.
 --workbench NAME  check only that workbench (default: every workbench of the file)
---json            {\"ok\", \"workbenches\", \"diagnostics\", \"problems\"}; a diagnostic has wb-base's shape, a `file`
-                  and its `workbench` (none for a warning of the file itself); `problems` are the build's warnings
+--target PROFILE  also hold what each part's Program runs (its clock, init, step and text hooks and all they
+                  call; not its views) to a target profile: a need the target lacks is an error (R001, R002,
+                  R004, R006, R007, with the cause and the call chain), one it emulates a warning (R010). Give
+                  it again for another profile. The profiles: @PROFILES@
+                  A package whose manifest says \"targets\": [<profile>] is held to those the same way.
+                  Every check prints a `needs:` line (what the Program asks of its target) beside `uses:`
+--json            {\"ok\", \"workbenches\", \"diagnostics\", \"problems\", \"uses\", \"needs\"}; a diagnostic has wb-base's shape,
+                  a `file` and its `workbench` (none for a warning of the file itself); `problems` are the build's
+                  warnings; `uses` and `needs` are lists by workbench
 
 example
   wb check camera.bench
+  wb check logger.bench --target full
 ";
 
 pub(crate) const PREVIEW_HELP: &str = "\

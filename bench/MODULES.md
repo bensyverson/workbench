@@ -39,6 +39,7 @@ pub language <B> { <hooks> }
 - **[pkg.prelude]** LANGUAGE.md's rules for names apply across packages: the core is a prelude (`[lines.core-prelude]`), so a module may export its own `min` or `count`, and a Program that imports it gets that one (the core's is `core.min`).
 - **[pkg.clash]** Two packages, or a package and your own declaration, that give one name are told apart with `<package>.<name>` or renamed with `as`, a type as well as a function (`[lines.clash]`). This covers name kinds and builders too: any declaration is qualified by its package's name, `<package>.<X>`.
 - **[pkg.kinds-nominal]** A name kind is its module's type: two packages that each declare `name <Name>` declare two kinds, and a name of one never goes where the other is expected.
+- **[pkg.targets]** **A package may promise a target, never declare a need.** Its manifest may say `"targets": [<profile>, …]` (a kit profile's name, `[gpu.profiles]`); `wb check` then holds the hooks of every Program of the workbench that uses the package's language to each named profile, and refuses an unknown name (K026). It is a test the author asks for: the needs themselves are found from the code. A generic or library function no Program reaches is not checked (it cannot be lowered with no caller).
 - **[pkg.per-program]** Names a Program declares belong to that Program and that kind only (`[name.scope]`). Ports stay structural (`[port.shape]`). A workbench file names another package's Program as `<package>.<program>`.
 
 ## Number ranges
@@ -475,9 +476,18 @@ This section is the spec text for `gpu` functions. **The one binding rule is `[d
 | R006 | float `%` |
 | R007 | an operation that can trap, not proven safe (`[gpu.traps]`); the fix names the way out |
 | R008 | captures past the uniform space (`[gpu.uniform-limit]`) |
+| R010 | **a warning**: a need the target *emulates* (runs in software, slowly). Names the need, its first cause, the call chain and that it runs slowly on that target; no kit profile emulates anything yet |
 | R009 | a function value the check cannot follow to its definition (a local, a call's result, a generic function), a lambda that captures a function, or one that did not lower: pass the lambda or a named function straight to the place |
 
 R005 is retired (the retired JS lir module's "a uniform the program does not declare"); its number stays taken.
+
+The codes are profile-neutral: R001 is "this target has no `f64`", whichever target. R003 and R008 are the GPU backend's refusals (a core function with no GLSL form, a limit on uniform rows), found by lowering, and stay the `gpu` target's own.
+
+### Profiles and `--target`
+
+- [gpu.profiles] **A target profile is data the kit holds**: a name, the needs the target *supplies*, the needs it *emulates*, and a tip for each need it lacks (`bench_ir::profile`). Needs are inferred from the code, summed through every call (`bench_ir::needs`: `f32` (any float at all), `f64`, `heap`, `text`, `loop`, `recursion`, `trap`, `fail`, `small-int`, `wide-int`, `float-rem`, `saturating`), never written by a package. The kit has two profiles: **`full`** (the page, wasm and the C engine) supplies every need; **`gpu`** supplies only `f32`. A package cannot define one. The `gpu` slot check above is the profile check run with `gpu` on each function value in a `gpu` place; its messages say "A `gpu` function cannot use …".
+- [gpu.target] **`wb check <file> --target <profile>`** runs the same check over what each part's Program runs: its `clock`, `init`, `step` and `text` hooks and everything they call. Its views are UI, and its `check` and `describe` run at build time on the host that builds it, so none of these count. A need the profile lacks is an error with the codes above (the cause's span, the call chain and the profile's tip); one it emulates is the warning R010. `--target` may be given again for another profile; an unknown name is a usage error that lists the known ones. A package's manifest `targets` (`[pkg.targets]`) runs the same check with no flag.
+- [gpu.needs-line] **`wb check` prints `needs: <need>, …` (or `needs: none`) beside `uses: …`** for each workbench: the union of what its parts' hooks ask of their target, whether or not a target is asked for (`--json`: `needs: {<workbench>: […]}`).
 
 ### The `shade` package
 

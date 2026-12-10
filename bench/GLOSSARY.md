@@ -45,6 +45,7 @@ The terms the Bench documents and the Rust crates still use, as ruled on 2026-11
 ## The host
 
 - **Capability**: one thing a place may offer a Program (`host.file.pick`, `host.date`, `host.store`, `host.file.save`). A Program never declares them: the kit finds the set by what the Program uses ([HOST.md](HOST.md)).
+- **Profile**: the kit's description of one target (`full`, `gpu`): the needs it supplies, the needs it emulates slowly, and a tip for each it lacks. `wb check --target <profile>` holds a Program's hooks to it; a package may promise one in its manifest's `targets` but never defines one.
 - **Place**: where a Program runs and what it offers: the page in a browser, the page in a Claude artifact, headless `wb run`. Each compares a Program's capability set with its own before the run starts.
 - **Input** (host): a value the host puts in the run's log at its instant: a picked file, the wall clock, the kept values at the start. Not to be confused with a `step` input.
 - **Effect**: a request a step pushes on an event output (`Save`), which the host performs after the instant commits, never on replay.

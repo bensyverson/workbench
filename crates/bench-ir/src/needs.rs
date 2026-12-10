@@ -1,6 +1,6 @@
 //! Needs: what a function asks of the target that runs it, summed through its calls. One
-//! computation on the IR, which the `gpu` slot check calls on one lowered lambda (the checker
-//! keeps no needs pass of its own). A need carries the span of its first cause and the chain of
+//! computation on the IR, which the profile check (`profile.rs`) reads (the checker keeps no needs
+//! pass of its own). A need carries the span of its first cause and the chain of
 //! functions it came through (`via`, nearest callee first).
 //!
 //! `trap` is recorded for every operation that can trap and that `proof` does not show cannot. A function in a call cycle gets `recursion` at the call that closes it; the
@@ -13,6 +13,8 @@ use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Need {
+    /// Any float value at all: an `f32`, an `f64` or one of the float vectors.
+    F32,
     /// An `f64` value or a `vec2` to `vec4` (the `f32` vectors do not need it).
     F64,
     /// An unbounded list, `Bytes`, a map, a set, a recursive type or a recursive closure union.
@@ -38,8 +40,25 @@ pub enum Need {
 }
 
 impl Need {
+    /// Every need, in declaration order.
+    pub const ALL: [Need; 12] = [
+        Need::F32,
+        Need::F64,
+        Need::Heap,
+        Need::Text,
+        Need::Loop,
+        Need::Recursion,
+        Need::Trap,
+        Need::Fail,
+        Need::SmallInt,
+        Need::WideInt,
+        Need::FloatRem,
+        Need::Saturating,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
+            Need::F32 => "f32",
             Need::F64 => "f64",
             Need::Heap => "heap",
             Need::Text => "text",
@@ -82,11 +101,6 @@ fn summed(p: &Program, f: FuncId, all_traps: bool) -> Vec<NeedAt> {
     let mut out = go(p, f, &mut memo, &mut stack, all_traps);
     out.sort_by_key(|n| n.need);
     out
-}
-
-/// The needs a target does not grant: what a refusal lists, with spans and `via`.
-pub fn refused(needs: &[NeedAt], granted: &[Need]) -> Vec<NeedAt> {
-    needs.iter().filter(|n| !granted.contains(&n.need)).cloned().collect()
 }
 
 fn add(out: &mut Vec<NeedAt>, need: Need, span: SrcSpan, via: Vec<FuncId>, all_traps: bool) {
@@ -276,9 +290,11 @@ fn type_need(p: &Program, t: TypeId) -> Vec<Need> {
         return out;
     };
     match ty {
-        Ty::Float(crate::types::FloatTy::F64) => out.push(Need::F64),
+        Ty::Float(crate::types::FloatTy::F64) => out.extend([Need::F32, Need::F64]),
+        Ty::Float(_) => out.push(Need::F32),
         // `vec2` to `vec4` hold `f64` components; `vec2f` to `vec4f` hold `f32` (`[decide.vectors-f32]`).
-        Ty::Vec(v) if v.of == crate::types::FloatTy::F64 => out.push(Need::F64),
+        Ty::Vec(v) if v.of == crate::types::FloatTy::F64 => out.extend([Need::F32, Need::F64]),
+        Ty::Vec(_) => out.push(Need::F32),
         Ty::Int(IntTy::U8 | IntTy::U16 | IntTy::I16) => out.push(Need::SmallInt),
         Ty::Int(IntTy::I64 | IntTy::U64) => out.push(Need::WideInt),
         Ty::Str => out.push(Need::Text),

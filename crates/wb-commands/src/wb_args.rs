@@ -24,7 +24,9 @@ impl Verb {
 
     fn usage(self) -> &'static str {
         match self {
-            Verb::Check => "usage: wb check <file> [--workbench NAME] [--json]\nSee `wb check --help`.\n",
+            Verb::Check => {
+                "usage: wb check <file> [--workbench NAME] [--target PROFILE]... [--json]\nSee `wb check --help`.\n"
+            }
             Verb::Show => "usage: wb show <file> [--workbench NAME] [--json]\nSee `wb show --help`.\n",
             Verb::Play => {
                 "usage: wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--hash-every step|checkpoints|end] [--json]\n       wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--bisect] [--json]\nSee `wb play --help`.\n"
@@ -38,6 +40,8 @@ pub(crate) struct Args<'a> {
     pub(crate) file: Option<&'a str>,
     pub(crate) log: Option<&'a str>,
     pub(crate) workbench: Option<&'a str>,
+    /// The target profiles `wb check --target` names, each once.
+    pub(crate) targets: Vec<&'static bench_ir::Profile>,
     pub(crate) seed: Option<u32>,
     pub(crate) until: Option<Seconds>,
     pub(crate) last: bool,
@@ -58,6 +62,7 @@ fn usage(verb: Verb, why: String) -> Output {
 fn takes(verb: Verb, flag: &str) -> bool {
     match flag {
         "--help" | "-h" | "--json" | "--workbench" => true,
+        "--target" => verb == Verb::Check,
         "--seed" | "--until" | "--last" | "--input" | "--record" | "--replay" | "--engine" | "--hash-every"
         | "--bisect" => verb == Verb::Play,
         _ => false,
@@ -88,7 +93,8 @@ pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output
             return Err(usage(verb, format!("`{w}` is not a flag of `wb {}`.", verb.name())));
         }
         if flaglike {
-            if seen.contains(&w) {
+            // `--target` is given once per profile.
+            if w != "--target" && seen.contains(&w) {
                 return Err(usage(verb, format!("`{w}` is given twice; give it once.")));
             }
             seen.push(w);
@@ -98,6 +104,22 @@ pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output
             "--last" => a.last = true,
             "--input" => return Err(usage(verb, INPUT_RETIRED.to_owned())),
             "--workbench" => a.workbench = Some(value(w)?),
+            "--target" => {
+                let v = value(w)?;
+                let known: Vec<&str> = bench_ir::profiles().iter().map(|p| p.name).collect();
+                let p = bench_ir::profile(v).ok_or_else(|| {
+                    usage(
+                        verb,
+                        format!(
+                            "`--target {v}`: no such profile. The profiles are: {}.",
+                            known.join(", ")
+                        ),
+                    )
+                })?;
+                if !a.targets.iter().any(|t| t.name == p.name) {
+                    a.targets.push(p);
+                }
+            }
             "--record" => a.record = Some(value(w)?),
             "--replay" => a.replay = Some(value(w)?),
             "--bisect" => a.bisect = true,
