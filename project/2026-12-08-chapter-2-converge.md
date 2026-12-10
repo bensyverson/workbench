@@ -66,3 +66,5 @@ Stages 0 to 2 and the spike are detailed enough to plan now; 3 and 4 after the s
 - **12, the child process**, reversing the pick (row 12).
 
 The other picks stand as the main thread's; where the other take would be right is in each take's "Decisions for the converge".
+
+**Ben ruled (2026-12-09, after [the C spike](2026-12-09-c-spike-findings.md)): a C build is 100% emitted C, linked to the libraries it needs, with no Rust in it.** The spike's bridge (a C child calling back into bench-rt's Rust primitives over the pipe, about 20 us a call) was scaffolding, not a design. So every bridged primitive is ported into the LIR or Bench before `--engine c` ships, not only the top-ranked ones; the spike's rank sets the porting order. bench-math goes to C bit-exact (six functions done in the spike). The only outside code a C build links is a library for what the host truly answers (text calls, ruling 4; the platform's files and clock). This widens row 13 from the export to the engine, and speeds compiled wasm too.

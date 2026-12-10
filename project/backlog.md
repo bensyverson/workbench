@@ -527,3 +527,11 @@ record, and send it when the union changes.
 `Held`, not one crate's hold table; and the only thing wrong today is a workbench with two sources on one buttons Control at once
 (a keyboard and a gamepad), which no founding example has. **Un-park:** a workbench played by two sources on one Control at once
 (a piano on keys and a pad), or a `step` whose `bool` field is read as a state rather than an edge.
+
+## 2026-12-09: Chapter 3, native-feeling apps
+
+**What.** Ben, 2026-12-09: once Chapter 2's native compilation lands, the next chapter enables native-feeling apps, perhaps by a more comprehensive UI definition, or a separate App UI DSL that maps cleanly to SwiftUI and other platforms. The open choice (main thread's framing): grow VIEWS.md with semantic nodes (list, navigation, form, toggle) that render natively and on the page, or a separate app UI language beside the workbench's views. Controls are already semantic (`.toggle`, `.number`, `.choice`, `.file`), which may be the seed. Each shape is dogfooded with non-game apps against two drafts, and names a platform beyond SwiftUI it must map to.
+
+**Why parked.** It needs native compilation (Chapter 2 stages 3 and 4) and a native window (stage 6) first.
+
+**What would un-park it.** Stage 4's C export shipping; stage 6's design should read this entry, since its native window shows whether drawing Bench's own views is enough.

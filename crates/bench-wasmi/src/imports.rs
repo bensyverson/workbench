@@ -70,11 +70,18 @@ pub fn linker(engine: &wasmi::Engine) -> Linker<Host> {
         |mut c: Caller<'_, Host>, prim: u32, site: u32, args: u32, result: u32| -> Result<i32, Error> {
             let mut be = crate::backend::Be::over(&mut c);
             let status = bridge_call(&mut be, prim, site, args, result);
-            // A call the bridge made back into the module (its allocator) that wasmi stopped is a throw
-            // of the whole run, as in V8: unwinding here lets the engine's fallback rerun it.
-            if be.take_threw() {
-                return Err(Error::new("a call from the primitive bridge into the module trapped"));
-            }
+            // A call the bridge makes back into the module is `rt_alloc` (`call_drop` runs after the
+            // module's call, never inside the bridge), and under wasmi it cannot trap on its own:
+            // the module's allocator emits no `unreachable`, a chunk request that fails answers 0,
+            // and wasmi runs a re-entrant `Func::call` on a fresh call and value stack, so the outer
+            // run's depth or stack limit never trips the nested call (the sweep of
+            // `tests/it/review_probes2.rs` and a memory-limit probe of 2026-12-10 never reached it).
+            // The guard is therefore an assertion: it fires only if wasmi's re-entrancy semantics
+            // ever change, and then a nested trap should unwind the run as a throw, as V8's does.
+            debug_assert!(
+                !be.take_threw(),
+                "a call from the primitive bridge into the module trapped"
+            );
             Ok(status)
         },
     );
