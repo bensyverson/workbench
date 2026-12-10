@@ -1,0 +1,26 @@
+[package]
+name = "c-spike"
+description = "A disposable spike: C emitted from the LIR, run as a child process, held to the LIR interpreter."
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+# Not a member of the repository's workspace: the gate never builds it. Build with
+# `cargo build --release --manifest-path scripts/c-spike/Cargo.toml` (README.md).
+[workspace]
+
+[dependencies]
+bench-check = { path = "../../crates/bench-check" }
+bench-eval = { path = "../../crates/bench-eval" }
+wb-base = { path = "../../crates/wb-base" }
+wb-commands = { path = "../../crates/wb-commands" }
+wb-package = { path = "../../crates/wb-package" }
+wb-run = { path = "../../crates/wb-run" }
+wb-workbench = { path = "../../crates/wb-workbench" }
+bench-ir = { path = "../../crates/bench-ir" }
+bench-lir = { path = "../../crates/bench-lir" }
+bench-math = { path = "../../crates/bench-math" }
+bench-rt = { path = "../../crates/bench-rt" }
+
+[profile.release]
+debug = false

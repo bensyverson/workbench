@@ -1,0 +1,49 @@
+// Entries over the optics port (crates/bench-eval/tests/ports/optics.bench) and its timing driver
+// (scripts/interp-speed/optics-driver.bench), for the C spike: the double gauss lens of
+// ports-optics.json built inside the call, so every argument is a scalar. Generated once from the
+// golden (see README.md); edit by hand after that.
+
+let DG: [SurfaceSpec] = [
+  SurfaceSpec(radius: 83.6, size: 44.5, glass: "642480", t: 10.75, stop: none),
+  SurfaceSpec(radius: 321.0, size: 41.0, glass: "air", t: 1.65, stop: none),
+  SurfaceSpec(radius: 44.8, size: 40.5, glass: "623569", t: 15.55, stop: none),
+  SurfaceSpec(radius: -1150.0, size: 31.0, glass: "576412", t: 5.05, stop: none),
+  SurfaceSpec(radius: 28.3, size: 20.5, glass: "air", t: 9.45, stop: none),
+  SurfaceSpec(radius: 0.0, size: 20.5, glass: "air", t: 9.45, stop: true),
+  SurfaceSpec(radius: -38.5, size: 20.5, glass: "673322", t: 5.05, stop: none),
+  SurfaceSpec(radius: 50.5, size: 26.0, glass: "642480", t: 21.22, stop: none),
+  SurfaceSpec(radius: -53.2, size: 33.0, glass: "air", t: 0.97, stop: none),
+  SurfaceSpec(radius: 106.0, size: 33.5, glass: "642480", t: 13.9, stop: none),
+  SurfaceSpec(radius: -120.0, size: 33.0, glass: "air", t: none, stop: none)
+]
+
+let CATALOG: String = "code,name,nd,vd,source\n434952,CaF2 calcium fluoride,1.43385,95.23,typical\n458678,Fused silica,1.45847,67.82,typical\n465657,Bertele light crown,1.4645,65.7,patent\n487702,FK5 fluor crown,1.48749,70.23,typical\n487845,FK51 fluor crown,1.48656,84.47,typical\n497816,PK52 phosphate crown,1.497,81.61,typical\n517642,BK7 crown,1.5168,64.17,typical\n522595,K5 crown,1.52249,59.48,typical\n565558,Bertele crown,1.5647,55.8,patent\n569560,BaK4 barium crown,1.56883,55.98,typical\n576412,Merte light flint,1.57566,41.2,patent\n603380,F5 flint,1.60342,38.03,typical\n607567,SK2 dense crown,1.60738,56.65,typical\n613445,KzFS4 short flint,1.61336,44.49,typical\n613586,SK4 dense crown,1.613,58.63,typical\n619605,Bertele crown,1.6185,60.5,patent\n620364,F2 flint,1.62004,36.37,typical\n620603,SK16 dense crown,1.62041,60.32,typical\n623569,Merte crown,1.62306,56.9,patent\n642480,Merte crown-flint,1.64238,48,patent\n648339,SF2 flint,1.64769,33.85,typical\n652585,LaK22 lanthanum crown,1.6516,58.52,typical\n658509,SSK5 dense crown,1.65844,50.88,typical\n670471,BaF10 barium flint,1.67003,47.11,typical\n671473,Bertele barium crown,1.6711,47.3,patent\n673322,SF5 flint (Merte),1.6727,32.2,patent\n689312,Bertele dense flint,1.689,31.2,patent\n691547,LaK9 lanthanum crown,1.691,54.71,typical\n713538,LaK8 lanthanum crown,1.713,53.83,typical\n728285,SF10 dense flint,1.72825,28.53,typical\n729545,LaK34 lanthanum crown,1.72916,54.5,typical\n744449,LaF2 lanthanum flint,1.74397,44.85,typical\n762265,SF14 dense flint,1.76182,26.52,typical\n785257,SF11 dense flint,1.78472,25.68,typical\n805254,SF6 dense flint,1.80518,25.43,typical\n850322,LaSF9 lanthanum flint,1.85025,32.17,typical\n"
+
+let Z_IMG: f64 = 158.36869292339668
+
+/// Builds the system (the catalog's text split and parsed: bridged primitives) and counts what it holds.
+pub fn dgBuild() -> int {
+  let sys = buildSystem(DG, parseCatalog(CATALOG))
+  return sys.surf.count
+}
+
+pub fn dgSpot(n: int, theta: f64) -> Tally {
+  let sys = buildSystem(DG, parseCatalog(CATALOG))
+  return spotWork(sys, n, theta, Z_IMG)
+}
+
+pub fn dgRaw(m: int, theta: f64) -> Tally {
+  let sys = buildSystem(DG, parseCatalog(CATALOG))
+  return rawWork(sys, m, theta, Z_IMG)
+}
+
+/// One bridged primitive (`split`), and the same call with none, for the round trip's cost.
+pub fn bridgeOne() -> int {
+  let parts = "a,b,c".split(",")
+  return parts.count
+}
+
+pub fn bridgeNone() -> int {
+  let parts = ["a", "b", "c"]
+  return parts.count
+}
