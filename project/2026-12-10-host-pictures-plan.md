@@ -1,6 +1,6 @@
 # Pictures in and out on every platform: `host.image` (2026-12-10)
 
-Ben, 2026-12-10: pull `Decode` and `Encode` forward from stage 6, given a clear answer for platforms other than the web. This is that answer. **The two dependency questions at the end are not yet ruled.** Evidence: [the stage 2 dogfood](2026-12-10-stage-2-dogfood-findings.md), finding 1.
+Ben, 2026-12-10: pull `Decode` and `Encode` forward from stage 6, given a clear answer for platforms other than the web. This is that answer. **Ben ruled the two dependency questions at the end (2026-12-10).** Evidence: [the stage 2 dogfood](2026-12-10-stage-2-dogfood-findings.md), finding 1.
 
 ## What a Program sees
 
@@ -33,7 +33,11 @@ The `png` kit package stays: it is exact on every target and needs no host. `gui
 3. Rerun the photo dogfood legs.
 4. The C platform functions with stage 4. The native ones with stage 6.
 
-## To rule
+## Ruled (Ben, 2026-12-10)
 
-1. **Headless `wb`:** add pure-Rust codec crates (a JPEG decoder and encoder, and a PNG reader)? Recommended. The alternatives: our own codecs (much code to own), or headless refuses JPEG (a script cannot test a photo page).
-2. **C export:** vendor the single-header `stb_image` and `stb_image_write`? Recommended: nothing to install, and the same pixels on every OS. The alternative is linking each system's libraries (libjpeg-turbo, libpng), which is faster and needs them present.
+1. **Headless `wb`: add pure-Rust codec crates** (a JPEG decoder and encoder, and a PNG reader). They go in `wb` only: never into the wasm core (the browser has its own codecs) and never into a C export.
+2. **C export: vendor `stb_image` and `stb_image_write`**, "if that's the most effective library given our constraints and goals". The case: nothing to install, C only, the same pixels on every OS. The costs: slower than libjpeg-turbo, larger PNGs than libpng, and not hardened against a malicious file (from memory; verify when vendoring, and say so in the export's README). The picture platform function is the seam, so a build can link the system's libraries instead.
+
+## The C boundary
+
+The slowdown the C spike measured was emitted C calling back into Rust's string primitives, hundreds of times a step at about 20 us each ([findings](2026-12-09-c-spike-findings.md)); Ben ruled then that a C build is 100% C. This keeps to it: an export calls a C function to decode, once per picture. Under `wb run --engine c` the child asks its parent, as for any host request: one crossing per picture, not per pixel.

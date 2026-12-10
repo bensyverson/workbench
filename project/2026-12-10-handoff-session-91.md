@@ -16,17 +16,18 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Waiting on Ben
 
-1. **Two dependency questions** in [the pictures plan](2026-12-10-host-pictures-plan.md) ("To rule"). Ben approved pulling `Decode`/`Encode` forward, given that plan (`qT2QV1`).
-2. **Share** the CSV explorer (`VYLddTvcgEEfc2kMJvQnSw`) and CHIP-8 (`6XK4TqxYp6Dn4Qh9L4XE3c`) if they are to join the public gallery, then rebuild and republish its index (`examples/gallery/README.md`, "Serving it"). The habit tracker is already public.
+**Share** the CSV explorer (`VYLddTvcgEEfc2kMJvQnSw`) and CHIP-8 (`6XK4TqxYp6Dn4Qh9L4XE3c`) only if they are to join the public gallery, then rebuild and republish its index (`examples/gallery/README.md`, "Serving it"). The habit tracker is already public. The reload check passed.
 
-The reload check passed.
+## Ruled this session (Ben, 2026-12-10)
+
+- **Memory:** cap the checkpoints by size and keep the input log. Do not scrap history.
+- **Pictures:** `Decode`/`Encode` come forward from stage 6; Rust codec crates in `wb` only; `stb_image` in the C export ([the plan](2026-12-10-host-pictures-plan.md)).
 
 ## Next
 
-0. **Memory (Ben's gut check, urgent):** checkpoints are never thinned, so a 16 MB state grows about 31 MB a second (the newest issue under `TLEmW5` has the measurements). Do this before the pictures work.
-   Ben, 2026-12-10: "if history is holding us back, I'm open to scrapping it entirely". Recommended instead (not yet ruled): keep the input log (replay, parity), hold checkpoints within a byte budget, and let a large state rewind by replaying from the start. First step: rerun the measurement with checkpoints off, to learn how much of the memory they are.
+0. **Memory, first:** checkpoints are never thinned, so a 16 MB state grows about 31 MB a second (`kYkKWX` has the measurements). Measure with checkpoints off, then cap them by bytes.
 1. **Two bugs Ben hit:** the habit tracker keeps nothing for an outside viewer (the newest issue under `TLEmW5`); `xCyZ7k`, a view trap's debug banner on the page, which also stays after later draws. The CSV explorer's own trap (a fraction into `int()`, files over 128 KB) is fixed and republished.
-2. The pictures plan's steps, once ruled; then `en9tR2`, `1D2ZxG`, `6DNYEg`, `iRnv6c`, `WAImmx`, `rB0VT2`, `7vNjIV`.
+2. The pictures plan's steps (`qT2QV1`); then `en9tR2`, `1D2ZxG`, `6DNYEg`, `iRnv6c`, `WAImmx`, `rB0VT2`, `7vNjIV`.
 3. **Qwen run 4:** `cVHMi6`, on a quiet machine (carried over).
 4. Older issues from session 90, then `ezkTAJ` and stage 1's dogfood `fwu9UV`.
 
