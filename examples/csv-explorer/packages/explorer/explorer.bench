@@ -534,7 +534,7 @@ pub ui Explorer {
     if st.problem != "" {
       kids.push(el(.p, .(key: "problem", style: "color:#a00;font-weight:bold"), [text(st.problem)]))
     } else if st.loading {
-      let done = if st.size == 0 { 0 } else { int(100.0 * f64(st.offset) / f64(st.size)) }
+      let done = if st.size == 0 { 0 } else { int(floor(100.0 * f64(st.offset) / f64(st.size))) }
       kids.push(el(.p, .(key: "loading"), [text("Reading the file… {done}%")]))
     } else if st.header.count > 0 {
       var chips: [Node] = [text("Filter by text in column: ")]

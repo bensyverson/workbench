@@ -4,6 +4,6 @@
   "description": "Explore your own CSV file: page, sort, filter, column statistics.",
   "modules": ["explorer.bench"],
   "files": {
-    "explorer.bench": "sha256-VNu9DgPAXCgoguMd+XE2VFMFfNXVmGnCrOjH/RlQbYU="
+    "explorer.bench": "sha256-YeJb1zWb+EDZN+YkEh6lA1wdhDV7fXkfY+dzMejIMyg="
   }
 }

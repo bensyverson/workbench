@@ -4,7 +4,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Headline
 
-**Stage 2's dogfood ran** (`TLEmW5`): 16 blind legs, [findings](2026-12-10-stage-2-dogfood-findings.md). The leaf is not closed: two steps are Ben's.
+**Stage 2's dogfood ran** (`TLEmW5`): 16 blind legs, [findings](2026-12-10-stage-2-dogfood-findings.md). The leaf is not closed.
 
 ## What landed (7efb33e3..this commit)
 
@@ -16,15 +16,17 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Waiting on Ben
 
-1. **Reload check:** add a habit at https://claude.ai/artifact/TvbxDyvvCr6r2Rc691Adrg, reload, and see it kept.
-2. **Share the three new artifacts** (CSV explorer `VYLddTvcgEEfc2kMJvQnSw`, Habit tracker, CHIP-8 `6XK4TqxYp6Dn4Qh9L4XE3c`), then rebuild and republish the gallery index (`examples/gallery/README.md`, "Serving it").
-3. **Decide `qT2QV1`:** how a person's photo gets in and out at its own size. Recommendation: pull the host's `Decode` and `Encode` forward from stage 6, and state the size limit in `host.md` now.
+1. **Two dependency questions** in [the pictures plan](2026-12-10-host-pictures-plan.md) ("To rule"). Ben approved pulling `Decode`/`Encode` forward, given that plan (`qT2QV1`).
+2. **Share** the CSV explorer (`VYLddTvcgEEfc2kMJvQnSw`) and CHIP-8 (`6XK4TqxYp6Dn4Qh9L4XE3c`) if they are to join the public gallery, then rebuild and republish its index (`examples/gallery/README.md`, "Serving it"). The habit tracker is already public.
+
+The reload check passed.
 
 ## Next
 
-1. `qT2QV1` once ruled; then the other dogfood follow-ups, found in `TLEmW5`: `en9tR2` (no-field record Control in `wb run`), `1D2ZxG`, `6DNYEg` (sliced `csv`), `iRnv6c` (`wb help package`), `WAImmx`; and `rB0VT2`, `xCyZ7k`, `7vNjIV` from the trap fix.
-2. **Qwen run 4:** `cVHMi6`, on a quiet machine (carried over). Qwen ran only as dogfood legs this session.
-3. Older issues from session 90, then `ezkTAJ` and stage 1's dogfood `fwu9UV`.
+1. **Two bugs Ben hit:** the habit tracker keeps nothing for an outside viewer (the newest issue under `TLEmW5`); `xCyZ7k`, a view trap's debug banner on the page, which also stays after later draws. The CSV explorer's own trap (a fraction into `int()`, files over 128 KB) is fixed and republished.
+2. The pictures plan's steps, once ruled; then `en9tR2`, `1D2ZxG`, `6DNYEg`, `iRnv6c`, `WAImmx`, `rB0VT2`, `7vNjIV`.
+3. **Qwen run 4:** `cVHMi6`, on a quiet machine (carried over).
+4. Older issues from session 90, then `ezkTAJ` and stage 1's dogfood `fwu9UV`.
 
 ## Lessons
 
