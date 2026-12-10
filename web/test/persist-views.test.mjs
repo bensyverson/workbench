@@ -47,7 +47,7 @@ function artifact(docs = new Map()) {
 const settle = () => new Promise((r) => setImmediate(r));
 
 /** A page on `store`: both cores, the text settled and run, and a pump that carries the run worker's requests. */
-async function page(store) {
+async function page(store, denied = "") {
   const editor = makeCore((await instantiateCore()).instance.exports);
   const runner = makeCore((await instantiateCore()).instance.exports);
   const send = (core, op, ...args) => core.run(op, args).buf;
@@ -63,25 +63,30 @@ async function page(store) {
       relayFromRun(f, r, /** @type {any} */ ({
         kept,
         say: (m) => log.push(m),
+        reopened: () => {},
         live: async (op, args) => { carry(send(runner, op, ...args)); },
         core: async (op, args) => {
           if (op !== "report") return;
           const shown = send(editor, "report", ...args);
-          if (shown instanceof ArrayBuffer) carry(send(runner, "liveshow", 0));
+          if (shown instanceof ArrayBuffer) {
+            log.push("shown");
+            carry(send(runner, "liveshow", 0));
+          }
         },
-        reopened: () => {},
       }));
     }
   };
-  send(runner, "livehost", "artifact", "");
+  send(runner, "livehost", "artifact", denied);
   send(editor, "init");
   send(editor, "loadTexts", ...docArgs("day.bench", DOC, 0));
   const settled = readFrame(send(editor, "tick", 400));
   const job = requestsOf(settled).find((q) => q.kind === REQUEST.RUN);
   assert.ok(job);
   const report = send(runner, "runjob", settled.blob.slice(job.a, job.a + job.b));
-  send(editor, "report", report);
-  carry(send(runner, "liveshow", 0));
+  // as the page does: views are asked for only once the editor core takes a report
+  if (send(editor, "report", report) instanceof ArrayBuffer) {
+    carry(send(runner, "liveshow", 0));
+  }
   for (let i = 0; i < 20; i++) await settle();
   const frames = async (from, to) => {
     for (let ms = from; ms <= to; ms += 100) {
@@ -125,4 +130,10 @@ test("a hidden page keeps the steps the playing run had not yet said", async () 
   const before = ticks();
   await first.hide();
   assert.ok(ticks() > before, `${before} then ${ticks()}`);
+});
+
+test("a run held for the store still has its report taken, so its views are shown", async () => {
+  const first = await page(artifact());
+  assert.ok(first.log.includes(REQUEST.KEPT_LOAD));
+  assert.ok(first.log.includes("shown"), "the editor core takes the report of the run that waited");
 });

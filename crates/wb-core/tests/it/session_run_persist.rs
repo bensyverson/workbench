@@ -120,7 +120,8 @@ fn kept_log(requests: &[Request], log: &mut Vec<wb_abi::LogEntry>) {
 fn a_run_that_keeps_values_waits_for_the_pages_store() {
     let mut s = SessionRun::new().with_host(Place::Artifact, vec![]);
     let a = s.take(&job(1, TICKER), None);
-    assert_eq!(a.taken, Taken::NoRun);
+    // still out: a report that closed the job here would leave the held run's own report, and its views, dropped
+    assert_eq!(a.taken, Taken::Deferred);
     assert!(
         s.live().is_none(),
         "no run starts on init's values while the store is read"

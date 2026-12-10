@@ -299,9 +299,32 @@ fn a_deferred_report_leaves_the_job_out_and_its_own_report_is_heard_later() {
         refusal: wb_abi::schema::refusal::DEFERRED,
         ..RunReport::default()
     };
-    assert!(s.apply_report(&deferred.encode()).unwrap().is_none());
+    // a frame, so the page asks the run for its views (and with them for the store); the job stays out
+    assert!(s.apply_report(&deferred.encode()).unwrap().is_some());
     assert!(
         s.apply_report(&run_job(&job, None).encode()).unwrap().is_some(),
         "the job is still the one out"
     );
+}
+
+#[test]
+fn a_run_started_after_its_report_was_taken_is_heard_until_the_text_moves_on() {
+    let mut s = opened(DOC);
+    let job = job_of(&s.tick(300.0).unwrap()).unwrap();
+    let report = run_job(&job, None).encode();
+    assert!(s.apply_report(&report).unwrap().is_some());
+    // *Run anyway* starts the run after the held text's report was taken: the run's own report, with its views
+    assert!(
+        s.apply_report(&report).unwrap().is_some(),
+        "the same job's later report"
+    );
+    s.edit(0, 0, &units("\n"), 310.0).unwrap();
+    assert!(
+        s.apply_report(&report).unwrap().is_none(),
+        "an edit has moved the text on"
+    );
+    let next = job_of(&s.tick(700.0).unwrap()).unwrap();
+    assert!(s.apply_report(&report).unwrap().is_none(), "a newer job is out");
+    assert!(s.apply_report(&run_job(&next, None).encode()).unwrap().is_some());
+    assert!(s.apply_report(&report).unwrap().is_none(), "the older job's report");
 }

@@ -300,7 +300,8 @@ table! {
         NONE = 0,
         /// The job's `base_step` or `moves` was not the run's current one.
         STALE_TIMELINE = 1,
-        /// The job waits for a recovery's replay to end: it is still out, and its report comes later (`request::REPORT`).
+        /// The job waits for a recovery's replay to end or for the store to be read: it is still out, and its report
+        /// comes later (`request::REPORT`).
         DEFERRED = 2,
     }
 }

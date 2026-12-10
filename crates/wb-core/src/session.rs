@@ -96,6 +96,8 @@ pub struct Session {
     job: u32,
     /// The run request the host has not answered; an edit clears it, so its report is dropped.
     running: Option<u32>,
+    /// The job whose report was last taken: the run may send it a second one, when it started later (*Run anyway*).
+    accepted: Option<u32>,
     /// The recovery job sent and not yet answered, failed or dropped as stale: the next settled text goes with the kept log.
     recovering: Option<u32>,
     /// The history step of the last settled text sent: the next job is made on it.
@@ -161,6 +163,7 @@ impl Session {
             remote: false,
             job: 0,
             running: None,
+            accepted: None,
             recovering: None,
             sent_step: 0,
             moves: 0,
@@ -486,6 +489,7 @@ impl Session {
         self.sent_step = step;
         let waiting = self.settle_due.take().is_some();
         let out = self.running.take().is_some();
+        self.accepted = None;
         if waiting || out {
             self.drop_note("the text typed after the last settle was not sent to the run: the run moved to an earlier moment's text");
         }
@@ -856,6 +860,7 @@ impl Session {
         // the run worker is not stopped: its report, now stale, is dropped when it comes (the retired JS core module's "Nothing replaced
         // is heard"), and the run takes the next settled text as it takes any
         self.running = None;
+        self.accepted = None;
         self.checked = None;
         self.settle_due = Some(now + SETTLE_MS);
     }
@@ -1069,7 +1074,8 @@ impl Session {
     /// cancelled): a stale result never paints. An error when the bytes are not a report.
     pub fn apply_report(&mut self, bytes: &[u8]) -> Result<Option<Frame>, RunDecodeError> {
         let report = RunReport::decode(bytes)?;
-        if self.running != Some(report.job) {
+        let again = self.running.is_none() && self.accepted == Some(report.job);
+        if self.running != Some(report.job) && !again {
             // the recovery's own report, dropped as stale: the run did recover, whatever the editor did since
             if self.recovering == Some(report.job) && report.refusal != wb_abi::schema::refusal::DEFERRED {
                 self.recovering = None;
@@ -1077,10 +1083,12 @@ impl Session {
             return Ok(None);
         }
         if report.refusal == wb_abi::schema::refusal::DEFERRED {
-            // the job waits for a recovery's replay: it is still out, and its own report comes later
-            return Ok(None);
+            // the job waits for a recovery's replay or for the store: it is still out, and its own report comes later.
+            // A frame all the same, so the page asks the run for its views and with them what it wants (the store).
+            return Ok(Some(self.frame(0.0, None)));
         }
         self.running = None;
+        self.accepted = Some(report.job);
         self.recovering = None;
         if report.refusal == wb_abi::schema::refusal::STALE_TIMELINE {
             // the run refused the job as made before a move of the timeline: nothing of it is in force

@@ -6,7 +6,7 @@
 //! One document per Program: an object by field name, a workbench's by `<part>.<field>`. Its key is the Program's name,
 //! a workbench's the file's name. A field the document holds that the Program no longer keeps stays in it.
 
-use super::{SessionRun, Taken, note};
+use super::{SessionRun, note};
 use crate::live::Live;
 use bench_check::PERSIST_CAP;
 use std::collections::BTreeMap;
@@ -219,16 +219,10 @@ impl SessionRun {
             .collect()
     }
 
-    /// The word of the store on a text the host gate lets run: a page reads it before the first run that keeps values.
-    pub(super) fn store_verdict(&mut self, job: &RunJob) -> Option<Taken> {
-        if !self.host.keeps() || self.host.place() == Place::Headless || !self.keeper.hold(job) {
-            return None;
-        }
-        Some(if self.live.is_some() || self.bench.is_some() {
-            Taken::Kept
-        } else {
-            Taken::NoRun
-        })
+    /// Whether a text the host gate lets run is held for the store: a page reads it before the first run that keeps
+    /// values.
+    pub(super) fn store_verdict(&mut self, job: &RunJob) -> bool {
+        self.host.keeps() && self.host.place() != Place::Headless && self.keeper.hold(job)
     }
 
     /// Asks the run what to keep and writes it into the store. `now` asks a playing run at once; otherwise it is asked

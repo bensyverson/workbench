@@ -323,7 +323,8 @@ impl SessionRun {
         answer
     }
 
-    /// The answer to a job that waits for a recovery's replay: still out, its report comes later (`take_report`).
+    /// The answer to a job that waits for a recovery's replay or for the store: still out, its report comes later
+    /// (`take_report`).
     fn deferred(&self, job: u32) -> Answer {
         let report = RunReport {
             job,
@@ -361,8 +362,11 @@ impl SessionRun {
             Taken::Kept
         } else if let Some(taken) = self.host_verdict(job, &mut report) {
             taken
-        } else if let Some(taken) = self.store_verdict(job) {
-            taken
+        } else if self.store_verdict(job) {
+            // still out until the store is read: a report now would close the job, and the held run's own report, with
+            // its views, would be dropped as stale
+            self.editor_step = job.step;
+            return self.deferred(job.job);
         } else {
             let same_code = job.kind == job_kind::TEXT && job.files == self.files;
             if let Some(bench) = &mut self.bench {
