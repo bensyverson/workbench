@@ -91,6 +91,16 @@ pub extern "C" fn live_wall(epoch_ms: f64, offset_minutes: f64) -> i32 {
     0
 }
 
+/// The page's answer to `KEPT_LOAD`: what it keeps, one JSON object by Program, or that it could not read it (`status` a
+/// `store_status`). The held run starts, and the frame carries its report as it does a waiting job's. 0 when it says
+/// nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_kept(status: u32, found: *const u8, len: usize) -> i32 {
+    let found = bytes(found, len);
+    let read = (status == wb_abi::schema::store_status::FOUND).then_some(found);
+    say_if_any(session(|s| s.kept_frame_after(read)))
+}
+
 /// The views the last job offered, as `n` names then labels (not used by the page; for tests).
 #[unsafe(no_mangle)]
 pub extern "C" fn live_views() -> i32 {

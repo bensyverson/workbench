@@ -40,7 +40,7 @@ impl Reading {
     }
 }
 
-const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "state", "audio", "diag"];
+const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "state", "store", "audio", "diag"];
 
 fn unresolved(message: String, tip: impl Into<String>) -> Status {
     Status::error(UNRESOLVED, message, tip)
@@ -129,6 +129,26 @@ fn read(host: &mut Host, subject: &str, arg: &str, tab: Option<&str>) -> Result<
                 }
                 (None, None) => Err(unresolved("there is no run".into(), "run `diagnostics`")),
             }
+        }
+        "store" => {
+            let Some(store) = &host.store else {
+                return Err(unresolved(
+                    "there is no store: nothing is kept".into(),
+                    "run `wb run` with `--store <file>`",
+                ));
+            };
+            // a workbench's fields are `<part>.<field>`, one name in the document
+            let v = store.get(arg).cloned().ok_or_else(|| {
+                unresolved(
+                    format!("the store keeps nothing for `{arg}`"),
+                    "a `persist` field is kept once the live end changes it; a workbench's is `<part>.<field>`",
+                )
+            })?;
+            let text = match &v {
+                Value::String(s) => s.clone(),
+                v => canonical(v),
+            };
+            Ok(Reading { text, json: Some(v) })
         }
         "text" => {
             let known = parts(host);

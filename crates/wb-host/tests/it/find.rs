@@ -70,6 +70,27 @@ fn a_program_that_uses_nothing_has_an_empty_set() {
     assert_eq!(set.uses_line(), "uses: none");
 }
 
+const KEPT: &str = "bench 1
+record State { persist n: int = 0, m: int = 0 }
+pub builder Count { step: int in 1...5 = 1 }
+pub language Count {
+  fn init(p: Count) -> State { return State() }
+  fn step(st: inout State, p: Count) { st.n += p.step }
+}
+pub let count = Count()
+";
+
+#[test]
+fn a_persist_field_of_the_state_is_the_store_capability() {
+    let c = checked(KEPT);
+    let set = uses_of_language(&c, &c.languages[0]);
+    assert!(set.contains(Capability::Store));
+    assert_eq!(set.uses_line(), "uses: host.store");
+    // a state with no kept field uses no store
+    let c = checked(NONE);
+    assert!(!uses_of_language(&c, &c.languages[0]).contains(Capability::Store));
+}
+
 #[test]
 fn a_walltime_parameter_of_step_is_the_date_capability() {
     let c = checked(CLOCK);

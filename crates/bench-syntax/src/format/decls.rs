@@ -231,7 +231,12 @@ impl Fmt<'_> {
             fields,
             |f| (f.span.start, f.span.end),
             |f, fld| {
-                let out_word = if fld.out { "out " } else { "" };
+                let out_word = match (fld.persist, fld.out) {
+                    (true, true) => "persist out ",
+                    (true, false) => "persist ",
+                    (false, true) => "out ",
+                    (false, false) => "",
+                };
                 let mut out = vec![if fld.name.is_empty() {
                     text(f.ty(fld.field_type))
                 } else if matches!(f.ast.types[fld.field_type.index()].kind, TypeKind::Path(_)) {

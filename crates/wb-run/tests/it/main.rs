@@ -34,6 +34,7 @@ mod hash_every;
 mod held_texts;
 mod host_file;
 mod host_offers;
+mod host_persist;
 mod input_phase;
 mod js_defects_timeline;
 mod lens_shape;

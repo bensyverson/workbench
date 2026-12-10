@@ -149,6 +149,8 @@ pub enum Row {
     Layout(String),
     /// The wall clock a `WallTime` reads from now on, as `now at=` set it (`2026-03-01T23:59:59-05:00`).
     Wall(String),
+    /// A `persist` field the store now keeps, and its value as JSON.
+    Store { field: String, value: String },
     /// A finding the author said must not happen (a `.fit` box that overflows, a `.px(n)` box squeezed): information
     /// that is warned of. It never fails a command.
     Warn(String),
@@ -337,8 +339,24 @@ impl Page {
     /// that uses it runs without it (`[host.headless]`).
     pub fn open_with(open: Open, settings: &wb_host::Settings) -> Page {
         Page {
-            host: host::Host::open_with(open, settings),
+            host: host::Host::open_with(open, settings, None),
         }
+    }
+
+    /// `open_with` on a store of `persist` values (`wb run --store`): the text of the file, `{}` for a new one. A text that
+    /// is not a JSON object is refused, so that its file is never written over.
+    pub fn open_with_store(open: Open, settings: &wb_host::Settings, store: &str) -> Result<Page, String> {
+        let Ok(document @ wb_base::Value::Object(_)) = wb_base::parse(store) else {
+            return Err("not a JSON object".to_owned());
+        };
+        Ok(Page {
+            host: host::Host::open_with(open, settings, Some(document)),
+        })
+    }
+
+    /// The store's text as the run last asked it kept, a newline after it; `None` for a page given no store.
+    pub fn store_text(&self) -> Option<String> {
+        self.host.store.as_ref().map(|s| format!("{}\n", wb_base::canonical(s)))
     }
 
     /// Gives the page the workbench's book (its `book/` files as (`book/<file>`, text)), which `book` and `play` read.

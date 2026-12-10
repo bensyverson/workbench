@@ -22,6 +22,7 @@ mod display;
 mod epoch;
 mod input;
 mod instant;
+mod kept;
 mod param;
 mod part;
 mod ports;
@@ -39,6 +40,8 @@ pub use display::Pacing;
 use display::Slowdown;
 pub(crate) use display::{grid_frames, min_frame};
 use epoch::{Epoch, Fresh, Given, build_epoch};
+use kept::Keeping;
+pub use kept::{Kept, STORE_INPUT};
 pub use rebuild::Note;
 pub(crate) use rebuild::SharedCheck;
 use redo::Redo;
@@ -278,6 +281,8 @@ pub struct Run<'a> {
     checkpoints: Vec<Checkpoint>,
     /// The later history a keeping rewind holds out of the log.
     later: History,
+    /// What the host's store holds of the `persist` fields (`kept.rs`).
+    keeping: Keeping,
 }
 
 pub(super) fn eval_error(e: EvalError, t: Option<Seconds>, what: &str) -> RunError {
@@ -392,9 +397,11 @@ impl<'a> Run<'a> {
             checkpoint_every: options.checkpoint_every,
             checkpoints: Vec::new(),
             later: History::default(),
+            keeping: Keeping::default(),
         };
         run.checkpoints.push(run.snapshot(None));
         run.rebase();
+        run.start_keeping();
         run
     }
 
@@ -461,6 +468,7 @@ impl<'a> Run<'a> {
     fn resolve(&self, input: &Input) -> Result<(usize, Val), RunError> {
         match input.kind {
             InputKind::Event => self.event_input(input),
+            InputKind::Value if kept::is_store(input) => self.check_store(input).map(|()| (0, Val::Unit)),
             InputKind::Value => self.value_input(input),
             InputKind::Param => self.param_input(input),
             InputKind::Frame if self.pacing == Pacing::Display => Ok((0, Val::Unit)),
@@ -500,7 +508,13 @@ impl<'a> Run<'a> {
             let at = self.frames.partition_point(|f| *f <= t);
             self.frames.insert(at, t);
         }
+        let store = kept::is_store(&logged.input).then(|| logged.input.clone());
         self.log.push(logged);
+        // the kept values are in the state as soon as they are logged: they wait for no instant
+        if let Some(input) = store {
+            self.apply_kept(&input);
+            return;
+        }
         let at = self.pending.partition_point(|&i| self.log[i].input.t <= t);
         self.pending.insert(at, index);
     }

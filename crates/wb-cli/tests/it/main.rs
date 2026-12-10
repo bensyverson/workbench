@@ -41,6 +41,7 @@ mod run;
 mod run_book;
 mod run_image;
 mod run_layouts;
+mod run_store;
 mod stages;
 mod target_profiles;
 mod trace;

@@ -99,6 +99,11 @@ impl<'a> WorkbenchRun<'a> {
         self.later.top.filter(|&top| self.t < top)
     }
 
+    /// Whether any later history is held, reached or not.
+    pub(super) fn holds_later_history(&self) -> bool {
+        self.later.top.is_some()
+    }
+
     /// Discards the later history. A host calls it before it logs an input made from an earlier
     /// point; an input logged without it joins the history, which goes on playing around it.
     pub fn drop_later(&mut self) {
@@ -164,6 +169,10 @@ impl<'a> WorkbenchRun<'a> {
         }
         self.prune_plans();
         self.run_until(t);
+        // a scrub writes nothing (`[host.persist-rewind]`)
+        for part in &mut self.parts {
+            part.forget_stepped();
+        }
         self.moved(from);
     }
 

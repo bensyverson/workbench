@@ -37,11 +37,29 @@ pub(super) fn reply_frame(r: Reply) -> Frame {
 }
 
 impl SessionRun {
+    /// `kept_loaded`, and the frame that answers it (`live_kept`).
+    pub fn kept_frame_after(&mut self, documents_json: Option<&[u8]>) -> Frame {
+        self.kept_loaded(documents_json);
+        let mut f = patches_frame(self.pane_patches());
+        f.requests.extend(self.requests());
+        f
+    }
+
+    /// What the run has to keep, asked at once (`headless`'s end of a command).
+    pub fn kept_frame(&mut self) -> Frame {
+        self.collect_kept(true);
+        Frame {
+            requests: self.keeper.take_requests(),
+            ..Frame::default()
+        }
+    }
+
     /// What the session asks of the page with every answer: the tail of its log for the editor core to keep (`LOG`), a
     /// report that waited, `MORE` while a recovery has entries left to replay, the step, `FRAMES` when its want of display
     /// frames changed since the page was last told, the routing, the slots, and the audio format when it changed.
     pub fn requests(&mut self) -> Vec<Request> {
-        let mut out = Vec::new();
+        self.collect_kept(false);
+        let mut out = self.keeper.take_requests();
         if let Some(tail) = self.take_log_tail() {
             out.push(Request::Log { bytes: tail.encode() });
         }
@@ -182,6 +200,8 @@ impl SessionRun {
     /// workbench's panes, else the single Program's views. `None` when nothing took it.
     pub fn event_frame(&mut self, ev: &Event) -> Option<Frame> {
         self.sync_wall();
+        // before a scrub or a new run, what the run stepped to is asked for
+        self.collect_kept(true);
         if let Some(patches) = self.pane_event(ev) {
             let mut f = patches_frame(patches);
             self.attach_commits(&mut f);

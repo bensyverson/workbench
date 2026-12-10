@@ -100,7 +100,7 @@ A097 | `pick(...)` or `drop(...)` naming something that is no `.file` Control of
 A098 | a request such as `Save` pushed on an event output with no event input of its outcome union | add `<answers>: [Saved max <n>]` to `step` and handle `.refused` and `.failed`
 A099 | a request type taken as an input of `step`, or an outcome type given as an output | the Program pushes requests on an `inout [<Request> max <n>]` output and takes outcomes as an input
 A100 | `Blob(...)` written in code | a `Blob` arrives inside a host record such as `File`; read it with `asBytes`, `window` or `asText`
-A101 | the `persist` fields can write more JSON than the cap allows: a list or map in them has a large `max` | give the lists and maps a smaller `max`, or keep less; the message prints the bound and the cap
+A101 | the `persist` fields can write more than 64 KiB of JSON, or a type in them has no bound: a list or map with no `max`, a `Set`, `Bytes`, or a value that holds itself | give every list and map a `max`, or keep less (a `String` counts 64 bytes); the message prints the bound and the cap
 B003 | a `.in(...)`, `.out(...)` or `.frame(...)` handle of a name the part does not declare | use the nearest name the message lists
 B004 | a value that is not a part passed to `.part(...)` | pass a top-level `let` holding a Program
 B020 | a Program `let` in the file that no `.part(...)` takes | add the `.part(...)` or delete the `let`
@@ -168,6 +168,7 @@ N023 | a `step` value input with no default and no value yet | give the input a 
 N024 | a rebuild input in a run started from a checked program | the run has no text to rebuild from; start it from the file
 N025 | a `step` that left an audio output list not exactly `block` samples long | fill the list to the block size with zeros
 N026 | a Program that uses a host call (a capability that answers mid-step) the place does not offer | run it where the capability is offered; the message names it and the places; the editor and `wb check` still work
+N027 | a value the store kept for a `persist` field that is not the field's shape now: the Program changed | nothing to fix: the field keeps what `init` gave, and the next change is kept in its place
 R001 | an `f64` in a `gpu` function other than a narrowed param or a literal | use `f32(...)` of a param, or an `f32`-friendly type | An `f64` a `gpu` function depends on, other than a narrowed param read or a literal
 R002 | a string, map, list without `max`, recursive type, `while`, `u8`, `u16`, `i16`, `i64` or `u64`, or a saturating `+|` or `-|` in a `gpu` function | use fixed lists, `int`, `f32`; use `for` with a bound; use `+%` or `-%` | A value, type or statement with no form on the GPU
 R003 | a core function with no GLSL form such as `trim` or `show` | use a numeric function | A core function with no GLSL form

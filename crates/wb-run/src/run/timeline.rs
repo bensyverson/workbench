@@ -204,6 +204,7 @@ impl<'a> Run<'a> {
         self.log.clear();
         self.frames.clear();
         self.pending.clear();
+        self.forget_stepped();
         self.moved(from);
         ran
     }
@@ -222,6 +223,8 @@ impl<'a> Run<'a> {
         let ran = self.rewind_to(t, later);
         // the past plays nothing (`[audio.transport]`): what the replay made is not heard
         self.audio.clear();
+        // nor is it kept: a scrub writes nothing (`[host.persist-rewind]`)
+        self.forget_stepped();
         self.moved(from);
         ran
     }
@@ -253,8 +256,20 @@ impl<'a> Run<'a> {
             }
         }
         let at = self.checkpoints[i].at;
+        // the start's checkpoint is the state `init` made: the kept values go back into it
+        if at.is_none() {
+            let stored: Vec<_> = self
+                .log
+                .iter()
+                .filter(|l| super::kept::is_store(&l.input))
+                .map(|l| l.input.clone())
+                .collect();
+            for input in &stored {
+                self.apply_kept(input);
+            }
+        }
         let mut pending: Vec<usize> = (0..self.log.len())
-            .filter(|&j| at.is_none_or(|at| self.log[j].input.t > at))
+            .filter(|&j| at.is_none_or(|at| self.log[j].input.t > at) && !super::kept::is_store(&self.log[j].input))
             .collect();
         by_time(&mut pending, &|j| self.log[j].input.t);
         self.pending = pending;
@@ -306,6 +321,11 @@ impl<'a> Run<'a> {
     /// The T the later history reaches while it is ahead of where the run stands, else `None`.
     pub fn later(&self) -> Option<Seconds> {
         self.later.top.filter(|&top| self.t < top)
+    }
+
+    /// Whether any later history is held, reached or not.
+    pub(super) fn holds_later_history(&self) -> bool {
+        self.later.top.is_some()
     }
 
     /// The inputs the later history holds, in order: what a branch from here would discard.

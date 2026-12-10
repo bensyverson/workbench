@@ -17,6 +17,7 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
     host.meter.begin_look();
     let status = run(host, cmd, &mut rows);
     gestures::cancel_gone(host);
+    host.flush_kept();
     if host.frame != frame && cmd.verb != Verb::Audio && !status.failed() {
         super::audio::after_clock_move(host, &mut rows);
     }
@@ -34,6 +35,7 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
             }
         }
     }
+    rows.append(&mut host.kept_rows);
     rows.extend(host.notes.drain(..).map(Row::Note));
     Block {
         line,

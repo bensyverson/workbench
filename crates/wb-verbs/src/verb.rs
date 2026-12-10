@@ -167,7 +167,7 @@ const fn at_most_one(args: &'static [&'static str]) -> Group {
 }
 
 const ELEMENT: &[&str] = &["el", "label", "grip", "at"];
-const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "state", "audio", "diag"];
+const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "state", "store", "audio", "diag"];
 const COMPARATORS: &[&str] = &["value", "above", "below", "has", "lacks", "changed"];
 
 #[allow(clippy::too_many_arguments)]

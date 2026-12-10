@@ -29,6 +29,8 @@ pub const N024: &str = "N024";
 pub const N025: &str = "N025";
 /// A call the Program uses that the place does not offer (`[host.refuse-up-front]`, bench/HOST.md).
 pub const N026: &str = "N026";
+/// A kept `persist` value that is not its field's shape now: it is dropped and `init`'s value stays (`[host.persist]`).
+pub const N027: &str = "N027";
 
 /// Every code this crate gives; the README's Codes table is this list.
 pub const CODES: &[Code] = &[
@@ -95,4 +97,9 @@ pub const CODES: &[Code] = &[
         N026,
         "A call the Program uses that the place does not offer: the run is refused, naming the capability and where it is offered (`[host.refuse-up-front]`)",
     ),
+    Code {
+        code: N027,
+        severity: Severity::Warning,
+        title: "A note, not a refusal: a kept `persist` value is not its field's shape now, so it is dropped and the field keeps what `init` gave (`[host.persist]`)",
+    },
 ];

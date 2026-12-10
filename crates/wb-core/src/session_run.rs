@@ -14,6 +14,7 @@ mod frames;
 mod host_gate;
 pub(crate) mod log;
 mod package;
+mod store;
 mod wall;
 
 pub use frames::MOST_BLOCKS_A_PULL;
@@ -161,6 +162,8 @@ pub struct SessionRun {
     wall: WallSource,
     /// How far the run has fallen behind that clock by being slow (`wall.rs`).
     behind: wall::Behind,
+    /// The `persist` values the place keeps (`store.rs`).
+    keeper: store::Keeper,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -220,6 +223,8 @@ impl SessionRun {
     /// outcome, the render check's findings and the step the run is at.
     pub fn take(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
         self.finish_seek();
+        // what the run in force has to keep is asked before a new text can replace it
+        self.collect_kept(true);
         let answer = self.take_text(job, compiler);
         // a job that is in force brings its package files: their tests are planned (a changed package starts again)
         if !matches!(
@@ -343,8 +348,11 @@ impl SessionRun {
             self.recover(job, &mut report)
         } else if !clean {
             self.host.drop_hold();
+            self.keeper.drop_held();
             Taken::Kept
         } else if let Some(taken) = self.host_verdict(job, &mut report) {
+            taken
+        } else if let Some(taken) = self.store_verdict(job) {
             taken
         } else {
             let same_code = job.kind == job_kind::TEXT && job.files == self.files;
@@ -427,6 +435,7 @@ impl SessionRun {
         if let Some(b) = &self.bench {
             report.diags.extend(b.findings().iter().cloned());
         }
+        report.diags.extend(self.kept_notes());
         // a run on an earlier text than the editor's is at no step the editor core knows
         report.step = if taken == Taken::Recovered && std::mem::take(&mut self.earlier) {
             0
@@ -485,7 +494,14 @@ impl SessionRun {
 
     /// No run: the text opens one if it holds a live Program. One that will not start is listed, and there is no run.
     fn open(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
-        match LiveBench::open_with(&job.name, &job.text, &job.files, self.hooks, self.wall_at_start()) {
+        match LiveBench::open_with(
+            &job.name,
+            &job.text,
+            &job.files,
+            self.hooks,
+            self.wall_at_start(),
+            self.kept_for_start(&job.name),
+        ) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
                 return Taken::Opened;
@@ -507,6 +523,7 @@ impl SessionRun {
         ) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
+                self.restore_live(report);
                 self.sync_wall();
                 Taken::Opened
             }
@@ -530,7 +547,14 @@ impl SessionRun {
 
     /// The text goes to a new run, which judges it whole: accepted with the note saying why, or refused with nothing moved.
     fn judge_whole(&mut self, job: &RunJob, why: &str, report: &mut RunReport) -> Taken {
-        match LiveBench::open_with(&job.name, &job.text, &job.files, self.hooks, self.wall_at_start()) {
+        match LiveBench::open_with(
+            &job.name,
+            &job.text,
+            &job.files,
+            self.hooks,
+            self.wall_at_start(),
+            self.kept_for_start(&job.name),
+        ) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
                 report.diags.push(note(
@@ -557,6 +581,7 @@ impl SessionRun {
         ) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
+                self.restore_live(report);
                 self.sync_wall();
                 report.diags.push(note(
                     RESTARTED,
@@ -703,7 +728,11 @@ impl SessionRun {
             out.extend(self.seek_slice());
             out
         } else if self.replaying() {
-            self.replay_slice()
+            let drawn = self.replay_slice();
+            if !self.replaying() {
+                self.after_recovery();
+            }
+            drawn
         } else {
             if self.packages.act.is_running() {
                 let target = match (self.live.as_mut(), self.bench.as_mut()) {

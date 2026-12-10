@@ -24,6 +24,7 @@ fn row_text(r: &Row) -> String {
         Row::Layout(l) => format!("  layout {l}"),
         Row::Warn(w) => format!("  warn {w}"),
         Row::Wall(at) => format!("  wall {at}"),
+        Row::Store { field, value } => format!("  store {field} = {value}"),
     }
 }
 
@@ -64,6 +65,7 @@ fn row_json(r: &Row) -> Value {
         Row::Read { subject, value } => o("read", vec![("subject", s(subject)), ("value", s(value))]),
         Row::Note(n) => o("note", vec![("text", s(n))]),
         Row::Wall(at) => o("wall", vec![("at", s(at))]),
+        Row::Store { field, value } => o("store", vec![("field", s(field)), ("value", s(value))]),
         Row::Audio(a) => {
             let mut f = vec![
                 ("samples", Value::Number(a.samples as f64)),

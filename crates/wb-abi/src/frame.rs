@@ -147,6 +147,17 @@ pub enum Patch {
 /// Something the core asks the host to do. Not `Eq`: audio blocks hold `f32` samples.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
+    /// A run keeps `persist` values: read what the page keeps for it and answer `live_kept` (HOST.md `[host.store-places]`).
+    KeptLoad,
+    /// Keep `bytes`, the JSON object of the Program `program`'s store, in place of what is kept.
+    KeptSave {
+        program: String,
+        bytes: Vec<u8>,
+    },
+    /// The values are not kept, and why: for the person.
+    KeptRefused {
+        message: String,
+    },
     Timer {
         ms: u32,
     },
@@ -431,6 +442,16 @@ impl Frame {
                     [s::request::KEYS, a, b, 0, 0, 0, 0]
                 }
                 Request::Frames { on } => [s::request::FRAMES, u32::from(*on), 0, 0, 0, 0, 0],
+                Request::KeptLoad => [s::request::KEPT_LOAD, 0, 0, 0, 0, 0, 0],
+                Request::KeptSave { program, bytes } => {
+                    let (a, b) = blob.put(program.as_bytes());
+                    let (c, d) = blob.put(bytes);
+                    [s::request::KEPT_SAVE, a, b, c, d, 0, 0]
+                }
+                Request::KeptRefused { message } => {
+                    let (a, b) = blob.put(message.as_bytes());
+                    [s::request::KEPT_REFUSED, a, b, 0, 0, 0, 0]
+                }
                 Request::Locked { on } => [s::request::LOCKED, u32::from(*on), 0, 0, 0, 0, 0],
                 Request::Step { step, moves } => [s::request::STEP, *step, *moves, 0, 0, 0, 0],
                 Request::Log { bytes } => {
@@ -708,6 +729,14 @@ impl Frame {
                     bytes: ranged(c[1], c[2])?.to_vec(),
                 },
                 s::request::FRAMES => Request::Frames { on: c[1] != 0 },
+                s::request::KEPT_LOAD => Request::KeptLoad,
+                s::request::KEPT_SAVE => Request::KeptSave {
+                    program: text(c[1], c[2])?,
+                    bytes: ranged(c[3], c[4])?.to_vec(),
+                },
+                s::request::KEPT_REFUSED => Request::KeptRefused {
+                    message: text(c[1], c[2])?,
+                },
                 s::request::LOCKED => Request::Locked { on: c[1] != 0 },
                 s::request::STEP => Request::Step {
                     step: c[1],

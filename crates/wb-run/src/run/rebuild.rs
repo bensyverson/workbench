@@ -523,8 +523,23 @@ impl<'a> Run<'a> {
         let Fresh {
             mut epoch,
             misfit,
-            hash,
+            mut hash,
         } = fresh;
+        // `init`'s state takes over what is kept (`[host.persist]`); a kept state holds it already
+        if fate == StateFate::Init
+            && let Some(values) = super::kept::kept_of(&self.cur)
+            && !epoch.lang.kept.is_empty()
+        {
+            match super::kept::put_kept(&mut epoch, &self.name, &values) {
+                Ok(dropped) => {
+                    for why in dropped {
+                        self.note(N027, t, why, None);
+                    }
+                    hash = epoch.engine.hash().unwrap_or(hash);
+                }
+                Err(why) => self.note(N027, t, why, None),
+            }
+        }
         self.rebuild_inits.push(hash);
         self.rebuild_params
             .push((t, crate::log::params_hash(&epoch.param_numbers())));

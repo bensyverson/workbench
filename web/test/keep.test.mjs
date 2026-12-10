@@ -1,0 +1,204 @@
+// web/keep.js: where the page keeps a Program's `persist` values (bench/HOST.md `[host.store-places]`). A plain page has the
+// browser's storage; a published artifact has its `db`, under the person's own path. A store that cannot be read is said
+// so, never taken for empty, and writes are coalesced, one at a time per document.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { STORE_STATUS } from "../abi.js";
+import { createKeeper } from "../keep.js";
+
+const enc = (s) => new TextEncoder().encode(s);
+const loaded = (r) => JSON.parse(new TextDecoder().decode(r.bytes));
+
+function area() {
+  const items = new Map();
+  return {
+    items,
+    get length() { return items.size; },
+    key: (i) => [...items.keys()][i] ?? null,
+    getItem: (k) => items.get(k) ?? null,
+    setItem: (k, v) => { items.set(k, String(v)); },
+  };
+}
+
+const page = (a = area(), pathname = "/one.html") => ({ localStorage: a, location: { pathname } });
+
+/** A clock and timers the test moves. */
+function clock() {
+  let now = 0;
+  let timers = [];
+  return {
+    now: () => now,
+    setTimer: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
+    clearTimer: (t) => { timers = timers.filter((x) => x !== t); },
+    async tick(ms) {
+      const end = now + ms;
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at);
+        const t = timers[0];
+        if (!t || t.at > end) break;
+        timers.shift();
+        now = t.at;
+        t.fn();
+        await new Promise((r) => setImmediate(r));
+      }
+      now = end;
+      await new Promise((r) => setImmediate(r));
+    },
+  };
+}
+
+test("a plain page keeps each Program's document in the browser's storage and reads them back", async () => {
+  const a = area();
+  const k = createKeeper(page(a));
+  assert.deepEqual(loaded(await k.load()), {});
+  k.save("habits", enc('{"streak":3}'));
+  k.save("counter", enc('{"n":1}'));
+  const again = await createKeeper(page(a)).load();
+  assert.equal(again.status, STORE_STATUS.FOUND);
+  assert.deepEqual(loaded(again), { habits: { streak: 3 }, counter: { n: 1 } });
+});
+
+test("two pages on one origin keep apart", async () => {
+  const a = area();
+  createKeeper(page(a, "/one.html")).save("habits", enc('{"streak":3}'));
+  assert.deepEqual(loaded(await createKeeper(page(a, "/two.html")).load()), {});
+});
+
+test("a storage that refuses, or a document that does not read, is refused and not taken for empty", async () => {
+  const refused = [
+    { get localStorage() { throw new Error("denied"); }, location: { pathname: "/" } },
+    { location: { pathname: "/" } },
+  ];
+  const a = area();
+  a.items.set("wb.persist:/:habits", "{not json");
+  refused.push(page(a, "/"));
+  for (const host of refused) assert.equal((await createKeeper(host).load()).status, STORE_STATUS.REFUSED);
+});
+
+/** A `claude` with `db` and `user`, over a map of documents. */
+function artifact({ docs = new Map(), id = "u1", fromCache = false, failSet = null, useNull = false } = {}) {
+  const sets = [];
+  let held = 0;
+  const gate = [];
+  const col = (path) => ({
+    get: async () => {
+      const found = [...docs].filter(([k]) => k.startsWith(`${path}/`));
+      return {
+        empty: found.length === 0,
+        metadata: { fromCache },
+        docs: found.map(([k, v]) => ({ id: k.slice(path.length + 1), data: () => v })),
+      };
+    },
+    doc: (docId) => ({
+      set: (data) => {
+        sets.push({ path: `${path}/${docId}`, data });
+        held++;
+        return new Promise((res, rej) => gate.push(() => {
+          held--;
+          if (failSet) return rej({ code: failSet });
+          docs.set(`${path}/${docId}`, data);
+          res();
+        }));
+      },
+    }),
+  });
+  const claude = {
+    use: async (name) => {
+      if (useNull) return null;
+      if (name === "db") return { collection: col };
+      if (name === "user") return { id: async () => id };
+      return null;
+    },
+  };
+  return { host: { claude, location: { pathname: "/" } }, docs, sets, release: async () => { gate.shift()?.(); await new Promise((r) => setImmediate(r)); }, held: () => held };
+}
+
+test("an artifact keeps under the person's own path and reads it back, wherever they open it", async () => {
+  const w = artifact();
+  const c = clock();
+  const k = createKeeper(w.host, c);
+  assert.deepEqual(loaded(await k.load()), {});
+  k.save("habits", enc('{"streak":3}'));
+  await c.tick(0);
+  assert.equal(w.sets.length, 1);
+  assert.equal(w.sets[0].path, "data/users/u1/persist:habits");
+  await w.release();
+  const again = await createKeeper(w.host, clock()).load();
+  assert.deepEqual(loaded(again), { habits: { streak: 3 } });
+});
+
+test("a name the store's paths do not take is still its own document", async () => {
+  const w = artifact();
+  const c = clock();
+  const k = createKeeper(w.host, c);
+  await k.load();
+  k.save("my day.bench", enc('{"a.n":1}'));
+  await c.tick(0);
+  assert.match(w.sets[0].path, /^data\/users\/u1\/persist:[A-Za-z0-9_.~:@+-]+$/);
+  await w.release();
+  assert.deepEqual(loaded(await createKeeper(w.host, clock()).load()), { "my day.bench": { "a.n": 1 } });
+});
+
+test("writes are coalesced: one in flight for a document, at most one a second, and the newest wins", async () => {
+  const w = artifact();
+  const c = clock();
+  const k = createKeeper(w.host, c);
+  await k.load();
+  k.save("habits", enc('{"n":1}'));
+  await c.tick(0);
+  for (let n = 2; n <= 20; n++) k.save("habits", enc(`{"n":${n}}`));
+  await c.tick(5000);
+  assert.equal(w.sets.length, 1, "the first write has not come back");
+  await w.release();
+  await c.tick(5000);
+  assert.equal(w.sets.length, 2);
+  assert.equal(w.sets[1].data.v, '{"n":20}');
+  await w.release();
+  k.save("habits", enc('{"n":21}'));
+  await c.tick(100);
+  assert.equal(w.sets.length, 3, "a quiet document is written at once");
+  await w.release();
+  k.save("habits", enc('{"n":22}'));
+  await c.tick(100);
+  assert.equal(w.sets.length, 3, "not twice in a second");
+  await c.tick(1000);
+  assert.equal(w.sets.length, 4);
+});
+
+test("what is saved and not yet written is what a later load gives", async () => {
+  const w = artifact();
+  const k = createKeeper(w.host, clock());
+  await k.load();
+  k.save("habits", enc('{"n":9}'));
+  assert.deepEqual(loaded(await k.load()), { habits: { n: 9 } }, "a replaced run worker asks again");
+});
+
+test("no db, no person, or a read the store has not confirmed is refused, never an empty store", async () => {
+  for (const options of [{ useNull: true }, { id: null }, { fromCache: true }]) {
+    const w = artifact(options);
+    assert.equal((await createKeeper(w.host, clock()).load()).status, STORE_STATUS.REFUSED, JSON.stringify(options));
+  }
+});
+
+test("a use that never answers is refused after ten seconds", async () => {
+  const c = clock();
+  const k = createKeeper({ claude: { use: () => new Promise(() => {}) }, location: { pathname: "/" } }, c);
+  const reading = k.load();
+  await c.tick(10_000);
+  assert.equal((await reading).status, STORE_STATUS.REFUSED);
+});
+
+test("a write the store refuses is said once", async () => {
+  const said = [];
+  const w = artifact({ failSet: "invalid_argument" });
+  const c = clock();
+  const k = createKeeper(w.host, { ...c, say: (m) => said.push(m) });
+  await k.load();
+  for (let n = 0; n < 3; n++) {
+    k.save("habits", enc(`{"n":${n}}`));
+    await c.tick(2000);
+    await w.release();
+  }
+  assert.equal(said.length, 1);
+  assert.match(said[0], /invalid_argument/);
+});

@@ -18,6 +18,7 @@ import { INSTANCE } from "./dom.js";
  * @property {{ ask: (id: number, prompt: string, tool: string) => void, abort: (id: number) => void }} agent the in-page agent: `sample` is called, or aborted, for a request of the core's
  * @property {{ program: (id: number, glsl: string, table: Uint8Array) => void, draw: (id: number, node: number, w: number, h: number, words: Uint8Array) => void, read: (node: number, tag: number) => void }} gpu
  * @property {{ format: (rate: number, channels: number, block: number) => void, blocks: (channels: number, block: number, samples: Float32Array) => void }} audio what the run plays, and the blocks it made for the device
+ * @property {{ load: () => Promise<{ status: number, bytes: Uint8Array }>, save: (program: string, bytes: Uint8Array) => void }} kept where the page keeps `persist` values (web/keep.js)
  */
 
 /**
@@ -133,6 +134,10 @@ export function relayFromRun(f, r, to) {
     case REQUEST.AUDIO_BLOCKS: return carry(f, r.c, r.d, (b) => {
       if (b.byteLength % 4 === 0) to.audio.blocks(r.a, r.b, new Float32Array(b.buffer, b.byteOffset, b.byteLength >> 2));
     });
+    // a store that could not be read is an answer too: the run goes on and keeps nothing
+    case REQUEST.KEPT_LOAD: void to.kept.load().then((found) => to.live("livekept", [found.status, found.bytes])); return true;
+    case REQUEST.KEPT_SAVE: return carry(f, r.c, r.d, (b) => to.kept.save(f.str(r.a, r.b), b));
+    case REQUEST.KEPT_REFUSED: to.say(f.str(r.a, r.b)); return true;
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code])); return true;
     default: return false;
   }

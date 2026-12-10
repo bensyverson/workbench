@@ -18,6 +18,11 @@ enum Sel {
 }
 
 impl<'a> Run<'a> {
+    /// The names of the state's `persist` fields.
+    pub(crate) fn kept_names(&self) -> impl Iterator<Item = &str> {
+        self.cur.lang.kept.iter().map(|f| f.name.as_str())
+    }
+
     /// Makes this a workbench part: a demand Program steps once at an instant at 0.
     pub(crate) fn wake_at_zero(&mut self) {
         self.zero = true;

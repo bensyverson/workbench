@@ -118,6 +118,15 @@ Each is reported to the integrator; a ruling can overturn one.
 - **A rebuild restarts a stopped run** (the retired JS run module: "a rebuild that changes its build restarts it"): it makes an instant even when stopped.
 - **An unchanged key leaves `edited()` as it was.** The text is the same, so there is nothing to put in force.
 
+## `persist` fields (leaf `4xbe9f`)
+
+`src/run/kept.rs`; bench/HOST.md `[host.persist]`. The run does no I/O: the host reads and writes the store.
+
+- `run.restore_kept(&object)` before the first instant (N021 after one): the `persist` fields the object names are logged as one value input `host.store` (`STORE_INPUT`) at 0 and put into the state at once, not at an instant (a `.demand` Program may have none). A replay logs the same input, so it restores the same; a rewind to the start applies it again. A value that is not its field's shape is dropped with N027.
+- `run.take_kept()` answers `Kept::Values` (the fields, when a step changed them since the store was read or last asked), `Kept::TooBig` (past `bench_check::PERSIST_CAP`, said once) or nothing. Nothing while a later history is held, and nothing a rewind's own replay stepped.
+- A rebuild that runs `init` again carries the kept fields into the new state.
+- A workbench: `restore_kept(&[(part, object)])`, `take_kept()` per part; its log addresses `<part>.host.store`, and a restored value goes down its value wires before any instant.
+
 ## The engine seam (leaf `Hee1mH`)
 
 The run calls `clock`, `init`, `step` and `text` through `Hooks`, a trait it owns (`src/engine.rs`), one implementation per engine: bench-eval's (the reference), the IR interpreter's and the compiled hooks' (`EngineKind::Lir` on the LIR interpreter, `EngineKind::Wasm` on the host's `Compiler`; leaf `4t2h3R`, below) ([the slice 2 plan](../../project/2026-12-06-bench-wasm-slice2-plan.md), section 6). The engine holds the state and gives back on request its hash, its value (`state()`, `text()`, JSON, checkpoints) and a step's other `inout`s (event outputs, the `Rng`). bench-eval stays the build-time engine whatever runs the hooks: it builds the constants, evaluates a value input's default (at step time, reading params live), judges a param rebuild and reads JSON; a param input sets the param on it and on the engine in use. `tests/it/engines.rs` holds the parity bar. Each is reported to the integrator; a ruling can overturn one.
@@ -244,6 +253,7 @@ The run calls `clock`, `init`, `step` and `text` through `Hooks`, a trait it own
 | N024 | a rebuild input in a run with no source to rebuild from (started from a `Checked`, not `start_source`) |
 | N025 | a step left an audio output (`Mono`, `Stereo`) with a list that is not `block` samples long; nothing is padded or cut |
 | N026 | a call the Program uses (a capability of the `host` package that answers mid-step) that the place does not offer, at the start of a run (`RunOptions::offers`, a `wb_host::Offers`; `None` offers everything): the run is refused, naming the capability and where it is offered (`[host.refuse-up-front]`, bench/HOST.md). It is decided after the build, so an `init` trap is reported first. No capability of stage 2 is a call, so the tests give the decision a test table (`tests/it/host_offers.rs`); a missing input or effect starts the run (the page's Run anyway is `wb-core`'s) |
+| N027 | a warning: a kept `persist` value is not its field's shape now, so it is dropped and the field keeps what `init` gave (`[host.persist]`) |
 
 N keeps the retired JS run module's numbers where the meaning carries over; N021 on are new (the retired JS run module's last is N020); the retired JS run module's N010 has no case here and is not given.
 

@@ -156,3 +156,14 @@ Three runs, all landed: the stage 2 standard library packages, each a pure Bench
 | qjson87, `EXS398` | `json`: a recursive union, RFC 8259 parse with line and column, print, pretty, typed reads | 28 min | 136k / 101k | 152 (18) | landed with one change: it printed an infinity as `inf`, which JSON cannot hold (now `null`, as JSON.stringify does). It found a spec row that read like a label (`String(<chars>: [Char])`), now reworded |
 
 **Lesson:** a pure-language package with a settled API is Qwen's best fit so far: three of three landed with small fixes and no rework. What it missed were edges outside its brief's list (overflow on a far input, a value the format cannot hold), so a brief for such a package should name the input domain's extremes as cases to refuse.
+
+## Lines every Qwen brief carries
+
+Collected from past runs; paste them into the brief.
+
+- If the fix needs a public signature change, stop and report; don't make it.
+- Extend an existing helper before adding one. Check an API's callers before changing it, and stop if there are none.
+- A refusal or error you remove is a behavior change: report it as one, not as a cleanup.
+- If an audit or probe shows the problem can't happen, change nothing and say so.
+- When you find a dependent the brief didn't name, deal with it or stop and report; don't mark it stale.
+- For code with an input domain, test its extremes and refuse what the format or type can't hold.

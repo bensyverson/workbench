@@ -485,6 +485,37 @@ fn allow_errors_writes_the_page_anyway_and_says_so() {
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
     assert!(err(&o).contains("--allow-errors"), "{}", err(&o));
     assert!(page.exists());
+    // what a file that does not check uses cannot be known, so no short declaration is printed
+    assert!(!out(&o).contains("artifact declaration:"), "{}", out(&o));
+    assert!(err(&o).contains("no artifact declaration"), "{}", err(&o));
+}
+
+#[test]
+fn allow_errors_still_declares_what_a_checking_file_uses() {
+    let wasm = scratch("core-allow-kept.wasm", &[0, 97, 115, 109]);
+    let root = fresh("allow-errors-kept");
+    let main = root.join("w.bench");
+    std::fs::write(
+        &main,
+        "bench 1\nrecord St { persist n: int = 0 }\npub builder B { x: int = 0 }\npub language B {\n  fn init(p: B) -> St { return St() }\n}\npub let b = B()\n",
+    )
+    .expect("write");
+    let page = root.join("page.html");
+    let o = wb(&[
+        "bundle",
+        main.to_str().expect("path"),
+        "--allow-errors",
+        "--wasm",
+        &wasm,
+        "--out",
+        page.to_str().expect("path"),
+    ]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(
+        out(&o).contains("artifact declaration: {\"downloads\": true, \"sample\": {}, \"db\": {}, \"user\": {}}\n"),
+        "{}",
+        out(&o)
+    );
 }
 
 #[test]

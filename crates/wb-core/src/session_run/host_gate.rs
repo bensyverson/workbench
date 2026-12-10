@@ -40,6 +40,8 @@ pub struct HostGate {
     /// The capabilities a headless run or an accepted one has already noted (`WB009`), so an edit notes only a new one.
     noted: Vec<Capability>,
     held: Option<Hold>,
+    /// Whether the last text judged keeps values and the place was not told to deny the store.
+    keeps: bool,
 }
 
 impl Default for HostGate {
@@ -51,6 +53,7 @@ impl Default for HostGate {
             accepted: None,
             noted: Vec::new(),
             held: None,
+            keeps: false,
         }
     }
 }
@@ -79,6 +82,15 @@ impl HostGate {
         self.denied = denied.unwrap_or_default();
     }
 
+    /// Whether the last text judged has `persist` fields and the place keeps them.
+    pub fn keeps(&self) -> bool {
+        self.keeps
+    }
+
+    pub fn place(&self) -> Place {
+        self.place
+    }
+
     /// Whether the place was told to take `cap` away (`--deny`, `?deny=`).
     pub fn denies(&self, cap: Capability) -> bool {
         self.denied.contains(&cap)
@@ -103,6 +115,7 @@ impl HostGate {
 
     /// The decision for the file `job` holds. A text that does not check is not this gate's to judge (the run reports it).
     pub fn judge(&mut self, job: &RunJob, report: &mut RunReport) -> Verdict {
+        self.keeps = false;
         if let Some(why) = &self.setup_error {
             self.held = None;
             report.diags.push(RunDiag {
@@ -120,7 +133,9 @@ impl HostGate {
         for c in &self.denied {
             offers.deny(*c);
         }
-        let decision = offers.decide(&wb_host::uses_of_entry(&ck));
+        let uses = wb_host::uses_of_entry(&ck);
+        self.keeps = uses.contains(Capability::Store) && !self.denied.contains(&Capability::Store);
+        let decision = offers.decide(&uses);
         if let Some(why) = decision.refusal {
             self.held = None;
             report.diags.push(RunDiag {

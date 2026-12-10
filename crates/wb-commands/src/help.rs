@@ -23,7 +23,7 @@ Start here
 ";
 
 pub(crate) const WB_RUN_HELP: &str = "\
-wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>]
+wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>]
 
 Opens a Program or workbench as the page opens it, with no browser, on a clock that moves only when a command says
 so, and drives it with commands read from stdin, one a line. It prints the `names` of everything addressable first, then
@@ -47,6 +47,9 @@ A terminal: each line runs when typed and a failure does not end the session.
                     a Program that uses it runs without it, and a call the place lacks would refuse the run (N026). `wb check` prints what a file uses
 --now <instant>  the wall clock a `WallTime` reads at the start, `<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss>` and a zone (`Z`, `+<hh>:<mm>`, `-<hh>:<mm>`);
                  it moves with the run's T. Without it, 2026-01-01T12:00:00Z; the `now` verb moves it later
+--store <file>   what a Program's `persist` fields keep between runs: a JSON object by field, read at the start (a missing
+                 file is empty; one that is not an object is refused) and written when a command changes one (a `store` row
+                 says which). `expect store=<field>` reads it. Without it nothing is kept
 Each verb's arguments, units and windows (what `press` and `hold` hold, `within=`, which audio an `expect` reads): `wb help run-verbs`.
 A file a command makes (`record file=`, `shot file=`) is written at the path as named, relative to this folder.
 Exit 0 every command ok (notes, warnings and layout findings are not failures); 1 a command failed, or the file does not

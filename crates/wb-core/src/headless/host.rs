@@ -73,17 +73,21 @@ pub(crate) struct Host {
     pub(crate) readings: super::expect::Readings,
     /// Where `pick` reads a file's bytes from (a path as the script wrote it); `None` has no files.
     pub(crate) files: Option<FileReader>,
+    /// The store of `persist` values as the run last asked it kept; `None` for a headless page given none.
+    pub(crate) store: Option<wb_base::Value>,
+    /// The `store` rows not yet in a command's block.
+    pub(crate) kept_rows: Vec<super::Row>,
 }
 
 impl Host {
     /// Opens `open` as the page's `open()` does (`init`, then `loadTexts`), and settles it: the run is asked for, taken
     /// and shown before this returns.
     pub(crate) fn open(open: Open) -> Host {
-        Host::open_with(open, &wb_host::Settings::default())
+        Host::open_with(open, &wb_host::Settings::default(), None)
     }
 
     /// `open` with the headless host's simulator settings (`wb run --deny`).
-    pub(crate) fn open_with(open: Open, settings: &wb_host::Settings) -> Host {
+    pub(crate) fn open_with(open: Open, settings: &wb_host::Settings, store: Option<wb_base::Value>) -> Host {
         // the book the page's texts carry is the one `book` and `play` read, until a caller gives another
         let book_files: Vec<(String, String)> = open
             .book
@@ -119,7 +123,12 @@ impl Host {
             gestures: Default::default(),
             readings: Default::default(),
             files: None,
+            store: store.clone(),
+            kept_rows: Vec::new(),
         };
+        if let Some(document) = store {
+            h.run = std::mem::take(&mut h.run).with_store(document);
+        }
         let f = h.editor.init();
         h.queue.push_back(Carry::Core(f));
         let f = h.editor.load_texts(open, 0.0);
@@ -303,6 +312,8 @@ impl Host {
                     }
                 }
                 Request::Frames { on } => self.frames_on = on,
+                Request::KeptSave { bytes, .. } => self.keep(&bytes),
+                Request::KeptRefused { message } => self.notes.push(message),
                 Request::Locked { on } => {
                     self.locked = on;
                     if on {
@@ -321,6 +332,31 @@ impl Host {
         {
             self.queue.push_back(Carry::Core(f));
         }
+    }
+
+    /// The page writes its store: here it is held, for `wb run` to write to `--store`'s file, and each field that
+    /// changed is said.
+    fn keep(&mut self, bytes: &[u8]) {
+        let Some(wb_base::Value::Object(new)) = std::str::from_utf8(bytes).ok().and_then(|t| wb_base::parse(t).ok())
+        else {
+            return;
+        };
+        for (field, value) in new.iter() {
+            if self.store.as_ref().and_then(|s| s.get(field)) != Some(value) {
+                self.kept_rows.push(super::Row::Store {
+                    field: field.clone(),
+                    value: wb_base::canonical(value),
+                });
+            }
+        }
+        self.store = Some(wb_base::Value::Object(new));
+    }
+
+    /// What the run has yet to keep, asked now: a playing run is asked only so often, and a command's rows say what it did.
+    pub(crate) fn flush_kept(&mut self) {
+        let f = self.run.kept_frame();
+        self.queue.push_back(Carry::Run(f));
+        self.settle();
     }
 
     /// The page's first gesture, which a headless page has had when it opens: a script is the person, present from the

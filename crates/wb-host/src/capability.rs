@@ -154,7 +154,7 @@ pub const DEFS: [Def; 4] = [
         artifact: &[ArtifactNeed::Db, ArtifactNeed::User],
         without: "nothing is kept between visits",
         headless_default: "nothing kept",
-        find: never, // leaf 4xbe9f: a `persist` field
+        find: crate::find::store,
     },
     Def {
         cap: Capability::FileSave,

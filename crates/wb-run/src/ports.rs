@@ -3,7 +3,7 @@
 //! as a port, the state's value outputs, and the top-level params.
 
 use crate::composed::ParamCurve;
-use bench_check::{Checked, DeclInfo, DeclRef, FileId, HookInfo, LanguageInfo, TyId, TyKind};
+use bench_check::{Checked, DeclInfo, DeclRef, FileId, HookInfo, KeptField, LanguageInfo, TyId, TyKind, kept_fields};
 use bench_eval::Program;
 use bench_rt::Val;
 use bench_syntax::ast::{Decl, ExprId, ExprKind, StringPart, TypeId, TypeKind};
@@ -114,6 +114,8 @@ pub struct Language {
     pub state_ty: Option<TyId>,
     /// The state's `out` fields (`[port.out]`, `[port.out-path]`).
     pub outputs: Vec<Output>,
+    /// The state's `persist` fields (`[host.persist]`).
+    pub kept: Vec<KeptField>,
     pub params: Vec<ParamInfo>,
 }
 
@@ -153,6 +155,7 @@ pub fn language_at(ck: &Checked, program: &Program, decl: DeclRef) -> Option<Lan
         None => Vec::new(),
     };
     let outputs = state_ty.map(|t| outputs_of(ck, t)).unwrap_or_default();
+    let kept = state_ty.map(|t| kept_fields(ck, t)).unwrap_or_default();
     Some(Language {
         has_init: init.is_some(),
         has_clock: hook("clock").is_some(),
@@ -162,6 +165,7 @@ pub fn language_at(ck: &Checked, program: &Program, decl: DeclRef) -> Option<Lan
         ports,
         state_ty,
         outputs,
+        kept,
         params: params_of(ck, program),
     })
 }

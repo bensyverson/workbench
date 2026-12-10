@@ -189,6 +189,13 @@ export function makeCore(x) {
       const [p, n] = putBytes(new TextEncoder().encode(code));
       try { return x.saved(tag, outcome, p, n); } finally { free(p, n); }
     },
+    // what the page keeps for a run's `persist` values (web/keep.js), or that it could not read it
+    livekept: (/** @type {number} */ status, /** @type {Uint8Array} */ found) => {
+      if (typeof x.live_kept !== "function") return 0; // a core older than the page's modules keeps nothing
+      tellWall();
+      const [p, n] = putBytes(found);
+      try { return x.live_kept(status, p, n); } finally { free(p, n); }
+    },
     // the editor core's side of the page core's words: a storage answer, a download's outcome, and what the run worker said
     stored: (/** @type {number} */ tag, /** @type {number} */ status, /** @type {Uint8Array} */ found) => {
       const [p, n] = putBytes(found);

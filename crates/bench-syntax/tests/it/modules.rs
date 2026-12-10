@@ -248,6 +248,34 @@ fn docs_ride_on_parameters_and_fields() {
     roundtrips("record State {\n/// The level.\nout level: f64 = 0.0 }");
 }
 
+// `[host.persist]`: `persist` marks a field, with `out` in either order for the checker to refuse; it stays a name.
+#[test]
+fn persist_marks_a_field_and_stays_a_name() {
+    let p = ok(
+        "record State {\n/// Kept.\npersist n: int = 0, persist: int, persist out a: int, out persist b: int, c: int }",
+    );
+    let Decl::Record { fields, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    let flags: Vec<(&str, bool, bool)> = fields.iter().map(|f| (f.name.as_str(), f.persist, f.out)).collect();
+    assert_eq!(
+        flags,
+        [
+            ("n", true, false),
+            ("persist", false, false),
+            ("a", true, true),
+            ("b", true, true),
+            ("c", false, false)
+        ]
+    );
+    assert_eq!(fields[0].doc.as_deref(), Some("Kept."));
+    let out =
+        format("bench 1\nrecord S { persist n: int = 0, persist out m: [int max 2], out persist k: int }\n").unwrap();
+    for want in ["persist n: int = 0", "persist out m: [int max 2]", "persist out k: int"] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+}
+
 // `[port.case-max]`: a union event input's type may name cases and their own limits.
 #[test]
 fn per_case_limits_in_a_list_type() {

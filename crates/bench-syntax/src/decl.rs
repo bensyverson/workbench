@@ -766,6 +766,7 @@ impl Parser<'_> {
             field_type,
             default: None,
             out: false,
+            persist: false,
             doc: None,
         })
     }
@@ -774,15 +775,23 @@ impl Parser<'_> {
     fn parse_field(&mut self) -> R<Field> {
         let start = self.tok().start;
         let doc = self.tok().doc.as_ref().map(|d| d.to_string());
-        let mut out = false;
-        let t = self.tok();
-        if t.kind == Kind::Ident && t.text == "out" && self.peek(1).kind != Kind::Punct && !self.peek(1).nl {
+        let (mut out, mut persist) = (false, false);
+        // `persist` and `out` are words only before a name: either may also be a field's name
+        loop {
+            let t = self.tok();
+            if t.kind != Kind::Ident || self.peek(1).kind == Kind::Punct || self.peek(1).nl {
+                break;
+            }
+            match t.text {
+                "out" if !out => out = true,
+                "persist" if !persist => persist = true,
+                _ => break,
+            }
             self.next();
-            out = true;
         }
         let n = self.expect_name("a field name")?;
         if out && self.is_p("=") {
-            return self.parse_out_path(start, n.text.to_string(), doc);
+            return self.parse_out_path(start, n.text.to_string(), doc, persist);
         }
         self.expect_p(":")?;
         // The field is a tree level between its owner and its type and default.
@@ -801,12 +810,13 @@ impl Parser<'_> {
             field_type,
             default,
             out,
+            persist,
             doc,
         })
     }
 
     /// `out <port> = <field>.<field>`: a value output that reads a path of the state (`[port.out-path]`).
-    fn parse_out_path(&mut self, start: usize, name: String, doc: Option<String>) -> R<Field> {
+    fn parse_out_path(&mut self, start: usize, name: String, doc: Option<String>, persist: bool) -> R<Field> {
         self.expect_p("=")?;
         let path_start = self.tok().start;
         let mut parts = vec![self.expect_name("a field of the state")?.text.to_string()];
@@ -821,6 +831,7 @@ impl Parser<'_> {
             field_type,
             default: None,
             out: true,
+            persist,
             doc,
         })
     }

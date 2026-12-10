@@ -175,6 +175,13 @@ table! {
         /// Say a short message over the page (additive, no `VERSION` bump): `a`/`b` the text (blob offset, length). A
         /// file refused on an element of a view (`[host.file-control]`) is said this way.
         SAY = 30,
+        /// A run's Program keeps `persist` values and the run worker has not read the store (additive, no `VERSION` bump).
+        /// The page reads what it keeps and answers the run worker's `live_kept`.
+        KEPT_LOAD = 40,
+        /// Keep a Program's store (additive): `a`/`b` the Program's name, `c`/`d` the JSON object to keep in its place.
+        KEPT_SAVE = 41,
+        /// The kept values are not read or written, and why (additive): `a`/`b` the message, for the person.
+        KEPT_REFUSED = 42,
     }
 }
 

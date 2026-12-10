@@ -11,7 +11,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -23,6 +23,8 @@ struct Args<'a> {
     book: bool,
     packages: Vec<&'a str>,
     host: wb_host::Settings,
+    /// `--store`'s file.
+    store: Option<&'a str>,
 }
 
 fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
@@ -36,6 +38,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         book: false,
         packages: Vec::new(),
         host: wb_host::Settings::default(),
+        store: None,
     };
     let mut it = args.iter().map(String::as_str);
     while let Some(w) = it.next() {
@@ -47,6 +50,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             "--now" => match it.next() {
                 Some(at) => a.host.set_now(at).map_err(|e| format!("`--now`: {e} {USAGE}"))?,
                 None => return Err(format!("`--now` needs an instant. {USAGE}")),
+            },
+            "--store" => match it.next() {
+                Some(f) => a.store = Some(f),
+                None => return Err(format!("`--store` needs a file. {USAGE}")),
             },
             "--deny" => match it.next() {
                 Some(name) => a.host.deny(name).map_err(|e| format!("`--deny`: {e} {USAGE}"))?,
@@ -174,6 +181,45 @@ fn refusal(why: &VerbError, line: usize) -> String {
     format!("line {line}: {} {}{tip}\n", why.code, why.message)
 }
 
+/// `--store`'s file and the text it holds.
+struct Store<'a> {
+    path: &'a str,
+    text: String,
+}
+
+impl<'a> Store<'a> {
+    /// What the file holds, an empty object for a file that is not there.
+    fn read(path: &'a str) -> Result<Store<'a>, String> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".to_owned(),
+            Err(e) => return Err(format!("cannot be read: {e}")),
+        };
+        Ok(Store { path, text })
+    }
+}
+
+/// Writes what the page now keeps, when it changed: beside the file first, then in its place.
+fn keep(store: &mut Option<Store<'_>>, page: &Page) -> bool {
+    let (Some(store), Some(now)) = (store.as_mut(), page.store_text()) else {
+        return true;
+    };
+    if now == store.text {
+        return true;
+    }
+    let beside = format!("{}.part", store.path);
+    let written = std::fs::write(&beside, &now).and_then(|()| std::fs::rename(&beside, store.path));
+    if let Err(e) = written {
+        complain(&format!(
+            "cannot write `{}`: {e}. Name a file in a folder that exists.\n",
+            store.path
+        ));
+        return false;
+    }
+    store.text = now;
+    true
+}
+
 /// Runs `wb run <args>` and answers the exit code.
 pub fn run(args: &[String], host: &dyn Host) -> i32 {
     let a = match parse_args(args) {
@@ -203,8 +249,30 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             return o.exit as i32;
         }
     }
+    // a store that cannot be read is refused before anything runs, and is not written over
+    let mut store = a.store.map(Store::read);
     // `pick` reads the disk, as `wb run` is the one place with a file system
-    let mut page = Page::open_with(open_of(&gathered), &a.host).with_files(|path| std::fs::read(path).ok());
+    let page = match &mut store {
+        Some(Ok(s)) => Page::open_with_store(open_of(&gathered), &a.host, &s.text),
+        Some(Err(why)) => Err(why.clone()),
+        None => Ok(Page::open_with(open_of(&gathered), &a.host)),
+    };
+    let mut page = match page {
+        Ok(p) => p,
+        Err(why) => {
+            complain(&format!(
+                "`--store {}`: {why}. It was not changed; fix it or name another file.\n",
+                a.store.unwrap_or_default()
+            ));
+            return Exit::Target as i32;
+        }
+    }
+    .with_files(|path| std::fs::read(path).ok());
+    let mut store = store.and_then(Result::ok);
+    // the file is written when what the page keeps differs from what it holds now
+    if let Some(s) = store.as_mut() {
+        s.text = page.store_text().unwrap_or_default();
+    }
     let out = Out { json: a.json };
 
     let mut failed = false;
@@ -270,6 +338,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
                     let mut b = page.exec(&cmd);
                     failed_any |= b.status.failed();
                     unwritten |= !write_files(std::slice::from_mut(&mut b));
+                    unwritten |= !keep(&mut store, &page);
                     say(&out.block(&b));
                 }
                 // an `expect` refused for its arguments is an assertion that failed: a block, exit 1, no usage error
@@ -303,6 +372,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         let mut batch = Batch { blocks };
         failed_any |= batch.failed();
         unwritten |= !write_files(&mut batch.blocks);
+        unwritten |= !keep(&mut store, &page);
         say(&out.batch(&batch));
     }
     if unparsed {

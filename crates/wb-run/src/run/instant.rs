@@ -49,7 +49,16 @@ impl<'a> Run<'a> {
                 Clock::Frame => nominal_frame().times(self.tick),
                 Clock::Demand if self.zero && self.last_instant.is_none() => Some(Seconds::ZERO),
                 Clock::Demand => {
-                    let input = self.next_pending(|k| k != InputKind::Frame);
+                    // the clock's entry makes no instant: it never wakes a demand Program, and a host's one step after
+                    // an event must be the event's (`[host.date]`)
+                    let input = self
+                        .pending
+                        .iter()
+                        .map(|&i| &self.log[i].input)
+                        .find(|i| {
+                            i.kind != InputKind::Frame && !(i.kind == InputKind::Value && i.name == super::WALL_INPUT)
+                        })
+                        .map(|i| i.t);
                     match (input, self.carry_at) {
                         (Some(a), Some(b)) => Some(a.min(b)),
                         (a, b) => a.or(b),
@@ -267,6 +276,7 @@ impl<'a> Run<'a> {
             None
         };
         self.kept_step(args, params, h);
+        self.stepped_kept();
         self.hashes.push(StepHash {
             t,
             hash: h,

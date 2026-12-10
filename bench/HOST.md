@@ -145,8 +145,6 @@ fn step(st: inout <State>, p: <B>, <w>: WallTime) {
 
 ## Values kept between visits: `persist`
 
-*Not built yet: leaf `4xbe9f`.*
-
 **[host.persist]** A field of the state record marked `persist` is kept between visits: closing the page and opening it tomorrow finds it as it was.
 
 ```
@@ -158,20 +156,24 @@ record <State> {
 
 - **Only on the state record**, the type `init` returns (A092), and only on its own fields (not inside a record the state holds). Not together with `out` (A094).
 - **Plain data only**: numbers, text, lists, maps, records, enums and unions of those. Not a `Blob` or anything holding one (a `File`), a function or a `Node` (A093). Keep what you need of a file (its name, its text, numbers read from it), not the file.
-- **[host.persist-size]** **A persist value has a size the checker can bound**: its type's `max`es (every list and map in it has one) fix the most JSON it can write, and the whole of a Program's `persist` fields may not bound past the cap (A101). A value past the cap is refused at check time, never truncated by the place. The cap is set by leaf `4xbe9f` and stated here; it is well under the 137 KB of JSON the artifact `db` was seen to accept (the document limit lies between 137 KB and 956 KB: [the probe](../project/2026-12-09-artifact-host-probe-findings.md)).
-- **At the start**, after `init`, the kept value replaces the field's value; it enters the log as an input, so a replay restores the same. When nothing is kept yet (the first visit, or a place that keeps nothing), the field keeps what `init` gave it. A kept value of another shape than the field's type now (the Program changed) is dropped, with a note.
-- **After each step at the live end**, the kit keeps the field's value when it changed, coalesced: written once the state settles, never every step. Nothing is asked and nothing comes back: the Program writes the field and the kit keeps it.
+- **[host.persist-size]** **What a Program keeps is bounded, and the cap is 64 KiB of JSON** (65,536 bytes) for the whole of its `persist` fields: well under the 137 KB the artifact `db` was seen to accept (its document limit lies between 137 KB and 956 KB: [the probe](../project/2026-12-09-artifact-host-probe-findings.md)). Two checks hold it:
+  - **At check time (A101)**, from the types: every list and map has a `max` (`[<T> max <n>]`, `[<K>: <V> max <n>]`), no `Set`, `Bytes` or type that holds itself, and the most JSON the types allow is within the cap. A number counts its longest text, and a `String` counts **64 bytes**, since the language gives text no `max`. So `[String max 500]` passes and `[i64 max 5000]` does not.
+  - **At each write**, since longer text and a map past its `max` (the engines do not hold a map to one) can pass the first: values past the cap are **not written**, the store keeps what it had, and the person is told. Nothing is ever truncated.
+- **At the start**, after `init`, the kept value replaces the field's value, before the first instant; it enters the log as an input (a `Value` input named `host.store` at T = 0, `<part>.host.store` in a workbench's log, whose value is an object by field name), so a replay restores the same on every engine. When nothing is kept yet (the first visit, or a place that keeps nothing), the field keeps what `init` gave it. A kept value of another shape than the field's type now (the Program changed) is dropped, with a note (N027). A record field with a default may be added to a kept record without losing it. A rebuild that runs `init` again carries the kept fields into its state, as the state held them.
+- **After each step at the live end**, the kit keeps the field's value when it changed, coalesced: written once the state settles, never every step (a playing clocked Program is asked at most twice a second; an artifact writes a document at most once a second, one write at a time). Nothing is asked and nothing comes back: the Program writes the field and the kit keeps it. A replay and a recovery write nothing.
 - **[host.persist-rewind]** Scrubbing back writes nothing. Resuming from a moment a person scrubbed back to is a new branch, and it keeps that branch's values from then on.
-- **[host.store-places]** **Where the store lives, by place.** One store per Program per place; two Programs never share one. Two copies of one page open at once: the last write wins.
+- **[host.store-places]** **Where the store lives, by place.** One store per Program per place, an object by field name (a workbench's by `<part>.<field>`); two Programs never share one. The Program is its `let`'s name (a workbench, its file's name), so renaming it starts an empty store. A field the object holds that the Program no longer keeps stays in it. Two copies of one page open at once: the last write wins.
 
   | Place | The store |
   |---|---|
-  | headless `wb run` | `--store <file>`: a JSON object, one key per field, read at the start (a missing file is an empty store) and written whenever the live end keeps a value. Without it nothing is kept |
-  | a Claude artifact | the `db` capability under the person's own path (`data/users/<id>/`), written after the state settles (about 300 ms a round trip), so the value follows the person across browsers and devices. A `Blob` never goes there |
-  | a plain page, from a file or a server | the browser's own storage, on that origin |
+  | headless `wb run` | `--store <file>`: a JSON object, one key per field, read at the start (a missing file is an empty store; one that is not a JSON object is refused and left as it is) and written when a command's live end keeps a value. Without it nothing is kept |
+  | a Claude artifact | the `db` capability under the person's own path, one document a Program (`data/users/<id>/persist:<program>`, the values as one JSON string), written after the state settles (about 300 ms a round trip), so the value follows the person across browsers and devices. A `Blob` never goes there |
+  | a plain page, from a file or a server | the browser's own storage, on that origin, keyed by the page's path |
   | the native app | not designed yet |
 
-  The artifact's declaration adds `db` and `user` (the person's id, which the per-person path needs) when the set has `host.store`: `wb bundle` prints it as its `artifact declaration:` line, computed from the set by `wb_bundle::capabilities` and `declaration`. And `host.file.save` adds `downloads`, which every page already declares.
+  A page that cannot read its store (no `db` for this person, a refused storage, no answer in 10 s) **keeps nothing that visit** and says so: it is never taken for an empty store, which the next change would write over. A page reads its store before the first run of a Program that has `persist` fields. A field that an edit marks `persist` while its run plays keeps the run's value: what was stored for it is read at the next new run.
+
+  The artifact's declaration adds `db` and `user` (the person's id, which the per-person path needs) when the set has `host.store`: `wb bundle` prints it as its `artifact declaration:` line, computed from the set by `wb_bundle::capabilities` and `declaration`. With `--allow-errors` and a file that does not check, no line is printed: what it uses is not known. And `host.file.save` adds `downloads`, which every page already declares.
 
 ## Requests and their outcomes
 
@@ -245,7 +247,7 @@ What each place does with each capability, from [the artifact probe](../project/
 
 | Flag | Does | Leaf |
 |---|---|---|
-| `--store <file>` | the kept `persist` values ([host.store-places]). Run twice with the same file to reopen the Program the next day | `4xbe9f` |
+| `--store <file>` | the kept `persist` values ([host.store-places]). Run twice with the same file to reopen the Program the next day. **Built** (`wb run --help`) | `4xbe9f` |
 | `--out <dir>` | where `Save` writes its files. Without it, a save is listed and not written | `w84dDN` |
 | `--now <iso>` | the wall clock at the start, as `now at=`. **Built** (`wb run --help`) | `KgLeO2` |
 | `--deny <capability>` | as `deny cap=` before the first line; repeatable. **Built** (`wb run --help`) | `vjP0RS` |
@@ -255,7 +257,7 @@ What each place does with each capability, from [the artifact probe](../project/
 ```
   input <port> <record as Bench text>                 a File played, an outcome arrived
   effect <port> <request as Bench text>               a request the step pushed, performed after the instant
-  store <field> = <value as Bench text>                a persist field kept
+  store <field> = <value as JSON>                      a persist field kept
   wall <yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>           the wall clock `now` set (built); the clock a step read, when it moved, is not printed yet
 ```
 

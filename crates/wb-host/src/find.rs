@@ -60,6 +60,15 @@ pub(crate) fn date(ck: &Checked, lang: &LanguageInfo) -> bool {
     step.sig.params.iter().any(|p| is_host_type(ck, p.ty, "WallTime"))
 }
 
+/// `host.store`: a `persist` field of the record `init` returns (`[host.persist]`; the checker's A092 keeps the mark off
+/// every other record).
+pub(crate) fn store(ck: &Checked, lang: &LanguageInfo) -> bool {
+    let Some(init) = lang.hooks.iter().find(|h| h.name == "init") else {
+        return false;
+    };
+    !bench_check::kept_fields(ck, init.sig.ret).is_empty()
+}
+
 /// `host.file.pick`: a `step` input of the `host` package's `File` (a `.file` Control and the `pick` and `drop`
 /// gestures play one; nothing else can give a Program a `File`).
 pub(crate) fn file_pick(ck: &Checked, lang: &LanguageInfo) -> bool {

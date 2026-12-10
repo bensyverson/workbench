@@ -20,6 +20,7 @@ mod files;
 mod gesture;
 mod gpu_findings;
 mod holds;
+mod kept;
 pub(crate) mod key_play;
 mod panel_findings;
 mod params;

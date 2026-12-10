@@ -9,6 +9,7 @@ import { createHost, createStorage, offer, probeDownloads } from "./host.js";
 import { createGpu } from "./gpu.js";
 import { createAudio } from "./audio.js";
 import { relayFromCore, relayFromRun, tellConsole } from "./relay.js";
+import { createKeeper } from "./keep.js";
 import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
 import { createLockOverlay } from "./lock-overlay.js";
@@ -256,9 +257,13 @@ const audio = createAudio({
 /** The in-page agent's calls of `sample` (web/agent.js): the core says when, and what each call and the end came to. */
 const agent = createAgent({ core: (op, args) => send(op, args), claude: () => /** @type {any} */ (globalThis).claude, log: () => (eventLog ? eventLog.add : undefined) });
 
+/** Where the page keeps the run's `persist` values: the artifact's `db`, else the browser's storage. */
+const kept = createKeeper(globalThis, { say: (text) => say(text) });
+
 /** Where the relay sends what one instance said to the other (web/relay.js). */
 const relayTo = {
   agent,
+  kept,
   core: (/** @type {string} */ op, /** @type {any[]} */ args) => send(op, args),
   live: (/** @type {string} */ op, /** @type {any[]} */ args) => live(op, args),
   keys: (/** @type {number} */ instance, /** @type {Uint8Array} */ bytes) => dom.setKeys(instance, bytes),

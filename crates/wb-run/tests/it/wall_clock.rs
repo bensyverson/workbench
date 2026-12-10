@@ -184,6 +184,24 @@ fn the_clock_never_wakes_a_demand_program() {
     );
 }
 
+/// A host steps once after it logs an event. The clock's entry makes no instant of its own, so that step is the event's.
+#[test]
+fn the_first_event_of_a_demand_program_with_a_clock_steps_it_at_once() {
+    let src = "use host { WallTime, localMs }\nrecord Go { n: int = 0 }\nrecord State { ms: i64 = 0, steps: int = 0 }\npub builder B { x: int = 0 }\npub language B {\n  fn init(p: B) -> State { return State() }\n  fn step(st: inout State, p: B, w: WallTime, go: [Go max 4]) {\n    st.ms = localMs(w)\n    for g in go { st.steps += 1 }\n  }\n}\npub let b = B()\n";
+    let ck = checked(src);
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    run.observe_wall(reading(E0, 0)).unwrap();
+    assert_eq!(run.next_instant(), None, "the clock's entry is no input to step on");
+    run.input(wb_run::Input::event(s(1, 1000), "go", common::json("{}")))
+        .unwrap();
+    assert_eq!(run.step().unwrap(), Some(s(1, 1000)));
+    let state = wb_base::canonical(&run.state_json());
+    assert!(state.contains(r#""steps":1"#), "{state}");
+    assert!(state.contains(&format!(r#""ms":"{}""#, E0 + 1)), "{state}");
+    let again = replay(ck, &run.record(), RunOptions::default()).unwrap();
+    assert!(again.diverged.is_none(), "{:?}", again.diverged);
+}
+
 #[test]
 fn a_rewind_brings_back_the_wall_time_the_moment_had() {
     let mut run = start(".tick(seconds: 1.0)");

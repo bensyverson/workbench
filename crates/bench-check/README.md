@@ -224,16 +224,16 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A087, A088 | retired (B7gMem, 2026-12-07): a Control's `to:` is typed `((B) -> Path<T>)?` in the view package, so a wrong lambda is the ordinary A011 or A007, a computed body A082, and a target the kind does not play A086 |
 | A089 | a record that declares a type parameter: only functions are generic, the kit `view` package's `Value<T>` aside (`[gen.functions-only]`) |
 | A091 | two params a run would hold under one name (`[param.id]`): every top-level `let` of every file the Program reaches is a param a run holds by name (`wb-run`'s `params_of`), so a package module's private `let <name> = param(…)` beside the entry's own, or any two `let`s of one name, is refused with one error naming both files and lines; the tip says to rename one (`src/modparams.rs`) |
-| A092 | a `persist` field that is not one of the state record's own fields: on another record, or inside a record the state holds (`[host.persist]`, bench/HOST.md; registered, the check is leaf `4xbe9f`) |
-| A093 | a `persist` field whose type holds a `Blob`, a function or a `Node` (`[host.persist]`; leaf `4xbe9f`) |
-| A094 | a field that is both `persist` and `out` (`[host.persist]`; leaf `4xbe9f`) |
+| A092 | a `persist` field that is not one of the state record's own fields: on another record, or inside a record the state holds (`[host.persist]`, bench/HOST.md; `src/persist.rs`) |
+| A093 | a `persist` field whose type holds a `Blob`, a function or a `Node` (`[host.persist]`) |
+| A094 | a field that is both `persist` and `out` (`[host.persist]`) |
 | A095 | a `WallTime` parameter of `step` that is `inout`, or a second one (`[host.date]`) |
 | A096 | a `.file` Control with `to:` or `shows:`, or whose input is not `[File max <n>]` or `last <n>` (`[host.file-control]`; leaf `ksOMyy`) |
 | A097 | a `pick` or `drop` gesture that names no `.file` Control (`[host.gestures]`; leaf `ksOMyy`) |
 | A098 | a request pushed on an event output with no input of its outcome union (`[host.outcome-needed]`; leaf `w84dDN`) |
 | A099 | a request type taken as an input, or an outcome type given as an output (`[host.outcome-needed]`; leaf `w84dDN`) |
 | A100 | `Blob(...)`, `.(...)` for a `Blob`, or a `Blob` field written in code (`[host.blob]`; leaf `ksOMyy`) |
-| A101 | the `persist` fields' bounded size is past the cap (`[host.persist-size]`; leaf `4xbe9f`) |
+| A101 | a `persist` type with no bound (a list or map without `max`, a `Set`, `Bytes`, a type holding itself), or the bound is past `PERSIST_CAP` (64 KiB of JSON; a `String` counts 64 bytes) (`[host.persist-size]`) |
 | B003 | a handle name the part lacks, or a handle of a workbench: a port, case, declared name, field or frame, with the nearest and the list (`[wb.handle-miss]`) |
 | B004 | a value that is no part where `.part(...)` takes one (`[wb.part]`) |
 | B020 | a Program `let` of a workbench file no `.part(...)` takes (`[wb.every-part]`) |

@@ -549,6 +549,8 @@ pub struct Field {
     pub default: Option<ExprId>,
     /// `out <port>: <T>`: a state field that is a value output (`[port.out]`).
     pub out: bool,
+    /// `persist <field>: <T>`: a state field kept between visits (HOST.md `[host.persist]`).
+    pub persist: bool,
     /// The `///` lines above the field: a port's description (`[port.doc]`).
     pub doc: Option<String>,
 }

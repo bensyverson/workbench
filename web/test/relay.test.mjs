@@ -64,6 +64,24 @@ function sinks() {
   return to;
 }
 
+test("a run that keeps values asks for the page's store, is answered, and has what it keeps written", async () => {
+  const to = sinks();
+  to.kept = {
+    load: async () => ({ status: STORE_STATUS.FOUND, bytes: enc.encode('{"day":{}}') }),
+    save: (program, bytes) => to.log.push(["kept.save", program, dec.decode(bytes)]),
+  };
+  const load = request(REQUEST.KEPT_LOAD);
+  assert.equal(relayFromRun(load.f, load.r, to), true);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(to.log, [["live", "livekept", STORE_STATUS.FOUND, enc.encode('{"day":{}}')]]);
+  to.log.length = 0;
+  const save = request(REQUEST.KEPT_SAVE, { a: "day", c: enc.encode('{"n":1}') });
+  assert.equal(relayFromRun(save.f, save.r, to), true);
+  const no = request(REQUEST.KEPT_REFUSED, { a: "not kept" });
+  assert.equal(relayFromRun(no.f, no.r, to), true);
+  assert.deepEqual(to.log, [["kept.save", "day", '{"n":1}'], ["say", "not kept"]]);
+});
+
 test("a mark the run worker made goes to the editor core with the file, the range and the hash, read by nothing on the way", () => {
   const to = sinks();
   const { f, r } = request(REQUEST.MARK, { a: "dir/a.bench", c: 3, d: 9, e: 0xdead_beef });

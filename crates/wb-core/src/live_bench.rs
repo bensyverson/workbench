@@ -482,7 +482,7 @@ impl LiveBench {
         files: &[RunFile],
         compiler: Option<CompilerRef<'static>>,
     ) -> Result<Option<LiveBench>, String> {
-        LiveBench::open_with(name, text, files, compiler, None)
+        LiveBench::open_with(name, text, files, compiler, None, None)
     }
 
     /// As [`open_on`](Self::open_on), telling the run the wall clock `wall` before its instant at 0, so the first step reads
@@ -497,6 +497,7 @@ impl LiveBench {
         files: &[RunFile],
         compiler: Option<CompilerRef<'static>>,
         wall: Option<wb_run::WallReading>,
+        kept: Option<wb_base::Value>,
     ) -> Result<Option<LiveBench>, String> {
         let owned = Box::into_raw(Box::new(Owned {
             opened: Version::opened(files.to_vec()),
@@ -517,6 +518,10 @@ impl LiveBench {
                 };
                 if let Some(reading) = wall {
                     let _ = b.inner.run.observe_wall(reading);
+                }
+                if let Some(document) = kept {
+                    b.restore_kept(&document)
+                        .map_err(|e| format!("the kept values were not restored: {} {}", e.code, e.message))?;
                 }
                 b.open_instant();
                 Ok(Some(b))
@@ -593,6 +598,37 @@ impl LiveBench {
     /// The run's T, exactly.
     pub fn t_exact(&self) -> wb_run::Seconds {
         self.inner.run.t()
+    }
+
+    /// What the composed run noted and went on from.
+    pub fn notes(&self) -> &[wb_run::Note] {
+        self.inner.run.notes()
+    }
+
+    /// Gives the parts what the store holds, an object by `<part>.<field>`, before the first instant.
+    pub fn restore_kept(&mut self, document: &wb_base::Value) -> Result<(), wb_run::RunError> {
+        let wb_base::Value::Object(all) = document else {
+            return Ok(());
+        };
+        let parts: Vec<(String, wb_base::Value)> = self
+            .inner
+            .run
+            .part_names()
+            .iter()
+            .map(|part| {
+                let fields = all.iter().filter_map(|(k, v)| {
+                    let field = k.strip_prefix(part.as_str())?.strip_prefix('.')?;
+                    Some((field, v.clone()))
+                });
+                (part.clone(), wb_base::Value::object(fields.collect::<Vec<_>>()))
+            })
+            .collect();
+        self.inner.run.restore_kept(&parts).map(|_| ())
+    }
+
+    /// What the parts have to keep (`WorkbenchRun::take_kept`).
+    pub fn take_kept(&mut self) -> Vec<(String, wb_run::Kept)> {
+        self.inner.run.take_kept()
     }
 
     /// Tells the parts the host's wall clock reads now (`WorkbenchRun::observe_wall`); true when one logged it.

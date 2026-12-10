@@ -4,7 +4,7 @@
 use super::WorkbenchRun;
 use crate::codes::*;
 use crate::log::{Input, InputKind};
-use crate::run::{Pacing, RunError, refuse};
+use crate::run::{Note, Pacing, RunError, refuse};
 use crate::seconds::Seconds;
 
 impl<'a> WorkbenchRun<'a> {
@@ -81,6 +81,42 @@ impl<'a> WorkbenchRun<'a> {
         Ok(any)
     }
 
+    /// Tells each part what the host kept for it (`Run::restore_kept`), before the first instant: the parts by name, each
+    /// with an object by field name. Each part's entry is addressed `<part>.host.store`. True when any part took one.
+    pub fn restore_kept(&mut self, stored: &[(String, wb_base::Value)]) -> Result<bool, RunError> {
+        let mut entries = Vec::new();
+        for (part, name) in self.parts.iter().zip(&self.names) {
+            let Some((_, values)) = stored.iter().find(|(n, _)| n == name) else {
+                continue;
+            };
+            let picked: Vec<(&str, wb_base::Value)> = part
+                .kept_names()
+                .filter_map(|f| Some((f, values.get(f)?.clone())))
+                .collect();
+            if !picked.is_empty() {
+                let address = format!("{name}.{}", crate::STORE_INPUT);
+                entries.push(Input::value(Seconds::ZERO, &address, wb_base::Value::object(picked)));
+            }
+        }
+        let any = !entries.is_empty();
+        for entry in entries {
+            self.input(entry)?;
+        }
+        Ok(any)
+    }
+
+    /// What the host is to keep, part by part (`Run::take_kept`); nothing while a later history is held.
+    pub fn take_kept(&mut self) -> Vec<(String, crate::Kept)> {
+        if self.holds_later_history() {
+            return Vec::new();
+        }
+        self.parts
+            .iter_mut()
+            .zip(&self.names)
+            .filter_map(|(part, name)| Some((name.clone(), part.take_kept()?)))
+            .collect()
+    }
+
     /// Appends a judged input to the log (a frame also to the frames' stamps).
     pub(super) fn log_push(&mut self, input: Input) {
         if input.kind == InputKind::Frame {
@@ -118,7 +154,26 @@ impl<'a> WorkbenchRun<'a> {
                 if let Ok((p, address)) = self.address(input) {
                     let mut forwarded = input.clone();
                     forwarded.name = address;
+                    let restored = forwarded.name == crate::STORE_INPUT;
+                    let noted = self.parts[p].notes().len();
                     self.parts[p].log_forwarded(forwarded);
+                    // a kept value the part dropped is the workbench's note too
+                    if restored {
+                        for n in &self.parts[p].notes()[noted..] {
+                            self.notes.push(Note {
+                                message: format!("part `{}`: {}", self.names[p], n.message),
+                                ..n.clone()
+                            });
+                        }
+                    }
+                    // a kept value read by a wire's producer goes down its wires before any instant
+                    if restored {
+                        for w in 0..self.plan.wires.len() {
+                            if !self.plan.wires[w].event {
+                                self.send_value(w, Seconds::ZERO);
+                            }
+                        }
+                    }
                 }
             }
         }

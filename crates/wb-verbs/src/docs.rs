@@ -200,6 +200,11 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     arg(&[Verb::Expect], "pane", "what `print pane=` shows, all its lines"),
     arg(
         &[Verb::Expect],
+        "store",
+        "the value `--store` keeps for a `persist` field (a workbench's is `<part>.<field>`), as JSON",
+    ),
+    arg(
+        &[Verb::Expect],
         "path",
         "the number a bound input would show at a literal, named as `set path=` names it: `<let>.<key path>`",
     ),

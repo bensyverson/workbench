@@ -38,6 +38,7 @@ mod modui;
 mod names;
 mod ops;
 mod pat;
+mod persist;
 mod ranges;
 mod reads;
 mod recur;
@@ -56,6 +57,7 @@ pub use checked::*;
 pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
 pub use format::{Format, Hex, MAX_DECIMALS, MAX_HEX_WIDTH};
 pub use moddata::name_problem;
+pub use persist::{KeptField, PERSIST_CAP, PERSIST_TEXT, kept_fields};
 pub use reads::StateReads;
 pub use source::{MemorySources, PackageNote, SourceProvider, glob_stem};
 pub use ty::{Fails, FloatTy, IntTy, TyId, TyKind, Types};
@@ -135,6 +137,7 @@ pub fn check_with_core(entry_path: &str, entry_text: &str, provider: &dyn Source
             modports::check_case_limit_places(&src, &mut sema, f);
         }
     }
+    persist::check(&src, &mut sema);
     frames::check_tag_places(&src, &mut sema);
     handles::check_every_part(&src, &mut sema);
     modcheck::check_build_only(&src, &mut sema);

@@ -38,7 +38,7 @@ fn job() -> RunJob {
     }
 }
 
-fn click(node: u32) -> Event {
+pub(crate) fn click(node: u32) -> Event {
     Event {
         node,
         target: node,

@@ -151,9 +151,21 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     };
     let mut notes = Output::ok("");
     // What the Program uses of its place, which an artifact host must be told (`[host.by-use]`).
-    let mut uses = wb_host::CapabilitySet::new();
+    // `None`: not known, so no declaration is printed (a short one would leave a capability out)
+    let uses: Option<wb_host::CapabilitySet>;
     if allow_errors {
         notes.stderr = "--allow-errors: the files were not checked; the page shows its own diagnostics.\n".to_owned();
+        // checked here only for what they use: a file with errors says nothing sure of that
+        let book = book_folder.map(|dir| (entry_book_dir.as_str(), dir));
+        match check_all(&files, &package_files, book, host) {
+            Ok((_, found)) => uses = Some(found),
+            Err(_) => {
+                uses = None;
+                notes.stderr.push_str(
+                    "--allow-errors: a file does not check, so there is no artifact declaration: what the page uses is not known. Fix the findings (`wb check`) and bundle again before publishing it.\n",
+                );
+            }
+        }
         for f in book_files.findings() {
             notes
                 .stderr
@@ -165,7 +177,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         match check_all(&files, &package_files, book, host) {
             Ok((printed, found)) => {
                 notes.stdout = printed;
-                uses = found;
+                uses = Some(found);
             }
             Err(o) => return o,
         }
@@ -188,7 +200,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     if loader {
         let mut o = write_loader(out_path, &bytes, &docs, &book, title, notes, host);
         if o.exit == Exit::Ok {
-            o.stdout.push_str(&declaration_line(&uses));
+            o.stdout.push_str(&declaration_line(uses.as_ref()));
         }
         return o;
     }
@@ -207,7 +219,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
                     format!(", {} in the book", book.len())
                 }
             ));
-            notes.stdout.push_str(&declaration_line(&uses));
+            notes.stdout.push_str(&declaration_line(uses.as_ref()));
             notes
         }
         Err(e) => Output::fail(
@@ -219,7 +231,10 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
 
 /// The `artifact declaration:` line: the JSON an artifact host's `declare_capabilities` needs for a page whose Programs
 /// use `uses` (bench/HOST.md `[host.by-use]`).
-fn declaration_line(uses: &wb_host::CapabilitySet) -> String {
+fn declaration_line(uses: Option<&wb_host::CapabilitySet>) -> String {
+    let Some(uses) = uses else {
+        return String::new();
+    };
     format!(
         "artifact declaration: {}\n",
         wb_bundle::declaration(&wb_bundle::capabilities(uses))

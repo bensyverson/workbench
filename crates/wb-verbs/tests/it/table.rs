@@ -217,7 +217,7 @@ fn expect_names_one_subject_and_one_comparator() {
     ok(Verb::Expect, &[("state", "seen[0]"), ("above", "1")]);
     assert!(
         refused(Verb::Expect, &[("value", "1")])
-            .contains("needs out= or text= or pane= or path= or state= or audio= or diag=")
+            .contains("needs out= or text= or pane= or path= or state= or store= or audio= or diag=")
     );
     assert!(refused(Verb::Expect, &[("out", "a"), ("text", "b"), ("value", "1")]).contains("not both"));
     assert!(refused(Verb::Expect, &[("out", "a"), ("value", "1"), ("has", "x")]).contains("not both"));

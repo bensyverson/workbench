@@ -173,6 +173,7 @@ mod session_package_commit;
 mod session_reload;
 mod session_run;
 mod session_run_host;
+mod session_run_persist;
 mod session_stage3;
 mod session_texts;
 mod session_timeline;
