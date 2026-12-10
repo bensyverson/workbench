@@ -18,6 +18,7 @@ mod parity;
 #[path = "../composed/mod.rs"]
 mod composed;
 mod audio;
+mod blobs_read;
 mod build_keys;
 mod composed_audio;
 mod composed_display;

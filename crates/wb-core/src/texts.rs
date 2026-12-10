@@ -427,12 +427,16 @@ impl Text {
         }
     }
 
-    /// What the run worker reads of the file: a file the page shows no text of (binary or over the size cap) as delivered,
-    /// else the text as the model holds it (line ends as LF).
+    /// What the run worker reads of the file: a module as the model holds it (line ends as LF, so a finding's range is
+    /// the editor's); any other file as the file is (a `file <c>: Bytes` constant reads a CSV's CRLFs, a ROM's every byte).
     fn run_bytes(&self) -> Vec<u8> {
-        match &self.kept {
-            Some(kept) => kept.clone(),
-            None => self.model.text.clone().into_bytes(),
+        if is_bench(&self.path) {
+            match &self.kept {
+                Some(kept) => kept.clone(),
+                None => self.model.text.clone().into_bytes(),
+            }
+        } else {
+            self.bytes()
         }
     }
 
