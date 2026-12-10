@@ -253,21 +253,25 @@ fn a_file_holding_a_closing_script_tag_refuses_the_loader_by_name_and_writes_not
 }
 
 #[test]
-fn a_file_with_crlf_line_endings_refuses_the_loader_by_name_and_the_single_file_page_keeps_it() {
-    // The browser's HTML parser turns CRLF into LF in a script's text, so a plain-text page would hold another file.
+fn a_file_with_crlf_line_endings_rides_the_loader_as_base64_and_the_single_file_page_keeps_it_as_text() {
+    // The browser's HTML parser turns CRLF into LF in a script's text, so the loader holds such a file as base64 in an
+    // octet-stream element: the page holds the file's own bytes, never a rewrite.
     let dir = scratch_dir("crlf");
     let wasm = scratch(&dir, "in.wasm", &CORE);
-    let doc = scratch(&dir, "a.bench", b"bench 1\r\nfn one() -> int { return 1 }\r\n");
+    let bytes = b"bench 1\r\nfn one() -> int { return 1 }\r\n";
+    let doc = scratch(&dir, "a.bench", bytes);
     let dest = dir.join("out");
     std::fs::create_dir_all(&dest).expect("mkdir");
     let o = wb(&["bundle", &doc, "--wasm", &wasm, "--loader", "--out", s(&dest)]);
-    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let html = std::fs::read_to_string(dest.join("loader.html")).expect("the loader is written");
     assert!(
-        err(&o).contains("a.bench") && err(&o).contains("carriage return"),
-        "{}",
-        err(&o)
+        html.contains(&format!(
+            "<script type=\"application/octet-stream\" data-wb-doc=\"a.bench\" data-wb-encoding=\"base64\">\n{}\n</script>",
+            wb_base::base64::encode(bytes)
+        )),
+        "the CRLF file rides as base64: {html}"
     );
-    assert!(!dest.join("loader.html").exists(), "nothing is written");
     let page = dir.join("page.html");
     let o = wb(&["bundle", &doc, "--wasm", &wasm, "--out", s(&page)]);
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));

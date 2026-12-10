@@ -43,7 +43,6 @@ function bytesOfBase64(data, path) {
 function docOf(path, name, encoding, content, where) {
   if (encoding === undefined) return { name, text: content, ...where };
   if (encoding !== BASE64) throw new Error(`${path}: the encoding "${encoding}" is not one a page file holds (only ${BASE64})`);
-  if (!where.package && where.role !== "book") throw new Error(`${path}: a Program is text, not ${BASE64}`);
   return { name, bytes: bytesOfBase64(content, path), ...where };
 }
 
@@ -51,7 +50,9 @@ function docOf(path, name, encoding, content, where) {
  * The page file's documents from the elements of a loader page, in order: `book/<file>` is a book page,
  * `packages/<label>/<path>` a file of that package, any other path a Program. One newline right after the opening tag
  * is not text, so a file may start on its own line. An element with an `encoding` holds that file as base64 (the
- * `data-wb-encoding` attribute); an encoding the page does not know, or data that is not base64, throws.
+ * `data-wb-encoding` attribute) — the writer uses it for a file that is not UTF-8 and for one holding a CR or a NUL,
+ * the HTML parser's rewrites of a script's text, a Program included; an encoding the page does not know, or data that
+ * is not base64, throws.
  * @param {Array<{ path: string, text: string, encoding?: string | null }>} items
  * @returns {PageDoc[]}
  */
@@ -84,6 +85,17 @@ export function docsOfJson(list) {
 }
 
 /**
+ * The text of a document: plain text as it is, or the bytes of one the page holds as base64 because the HTML parser
+ * would rewrite them in plain text (a CR or a NUL) decoded, which is the file's own text back. A document with neither
+ * has no text: "". Only a Program's text is asked for; a picture's or a ROM's bytes are never run through it.
+ * @param {PageDoc} d
+ * @returns {string}
+ */
+export function textOf(d) {
+  return d.text ?? (d.bytes ? new TextDecoder().decode(d.bytes) : "");
+}
+
+/**
  * @param {PageDoc[]} docs the page file's documents, in order
  * @param {string} docName the Program's name when the page file names no document of no package
  * @param {string} text the text the page holds for the document named `docName`
@@ -104,5 +116,5 @@ export function openOfDocs(docs, docName, text) {
     if (!p) packages.push((p = { label: d.package, files: [] }));
     p.files.push({ path: d.name, bytes: bytesOf(d) });
   }
-  return { program: first ? { name: first.name, text: first.text ?? "" } : { name: docName, text }, packages, book };
+  return { program: first ? { name: first.name, text: textOf(first) } : { name: docName, text }, packages, book };
 }

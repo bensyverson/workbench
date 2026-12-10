@@ -98,6 +98,7 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | K024 | Warning: a file in an `Authored` package that is not UTF-8 text and that the manifest does not list: it is no part of the package. It stands in for the K005 warning of the same file (`wb package hash` skips the file, so "list it with its hash" would name no fix); `wb package hash` and `wb bundle` skip it and say so. A non-text file the manifest lists (a picture or a ROM the package ships) is the package's own: hashed, checked (K006) and carried as bytes, and draws no K024. A `Delivered` package has no K024, since a bundle may carry bytes as base64 |
 | K026 | A manifest's `targets` names a profile the kit has none of (raised by `wb check`, which knows the profiles; `unknown_target`). The fix lists the known profiles |
 | K025 | A package holds one path twice: its file list names the same path more than once. The package is refused, one finding per path, no copy picked (`duplicate_paths`; a `Files` map cannot hold a path twice, so only a list-keeping caller, the page's documents, can meet it) |
+| K027 | Warning: the page `wb bundle` writes is over `wb_bundle::ARTIFACT_CAP`, the 16 MiB a published artifact holds. The page is written; the publish would refuse it (`wb-commands` raises it: `size_warning`) |
 
 The letters and numbers are the retired JS package module's, so a message stays familiar; the Rust list is `codes::CODES` and a test holds the two together. Every diagnostic carries a message and a fix.
 

@@ -2,7 +2,7 @@
 // so nobody JSON-escapes a file by hand. `docsOfPlain` turns those into the list `#wb-docs` holds.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { docsOfJson, docsOfPlain, openOfDocs } from "../docs.js";
+import { docsOfJson, docsOfPlain, openOfDocs, textOf } from "../docs.js";
 
 test("a path says what a document is: the Program, a package file, or a book page", () => {
   const docs = docsOfPlain([
@@ -47,7 +47,18 @@ test("a malformed element is refused with a finding that names the file, never g
   assert.throws(() => docsOfPlain([{ path: "packages/p/x.bin", text: "AAAA", encoding: "gzip" }]), /x\.bin.*encoding.*gzip/s);
   assert.throws(() => docsOfPlain([{ path: "packages/p/x.bin", text: "AAAA", encoding: "" }]), /x\.bin/);
   assert.deepEqual(docsOfPlain([{ path: "packages/p/x.bin", text: "AAAA", encoding: "base64" }])[0].bytes, new Uint8Array([0, 0, 0]));
-  assert.throws(() => docsOfPlain([{ path: "main.bench", text: PNG_B64, encoding: "base64" }]), /main\.bench.*Program.*text/s, "a Program is text");
+});
+
+// The loader writer puts a text file holding CR or NUL in a base64 element (the HTML parser would rewrite it in
+// plain text), a Program included: it reads as the file's own bytes and opens as the editor's text again.
+test("a Program held as base64 reads as its bytes and opens as its own text", () => {
+  const crlf = "bench 1\r\nfn one() -> int { return 1 }\r\n";
+  const docs = docsOfPlain([{ path: "a.bench", text: Buffer.from(crlf).toString("base64"), encoding: "base64" }]);
+  assert.deepEqual([...docs[0].bytes], [...new TextEncoder().encode(crlf)]);
+  const open = openOfDocs(docs, "a.bench", textOf(docs[0]));
+  assert.equal(open.program.text, crlf, "the editor gets the file's own text back, CR and all");
+  assert.equal(textOf({ name: "x", text: "held" }), "held", "plain text as it is");
+  assert.equal(textOf({ name: "x" }), "", "no text and no bytes is empty");
 });
 
 test("the single-file page's list reads the same: text entries as before, base64 entries as bytes, bad ones refused", () => {

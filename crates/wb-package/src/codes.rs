@@ -53,6 +53,10 @@ pub const CODES: &[Code] = &[
         "A .bench file the package holds that the manifest's modules does not list: the package is the files it lists",
     ),
     warning(
+        "K027",
+        "A bundled page over the 16 MiB a published artifact holds: `wb bundle` writes it, but a publish refuses it",
+    ),
+    warning(
         "K024",
         "A file in the package folder that is not UTF-8 text and that the manifest does not list: it is no part of the package (one the manifest lists is the package's own)",
     ),

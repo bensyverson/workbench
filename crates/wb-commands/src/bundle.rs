@@ -24,8 +24,8 @@ and nothing is written. Warnings are printed and do not refuse.
 
 --loader            write the CDN loader instead of the single file: --out names an existing folder, and `loader.html`
                     (a short page: each file inline as plain text in its own <script type=\"text/plain\" data-wb-doc=\"path\">
-                    element, no escaping; two <script src> tags pinned to this release's version of the npm
-                    package @bensyverson/wb; a file holding `</script`, `<!--`, a carriage return or a NUL is refused) goes into it beside the package's files (package.json, page.js, core.js: the
+                    element, no escaping; a file holding a carriage return or a NUL rides it as base64 instead, one holding `</script` or `<!--` is refused; two <script src> tags pinned to this release's version of the npm
+                    package @bensyverson/wb) goes into it beside the package's files (package.json, page.js, core.js: the
                     page's code and the core as a base64 script). The package must be published at that exact
                     version for the loader to run; `npm publish` in the folder does it.
 
@@ -219,6 +219,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
                     format!(", {} in the book", book.len())
                 }
             ));
+            notes.stdout.push_str(&size_warning(page.len()));
             notes.stdout.push_str(&declaration_line(uses.as_ref()));
             notes
         }
@@ -227,6 +228,17 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             format!("cannot write `{out_path}`: {e}. Check the folder exists and is writable.\n"),
         ),
     }
+}
+
+/// The K027 warning, when a page is over the cap a published artifact holds: the page is still written, but the publish
+/// would refuse it. "" when the page fits.
+fn size_warning(page_len: usize) -> String {
+    if page_len <= wb_bundle::ARTIFACT_CAP {
+        return String::new();
+    }
+    format!(
+        "the page is {page_len} bytes, over the 16 MiB a published artifact holds: it is written, but a publish refuses it. Cut the core or the package's files, or write the loader page (`--loader`), which fetches the core instead of holding it (K027, `wb help K027`)\n"
+    )
 }
 
 /// The `artifact declaration:` line: the JSON an artifact host's `declare_capabilities` needs for a page whose Programs
@@ -694,5 +706,86 @@ mod tests {
         let o = run(&["a.bench", "--out", "p.html", "--wasm"], &Bare);
         assert_eq!(o.exit, Exit::Usage);
         assert!(o.stderr.contains("--wasm"), "{}", o.stderr);
+    }
+
+    /// Incompressible bytes (an LCG), so the gzip of the core stays near its size: a core whose page is over the cap.
+    fn noisy_core(len: usize) -> Vec<u8> {
+        let mut v = Vec::with_capacity(len);
+        v.extend_from_slice(WASM_MAGIC);
+        let mut state = 0x2545F491u32;
+        while v.len() < len {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            v.push((state >> 24) as u8);
+        }
+        v
+    }
+
+    /// A host whose core makes the page over the artifact's cap, and a small one that does not.
+    struct CoreHost {
+        core: &'static [u8],
+        written: std::cell::RefCell<Option<usize>>,
+    }
+    impl SourceProvider for CoreHost {
+        fn file(&self, p: &str) -> Option<String> {
+            Bare.file(p)
+        }
+        fn package(&self, p: &str) -> Option<String> {
+            Bare.package(p)
+        }
+    }
+    impl Host for CoreHost {
+        fn read_entry(&self, _: &str) -> Result<String, String> {
+            Ok("bench 1\n".to_owned())
+        }
+        fn read_bytes(&self, p: &str) -> Result<Vec<u8>, String> {
+            Err(format!("no {p}"))
+        }
+        fn write_file(&self, _: &str, bytes: &[u8]) -> Result<(), String> {
+            *self.written.borrow_mut() = Some(bytes.len());
+            Ok(())
+        }
+        fn embedded_core(&self) -> Option<crate::CoreWasm<'_>> {
+            Some(crate::CoreWasm {
+                bytes: self.core,
+                build: "test",
+            })
+        }
+    }
+
+    fn host_of(core: &[u8]) -> CoreHost {
+        CoreHost {
+            core: Box::leak(core.to_vec().into_boxed_slice()),
+            written: std::cell::RefCell::new(None),
+        }
+    }
+
+    #[test]
+    fn the_size_warning_is_the_extremes_of_the_cap_and_nothing_under_it() {
+        let cap = wb_bundle::ARTIFACT_CAP;
+        assert_eq!(size_warning(cap), "", "a page at the cap publishes");
+        let over = size_warning(cap + 1);
+        assert!(over.contains("K027"), "{over}");
+        assert!(over.contains(&format!("{}", cap + 1)), "names the size: {over}");
+        assert_eq!(size_warning(1024), "");
+    }
+
+    #[test]
+    fn a_page_over_the_artifacts_cap_is_written_with_a_k027_warning_and_one_under_it_is_not() {
+        let small = host_of(&noisy_core(64 * 1024));
+        let o = run(&["a.bench", "--out", "p.html"], &small);
+        assert_eq!(o.exit, Exit::Ok, "{}{}", o.stdout, o.stderr);
+        assert!(!o.stdout.contains("K027"), "{}", o.stdout);
+
+        let big = host_of(&noisy_core(wb_bundle::ARTIFACT_CAP + 1024));
+        let o = run(&["a.bench", "--out", "p.html"], &big);
+        assert_eq!(o.exit, Exit::Ok, "the page is still written: {}{}", o.stdout, o.stderr);
+        assert!(big.written.borrow().is_some(), "the page was written");
+        assert!(o.stdout.contains("K027"), "warns with the code: {}", o.stdout);
+        let len = big.written.borrow().unwrap();
+        assert!(
+            o.stdout.contains(&len.to_string()),
+            "names the page's size: {}",
+            o.stdout
+        );
     }
 }

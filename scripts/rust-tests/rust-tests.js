@@ -14,7 +14,8 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 /** @typedef {{ exe: string, dir: string, name: string }} Binary */
 /** @typedef {{ passed: number, failed: number, ignored: number }} Counts */
-/** @typedef {{ bin: Binary, code: number, output: string, counts: Counts, seconds: number }} Result */
+/** `start` and `end` are epoch milliseconds: when the process was spawned and when it exited, so a test can say runs overlapped whatever the load. */
+/** @typedef {{ bin: Binary, code: number, output: string, counts: Counts, seconds: number, start: number, end: number }} Result */
 
 /**
  * The test executables in cargo's `--message-format=json` output, in its order.
@@ -57,11 +58,20 @@ export function countsOf(output) {
  */
 function runOne(bin, args) {
   const started = performance.now();
+  const start = Date.now();
   return new Promise((resolve) => {
     let output = "";
     /** @param {number} code */
     const done = (code) =>
-      resolve({ bin, code, output, counts: countsOf(output), seconds: (performance.now() - started) / 1000 });
+      resolve({
+        bin,
+        code,
+        output,
+        counts: countsOf(output),
+        seconds: (performance.now() - started) / 1000,
+        start,
+        end: Date.now(),
+      });
     const child = spawn(bin.exe, args, { cwd: bin.dir, env: { ...process.env, CARGO_MANIFEST_DIR: bin.dir } });
     child.stdout.on("data", (d) => (output += d));
     child.stderr.on("data", (d) => (output += d));

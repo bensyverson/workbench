@@ -77,10 +77,12 @@ function fakes() {
 test("runAll runs each binary in its own folder with the passed arguments, all at once", async () => {
   const { make } = fakes();
   const bins = [make("a", 0, 0.4), make("b", 0, 0.4), make("c", 0, 0.4)];
-  const started = Date.now();
   const results = await runAll(bins, { jobs: 3, args: ["-q"] });
-  const wall = Date.now() - started;
-  assert.ok(wall < 1000, `three 0.4 s binaries ran one after another (${wall} ms)`);
+  // Overlap, not elapsed time: a loaded machine stretches every run, but runs that started together and
+  // ended together overlapped whatever the load.
+  const last = Math.max(...results.map((r) => r.start));
+  const first = Math.min(...results.map((r) => r.end));
+  assert.ok(last < first, `three 0.4 s binaries did not overlap (stamps: ${results.map((r) => [r.start, r.end])})`);
   for (const [i, r] of results.entries()) {
     assert.equal(r.bin, bins[i]);
     assert.equal(r.code, 0);
@@ -158,7 +160,9 @@ test("runPhased passes extra arguments (the prerelease run's --ignored and skips
 
 test("a prerelease run that passed fewer tests than the sources ignore as prerelease dropped some", () => {
   const bin = { exe: "x", dir: "/", name: "a b" };
-  const ran = (/** @type {number} */ passed) => [{ bin, code: 0, output: "", counts: { passed, failed: 0, ignored: 0 }, seconds: 1 }];
+  const ran = (/** @type {number} */ passed) => [
+    { bin, code: 0, output: "", counts: { passed, failed: 0, ignored: 0 }, seconds: 1, start: 0, end: 1 },
+  ];
   assert.equal(droppedTests(ran(60), 60), "");
   assert.equal(droppedTests(ran(61), 60), "");
   assert.match(droppedTests(ran(59), 60), /59 tests passed but 60 are ignored as prerelease/);

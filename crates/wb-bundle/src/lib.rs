@@ -30,6 +30,9 @@ impl<'a> Doc<'a> {
 /// document may name besides plain text.
 pub const BASE64: &str = "base64";
 
+/// The size a published artifact may hold: a page over it is written but cannot be published (`wb bundle` warns, K027).
+pub const ARTIFACT_CAP: usize = 16 * 1024 * 1024;
+
 mod artifact;
 mod gzip;
 pub mod loader;

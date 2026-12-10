@@ -151,6 +151,7 @@ K023 | a `.bench` file in the package that the manifest's `modules` does not lis
 K024 | a file in the package folder that is not UTF-8 text and that wb-package.json does not list (one it lists is the package's own, carried as bytes): `wb bench check` warns, `wb package hash` and `wb bundle` skip it | list the file in wb-package.json if the package ships it, or remove it from the folder
 K025 | a path held twice in a package's file list (the page's documents): no copy is picked and the page refuses the package | remove the extra copy: a package holds each path once
 K026 | a manifest's `targets` names a profile the kit has none of (`wb check` finds it) | name one of the kit's profiles; `wb check --help` lists them
+K027 | the page `wb bundle` writes is over 16 MiB, the cap a published artifact holds (it is written anyway) | cut the core or the package's files, or write the loader page (`wb bundle --loader`), which fetches the core from the CDN
 N001 | a rebuild dropped records the new Program could not carry over | no action; edit again if it mattered
 N004 | the interpreter met a tree it cannot run | report it: a kit bug
 N005 | `--replay` ran the record again and a state hash differed | the Program or the kit changed since the record; record again if the change is intended

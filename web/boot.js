@@ -2,7 +2,7 @@
 // wires the editor, the DOM and the host together, and restarts the core with the text kept
 // when it panics. Every branch here is about the browser.
 import { EVENT, REQUEST, VIEW_NODE_BASE, encodeOpen, readFrame } from "./abi.js";
-import { docsOfJson, docsOfPlain, openOfDocs } from "./docs.js";
+import { docsOfJson, docsOfPlain, openOfDocs, textOf } from "./docs.js";
 import { INSTANCE, createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
 import { createHost, createStorage, offer, probeDownloads } from "./host.js";
@@ -512,7 +512,8 @@ async function main() {
   if (location.search.includes("trace")) traceView();
   probeDownloads();
   void agent.probe();
-  lastText = docs.length ? (docs[0].text ?? "") : "";
+  // the Program may ride as base64 (a file with a CR or a NUL the HTML parser would rewrite): its text is the decode
+  lastText = docs.length ? textOf(docs[0]) : "";
   await open(lastText);
 }
 

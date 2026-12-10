@@ -64,28 +64,36 @@ fn page_script() -> String {
     )
 }
 
-/// What plain text in a `<script>` cannot hold: a closing tag (it would end the element and truncate the file), a
-/// comment opener (after which a `<script` changes how the parser finds the end), or a character the HTML parser
-/// rewrites (CR and CRLF become LF, NUL becomes U+FFFD, so a hashed package file would fail its hash on the page).
-/// `wb bundle --loader` refuses a file with any rather than alter it, so the text in the page is always the file's own bytes.
+/// What the writer refuses to put in a page: a closing tag (it would end the element
+/// and truncate the file) or a comment opener (after which a `<script` changes how the parser finds the end).
+/// `wb bundle --loader` refuses a file with any rather than alter it, so the text in the page is always the file's own
+/// bytes. A character the HTML parser rewrites (CR and CRLF become LF, NUL becomes U+FFFD) is no hazard here: such a
+/// file rides in an octet-stream element as base64, which the parser leaves alone.
 fn script_hazard(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
     if lower.contains("</script") {
         Some("</script")
     } else if lower.contains("<!--") {
         Some("<!--")
-    } else if text.contains('\r') {
-        Some("a carriage return (CR or CRLF line endings)")
-    } else if text.contains('\0') {
-        Some("a NUL character")
     } else {
         None
     }
 }
 
+/// Whether a document's bytes ride the page as base64 rather than plain text: not UTF-8 at all (a picture, a ROM),
+/// or text holding a character the HTML parser rewrites in a script's text (a CR, a NUL), which plain text would not
+/// carry as the file's own bytes.
+fn rides_base64(d: &Doc) -> bool {
+    match d.text() {
+        None => true,
+        Some(text) => text.contains('\r') || text.contains('\0'),
+    }
+}
+
 /// The loader page: the pinned script tags and each document in its own element, keyed by path
 /// (`data-wb-doc`: the name, `packages/<label>/<path>` for a package's file, `book/<file>` for a book page). A file of
-/// UTF-8 text is plain text, so nothing is escaped by hand; any other (a picture, a ROM) is base64 in an
+/// UTF-8 text is plain text, so nothing is escaped by hand; any other — a file that is not UTF-8 (a picture, a ROM) or
+/// a text file holding a CR or a NUL, which the HTML parser would rewrite — is base64 in an
 /// `application/octet-stream` element that says `data-wb-encoding="base64"`. Short on purpose: an agent writes it whole.
 /// An error names a text file whose text holds `</script` or `<!--`.
 pub fn page(docs: &[Doc], book: &[Doc], title: Option<&str>) -> Result<String, String> {
@@ -97,21 +105,23 @@ pub fn page(docs: &[Doc], book: &[Doc], title: Option<&str>) -> Result<String, S
             None => d.name.to_owned(),
         };
         let attr = escape_html(&path).replace('"', "&quot;");
-        let Some(text) = d.text() else {
-            elements.push_str(&format!(
-                "<script type=\"application/octet-stream\" data-wb-doc=\"{attr}\" data-wb-encoding=\"{BASE64}\">\n{}\n</script>\n",
-                wb_base::base64::encode(d.bytes)
-            ));
-            continue;
-        };
-        if let Some(hazard) = script_hazard(text) {
+        if let Some(hazard) = d.text().and_then(script_hazard) {
             return Err(format!(
                 "`{path}` holds `{hazard}`, which a plain-text loader page cannot carry (the page would hold other text than the file). Remove it from the file, or write the single-file page (`wb bundle` without --loader), which escapes it.\n"
             ));
         }
-        elements.push_str(&format!(
-            "<script type=\"text/plain\" data-wb-doc=\"{attr}\">\n{text}</script>\n"
-        ));
+        if rides_base64(d) {
+            elements.push_str(&format!(
+                "<script type=\"application/octet-stream\" data-wb-doc=\"{attr}\" data-wb-encoding=\"{BASE64}\">\n{}\n</script>\n",
+                wb_base::base64::encode(d.bytes)
+            ));
+        } else {
+            // safe: plain UTF-8 text with no character the HTML parser rewrites
+            let text = d.text().expect("not base64, so text");
+            elements.push_str(&format!(
+                "<script type=\"text/plain\" data-wb-doc=\"{attr}\">\n{text}</script>\n"
+            ));
+        }
     }
     Ok(format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{}</title>\n<div id=\"wb-root\"></div>\n{elements}<script src=\"{base}/{CORE_FILE}\"></script>\n<script type=\"module\" src=\"{base}/{PAGE_FILE}\"></script>\n",
@@ -235,15 +245,36 @@ mod tests {
     }
 
     #[test]
-    fn a_file_the_html_parser_would_rewrite_is_refused_by_name() {
-        // The HTML parser turns CR and CRLF into LF and NUL into U+FFFD in a script's text, so the page would hold other
-        // bytes than the file: a hashed package file would then fail its hash on the page (K006), an honest one refused.
-        for bad in ["a\r\nb\r\n", "a\rb", "a\0b"] {
-            let e = page(&[doc("a.bench", "ok")], &[doc("book/x.md", bad)], None).expect_err(&format!("{bad:?}"));
-            assert!(e.contains("book/x.md"), "names the file: {e}");
+    fn a_text_file_the_html_parser_would_rewrite_rides_as_base64_and_an_ordinary_text_stays_text() {
+        // The HTML parser turns CR and CRLF into LF and NUL into U+FFFD in a script's text, so such a file rides in an
+        // octet-stream element as base64: the page then holds the file's own bytes, never a rewrite.
+        for awkward in ["a\r\nb\r\n", "a\rb", "a\0b"] {
+            let html = page(&[doc("a.bench", "ok")], &[doc("book/x.md", awkward)], None)
+                .unwrap_or_else(|e| panic!("{awkward:?} is written, not refused: {e}"));
+            let b64 = wb_base::base64::encode(awkward.as_bytes());
+            assert!(
+                html.contains(&format!(
+                    "<script type=\"application/octet-stream\" data-wb-doc=\"book/x.md\" data-wb-encoding=\"base64\">\n{b64}\n</script>"
+                )),
+                "the file rides as base64: {html}"
+            );
+            assert!(!html.contains(awkward), "the raw {awkward:?} is not in the page");
         }
+        // A Program holding a CR rides the same way: its bytes reach the page whole.
+        let crlf = page(&[doc("a.bench", "bench 1\r\n")], &[], None).expect("a CRLF Program is written");
+        assert!(
+            crlf.contains(&format!(
+                "<script type=\"application/octet-stream\" data-wb-doc=\"a.bench\" data-wb-encoding=\"base64\">\n{}\n</script>",
+                wb_base::base64::encode(b"bench 1\r\n")
+            )),
+            "{crlf}"
+        );
         for ok in ["", "\n", "\n\n", "\u{feff}caf\u{e9} \u{1f600}\n", "a\tb\u{85}c\u{2028}"] {
-            assert!(page(&[doc("a.bench", ok)], &[], None).is_ok(), "{ok:?}");
+            let html = page(&[doc("a.bench", ok)], &[], None).expect(ok);
+            assert!(
+                html.contains("data-wb-doc=\"a.bench\">"),
+                "{ok:?} stays plain text: {html}"
+            );
         }
     }
 
