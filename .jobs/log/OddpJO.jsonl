@@ -10134,3 +10134,5 @@
 {"v":1,"rep":"OddpJO","seq":10134,"ts":1796921688426,"actor":"claude","type":"labeled","task":"ksOMyy","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":10135,"ts":1796921694206,"actor":"claude","type":"unlabeled","task":"ksOMyy","data":{"names":["reviewed"],"absent":[]}}
 {"v":1,"rep":"OddpJO","seq":10136,"ts":1796921694248,"actor":"claude","type":"noted","task":"ksOMyy","data":{"text":"First half (d23f6d1f) reviewed by rev88c in session 88, fixes in b3c07d4d. The second half, when it lands, still needs its own review."}}
+{"v":1,"rep":"OddpJO","seq":10137,"ts":1796922005091,"actor":"claude","type":"labeled","task":"vBvzoe","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":10138,"ts":1796922263948,"actor":"claude","type":"noted","task":"UMJPBs","data":{"text":"Session 88 closed; next: project/2026-12-10-handoff-session-88.md (Qwen on hold; re-time bench-lir on a quiet machine first)."}}
