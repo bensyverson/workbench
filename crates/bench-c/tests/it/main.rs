@@ -1,0 +1,13 @@
+//! One integration-test binary for the crate: each file beside this one is a module. To add a test file:
+//! put it here and add `mod <name>;` below.
+
+#[macro_use]
+#[path = "../../../bench-ir/tests/run_common/mod.rs"]
+mod run_common;
+mod cc;
+mod corpus;
+mod forms;
+mod golden;
+mod harness;
+mod math;
+mod ops;

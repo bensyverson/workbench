@@ -1,0 +1,186 @@
+//! bench-ir's corpus (the programs of bench-eval's tests) through the lowering and the emitter. A program
+//! that bridges a primitive is refused by name; every other emits C that compiles under `-std=c11 -Wall
+//! -Wextra -Werror`, and (a sample by default, all in the prerelease sweep) runs as the interpreter runs it.
+
+use crate::cc::{self, Cc};
+use crate::harness::{Case, parity};
+use crate::run_common::{self, Case as Program, corpus, lowered};
+use bench_c::{EmitError, Options, emit};
+use bench_check::FileId;
+use bench_lir::lir;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Compiled {
+    name: String,
+    lir: lir::Program,
+    res: (u32, u32),
+    budget: bench_rt::Budget,
+}
+
+fn has_main(c: &bench_check::Checked) -> bool {
+    c.file(FileId(0))
+        .parsed
+        .file
+        .decls
+        .iter()
+        .any(|d| matches!(d, bench_syntax::ast::Decl::Fn(f) if f.head.name == "main"))
+}
+
+/// The corpus programs with a `main` that lower to LIR and verify, and how many were refused by name.
+fn lowered_corpus() -> (Vec<Compiled>, usize, usize) {
+    let (mut out, mut bridged, mut not_lowered) = (Vec::new(), 0, 0);
+    for Program { name, src, budget } in corpus() {
+        let full = format!("bench 1\n{src}\n");
+        let c = bench_check::check_source(&full);
+        if !c.ok() || !has_main(&c) {
+            continue;
+        }
+        let Ok(ir) = lowered(&c, "main") else { continue };
+        let Ok(lir) = bench_lir::lower::lower(&ir, &["main"]) else {
+            not_lowered += 1;
+            continue;
+        };
+        assert!(
+            bench_lir::verify::verify(&lir).is_empty(),
+            "{name}: the LIR does not verify"
+        );
+        let fid = ir.entries.iter().find(|(n, _)| n == "main").unwrap().1;
+        let abi = bench_lir::lower::entry_abi(&ir, fid).unwrap();
+        let res_off = abi.args_size.next_multiple_of(16);
+        match emit(&lir, &Options::default()) {
+            Ok(_) => out.push(Compiled {
+                name,
+                lir,
+                res: (res_off, abi.result_size),
+                budget,
+            }),
+            Err(EmitError::Bridged(names)) => {
+                let want: Vec<String> = {
+                    let mut v: Vec<String> = lir.prims.iter().map(|p| p.name.clone()).collect();
+                    v.dedup();
+                    v
+                };
+                assert_eq!(names, want, "{name}: refused by the wrong names");
+                assert!(!lir.prims.is_empty(), "{name}: refused as bridged but bridges nothing");
+                bridged += 1;
+            }
+            Err(e) => panic!("{name}: {e}"),
+        }
+    }
+    (out, bridged, not_lowered)
+}
+
+/// Runs `job` over every item on as many threads as the machine has.
+fn parallel<T: Sync>(items: &[T], job: impl Fn(&T) + Sync) {
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(i) else { break };
+                    job(item);
+                }
+            });
+        }
+    });
+}
+
+fn syntax_check(cc: &Cc, p: &Compiled, extra: &[&str]) -> Result<(), String> {
+    let em = emit(&p.lir, &Options::default()).map_err(|e| e.to_string())?;
+    let dir = cc::scratch("corpus");
+    let src = dir.join("unit.c");
+    std::fs::write(&src, &em.c).unwrap();
+    let mut flags = vec!["-fsyntax-only"];
+    flags.extend_from_slice(extra);
+    let r = cc::compile(cc, &[&src], &dir.join("unit"), &flags);
+    let _ = std::fs::remove_dir_all(dir);
+    r
+}
+
+#[test]
+fn every_corpus_program_that_bridges_nothing_emits_c_that_compiles_without_a_warning() {
+    let (progs, bridged, _) = lowered_corpus();
+    println!("{} emit, {} refused as bridged", progs.len(), bridged);
+    assert!(progs.len() >= 40, "only {} corpus programs emit C", progs.len());
+    assert!(
+        bridged > 0,
+        "no corpus program bridges a primitive: the refusal is untested"
+    );
+    cc::gcc_missing_note();
+    let ccs = cc::compilers();
+    assert!(!ccs.is_empty(), "no C compiler on PATH");
+    let failures = Mutex::new(Vec::new());
+    for c in &ccs {
+        parallel(&progs, |p| {
+            for extra in [&["-O1"][..], &["-DBOUNDS"][..]] {
+                if let Err(e) = syntax_check(c, p, extra) {
+                    failures
+                        .lock()
+                        .unwrap()
+                        .push(format!("{} {} {extra:?}: {e}", c.name, p.name));
+                }
+            }
+        });
+    }
+    let failures = failures.into_inner().unwrap();
+    assert!(
+        failures.is_empty(),
+        "{} fail:\n{}",
+        failures.len(),
+        failures[..failures.len().min(3)].join("\n")
+    );
+}
+
+fn entry_case(p: &Compiled) -> Case {
+    let mut case = Case::new("entry$main", &[], p.budget);
+    case.entry = Some(p.res);
+    case
+}
+
+/// Every `stride`th program: the interpreter and C agree on value, trap, counts and memory.
+fn run_parity(stride: usize, flags: &[&str], exact: bool) {
+    let (progs, _, _) = lowered_corpus();
+    let picked: Vec<&Compiled> = progs.iter().step_by(stride).collect();
+    let failures = Mutex::new(Vec::new());
+    parallel(&picked, |p| {
+        let r = std::panic::catch_unwind(|| parity(&p.lir, &[entry_case(p)], flags, exact));
+        if let Err(e) = r {
+            let msg = e
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            failures.lock().unwrap().push(format!("{}: {msg}", p.name));
+        }
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(
+        failures.is_empty(),
+        "{} differ:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    println!("{} programs agree under {flags:?}", picked.len());
+}
+
+#[test]
+fn a_sample_of_the_corpus_runs_in_c_as_the_interpreter_runs_it() {
+    run_parity(12, &["-O0"], true);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn every_corpus_program_that_bridges_nothing_runs_in_c_as_the_interpreter_runs_it() {
+    run_parity(1, &["-O0"], true);
+    run_parity(1, &["-O1"], false);
+    run_parity(1, &["-O0", "-DBOUNDS"], true);
+}
+
+#[test]
+fn the_corpus_module_sees_run_common() {
+    // the shared harness is the one bench-lir's own tests use
+    assert!(!run_common::corpus().is_empty());
+}

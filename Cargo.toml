@@ -12,6 +12,7 @@ members = [
     "crates/bench-ir",
     "crates/bench-eval",
     "crates/bench-lir",
+    "crates/bench-c",
     "crates/bench-wasm",
     "crates/bench-wasmi",
     "crates/wb-run",
