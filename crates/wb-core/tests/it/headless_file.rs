@@ -116,10 +116,9 @@ fn names_lists_the_drop_targets() {
 }
 
 #[test]
-fn media_may_not_contradict_the_type_the_extension_names() {
+fn media_says_what_the_place_reports_and_the_extension_still_counts() {
+    // a browser may report another type than the extension names (Excel's for a `.csv`): the file is still taken
     let mut p = page();
-    let why = refusal(&p.run_script("pick input=rom path=notes.txt media=image/png\n"));
-    assert!(why.contains("text/plain") && why.contains("image/png"), "{why}");
-    let b = p.run_script("pick input=rom path=notes.txt media=text/plain\nexpect state=files value=1\n");
+    let b = p.run_script("pick input=rom path=notes.txt media=application/vnd.ms-excel\nexpect state=files value=1\n");
     assert!(!b.failed(), "{}", batch_text(&b));
 }

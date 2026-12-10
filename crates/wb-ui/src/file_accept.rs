@@ -9,14 +9,17 @@ pub fn accepts(accept: &[String], name: &str, media: &str) -> bool {
     }
     let name = name.to_ascii_lowercase();
     let media = media.to_ascii_lowercase();
+    let named = media_of(&name);
     accept.iter().any(|a| {
         let a = a.trim().to_ascii_lowercase();
         if let Some(ext) = a.strip_prefix('.') {
             name.ends_with(&format!(".{ext}"))
         } else if let Some(kind) = a.strip_suffix("/*") {
-            media.strip_prefix(kind).is_some_and(|rest| rest.starts_with('/'))
+            [media.as_str(), named]
+                .iter()
+                .any(|m| m.strip_prefix(kind).is_some_and(|rest| rest.starts_with('/')))
         } else {
-            !media.is_empty() && media == a
+            !a.is_empty() && (media == a || named == a)
         }
     })
 }
@@ -115,7 +118,11 @@ mod tests {
         assert!(accepts(&a, "a.bin", "text/plain"));
         assert!(!accepts(&a, "a.bin", "text/csv"));
         assert!(!accepts(&a, "a.bin", "imagex/png"));
-        assert!(!accepts(&a, "a.png", ""), "an unknown media matches no type");
+        assert!(
+            !accepts(&a, "a.bin", ""),
+            "a type neither reported nor named matches nothing"
+        );
+        assert!(accepts(&a, "a.png", ""), "the extension names a type");
     }
 
     #[test]
@@ -123,6 +130,20 @@ mod tests {
         assert_eq!(media_of("a.PNG"), "image/png");
         assert_eq!(media_of("a.ch8"), "");
         assert_eq!(media_of("noext"), "");
+    }
+
+    #[test]
+    fn a_media_type_takes_a_file_its_extension_names_whatever_the_place_reports() {
+        // Windows with Excel reports a `.csv` as Excel's type; the picker still offers it
+        let excel = "application/vnd.ms-excel";
+        assert!(accepts(&list(&["text/csv"]), "a.csv", excel));
+        assert!(accepts(&list(&["text/*"]), "a.csv", excel));
+        assert!(
+            accepts(&list(&[excel]), "a.csv", excel),
+            "the reported type still counts"
+        );
+        assert!(!accepts(&list(&["text/csv"]), "a.xls", excel));
+        assert!(!accepts(&list(&["image/*"]), "a.csv", excel));
     }
 
     #[test]

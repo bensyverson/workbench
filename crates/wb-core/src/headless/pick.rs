@@ -10,7 +10,6 @@ use super::host::Host;
 use super::resolve::resolve;
 use crate::files::GivenFile;
 use wb_ui::controls::Kind;
-use wb_ui::file_accept::media_of;
 use wb_verbs::Command;
 
 fn refuse(message: String, tip: &str) -> Status {
@@ -64,15 +63,8 @@ fn give(host: &mut Host, cmd: &Command, node: u32, input: &str) -> Status {
             );
         };
         let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
-        // a browser reports the type the extension names, so `media=` says one only where the extension names none
+        // what the place reports of the type; without one the extension names it
         let media = cmd.get("media").unwrap_or_default().to_string();
-        let own = media_of(&name);
-        if !media.is_empty() && !own.is_empty() && media != own {
-            return refuse(
-                format!("`media={media}` contradicts the extension of `{name}`, which names {own}"),
-                "leave `media=` out: a browser reports the extension's type",
-            );
-        }
         files.push(GivenFile { name, media, bytes });
     }
     let (frame, why) = host.run.give_files(node, input, files);

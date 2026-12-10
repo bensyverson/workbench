@@ -52,7 +52,7 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     arg(
         &[Verb::Pick, Verb::Drop],
         "media",
-        "the media type to give each file, for a name whose extension names none (`\"\"` when unknown); it may not contradict the extension",
+        "the media type the place would report for each file; without it the extension names one (`\"\"` when unknown)",
     ),
     arg(
         &[Verb::Control],
