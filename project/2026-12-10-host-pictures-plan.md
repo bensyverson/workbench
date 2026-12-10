@@ -14,7 +14,7 @@ The draft's records, unchanged (`scripts/host-draft/host.bench`): `Decode { blob
 |---|---|---|
 | Browser page and artifact | the browser (`createImageBitmap`, `OffscreenCanvas`) | yes |
 | Headless `wb run` | Rust, inside `wb` | yes |
-| C command-line export (stage 4) | C code compiled with the export (the platform function, as for blob reads) | yes |
+| C command-line export (stage 4) | C code compiled with the export (see Ruled, below) (the platform function, as for blob reads) | yes |
 | Native app (stage 6) | the system's picture library (ImageIO on Apple) | yes |
 | ESP32, Game Boy | none | no: the target profile refuses a Program that needs it |
 
@@ -42,4 +42,4 @@ The `png` kit package stays: it is exact on every target and needs no host. `gui
 
 The slowdown the C spike measured was emitted C calling back into Rust's string primitives, hundreds of times a step at about 20 us each ([findings](2026-12-09-c-spike-findings.md)); Ben ruled then that a C build is 100% C. This keeps to it: an export calls a C function to decode, once per picture. Under `wb run --engine c` the child asks its parent, as for any host request: one crossing per picture, not per pixel.
 
-> **Proposed, not yet ruled (2026-12-10).** Ben asked about libjpeg-turbo and a safer PNG library. Proposal, replacing ruling 2's decoder: decode in the C export with [Wuffs](https://github.com/google/wuffs) (a single C file, nothing to install, written to decode untrusted files) and encode with `stb_image_write` (it sees only our own pixels). libjpeg-turbo with libpng stays the option a build links for speed. stb's README says not to use it if slow security fixes are an unreasonable risk. Before vendoring: confirm Wuffs's current release and the maturity of its JPEG decoder.
+> **Ruled (Ben, 2026-12-10), replacing ruling 2's decoder** (after asking about libjpeg-turbo and a safer PNG library): decode in the C export with [Wuffs](https://github.com/google/wuffs) (a single C file, nothing to install, written to decode untrusted files) and encode with `stb_image_write` (it sees only our own pixels). libjpeg-turbo with libpng stays the option a build links for speed. stb's README says not to use it if slow security fixes are an unreasonable risk. Wuffs is adopted provided this checks out before vendoring: confirm Wuffs's current release and the maturity of its JPEG decoder.

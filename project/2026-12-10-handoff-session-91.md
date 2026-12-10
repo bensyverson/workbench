@@ -21,7 +21,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 ## Ruled this session (Ben, 2026-12-10)
 
 - **Memory:** cap the checkpoints by size and keep the input log. Do not scrap history.
-- **Pictures:** `Decode`/`Encode` come forward from stage 6; Rust codec crates in `wb` only; `stb_image` in the C export ([the plan](2026-12-10-host-pictures-plan.md)).
+- **Pictures:** `Decode`/`Encode` come forward from stage 6; Rust codec crates in `wb` only; Wuffs decodes and `stb_image_write` encodes in the C export, if Wuffs's JPEG decoder checks out ([the plan](2026-12-10-host-pictures-plan.md)).
 
 ## Next
 
