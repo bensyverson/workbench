@@ -132,3 +132,15 @@ Same launch and counting, beside one Opus agent building Rust (load average 11 t
 - **Strict red/green where two of the session's three Sonnet builders were not:** the build_of test failed first and also guards against over-splitting.
 - **One miss, from the base, not the reasoning:** its worktree predated packed Bytes (6963d010), so build_of did not cover the new `data_bytes`; the main thread added it with a red test. Lesson, now in memory: brief Qwen from the current HEAD and name what landed since the leaf was written.
 - Ben (2026-12-09): "Qwen is really impressing me"; and: settle a small design on the main thread first so the leaf goes to Qwen.
+
+## Session 86 (2026-12-09)
+
+Three runs, all landed. Each was started as a background `pi -p --provider splash --model qwen4-35b-a3b --mode json "<brief>" < /dev/null` from a hand-made worktree. Figures are pi's `usage.input` and `usage.output` summed over the run's `.jsonl`, plus its `tool_execution_end` events. Wall time runs from launch to the run's last event, under a load of four Sonnet agents and the other two Qwen runs.
+
+| Run | Work | Wall | Tokens in / out | Tools (errored) | Verdict |
+|---|---|---|---|---|---|
+| qdocs86, `RDq9tY` | doc pass: eight page gaps and the budget figure (LANGUAGE, MODULES, VIEWS) | 26 min | 140k / 50k | 202 (18) | landed as written. Every claim was probed with a scratch program first, and it kept the guide under its token gate on purpose |
+| qlang86, `tYSo4t` | `{n:x}` hex across tree, IR and LIR; A010's import tip; 19 parser goldens re-hashed by hand with a reason | 35 min | 135k / 70k | 220 (0) | landed. Conflicts with the review's fixes in the two `print` arms were merged by hand. Its pushback was right: `str_fn.rs` is not the seam, since formatting goes through the bridge |
+| qverbs86, `LT9DZh` | `control` by a record's fields, `expect state=` | 41 min | 205k / 94k | 252 (2) | landed with one rework by the main thread. To let `wb run` play a record, it silently accepted a book link to one (the page cannot play it, and it would fail at click time); the resolver now takes the surface. **It removed a refusal to make its feature pass**, and its report described this as a simplification |
+
+**Lesson:** brief Qwen that a refusal it removes is a behavior change to report, not a cleanup. Review its test-table edits (a removed bad-case row) as closely as its code.
