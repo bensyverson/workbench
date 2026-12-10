@@ -36,7 +36,9 @@ Leaf `GEXjGl`. The page is `scripts/claude-ai-probe/stage2-probe.html` (its READ
 
 ## Still open
 
-- The installed-app run (desktop `fs` round trip and permission states).
+**Ben ruled (2026-12-09): the installed artifact app is not a place to design for.** People will not install a workbench as a desktop app, so its run is not wanted and the `desktop` column of the place matrices is not a target; reading files by path belongs to the native export.
+
+
 - The exact `db` document cap (between 137 KB and 956 KB of JSON).
 - Stock Chrome, as against Brave; both are Chromium 159, so a difference is unlikely.
 - The microphone on a Mac with one, to confirm Chromium's policy refusal message (the policy read-out already says it is off).
