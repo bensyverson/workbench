@@ -18,6 +18,7 @@ mod gpu;
 mod gpu_check;
 mod guide;
 mod help;
+mod host_uses;
 mod kit_packages;
 mod package_hash;
 mod packages;

@@ -16,6 +16,7 @@ bench-wasm = { path = "../bench-wasm" }
 wb-abi = { path = "../wb-abi" }
 wb-agent = { path = "../wb-agent" }
 wb-core = { path = "../wb-core" }
+wb-host = { path = "../wb-host" }
 
 [dev-dependencies]
 wb-package = { path = "../wb-package" }

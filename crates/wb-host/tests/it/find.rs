@@ -1,0 +1,147 @@
+//! The set a checked Program uses is found by use, never declared (`[host.by-use]`).
+
+use bench_check::{Checked, DeclRef, FileId, LanguageInfo, MemorySources, check};
+use wb_host::{Capability, CapabilitySet, DEFS, Def, Kind, Offered, uses_of_language, uses_of_program, uses_with};
+
+const NONE: &str = "bench 1
+record State { n: int }
+pub builder Counter { step: int in 1...5 = 1 }
+pub language Counter {
+  fn init(p: Counter) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Counter) { st.n += p.step }
+}
+pub let counter = Counter()
+";
+
+const CLOCK: &str = "bench 1
+use host { WallTime }
+record State { n: int }
+pub builder Day { step: int in 1...5 = 1 }
+pub language Day {
+  fn init(p: Day) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Day, w: WallTime = WallTime(epochMs: 0, offsetMinutes: 0)) { st.n += p.step }
+}
+pub let day = Day()
+";
+
+const PKG_A: &str = "bench 1
+record State { n: int }
+export builder A { step: int in 1...5 = 1 }
+pub language A {
+  fn init(p: A) -> State { return State(n: 0) }
+  fn step(st: inout State, p: A, tick: [State max 1]) { st.n += p.step }
+}
+";
+
+const PKG_B: &str = "bench 1
+record State { n: int }
+export builder B { step: int in 1...5 = 1 }
+pub language B {
+  fn init(p: B) -> State { return State(n: 0) }
+  fn step(st: inout State, p: B, tock: [State max 1]) { st.n += p.step }
+}
+";
+
+const TWO: &str = "bench 1
+use pa { A }
+use pb { B }
+let a = A()
+let b = B()
+";
+
+fn checked(text: &str) -> Checked {
+    let c = check("a.bench", text, &MemorySources::new());
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    c
+}
+
+fn let_named(c: &Checked, name: &str) -> DeclRef {
+    (0..c.file(FileId(0)).decls.len() as u32)
+        .map(|index| DeclRef { file: FileId(0), index })
+        .find(|d| c.decl_name(*d) == Some(name))
+        .expect("the let")
+}
+
+#[test]
+fn a_program_that_uses_nothing_has_an_empty_set() {
+    let c = checked(NONE);
+    let set = uses_of_language(&c, &c.languages[0]);
+    assert!(set.is_empty());
+    assert_eq!(set.uses_line(), "uses: none");
+}
+
+#[test]
+fn a_walltime_parameter_of_step_is_the_date_capability() {
+    let c = checked(CLOCK);
+    let set = uses_of_language(&c, &c.languages[0]);
+    assert!(set.contains(Capability::Date));
+    assert_eq!(set.uses_line(), "uses: host.date");
+}
+
+#[test]
+fn a_program_let_gives_its_languages_set() {
+    let c = checked(CLOCK);
+    assert_eq!(uses_of_program(&c, let_named(&c, "day")).uses_line(), "uses: host.date");
+    let plain = checked(NONE);
+    assert!(uses_of_program(&plain, let_named(&plain, "counter")).is_empty());
+}
+
+#[test]
+fn a_set_is_the_union_and_prints_in_table_order() {
+    let mut a = CapabilitySet::new();
+    a.insert(Capability::FileSave);
+    let mut b = CapabilitySet::new();
+    b.insert(Capability::Date);
+    b.insert(Capability::FileSave);
+    a.extend(&b);
+    assert_eq!(a.uses_line(), "uses: host.date, host.file.save");
+}
+
+fn always(_: &Checked, _: &LanguageInfo) -> bool {
+    true
+}
+
+fn row(cap: Capability, find: fn(&Checked, &LanguageInfo) -> bool) -> Def {
+    Def {
+        cap,
+        kind: Kind::Input,
+        offered: Offered::EVERYWHERE,
+        artifact: &[],
+        without: "",
+        headless_default: "",
+        find,
+    }
+}
+
+#[test]
+fn another_table_finds_by_its_own_finders() {
+    let c = checked(NONE);
+    let table = [row(Capability::Store, always)];
+    assert_eq!(uses_with(&table, &c, &c.languages[0]).uses_line(), "uses: host.store");
+    assert!(uses_with(&DEFS, &c, &c.languages[0]).is_empty());
+}
+
+fn has_port(lang: &LanguageInfo, name: &str) -> bool {
+    lang.hooks
+        .iter()
+        .any(|h| h.name == "step" && h.sig.params.iter().any(|p| p.name == name))
+}
+fn uses_tick(_: &Checked, l: &LanguageInfo) -> bool {
+    has_port(l, "tick")
+}
+fn uses_tock(_: &Checked, l: &LanguageInfo) -> bool {
+    has_port(l, "tock")
+}
+
+#[test]
+fn a_workbench_set_is_the_union_of_its_parts_each_using_a_different_capability() {
+    let sources = MemorySources::new().with_package("pa", PKG_A).with_package("pb", PKG_B);
+    let c = check("w.bench", TWO, &sources);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let table = [row(Capability::FilePick, uses_tick), row(Capability::Store, uses_tock)];
+    let of = |names: &[&str]| wb_host::uses_of_parts_with(&table, &c, names.iter().copied());
+    assert_eq!(of(&["a"]).uses_line(), "uses: host.file.pick");
+    assert_eq!(of(&["b"]).uses_line(), "uses: host.store");
+    assert_eq!(of(&["a", "b"]).uses_line(), "uses: host.file.pick, host.store");
+    assert!(of(&["nope"]).is_empty(), "a name no let holds adds nothing");
+}

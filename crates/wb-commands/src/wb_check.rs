@@ -44,6 +44,8 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     let (mut rows, mut errors, mut warnings) = (String::new(), 0, 0);
     let mut diagnostics: Vec<Value> = Vec::new();
     let mut lines = String::new();
+    // What each workbench uses of its place (`[host.by-use]`): the union of its parts', found from the checked file.
+    let mut uses: Vec<(String, Value)> = Vec::new();
     // The checker's own warnings belong to the file: shown once, with the first workbench's rows.
     let own = file_warnings(c);
     if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &own) {
@@ -92,6 +94,13 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
                 }));
             }
             lines.push_str(&format!("checked {file}: workbench {name}: {}\n", summary(r)));
+            let set = wb_host::uses_of_parts(c, r.parts.iter().map(|p| p.name.as_str()));
+            lines.push_str(&set.uses_line());
+            lines.push('\n');
+            uses.push((
+                name.clone(),
+                Value::Array(set.iter().map(|k| Value::string(k.id())).collect()),
+            ));
         }
     }
     warnings += composed.warnings.len();
@@ -116,6 +125,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             ("workbenches", Value::Array(names.collect())),
             ("diagnostics", Value::Array(diagnostics)),
             ("problems", Value::Array(problems)),
+            ("uses", Value::object(uses)),
         ]);
         return Output {
             stdout: crate::book_check::with_book_json(canonical(&doc) + "\n", book.as_ref()),

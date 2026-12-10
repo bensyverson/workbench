@@ -362,6 +362,7 @@ name = "wb-bundle"
 version = "0.2.0"
 dependencies = [
  "wb-base",
+ "wb-host",
 ]
 
 [[package]]
@@ -375,6 +376,7 @@ dependencies = [
  "wb-book",
  "wb-commands",
  "wb-core",
+ "wb-host",
  "wb-package",
  "wb-verbs",
 ]
@@ -396,6 +398,7 @@ dependencies = [
  "wb-base",
  "wb-book",
  "wb-bundle",
+ "wb-host",
  "wb-package",
  "wb-panel",
  "wb-run",
@@ -420,12 +423,20 @@ dependencies = [
  "wb-book",
  "wb-bundle",
  "wb-commands",
+ "wb-host",
  "wb-package",
  "wb-panel",
  "wb-run",
  "wb-ui",
  "wb-verbs",
  "wb-workbench",
+]
+
+[[package]]
+name = "wb-host"
+version = "0.2.0"
+dependencies = [
+ "bench-check",
 ]
 
 [[package]]
@@ -455,6 +466,7 @@ dependencies = [
  "bench-syntax",
  "bench-wasm",
  "wb-base",
+ "wb-host",
  "wb-workbench",
 ]
 
@@ -493,6 +505,7 @@ dependencies = [
  "wb-abi",
  "wb-agent",
  "wb-core",
+ "wb-host",
  "wb-package",
 ]
 

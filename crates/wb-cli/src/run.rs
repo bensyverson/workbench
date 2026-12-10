@@ -11,7 +11,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -22,6 +22,7 @@ struct Args<'a> {
     diagnostics: bool,
     book: bool,
     packages: Vec<&'a str>,
+    host: wb_host::Settings,
 }
 
 fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
@@ -34,6 +35,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         diagnostics: false,
         book: false,
         packages: Vec::new(),
+        host: wb_host::Settings::default(),
     };
     let mut it = args.iter().map(String::as_str);
     while let Some(w) = it.next() {
@@ -42,6 +44,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             "--layouts" => a.layouts = true,
             "--diagnostics" => a.diagnostics = true,
             "--book" => a.book = true,
+            "--deny" => match it.next() {
+                Some(name) => a.host.deny(name).map_err(|e| format!("`--deny`: {e} {USAGE}"))?,
+                None => return Err(format!("`--deny` needs a capability. {USAGE}")),
+            },
             "--package" => match it.next() {
                 Some(dir) => a.packages.push(dir),
                 None => return Err(format!("`--package` needs a folder. {USAGE}")),
@@ -196,7 +202,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             return o.exit as i32;
         }
     }
-    let mut page = Page::open(open_of(&gathered));
+    let mut page = Page::open_with(open_of(&gathered), &a.host);
     let out = Out { json: a.json };
 
     let mut failed = false;

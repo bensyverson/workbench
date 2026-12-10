@@ -19,6 +19,7 @@ wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
 wb-book = { path = "../wb-book" }
 wb-bundle = { path = "../wb-bundle" }
+wb-host = { path = "../wb-host" }
 wb-package = { path = "../wb-package" }
 wb-panel = { path = "../wb-panel" }
 wb-ui = { path = "../wb-ui" }

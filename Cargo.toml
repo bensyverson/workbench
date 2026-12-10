@@ -15,6 +15,7 @@ members = [
     "crates/bench-c",
     "crates/bench-wasm",
     "crates/bench-wasmi",
+    "crates/wb-host",
     "crates/wb-run",
     "crates/wb-workbench",
     "crates/wb-abi",

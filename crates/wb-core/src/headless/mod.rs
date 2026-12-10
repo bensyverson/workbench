@@ -330,6 +330,14 @@ impl Page {
         }
     }
 
+    /// `open` on a headless host simulated by `settings` (`wb run --deny`): what it denies is not offered, so a Program
+    /// that uses it runs without it (`[host.headless]`).
+    pub fn open_with(open: Open, settings: &wb_host::Settings) -> Page {
+        Page {
+            host: host::Host::open_with(open, settings),
+        }
+    }
+
     /// Gives the page the workbench's book (its `book/` files as (`book/<file>`, text)), which `book` and `play` read.
     pub fn with_book(mut self, files: &[(String, String)]) -> Page {
         self.host.book = wb_book::Book::new(files);

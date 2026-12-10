@@ -23,7 +23,7 @@ Start here
 ";
 
 pub(crate) const WB_RUN_HELP: &str = "\
-wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]...
+wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]...
 
 Opens a Program or workbench as the page opens it, with no browser, on a clock that moves only when a command says
 so, and drives it with commands read from stdin, one a line. It prints the `names` of everything addressable first, then
@@ -43,6 +43,8 @@ A terminal: each line runs when typed and a failure does not end the session.
 --book           run each page of `book/` beside the file on a fresh session, its `wb:` links in order, before stdin; a link refused or trapping fails the run (exit 1) naming page and line
 --package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
                  without it `packages/<name>/` is found beside the file or above it
+--deny <capability>  the simulated host does not offer it (`host.file.pick`, `host.date`, `host.store`, `host.file.save`; repeat for each):
+                    a Program that uses it runs without it, and a call the place lacks would refuse the run (N026). `wb check` prints what a file uses
 Each verb's arguments, units and windows (what `press` and `hold` hold, `within=`, which audio an `expect` reads): `wb help run-verbs`.
 A file a command makes (`record file=`, `shot file=`) is written at the path as named, relative to this folder.
 Exit 0 every command ok (notes, warnings and layout findings are not failures); 1 a command failed, or the file does not

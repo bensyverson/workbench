@@ -39,7 +39,7 @@ and nothing is written. Warnings are printed and do not refuse.
                     opened beside the Program (a workbench file's parts). Repeat for each.
                     A package a file uses and no --package names is found as `wb check` finds it:
                     `packages/<name>/` in the first file's folder or the first folder above it with
-                    one; the kit's own (view, units, workbench, shade) need none. One that is not
+                    one; the kit's own (view, units, workbench, shade, host) need none. One that is not
                     found is refused, with where it looked.
 
 A core of your own is built with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`;
@@ -150,6 +150,8 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         },
     };
     let mut notes = Output::ok("");
+    // What the Program uses of its place, which an artifact host must be told (`[host.by-use]`).
+    let mut uses = wb_host::CapabilitySet::new();
     if allow_errors {
         notes.stderr = "--allow-errors: the files were not checked; the page shows its own diagnostics.\n".to_owned();
         for f in book_files.findings() {
@@ -161,7 +163,10 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         // `--book` stands in for the `book/` beside the first file, so the check reads (and only reads) the one carried
         let book = book_folder.map(|dir| (entry_book_dir.as_str(), dir));
         match check_all(&files, &package_files, book, host) {
-            Ok(printed) => notes.stdout = printed,
+            Ok((printed, found)) => {
+                notes.stdout = printed;
+                uses = found;
+            }
             Err(o) => return o,
         }
     }
@@ -189,7 +194,11 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         })
         .collect();
     if loader {
-        return write_loader(out_path, &bytes, &docs, &book, title, notes, host);
+        let mut o = write_loader(out_path, &bytes, &docs, &book, title, notes, host);
+        if o.exit == Exit::Ok {
+            o.stdout.push_str(&declaration_line(&uses));
+        }
+        return o;
     }
     let page = wb_bundle::build_with_book(&bytes, &docs, &book, title);
     match host.write_file(out_path, page.as_bytes()) {
@@ -206,10 +215,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
                     format!(", {} in the book", book.len())
                 }
             ));
-            notes.stdout.push_str(&format!(
-                "artifact declaration: {}\n",
-                wb_bundle::declaration(&wb_bundle::PAGE_SET)
-            ));
+            notes.stdout.push_str(&declaration_line(&uses));
             notes
         }
         Err(e) => Output::fail(
@@ -217,6 +223,15 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             format!("cannot write `{out_path}`: {e}. Check the folder exists and is writable.\n"),
         ),
     }
+}
+
+/// The `artifact declaration:` line: the JSON an artifact host's `declare_capabilities` needs for a page whose Programs
+/// use `uses` (bench/HOST.md `[host.by-use]`).
+fn declaration_line(uses: &wb_host::CapabilitySet) -> String {
+    format!(
+        "artifact declaration: {}\n",
+        wb_bundle::declaration(&wb_bundle::capabilities(uses))
+    )
 }
 
 /// The page `--loader` writes, in the `--out` folder beside the package's files.
@@ -267,10 +282,6 @@ fn write_loader(
         files[1..].iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "),
         wasm.len()
     ));
-    notes.stdout.push_str(&format!(
-        "artifact declaration: {}\n",
-        wb_bundle::declaration(&wb_bundle::PAGE_SET)
-    ));
     notes
 }
 
@@ -315,7 +326,7 @@ pub fn gather(files: &[&str], package_dirs: &[&str], host: &dyn Host, command: &
 /// The check `wb bundle` runs over what it gathered (`wb bench check` per file, `wb check` for one that uses
 /// `"workbench"`): warnings come back as text to print; an error is the refusal, its findings on stdout and exit 1.
 pub fn check_gathered(files: &[&str], gathered: &Gathered, host: &dyn Host) -> Result<String, Output> {
-    check_all(files, &gathered.packages, None, host)
+    check_all(files, &gathered.packages, None, host).map(|(printed, _)| printed)
 }
 
 /// Every package a bundled file or a carried package `use`s that no `--package` named and the kit does not hold:
@@ -532,7 +543,8 @@ fn check_all(
     package_files: &[(String, String, String)],
     book: Option<(&str, &str)>,
     host: &dyn Host,
-) -> Result<String, Output> {
+) -> Result<(String, wb_host::CapabilitySet), Output> {
+    let mut uses = wb_host::CapabilitySet::new();
     // What `use <name>` finds is the manifest's `modules`, not every `.bench` it lists (examples, refusals).
     let mut modules: HashMap<String, Vec<(String, String)>> = HashMap::new();
     for (label, name, text) in package_files {
@@ -555,6 +567,7 @@ fn check_all(
     for f in files {
         // `read_entry` also tells the host which folder to search for `packages/<name>/`
         let text = bundled.read_entry(f).unwrap_or_default();
+        uses.extend(&wb_host::uses_of_entry(&bench_check::check(f, &text, &bundled)));
         let uses_workbench = bench_syntax::parse(&text)
             .file
             .uses
@@ -573,7 +586,7 @@ fn check_all(
         }
     }
     if bad == 0 {
-        return Ok(printed);
+        return Ok((printed, uses));
     }
     Err(Output {
         stdout: rows,

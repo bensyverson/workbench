@@ -187,6 +187,7 @@ impl<'a> Run<'a> {
             },
         )?;
         fresh.epoch.build = Some(build);
+        super::refuse_unoffered(&fresh.epoch.ck, &fresh.epoch.lang, options.offers)?;
         Ok(Run::from_fresh(fresh, name, options, Some(source.clone())))
     }
 

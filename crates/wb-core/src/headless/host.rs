@@ -74,6 +74,11 @@ impl Host {
     /// Opens `open` as the page's `open()` does (`init`, then `loadTexts`), and settles it: the run is asked for, taken
     /// and shown before this returns.
     pub(crate) fn open(open: Open) -> Host {
+        Host::open_with(open, &wb_host::Settings::default())
+    }
+
+    /// `open` with the headless host's simulator settings (`wb run --deny`).
+    pub(crate) fn open_with(open: Open, settings: &wb_host::Settings) -> Host {
         // the book the page's texts carry is the one `book` and `play` read, until a caller gives another
         let book_files: Vec<(String, String)> = open
             .book
@@ -82,7 +87,7 @@ impl Host {
             .collect();
         let mut h = Host {
             editor: Session::new().with_remote_runs(),
-            run: SessionRun::new(),
+            run: SessionRun::new().with_host(wb_host::Place::Headless, settings.denied().collect()),
             mirror: Mirror::default(),
             queue: VecDeque::new(),
             editor_ms: 0.0,

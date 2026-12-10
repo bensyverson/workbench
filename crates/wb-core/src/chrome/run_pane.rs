@@ -20,6 +20,8 @@ pub enum PaneAct {
     Step,
     Resume,
     Seek,
+    /// *Run anyway*: start the run the place held for a capability it lacks.
+    RunAnyway,
 }
 
 impl PaneAct {
@@ -29,6 +31,7 @@ impl PaneAct {
             PaneAct::Step => "step",
             PaneAct::Resume => "resume",
             PaneAct::Seek => "seek",
+            PaneAct::RunAnyway => "run-anyway",
         }
     }
 }
@@ -45,6 +48,9 @@ pub enum PaneState {
     NoTimeline,
     /// A run in time: T and the scrubber's top, in milliseconds.
     Timeline { t_ms: i64, top_ms: i64, paused: bool },
+    /// A run held before it starts: the place lacks inputs or effects the Program uses (`[host.refuse-up-front]`), one
+    /// line each, and *Run anyway*.
+    Held(Vec<String>),
 }
 
 /// What an event on the pane asks of the run.
@@ -55,6 +61,7 @@ pub enum Ask {
     Resume,
     /// Seek to this T, in seconds.
     Seek(f64),
+    RunAnyway,
 }
 
 pub struct RunPane {
@@ -85,6 +92,7 @@ impl RunPane {
             PaneState::Idle => None,
             PaneState::NoTimeline => Some(no_timeline()),
             PaneState::Timeline { t_ms, top_ms, paused } => Some(timeline(*t_ms, *top_ms, *paused)),
+            PaneState::Held(notes) => Some(held(notes)),
         };
         let patches = match dom {
             Some(d) => self.view.show(d).unwrap_or_default(),
@@ -108,6 +116,7 @@ impl RunPane {
             ("pause", event::ACTIVATE) => Some(Ask::Pause),
             ("step", event::ACTIVATE) => Some(Ask::Step),
             ("resume", event::ACTIVATE) => Some(Ask::Resume),
+            ("run-anyway", event::ACTIVATE) => Some(Ask::RunAnyway),
             ("seek", event::INPUT | event::CHANGE_VALUE) => {
                 let ms: f64 = ev.value.trim().parse().ok().filter(|m: &f64| m.is_finite())?;
                 Some(Ask::Seek((ms / 1000.0).max(0.0)))
@@ -199,4 +208,27 @@ fn no_timeline() -> DomNode {
         .with_kids(vec![DomNode::text(
             "This run has no timeline: it changes only when an input arrives or the text is edited.",
         )])
+}
+
+/// The card of a held run: what the place lacks, what the Program gets without it, and the button that runs it anyway.
+fn held(notes: &[String]) -> DomNode {
+    let items = notes
+        .iter()
+        .map(|n| DomNode::element("li", false).with_kids(vec![DomNode::text(n)]))
+        .collect();
+    DomNode::element("div", false)
+        .with_attr("class", "wb-host-card")
+        .with_attr("role", "group")
+        .with_attr("aria-label", "This place lacks something the Program uses")
+        .with_kids(vec![
+            DomNode::element("p", false).with_kids(vec![DomNode::text(
+                "This place does not offer everything the Program uses, so it has not started.",
+            )]),
+            DomNode::element("ul", false).with_kids(items),
+            button(
+                PaneAct::RunAnyway,
+                "Run anyway",
+                "Start the run; what this place lacks does its offline behavior",
+            ),
+        ])
 }

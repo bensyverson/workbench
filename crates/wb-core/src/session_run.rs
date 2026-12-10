@@ -10,6 +10,7 @@ mod action_run;
 pub mod book;
 mod debug;
 mod frames;
+mod host_gate;
 pub(crate) mod log;
 mod package;
 
@@ -149,6 +150,8 @@ pub struct SessionRun {
     told: frames::Told,
     /// What a played control still has to send, each with the display seconds until its time (`book.rs`).
     book_pending: Vec<(f64, Event)>,
+    /// Where the session runs and what a new run is held or refused for (`host_gate.rs`).
+    host: host_gate::HostGate,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -178,6 +181,23 @@ impl SessionRun {
     pub fn with_compiler(mut self, compiler: &'static RefCell<Compiler>) -> SessionRun {
         self.hooks = Some(CompilerRef(compiler));
         self
+    }
+
+    /// A session in `place` with `denied` taken away from it (`--deny`, the page's `?deny=`): a new run is compared with
+    /// them up front (`host_gate.rs`).
+    pub fn with_host(mut self, place: wb_host::Place, denied: Vec<wb_host::Capability>) -> SessionRun {
+        self.host.set(place, denied);
+        self
+    }
+
+    /// A run is held for *Run anyway* (`host_gate.rs`): the Timeline pane draws its card though no run exists.
+    pub(crate) fn host_held(&self) -> bool {
+        self.host.notes().is_some()
+    }
+
+    /// Tells a session already made where it runs (the page's host reports its place once it has looked).
+    pub fn set_host(&mut self, place: wb_host::Place, denied: Vec<wb_host::Capability>) {
+        self.host.set(place, denied);
     }
 
     /// Takes a settled text (the retired JS core module's commit point): everything that can fail comes first, then the run takes the text
@@ -429,6 +449,9 @@ impl SessionRun {
 
     /// No run: the text opens one if it holds a live Program. One that will not start is listed, and there is no run.
     fn open(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
+        if let Some(taken) = self.host.judge(job, report) {
+            return taken;
+        }
         match LiveBench::open_on(&job.name, &job.text, &job.files, self.hooks) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
@@ -473,6 +496,13 @@ impl SessionRun {
 
     /// The text goes to a new run, which judges it whole: accepted with the note saying why, or refused with nothing moved.
     fn judge_whole(&mut self, job: &RunJob, why: &str, report: &mut RunReport) -> Taken {
+        if let Some(taken) = self.host.judge(job, report) {
+            self.live = None;
+            self.bench = None;
+            self.pending.clear();
+            self.fresh = false;
+            return taken;
+        }
         match LiveBench::open_on(&job.name, &job.text, &job.files, self.hooks) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
@@ -1049,7 +1079,10 @@ impl SessionRun {
                 paused: tl.paused,
             },
             None if self.live.is_some() => PaneState::NoTimeline,
-            None => PaneState::Idle,
+            None => match self.host.notes() {
+                Some(notes) => PaneState::Held(notes.to_vec()),
+                None => PaneState::Idle,
+            },
         };
         let mut out = self.pane.draw(state);
         out.extend(self.packages.draw());
@@ -1088,6 +1121,12 @@ impl SessionRun {
         match self.pane.ask(ev) {
             Some(Ask::Pause) => self.pause(),
             Some(Ask::Resume) => self.resume(),
+            Some(Ask::RunAnyway) => {
+                if let Some(job) = self.host.accept() {
+                    let answer = self.take(&job, None);
+                    self.report_out = Some(answer.report);
+                }
+            }
             Some(Ask::Step) => out = self.step_once(),
             Some(Ask::Seek(t)) => {
                 self.pause();

@@ -69,6 +69,18 @@ pub(crate) fn saved(tag: u32, outcome: u32, code: &str) -> i32 {
     say(session(|s| s.saved_frame(tag, outcome, code)))
 }
 
+/// Where the page runs (`page` or `artifact`) and what `?deny=` took away (capability names, comma-separated): the session
+/// compares a new run's host capabilities with them up front (`wb_host`). A name that is no place or capability is ignored.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_host(place: *const u8, place_len: usize, deny: *const u8, deny_len: usize) -> i32 {
+    let place = String::from_utf8_lossy(bytes(place, place_len)).into_owned();
+    let deny = String::from_utf8_lossy(bytes(deny, deny_len)).into_owned();
+    let place = wb_host::Place::parse(&place).unwrap_or(wb_host::Place::Page);
+    let denied = deny.split(',').filter_map(wb_host::Capability::parse).collect();
+    session(|s| s.set_host(place, denied));
+    0
+}
+
 /// The views the last job offered, as `n` names then labels (not used by the page; for tests).
 #[unsafe(no_mangle)]
 pub extern "C" fn live_views() -> i32 {

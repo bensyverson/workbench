@@ -27,7 +27,7 @@ pub use build_key::{
     Build, BuildKey, BuildSpec, KEY_FORMAT, Reads, RecordingSources, Revision, kit_version, next_revision,
 };
 pub use build_why::{format_build, time_text, why};
-pub use codes::CODES;
+pub use codes::{CODES, N026};
 pub use composed::{Composed, SetRec};
 pub use driver::{Driven, Driver};
 pub use engine::{EngineKind, EngineUse};

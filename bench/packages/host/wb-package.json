@@ -1,0 +1,9 @@
+{
+  "name": "host",
+  "version": "0.1.0",
+  "description": "The kit's host package: what a Program uses of the place it runs in (bench/HOST.md).",
+  "modules": ["host.bench"],
+  "files": {
+    "host.bench": "sha256-TjRn2qGblEXVNtHxK5GLioQ0UURcMaQLsr7kcG/gD2M="
+  }
+}

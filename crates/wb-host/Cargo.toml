@@ -1,0 +1,12 @@
+[package]
+name = "wb-host"
+description = "The host core: the capabilities a Program uses (found by use), what each place offers, refusing up front, and the headless simulator settings."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+
+[lints]
+workspace = true

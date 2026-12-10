@@ -14,7 +14,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 guide="${GUIDE_DIR:-$repo/guide}"
 refs="$repo/bench"
-ref_files=(LANGUAGE.md MODULES.md VIEWS.md WORKBENCH.md VIEW-CODES.md BOOK.md)
+ref_files=(LANGUAGE.md MODULES.md VIEWS.md WORKBENCH.md VIEW-CODES.md BOOK.md HOST.md)
 
 if [ -e "$out" ] && [ -n "$(ls -A "$out" 2>/dev/null)" ]; then
   echo "$out is not empty: assemble into a fresh folder"
@@ -30,7 +30,7 @@ warn() { echo "warning: $*" >&2; }
 rewrite_links() {
   local file="$1" prefix="$2"
   # `guide/SETUP.md` is the repo's path; in the tree the playbook is at the root.
-  sed -E -e "s#(\\.\\./)*bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES|BOOK)\\.md#${prefix}reference/\\2.md#g" \
+  sed -E -e "s#(\\.\\./)*bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES|BOOK|HOST)\\.md#${prefix}reference/\\2.md#g" \
     -e "s#guide/SETUP\\.md#SETUP.md#g" "$file" > "$file.tmp"
   mv "$file.tmp" "$file"
 }

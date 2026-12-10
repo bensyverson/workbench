@@ -15,7 +15,7 @@ If you also have a code sandbox with a shell (such as a code tool that runs comm
 
 ## Publishing a built page: declare what it uses
 
-If you publish the page `wb bundle` built (with `publish_files`, from its path), the host does nothing for a capability the page has not declared: Download and the page's Actions need `downloads`, its Ask box needs `sample`. After the publish, call `declare_capabilities` with exactly the object `wb bundle` printed on its `artifact declaration:` line. Copy it; do not write it from memory.
+If you publish the page `wb bundle` built (with `publish_files`, from its path), the host does nothing for a capability the page has not declared: Download and the page's Actions need `downloads`, its Ask box needs `sample`. After the publish, call `declare_capabilities` with exactly the object `wb bundle` printed on its `artifact declaration:` line. Copy it; do not write it from memory. The line is computed from what the workbench's Programs use (`wb check` prints that as `uses: …`): a Program that keeps values between visits (`persist`) adds `db` and `user`, and one that gives the person a file adds nothing beyond `downloads`.
 
 ```bench-shape
 artifact declaration: <json>        # the line wb bundle prints after "wrote <page>.html"

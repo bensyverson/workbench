@@ -1,0 +1,9 @@
+bench 1
+
+// The built-in `host` package (bench/HOST.md, "The package's names"). Only what the host core's finder needs is here
+// so far: each capability leaf adds its own names (File and Blob, localMs and localDay, Save and Saved) and takes off
+// its "Not built yet" marker.
+
+/// The wall clock and the person's zone as they stand when the step runs ([host.date]).
+/// `offsetMinutes` is east positive (`-300` is five hours behind UTC).
+export record WallTime { epochMs: i64, offsetMinutes: int }

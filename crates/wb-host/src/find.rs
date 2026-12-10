@@ -1,0 +1,94 @@
+//! Finding the set a checked Program uses: each row of the table has a finder that reads the checked tree, so nothing
+//! declares it (`[host.by-use]`).
+
+use crate::capability::{CapabilitySet, DEFS, Def};
+use bench_check::{Checked, DeclInfo, DeclRef, LanguageInfo, TyKind};
+
+/// The set `lang` uses, by the table [`DEFS`].
+pub fn uses_of_language(ck: &Checked, lang: &LanguageInfo) -> CapabilitySet {
+    uses_with(&DEFS, ck, lang)
+}
+
+/// The set `lang` uses by `defs` (a test passes its own rows).
+pub fn uses_with(defs: &[Def], ck: &Checked, lang: &LanguageInfo) -> CapabilitySet {
+    defs.iter().filter(|d| (d.find)(ck, lang)).map(|d| d.cap).collect()
+}
+
+/// The set of the Program held by the `let` `decl` (a workbench's part, or a Program run alone): that of its `language`
+/// block. A `let` that holds no Program uses nothing.
+pub fn uses_of_program(ck: &Checked, decl: DeclRef) -> CapabilitySet {
+    uses_of_program_with(&DEFS, ck, decl)
+}
+
+/// [`uses_of_program`] by the table `defs`.
+pub fn uses_of_program_with(defs: &[Def], ck: &Checked, decl: DeclRef) -> CapabilitySet {
+    let Some(DeclInfo::Const { ty }) = ck.decl(decl) else {
+        return CapabilitySet::new();
+    };
+    let TyKind::Record(root) = ck.types.kind(*ty) else {
+        return CapabilitySet::new();
+    };
+    match ck.languages.iter().find(|l| l.root == *root) {
+        Some(lang) => uses_with(defs, ck, lang),
+        None => CapabilitySet::new(),
+    }
+}
+
+/// `host.date`: a `step` parameter of the `host` package's `WallTime` (HOST.md `[host.date]`). Leaf `KgLeO2` adds the
+/// rules around it (A095).
+pub(crate) fn date(ck: &Checked, lang: &LanguageInfo) -> bool {
+    let Some(step) = lang.hooks.iter().find(|h| h.name == "step") else {
+        return false;
+    };
+    step.sig.params.iter().any(|p| is_host_type(ck, p.ty, "WallTime"))
+}
+
+/// Whether `ty` is the record `name` of the built-in `host` package.
+fn is_host_type(ck: &Checked, ty: bench_check::TyId, name: &str) -> bool {
+    let TyKind::Record(d) = ck.types.kind(ty) else {
+        return false;
+    };
+    ck.file(d.file).pkg.as_deref() == Some("host") && ck.decl_name(*d) == Some(name)
+}
+
+/// The set of the Programs held by the `let`s called `names` (a workbench's parts, `[wb.part-let]`): the union of each
+/// one's, so a part's capabilities belong to the workbench (WORKBENCH.md). A name no `let` holds adds nothing.
+pub fn uses_of_parts<'n>(ck: &Checked, names: impl IntoIterator<Item = &'n str>) -> CapabilitySet {
+    uses_of_parts_with(&DEFS, ck, names)
+}
+
+/// [`uses_of_parts`] by the table `defs`.
+pub fn uses_of_parts_with<'n>(defs: &[Def], ck: &Checked, names: impl IntoIterator<Item = &'n str>) -> CapabilitySet {
+    let mut set = CapabilitySet::new();
+    for name in names {
+        for (fi, f) in ck.files.iter().enumerate() {
+            let found = (0..f.decls.len() as u32)
+                .map(|index| DeclRef {
+                    file: bench_check::FileId(fi as u32),
+                    index,
+                })
+                .find(|d| ck.decl_name(*d) == Some(name) && matches!(ck.decl(*d), Some(DeclInfo::Const { .. })));
+            if let Some(d) = found {
+                set.extend(&uses_of_program_with(defs, ck, d));
+                break;
+            }
+        }
+    }
+    set
+}
+
+/// The set of every Program the entry file's `let`s hold: what a page built from the file offers to use.
+pub fn uses_of_entry(ck: &Checked) -> CapabilitySet {
+    let Some(entry) = ck.files.first() else {
+        return CapabilitySet::new();
+    };
+    let mut set = CapabilitySet::new();
+    for index in 0..entry.decls.len() as u32 {
+        let d = DeclRef {
+            file: bench_check::FileId(0),
+            index,
+        };
+        set.extend(&uses_of_program(ck, d));
+    }
+    set
+}

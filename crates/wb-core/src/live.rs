@@ -68,8 +68,17 @@ use wb_ui::view::View;
 /// wb-run's `N`, the checker's `A` and `W`).
 pub const OPEN_FAILED: &str = "WB001";
 
+/// The page's code for a run held before it starts because the place does not offer an input or effect the Program uses:
+/// the Timeline pane lists it with *Run anyway* (`[host.refuse-up-front]`).
+pub const HOST_HELD: &str = "WB009";
+
 /// Every code the page itself gives, for the registry (the README's Codes line is this list).
 pub const CODES: &[wb_base::Code] = &[
+    wb_base::Code {
+        code: HOST_HELD,
+        severity: Severity::Warning,
+        title: "The place does not offer an input or effect the Program uses (see `uses:` in `wb check`): the run waits for Run anyway, and then each such capability does its offline behavior",
+    },
     wb_base::Code {
         code: OPEN_FAILED,
         severity: Severity::Warning,

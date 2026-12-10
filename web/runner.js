@@ -6,6 +6,19 @@
 // it is never taken for a hang (leaf UMQGmf's design doc). Every branch here is about the browser; what a job or a report holds is the core's business
 // (the page forwards both unread).
 
+/**
+ * Where the page runs and what it is told to deny, for the run worker's session (`livehost`): a published artifact is the
+ * page where the host gave it a `claude` object; a plain page otherwise. `?deny=<capability>` (repeatable) takes a host
+ * capability away, as `wb run --deny` does (bench/HOST.md `[host.headless]`), to see a Program's offline behavior.
+ * @returns {{ place: string, deny: string }}
+ */
+export function hostPlan() {
+  const g = /** @type {any} */ (globalThis);
+  const place = g.claude ? "artifact" : "page";
+  const deny = typeof g.location?.search === "string" ? new URLSearchParams(g.location.search).getAll("deny").join(",") : "";
+  return { place, deny };
+}
+
 /** How long a worker that owes an answer may say nothing before it is replaced: forty heartbeats (`BEAT_MS` in host.js),
  * and about six times the slowest budget-exhausting hook measured natively (design61, question 2), so a host that does not beat
  * is still served. */
@@ -175,7 +188,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
           if (up) spawn(true);
         }
       };
-      w.postMessage({ id: 0, op: "boot", bytes: wasmBytes.slice(0) });
+      w.postMessage({ id: 0, op: "boot", bytes: wasmBytes.slice(0), host: hostPlan() });
     } catch {
       worker = null;
       settle(false);

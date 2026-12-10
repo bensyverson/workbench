@@ -3,7 +3,7 @@
 // keeps a per-call trace. It holds no decisions: every branch here is about the browser.
 import { HEADER, REQUEST, SAVE_OUTCOME, STORE_STATUS, STRIDE, readFrame } from "./abi.js";
 import { coreImports } from "./compiled.js";
-import { createRunner } from "./runner.js";
+import { createRunner, hostPlan } from "./runner.js";
 
 /**
  * What `framesAskMore` needs to find a `MORE` request in a frame's bytes: the header words that size the sections before the
@@ -125,6 +125,13 @@ export function makeCore(x) {
     liveevent: (/** @type {Uint8Array} */ ev) => {
       const [p, n] = putBytes(ev);
       try { return x.live_event(p, n); } finally { free(p, n); }
+    },
+    // where the page runs and what it denies, for the run worker's session (`wb run --deny` on the page)
+    livehost: (/** @type {string} */ place, /** @type {string} */ deny) => {
+      if (typeof x.live_host !== "function") return 0; // a core older than the page's modules knows no place
+      const [p, n] = putBytes(new TextEncoder().encode(place));
+      const [q, m] = putBytes(new TextEncoder().encode(deny));
+      try { return x.live_host(p, n, q, m); } finally { free(p, n); free(q, m); }
     },
     // a book link's command for the run worker (a `wb:` URL the editor core resolved): a control played, an action, the clock
     livebook: (/** @type {string} */ url) => {
@@ -303,6 +310,7 @@ onmessage = async (e) => {
       const { instance } = await WebAssembly.instantiate(m.bytes, coreImports(() => exports, beat));
       exports = instance.exports;
       core = makeCore(instance.exports);
+      if (m.host) core.run("livehost", [m.host.place, m.host.deny]);
       postMessage({ id: m.id, ready: true });
       return;
     }
@@ -438,6 +446,7 @@ export function createHost(wasmBytes, hooks) {
       const { instance } = await WebAssembly.instantiate(wasmBytes, coreImports(() => exports));
       exports = instance.exports;
       inline = makeCore(instance.exports);
+      inline.run("livehost", [hostPlan().place, hostPlan().deny]);
     }
   }
 

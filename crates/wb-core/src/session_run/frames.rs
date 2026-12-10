@@ -112,7 +112,7 @@ impl SessionRun {
         }
         // a run that is gone leaves the editor core's panes alone: nothing to draw, nothing to clear; a workbench file's
         // run has panes too (the parts' Actions), and no display frame to draw them when it sets `.clock(.none)`
-        if self.live().is_some() || self.bench().is_some() {
+        if self.live().is_some() || self.bench().is_some() || self.host_held() {
             f.patches.extend(self.pane_patches());
         } else {
             // the Debugger steps a function of a file that holds no run too

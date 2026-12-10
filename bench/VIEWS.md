@@ -388,3 +388,5 @@ The `ui` block parses and checks, a Control is a typed name, a target is a `Path
 ## Not in this spec
 
 Workbench views (`<part>.view.<view>` cells), stacks with `hits`, page Controls and the extent words `fit` and `stretch` are WORKBENCH.md's; the page's chrome, the dock, the timeline, traces and key routing are the page's; a link element and SVG definitions that refer to each other by id (markers, gradients, clip paths), are not in the language.
+
+The `.file` Control, the `pick` and `drop` gestures and the `host` package they play into are specified in [HOST.md](HOST.md).

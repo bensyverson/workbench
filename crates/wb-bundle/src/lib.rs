@@ -13,7 +13,7 @@ mod artifact;
 mod gzip;
 pub mod loader;
 
-pub use artifact::{Capability, PAGE_SET, declaration};
+pub use artifact::{Capability, PAGE_SET, capabilities, declaration};
 
 const INDEX: &str = include_str!("../../../web/index.html");
 const CSS: &str = include_str!("../../../web/host.css");

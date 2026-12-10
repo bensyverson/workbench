@@ -8,7 +8,7 @@ Rule ids are `[host.<name>]`, unique across all the spec files (README.md, "Code
 
 ## A Program declares nothing
 
-**[host.by-use]** A Program never says "I use the host". It uses a type of `host` in `step`'s parameters, a `.file` Control, a `persist` field or a request on an event output, and the kit derives the set from that, as it finds `t: Time` by its type. `wb check` prints the set (`uses: <capability>, …`). A workbench's set is the union of its parts'. Each place compares the set with what it offers before the run starts ([host.refuse-up-front]). *Not built yet: leaf `vjP0RS`.*
+**[host.by-use]** A Program never says "I use the host". It uses a type of `host` in `step`'s parameters, a `.file` Control, a `persist` field or a request on an event output, and the kit derives the set from that, as it finds `t: Time` by its type. `wb check` prints the set (`uses: <capability>, …`). A workbench's set is the union of its parts'. Each place compares the set with what it offers before the run starts ([host.refuse-up-front]). A workbench file's `wb check` prints one `uses:` line per workbench (`uses: none` for a set with nothing), and `--json` carries them as `uses`. The set is found from the checked tree, per `language` block, by the finders of `crates/wb-host` (its README); a part found by its `let`'s name.
 
 | Capability | A Program uses it by | Kind |
 |---|---|---|
@@ -92,7 +92,7 @@ export union Saved {
 }
 ```
 
-A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. *Not built yet:* the `Blob`, `File` names are leaf `ksOMyy`'s; `WallTime`, `localMs`, `localDay` leaf `KgLeO2`'s; `Refusal`, `Save`, `Saved` leaf `w84dDN`'s. The package text lands with the first of them, and each leaf marks off its own names.
+A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. *Not built yet:* the `Blob`, `File` names are leaf `ksOMyy`'s; `WallTime`, `localMs`, `localDay` leaf `KgLeO2`'s; `Refusal`, `Save`, `Saved` leaf `w84dDN`'s. The package text lands with the first of them, and each leaf marks off its own names. **Built so far** (`bench/packages/host/host.bench`, built in as `view` is): `WallTime` alone, so the date finder has a type to find; leaf `KgLeO2` adds `localMs`, `localDay` and the rules around it.
 
 ## A file a person gives the Program
 
@@ -129,7 +129,7 @@ Each names a `.file` Control of the file (A097). A browser opens a picker only i
 
 ## The wall clock
 
-*Not built yet: leaf `KgLeO2`.*
+*Not built yet: leaf `KgLeO2`.* Only the finding is built (leaf `vjP0RS`): a `WallTime` parameter of `step` puts `host.date` in the set. Until the leaf lands, the checker reads it as any value input, so it needs a default (`<w>: WallTime = WallTime(epochMs: 0, offsetMinutes: 0)`) and no clock is logged.
 
 **[host.date]** `step` takes a parameter of type `WallTime`, at most one and never `inout` (A095), found by its type as `t: Time` is:
 
@@ -172,7 +172,7 @@ record <State> {
   | a plain page, from a file or a server | the browser's own storage, on that origin |
   | the native app | not designed yet |
 
-  The artifact's declaration adds `db` when the set has `host.store` (leaf `vjP0RS`).
+  The artifact's declaration adds `db` and `user` (the person's id, which the per-person path needs) when the set has `host.store`: `wb bundle` prints it as its `artifact declaration:` line, computed from the set by `wb_bundle::capabilities` and `declaration`. And `host.file.save` adds `downloads`, which every page already declares.
 
 ## Requests and their outcomes
 
@@ -208,7 +208,7 @@ A second request type is a row here, not a second path: the effect kind is built
 
 ## Refusing up front, and the headless defaults
 
-**[host.refuse-up-front]** Before a run starts, a place compares the Program's set with what it offers. **A missing call refuses the run** (N026: the page says which capability, and where it is offered); the editor and the checker still work. No capability of stage 2 is a call, so today the rule has no case. **A missing input or effect does not**: the page lists it with *Run anyway*, and then a `.file` Control is disabled, requests are refused `.notOffered`, `persist` keeps nothing, and the wall clock is a fixed date. So a Program always handles `.refused`. *Not built yet: leaf `vjP0RS`.*
+**[host.refuse-up-front]** Before a run starts, a place compares the Program's set with what it offers. **A missing call refuses the run** (N026: the page says which capability, and where it is offered); the editor and the checker still work. No capability of stage 2 is a call, so today the rule has no case. **A missing input or effect does not**: the page lists it with *Run anyway*, and then a `.file` Control is disabled, requests are refused `.notOffered`, `persist` keeps nothing, and the wall clock is a fixed date. So a Program always handles `.refused`. **Built:** the decision (`wb_host::Offers::decide`), N026 at a run's start (`RunOptions::offers`), and in the page the Timeline pane's card with *Run anyway* (`WB009`; a page tells the core its place, a published artifact or a plain page, and `?deny=<capability>` takes a capability away to see the offline behavior). No capability of stage 2 is a call, so N026 is tested with a test table; a capability's own offline behavior is its leaf's (the card lists what the Program gets, `Def::without`).
 
 **[host.headless]** **Headless (`wb run`, `wb play`, an agent's checks), every capability is simulated, with fixed defaults**, so a run is a pure function of its arguments. The verbs below vary them:
 
@@ -219,7 +219,7 @@ A second request type is a row here, not a second path: the effect kind is built
 | `host.store` | nothing kept; `--store <file>` reads and writes the kept values |
 | `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `deny` vary it |
 
-The defaults live in the core, so `wb run` and tests share them. *Not built yet: leaf `vjP0RS`.*
+The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock constant and `--deny`; each capability's leaf adds its simulator. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it.
 
 ### The places
 
@@ -242,14 +242,14 @@ What each place does with each capability, from [the artifact probe](../project/
 | `drop` | an element (`el=<view>/<key>`, `label=…` or `view=<view> at=<x>,<y>`, as `press` takes); `path=<file>`; `media=<type>` | drops the file(s) on the element; it must carry `drop: drop(<control>)`, and the Control's rules hold as for `pick` | `ksOMyy` |
 | `now` | `at=<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>` (`Z` or `±<hh>:<mm>`) | sets the wall clock: from this instant, `WallTime` is `at` plus the T that has passed since, in `at`'s zone. It changes no state by itself; the next step reads it | `KgLeO2` |
 | `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge`; with `failed`, `why="<text>"` | sets how the host answers the **next** request on `<port>`. Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |
-| `deny` | `cap=<capability>` (`host.file.pick`, `host.date`, `host.store`, `host.file.save`) | from this line on, the place does not offer it: `pick` and `drop` are refused, requests get `.refused(why: .notOffered)`, `persist` keeps nothing, the wall clock stays at its default. Before the first step, a denied call refuses the run ([host.refuse-up-front]) | `vjP0RS` |
+| `deny` | `cap=<capability>` (`host.file.pick`, `host.date`, `host.store`, `host.file.save`) | from this line on, the place does not offer it: `pick` and `drop` are refused, requests get `.refused(why: .notOffered)`, `persist` keeps nothing, the wall clock stays at its default. Before the first step, a denied call refuses the run ([host.refuse-up-front]). *Not built yet: the script verb (it is a `wb-verbs` grammar change, with the verbs leaf `LT9DZh`); the `--deny` flag below is built* | `vjP0RS` |
 
 | Flag | Does | Leaf |
 |---|---|---|
 | `--store <file>` | the kept `persist` values ([host.store-places]). Run twice with the same file to reopen the Program the next day | `4xbe9f` |
 | `--out <dir>` | where `Save` writes its files. Without it, a save is listed and not written | `w84dDN` |
 | `--now <iso>` | the wall clock at the start, as `now at=` | `KgLeO2` |
-| `--deny <capability>` | as `deny cap=` before the first line; repeatable | `vjP0RS` |
+| `--deny <capability>` | as `deny cap=` before the first line; repeatable. **Built** (`wb run --help`) | `vjP0RS` |
 
 **What a command prints.** Beside today's rows (`text`, `out`, `view`, `diag`, …), the host adds four, each line starting with its kind so a script can grep it (the leaf of its capability adds each):
 

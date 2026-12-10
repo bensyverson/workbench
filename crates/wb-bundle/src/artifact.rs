@@ -7,10 +7,29 @@ pub enum Capability {
     Downloads,
     /// The in-page agent's model calls (the Ask box).
     Sample,
+    /// Values kept outside the page: a Program's `persist` fields (`host.store`).
+    Db,
+    /// The person's id, which the per-person `db` path needs (`data/users/<id>/`).
+    User,
 }
 
 /// The capabilities every page uses today, until a Program's own set is derived from it.
 pub const PAGE_SET: [Capability; 2] = [Capability::Downloads, Capability::Sample];
+
+/// The capabilities a page publishing `set` must declare: what every page uses ([`PAGE_SET`]) and what each capability
+/// the Program uses needs of an artifact host (`wb_host::DEFS`). The one function from a Program's set to its
+/// declaration, with [`declaration`].
+pub fn capabilities(set: &wb_host::CapabilitySet) -> Vec<Capability> {
+    let mut all = PAGE_SET.to_vec();
+    all.extend(set.artifact_needs(&wb_host::DEFS).into_iter().map(|n| match n {
+        wb_host::ArtifactNeed::Downloads => Capability::Downloads,
+        wb_host::ArtifactNeed::Db => Capability::Db,
+        wb_host::ArtifactNeed::User => Capability::User,
+    }));
+    all.sort();
+    all.dedup();
+    all
+}
 
 /// The JSON object an agent hands to `declare_capabilities` for `set`: one key per capability, in the host's order
 /// (`downloads` before `sample`), each once however often `set` lists it.
@@ -23,6 +42,8 @@ pub fn declaration(set: &[Capability]) -> String {
         .map(|c| match c {
             Capability::Downloads => "\"downloads\": true",
             Capability::Sample => "\"sample\": {}",
+            Capability::Db => "\"db\": {}",
+            Capability::User => "\"user\": {}",
         })
         .collect();
     format!("{{{}}}", members.join(", "))
@@ -42,6 +63,38 @@ mod tests {
         assert_eq!(declaration(&[Capability::Sample]), r#"{"sample": {}}"#);
         assert_eq!(declaration(&[Capability::Downloads]), r#"{"downloads": true}"#);
         assert_eq!(declaration(&[]), "{}");
+    }
+
+    fn caps(set: &[wb_host::Capability]) -> String {
+        declaration(&capabilities(&set.iter().copied().collect()))
+    }
+
+    #[test]
+    fn a_program_that_uses_nothing_declares_the_page_set() {
+        assert_eq!(caps(&[]), declaration(&PAGE_SET));
+        assert_eq!(
+            caps(&[wb_host::Capability::Date]),
+            declaration(&PAGE_SET),
+            "a clock needs nothing of the host"
+        );
+    }
+
+    #[test]
+    fn a_kept_value_adds_db_and_user() {
+        assert_eq!(
+            caps(&[wb_host::Capability::Store]),
+            r#"{"downloads": true, "sample": {}, "db": {}, "user": {}}"#
+        );
+    }
+
+    #[test]
+    fn a_program_that_saves_and_keeps_declares_each_need_once() {
+        let both = caps(&[
+            wb_host::Capability::FileSave,
+            wb_host::Capability::Store,
+            wb_host::Capability::Date,
+        ]);
+        assert_eq!(both, r#"{"downloads": true, "sample": {}, "db": {}, "user": {}}"#);
     }
 
     #[test]

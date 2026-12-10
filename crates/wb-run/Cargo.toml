@@ -14,6 +14,7 @@ bench-wasm = { path = "../bench-wasm" }
 bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }
+wb-host = { path = "../wb-host" }
 
 [dev-dependencies]
 # The composed run's tests compose bench-check's workbench fixtures with the check that builds the

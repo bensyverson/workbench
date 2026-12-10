@@ -149,7 +149,7 @@ fn check_json_names_the_workbench_and_has_no_findings() {
     let doc = out(&o);
     assert!(
         doc.starts_with("{\"book\":[{\"code\":\"M011\"")
-            && doc.ends_with("],\"diagnostics\":[],\"ok\":true,\"problems\":[],\"workbenches\":[\"camera\"]}\n"),
+            && doc.ends_with("],\"diagnostics\":[],\"ok\":true,\"problems\":[],\"uses\":{\"camera\":[]},\"workbenches\":[\"camera\"]}\n"),
         "{doc}"
     );
 }

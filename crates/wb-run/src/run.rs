@@ -77,6 +77,9 @@ pub struct RunOptions<'a> {
     /// How often the state is hashed (`HashEvery`): every step by default, which the parity suite and the goldens
     /// rely on; the page hashes at checkpoints.
     pub hash_every: HashEvery,
+    /// What the place offers the host's capabilities (`[host.refuse-up-front]`): a Program that makes a call it lacks is
+    /// refused (N026) at the start. `None` is a place that offers everything.
+    pub offers: Option<&'a wb_host::Offers<'a>>,
 }
 
 impl Default for RunOptions<'_> {
@@ -92,6 +95,7 @@ impl Default for RunOptions<'_> {
             compiler: None,
             collect_audio: false,
             hash_every: HashEvery::Step,
+            offers: None,
         }
     }
 }
@@ -133,6 +137,25 @@ pub struct RunError {
     pub code: &'static str,
     pub message: String,
     pub t: Option<Seconds>,
+}
+
+/// The up-front decision of `[host.refuse-up-front]`: N026 when the Program makes a call the place does not offer. A
+/// missing input or effect is not a refusal here: the page lists it with Run anyway, and the run goes on.
+pub(super) fn refuse_unoffered(
+    ck: &Checked,
+    lang: &crate::ports::Language,
+    offers: Option<&wb_host::Offers>,
+) -> Result<(), RunError> {
+    let Some(offers) = offers else {
+        return Ok(());
+    };
+    match offers
+        .decide(&wb_host::uses_with(offers.defs(), ck, &lang.info))
+        .refusal
+    {
+        Some(why) => Err(refuse(N026, why)),
+        None => Ok(()),
+    }
 }
 
 pub(super) fn refuse(code: &'static str, message: impl Into<String>) -> RunError {
@@ -308,6 +331,7 @@ impl<'a> Run<'a> {
                 ..Given::default()
             },
         )?;
+        refuse_unoffered(&fresh.epoch.ck, &fresh.epoch.lang, options.offers)?;
         Ok(Run::from_fresh(fresh, name, options, None))
     }
 

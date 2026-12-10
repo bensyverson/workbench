@@ -4,13 +4,14 @@
 
 use std::path::Path;
 
-const REFERENCES: [&str; 6] = [
+const REFERENCES: [&str; 7] = [
     "LANGUAGE.md",
     "MODULES.md",
     "VIEWS.md",
     "WORKBENCH.md",
     "VIEW-CODES.md",
     "BOOK.md",
+    "HOST.md",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {

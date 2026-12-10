@@ -16,6 +16,7 @@ bench-wasmi = { path = "../bench-wasmi" }
 wb-book = { path = "../wb-book" }
 wb-commands = { path = "../wb-commands" }
 wb-core = { path = "../wb-core" }
+wb-host = { path = "../wb-host" }
 wb-verbs = { path = "../wb-verbs" }
 wb-package = { path = "../wb-package" }
 

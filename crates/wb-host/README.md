@@ -1,0 +1,33 @@
+# wb-host: the host core
+
+What a Bench Program uses of the place it runs in, found by use and never declared ([bench/HOST.md](../../bench/HOST.md) `[host.by-use]`), what each place offers, the decision made before a run starts (`[host.refuse-up-front]`) and the headless simulator's settings (`[host.headless]`). A library; `wb`, the run and the page are thin consumers. It reads a checked tree (`bench-check`) and does no I/O.
+
+```text
+let set = wb_host::uses_of_parts(&checked, ["a", "b"]);    // a workbench's: the union of its parts'
+set.uses_line()                                             // "uses: host.date" (what `wb check` prints)
+let d = wb_host::Offers::new(Place::Artifact).decide(&set);  // d.refused: calls the place lacks; d.anyway: inputs and effects
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `Capability`, `Kind`, `Place`, `ArtifactNeed` | the four stage 2 capabilities (`host.file.pick`, `host.date`, `host.store`, `host.file.save`), the four kinds of `[host.kinds]`, the three places (page, artifact, headless), and what an artifact host must be told |
+| `DEFS: [Def; 4]` | **the table, one row a capability, which each capability leaf fills**: `kind`, `offered` (its row of the place matrix), `artifact` (the artifact capabilities it needs), `without` (what the Program gets when run anyway), `headless_default`, and `find` (its finder over the checked tree). A leaf replaces its row's `find` (now `never`, but `host.date`'s) and sets the rest |
+| `uses_of_language`, `uses_of_program`, `uses_of_parts`, `uses_of_entry`, and each `_with(defs, ...)` | the set of a `language` block, of the Program a `let` holds, of the `let`s named (a workbench's parts), of every Program the entry file holds (what `wb bundle` declares for). The `_with` forms take another table, which is how tests give the core a capability the real table lacks |
+| `CapabilitySet` | a set: `insert`, `extend` (union), `uses_line()` (`uses: host.date, host.file.save` or `uses: none`), `artifact_needs(defs)` |
+| `Offers::new(place)`, `deny`, `decide(&set) -> Decision` | what a place offers, less what was denied; the up-front decision. A **call** it lacks is in `Decision::refused` with `refusal` text naming each and where it is offered (the run's N026). An **input or effect** it lacks is in `anyway`, with `anyway_notes` (the page's Run anyway card). Today every capability is an input or an effect and every place offers all four, so only `deny` (or a test's table) makes a decision non-empty |
+| `Settings`, `DEFAULT_NOW_EPOCH_MS`, `UnknownCapability` | the headless place's simulator settings: the fixed clock (`2026-01-01T12:00:00Z`, offset 0) and `deny(name)` for `--deny`. A capability leaf adds the settings its simulator needs (the store file, the out folder) |
+
+## Who calls it
+
+- `wb check` (wb-commands): `uses_of_parts` for each workbench's parts, printed as `uses: …` and in `--json` as `uses: {<workbench>: [...]}`.
+- `wb bundle` (wb-commands): `uses_of_entry`, then `wb_bundle::capabilities` (the one function from a set to the artifact declaration: the page's own `downloads` and `sample`, plus each capability's `artifact` needs, so `host.store` adds `db` and `user`) and `wb_bundle::declaration`.
+- The run (wb-run): `RunOptions::offers`, a start's N026 when a call is missing. `None` offers everything.
+- The page and headless page (wb-core `session_run/host_gate.rs`): before a new run starts the gate decides for the file. Refused: N026 in the report. Held: the Timeline pane lists what is missing with *Run anyway* (`WB009`); headless it never holds (nobody to ask), it notes and runs without. The page's host reports its place and `?deny=` through the `live_host` export.
+- `wb run --deny <capability>` (wb-cli): `Settings::deny`.
+
+## Traps
+
+- **A capability leaf's finder never finds anything** → its row's `find` is `never` until the leaf replaces it; the finder reads the checked tree (`LanguageInfo`, `ck.uis`), never text.
+- **`wb check` says `uses: none` for a part whose capability is used in another module** → the finder reads the part's own `language` block; a part is found by its `let`'s name in the checked files (`uses_of_parts`).
