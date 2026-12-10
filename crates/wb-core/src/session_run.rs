@@ -344,11 +344,14 @@ impl SessionRun {
             self.files.clear();
             self.fresh = false;
         }
+        // this job supersedes one still waiting for the store; `store_verdict` holds it in turn if it must wait
+        if !recovery {
+            self.keeper.drop_held();
+        }
         let taken = if recovery {
             self.recover(job, &mut report)
         } else if !clean {
             self.host.drop_hold();
-            self.keeper.drop_held();
             Taken::Kept
         } else if let Some(taken) = self.host_verdict(job, &mut report) {
             taken

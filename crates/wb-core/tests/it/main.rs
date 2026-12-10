@@ -147,6 +147,7 @@ mod rev78_probes;
 mod rev79b_probes;
 mod rev79c_probes;
 mod rev80_probes;
+mod rev89b_persist;
 mod reva81_head_releases;
 mod reva81_refused_version;
 mod revc81_button_sources;
