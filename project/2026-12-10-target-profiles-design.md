@@ -38,6 +38,8 @@ Three refinements over the needs that exist today:
 
 The two follow-ons test different halves of the model:
 
+> **Corrected 2026-12-10 ([the C3 spike](2026-12-10-esp32-c3-spike-findings.md)):** "about 400 KB of on-chip RAM on a C3" below is the chip's SRAM. An ESP-IDF app gets about 328 KB of heap in four regions, and a run's linear memory must fit the largest single block, 188 KB (155 KB once a 32 KB task stack exists). The spike also found the generated C builds and runs bit-exact on the C3 with no change, so no freestanding option is needed.
+
 - **ESP32 is one emitter, C, on a second architecture.** Its profile refuses almost nothing (it has a heap, text, recursion; it emulates floats or doubles), so it tests **emulates, limits and a platform**: about 400 KB of on-chip RAM on a C3 and 512 KB on an S3 (an S3 board often adds 2 to 8 MB of PSRAM), a stack the run must fit, a clock from a timer, buttons for Controls, a small display or a serial line. It also makes stage 4's C export prove it is portable C and not desktop C.
 - **The Game Boy is a second emitter (LoadHigh) with hard refusals**: no floats, an 8-bit CPU, 8 KiB of work RAM, a tile-and-sprite display. It tests the qualitative half and a display model a device package brings. It follows ESP32 (backlog, "platform exports"), once the profile, limits and platform pieces exist.
 
