@@ -10342,3 +10342,4 @@
 {"v":1,"rep":"OddpJO","seq":10342,"ts":1796941510876,"actor":"claude","type":"found_in_set","task":"kYkKWX","data":{"task_id":"kYkKWX","source_id":"TLEmW5"}}
 {"v":1,"rep":"OddpJO","seq":10343,"ts":1796941771152,"actor":"claude","type":"noted","task":"kYkKWX","data":{"text":"Ben 2026-12-10: yes, cap checkpoints by size and keep the input log. Measure with checkpoints off first to learn their share."}}
 {"v":1,"rep":"OddpJO","seq":10344,"ts":1796941771173,"actor":"claude","type":"noted","task":"qT2QV1","data":{"text":"Ben 2026-12-10: Rust codec crates in wb (yes); stb_image in the C export (yes, if most effective for our constraints). project/2026-12-10-host-pictures-plan.md, Ruled."}}
+{"v":1,"rep":"OddpJO","seq":10345,"ts":1796942193648,"actor":"claude","type":"noted","task":"qT2QV1","data":{"text":"Open: Ben asked about libjpeg-turbo + a safer PNG lib. Proposed Wuffs (decode) + stb_image_write (encode); see the plan's closing note."}}
