@@ -4,6 +4,7 @@
 use super::R;
 use super::equal::{Ptrs, Z};
 use super::fx::{Fx, Vals};
+use super::list_prim::At;
 use super::own::Ev;
 use super::shape::{slots_of, zeros};
 use crate::layout::Shape;
@@ -327,13 +328,44 @@ impl Fx<'_, '_> {
         let is_list = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::List { .. } | Ty::Bytes));
         let is_map = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Map { .. }));
         let is_set = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Set { .. }));
+        let ir_int = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Int(bench_ir::IntTy::I32)));
+        let is_char = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Char));
         let is_str = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Str));
         let is_u16_list = |t: &TypeId| {
             matches!(ir.types.get(*t), Some(Ty::List { elem, max: None })
                 if matches!(ir.types.get(*elem), Some(Ty::Int(bench_ir::IntTy::U16))))
         };
-        match (name, tys.as_slice()) {
+        // A map's or set's and the budget's forms stay native: the bridge cannot serve them.
+        let skip = super::bridge_forced()
+            && !matches!(
+                name,
+                "get"
+                    | "contains"
+                    | "keys"
+                    | "values"
+                    | "items"
+                    | "Set"
+                    | "Bytes"
+                    | "count"
+                    | "add"
+                    | "concat"
+                    | "show"
+                    | "startsWith"
+                    | "replace"
+                    | "units"
+            );
+        match (if skip { "" } else { name }, tys.as_slice()) {
             ("get", [ta, _]) if is_map(ta) => return self.map_get(args, &tys, ty, span),
+            ("get", [ta, tb]) if is_list(ta) && ir_int(tb) => {
+                return self.list_opt_item(At::Get, args, &tys, ty, span);
+            }
+            ("first", [ta]) if is_list(ta) => return self.list_opt_item(At::First, args, &tys, ty, span),
+            ("last", [ta]) if is_list(ta) => return self.list_opt_item(At::Last, args, &tys, ty, span),
+            ("reversed", [ta]) if is_list(ta) => return self.list_reversed(args[0], *ta, ty, span),
+            ("indexed", [ta]) if is_list(ta) => return self.list_indexed(args[0], *ta, ty, span),
+            ("join", [ta, tb]) if is_str(tb) && ta_elem(ir, *ta).is_some_and(|e| is_str(&e)) => {
+                return self.list_join(args, &tys, span);
+            }
             ("contains", [ta, _]) if is_map(ta) || is_set(ta) => return self.map_contains(args, &tys, span),
             ("keys" | "values", [t]) if is_map(t) => return self.map_to_list(name, args[0], ty, span),
             ("items", [t]) if is_set(t) => return self.map_to_list(name, args[0], ty, span),
@@ -364,12 +396,40 @@ impl Fx<'_, '_> {
                 return self.str_replace(args, &tys, span);
             }
             ("units", [ta]) if is_str(ta) && is_u16_list(&ty) => return self.str_units(args[0], *ta, ty, span),
+            ("chars", [ta]) if is_str(ta) => return self.str_chars(args[0], *ta, ty, span),
+            ("String.chars", [ta]) if is_list(ta) => return self.string_of_chars(args[0], *ta, span),
+            ("String.units", [ta]) if is_list(ta) => return self.string_of_units(args[0], *ta, span),
+            ("utf8", [ta]) if is_str(ta) => return self.str_utf8(args[0], *ta, ty, span),
+            ("String.utf8", [ta]) if matches!(ir.types.get(*ta), Some(Ty::Bytes)) => {
+                return self.string_of_utf8(args[0], *ta, span);
+            }
+            ("contains", [ta, tb]) if is_str(ta) && is_str(tb) => return self.str_contains(args, &tys, span),
+            ("endsWith", [ta, tb]) if is_str(ta) && is_str(tb) => return self.str_ends_with(args, &tys, span),
+            ("indexOf", [ta, tb]) if is_str(ta) && is_str(tb) => return self.str_index_of(args, &tys, span),
+            ("trim", [ta]) if is_str(ta) => return self.str_trim(args[0], *ta, 3, span),
+            ("trimStart", [ta]) if is_str(ta) => return self.str_trim(args[0], *ta, 1, span),
+            ("trimEnd", [ta]) if is_str(ta) => return self.str_trim(args[0], *ta, 2, span),
+            ("slice", [ta, ..]) if is_str(ta) && (2..=3).contains(&tys.len()) => {
+                return self.str_slice(args, &tys, span);
+            }
+            ("split", [ta, tb]) if is_str(ta) && is_str(tb) => return self.str_split(args, &tys, ty, span),
+            ("words", [ta]) if is_str(ta) => return self.str_words(args[0], *ta, ty, span),
+            ("repeat", [ta, _]) if is_str(ta) => return self.str_repeat(args, &tys, span),
+            ("toInt", [ta]) if is_str(ta) => return self.str_to_int(args[0], *ta, span),
+            ("toF64", [ta]) if is_str(ta) => return self.str_to_f64(args[0], *ta, span),
+            ("isSpace", [ta]) if is_char(ta) => return self.char_is_space(args[0]),
+            ("isDigit", [ta]) if is_char(ta) => return self.char_is_digit(args[0]),
             ("show", [ta]) => {
                 match ir.types.get(*ta) {
                     Some(Ty::Int(k)) => {
                         return self.int_show(args[0], !matches!(k, bench_ir::IntTy::U32 | bench_ir::IntTy::U64));
                     }
                     Some(Ty::Char) => return self.char_show(args[0]),
+                    Some(Ty::Bool) => return self.names_show(args[0], &["false".to_string(), "true".to_string()]),
+                    Some(Ty::Enum { members, .. }) => return self.names_show(args[0], members),
+                    Some(Ty::Float(f)) if matches!(f, bench_ir::FloatTy::F32 | bench_ir::FloatTy::F64) => {
+                        return self.float_show(args[0], matches!(f, bench_ir::FloatTy::F32), ty, span);
+                    }
                     // A string shows as itself.
                     Some(Ty::Str) => return self.ev(args[0]),
                     _ => {}

@@ -386,11 +386,11 @@ fn a_cells_trap_inside_split_and_repeat_reports_bench_eval_s_kind_and_place() {
 #[test]
 fn the_bridge_counts_its_calls_per_primitive_in_the_module() {
     let src =
-        "bench 1\nfn f(n: int) -> int { var k = 0\nfor i in 0..<n { k = k + \"a b\".split(\" \").count }\nreturn k }\n";
+        "bench 1\nfn f(n: int) -> int { var k = 0\nfor i in 0..<n { k = k + \"{i:x}\".chars.count }\nreturn k }\n";
     let r = ask(src, "f", "\"args\": [7], \"bare\": true");
     assert!(r.starts_with("ok compiled"), "{r}");
     assert!(
-        crate::case::bridge_text().contains(" split=7"),
+        crate::case::bridge_text().contains(" format=7"),
         "{}",
         crate::case::bridge_text()
     );

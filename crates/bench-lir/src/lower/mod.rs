@@ -21,6 +21,7 @@ mod borrow;
 mod boxed;
 mod bridge;
 mod data;
+mod dec;
 mod emit;
 mod engine;
 mod entry;
@@ -28,12 +29,14 @@ mod equal;
 mod expr;
 mod expr_heap;
 mod find;
+mod fmt;
 mod fx;
 mod hash;
 mod helpers;
 mod known;
 mod list;
 mod list_change;
+mod list_prim;
 mod map_fn;
 mod maps;
 mod memo;
@@ -47,6 +50,8 @@ mod slice;
 mod stmt;
 mod stmt_loops;
 mod str_fn;
+mod str_more;
+mod str_port;
 mod str_prim;
 
 pub(crate) use engine::Host;
@@ -88,6 +93,22 @@ impl std::fmt::Display for NotCompiled {
 }
 
 pub(crate) type R<T> = Result<T, NotCompiled>;
+
+thread_local! {
+    /// Primitives the lowering bridges though it has a native form (a test of the bridge itself).
+    static FORCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes this thread's lowerings bridge every ported primitive (the bridge's own tests, until the
+/// bridge is deleted: leaf `czgkt5`).
+#[doc(hidden)]
+pub fn force_bridge(on: bool) {
+    FORCED.with(|f| f.set(on));
+}
+
+pub(crate) fn bridge_forced() -> bool {
+    FORCED.with(std::cell::Cell::get)
+}
 
 /// Lowers the entries (source names of `p.entries`) and everything they reach.
 pub fn lower(p: &Program, entries: &[&str]) -> Result<lir::Program, NotCompiled> {

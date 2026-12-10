@@ -271,11 +271,15 @@ fn a_program_that_outgrows_the_memory_limit_ends_with_an_internal_error_and_the_
         ..Limits::default()
     });
     let ran = k.run(&c, &ir, "main", vec![], budget);
-    assert!(
-        matches!(ran.execution.result, Err(bench_rt::RunError::Internal(_))),
-        "{:?} {:?}",
-        ran.used,
-        ran.execution.result
+    // `repeat` is native now (leaf `G6V6hn`), so the allocator's refusal is a throw out of the
+    // compiled module and the run falls back to the interpreter, which has the memory; through
+    // the bridge it was an internal error.
+    assert_eq!(
+        (ran.used, format!("{:?}", ran.execution.result)),
+        (
+            Used::Interpreted(bench_wasm::engine::Why::Threw),
+            "Ok(Value(Int(7)))".to_string()
+        )
     );
     let after = k.run(&c, &ir, "two", vec![], budget);
     assert_eq!(

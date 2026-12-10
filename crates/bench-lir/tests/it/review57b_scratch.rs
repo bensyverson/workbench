@@ -14,6 +14,7 @@ impl<T: ?Sized + Sync> AmbiguousIfSync<u8> for T {}
 
 #[test]
 fn a_bridge_is_not_sync_so_the_scratch_has_one_thread() {
+    bench_lir::lower::force_bridge(true);
     // Compiles only while `Bridge` is not `Sync`; the call is ambiguous (an error) otherwise.
     let _ = <Bridge as AmbiguousIfSync<_>>::probe;
 }
@@ -23,6 +24,7 @@ fn a_bridge_is_not_sync_so_the_scratch_has_one_thread() {
 /// borrowed.
 #[test]
 fn the_modules_alloc_never_reaches_rt_prim() {
+    bench_lir::lower::force_bridge(true);
     let src = "bench 1\nfn f(s: String) -> String { return s.repeat(3) }\n";
     let c = bench_check::check_source(src);
     assert!(c.ok());

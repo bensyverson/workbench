@@ -139,6 +139,7 @@ fn run(s: &str, p: &str, calls: usize, image: bool) -> Vec<(u32, u64, bool)> {
 
 #[test]
 fn a_warm_string_call_allocates_nothing() {
+    bench_lir::lower::force_bridge(true);
     for (s, p, want) in [
         ("hello world", "world", true),
         ("hello", "world", false),
@@ -155,6 +156,7 @@ fn a_warm_string_call_allocates_nothing() {
 
 #[test]
 fn a_string_too_long_to_keep_is_still_read_whole() {
+    bench_lir::lower::force_bridge(true);
     let long = "z".repeat(10_000);
     let runs = run(&format!("tail{long}"), &long, 3, false);
     assert!(runs.iter().all(|r| r.2), "{runs:?}");
@@ -162,6 +164,7 @@ fn a_string_too_long_to_keep_is_still_read_whole() {
 
 #[test]
 fn a_string_in_the_fixed_range_is_read_once() {
+    bench_lir::lower::force_bridge(true);
     let plain = run("hello world", "world", 3, false);
     let fixed = run("hello world", "world", 3, true);
     assert!(fixed.iter().all(|r| r.2) && plain.iter().all(|r| r.2));
@@ -175,6 +178,7 @@ fn a_string_in_the_fixed_range_is_read_once() {
 
 #[test]
 fn a_load_and_a_store_round_trip_every_width() {
+    bench_lir::lower::force_bridge(true);
     let bits = [
         0u64,
         1,

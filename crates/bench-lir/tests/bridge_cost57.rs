@@ -124,6 +124,7 @@ fn call(src: &str, prim: &str, args: &[Val]) -> (u32, u64) {
 
 #[test]
 fn a_string_call_reads_each_argument_in_a_few_accesses() {
+    bench_lir::lower::force_bridge(true);
     let (accesses, _) = call(
         "fn f(s: String, p: String) -> bool { return s.endsWith(p) }",
         "endsWith",
@@ -136,6 +137,7 @@ fn a_string_call_reads_each_argument_in_a_few_accesses() {
 
 #[test]
 fn a_list_of_strings_is_read_a_block_at_a_time() {
+    bench_lir::lower::force_bridge(true);
     let xs: Vec<Val> = (0..100).map(|i| Val::str(&format!("item {i}"))).collect();
     let (accesses, _) = call(
         "fn f(xs: [String]) -> String { return xs.join(\",\") }",
@@ -149,6 +151,7 @@ fn a_list_of_strings_is_read_a_block_at_a_time() {
 
 #[test]
 fn a_list_of_plain_items_is_read_in_a_constant_number_of_accesses() {
+    bench_lir::lower::force_bridge(true);
     let xs: Vec<Val> = (0..1000).map(Val::Int).collect();
     let (accesses, _) = call("fn f(xs: [int]) -> int? { return xs.min() }", "min", &[Val::list(xs)]);
     assert!(accesses <= 12, "{accesses} accesses");
@@ -156,6 +159,7 @@ fn a_list_of_plain_items_is_read_in_a_constant_number_of_accesses() {
 
 #[test]
 fn a_call_allocates_only_what_its_values_need() {
+    bench_lir::lower::force_bridge(true);
     let (_, allocs) = call(
         "fn f(s: String, p: String) -> bool { return s.endsWith(p) }",
         "endsWith",
@@ -168,6 +172,7 @@ fn a_call_allocates_only_what_its_values_need() {
 
 #[test]
 fn a_call_that_traps_leaves_nothing_held() {
+    bench_lir::lower::force_bridge(true);
     let src = "bench 1\nfn f(s: String, n: int) -> String { return s.repeat(n) }\n";
     let c = check_source(src);
     assert!(c.ok());

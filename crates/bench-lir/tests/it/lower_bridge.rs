@@ -24,6 +24,7 @@ fn same(src: &str) -> String {
 
 #[test]
 fn string_primitives_run_through_the_bridge_as_bench_eval_runs_them() {
+    bench_lir::lower::force_bridge(true);
     for src in [
         "fn main() -> [String] { return \"a,b,,c\".split(\",\") }",
         "fn main() -> String { let xs = \"x y z\".split(\" \")\nreturn xs.join(\"-\") }",
@@ -45,6 +46,7 @@ fn string_primitives_run_through_the_bridge_as_bench_eval_runs_them() {
 
 #[test]
 fn show_and_format_of_numbers_run_through_the_bridge() {
+    bench_lir::lower::force_bridge(true);
     for src in [
         "fn main() -> String { let x = 1.5\nreturn \"x = {x}\" }",
         "fn main() -> String { let x = 3\nreturn \"{x} items\" }",
@@ -58,6 +60,7 @@ fn show_and_format_of_numbers_run_through_the_bridge() {
 
 #[test]
 fn a_bridged_primitive_in_a_loop_and_in_a_called_function_frees_what_it_made() {
+    bench_lir::lower::force_bridge(true);
     for src in [
         "fn parts(s: String) -> int { return s.split(\",\").count }\nfn main() -> int { var n = 0\nfor i in 0..<50 { n = n + parts(\"a,b,c\") }\nreturn n }",
         "fn main() -> String { var out = \"\"\nfor w in \"to be or not\".words() { out = out + w.trim() }\nreturn out }",
@@ -69,6 +72,7 @@ fn a_bridged_primitive_in_a_loop_and_in_a_called_function_frees_what_it_made() {
 
 #[test]
 fn a_cells_trap_inside_split_reports_bench_evals_kind_and_span() {
+    bench_lir::lower::force_bridge(true);
     let src = "fn main() -> int { let xs = \"a,b,c,d,e,f\".split(\",\")\nreturn xs.count }";
     // `same` cuts cells one short of what split charged; the trap must be split's, at its span.
     same(src);
@@ -79,6 +83,7 @@ fn a_cells_trap_inside_split_reports_bench_evals_kind_and_span() {
 
 #[test]
 fn repeat_traps_cells_before_it_makes_the_text() {
+    bench_lir::lower::force_bridge(true);
     let src = "fn main() -> int { let s = \"abc\".repeat(1000)\nreturn s.chars.count }";
     let got = same_program(src, Budget { cells: 100, ..B });
     assert!(got.contains("trap cells"), "{got}");
@@ -86,6 +91,7 @@ fn repeat_traps_cells_before_it_makes_the_text() {
 
 #[test]
 fn the_lowered_program_names_the_bridge_import_and_its_primitive_table() {
+    bench_lir::lower::force_bridge(true);
     let c = checked("fn main() -> String { return \"  hi \".trim() + \"a,b\".split(\",\").join(\"\") }");
     let p = lowered(&c, "main").expect("lowers to the IR");
     let e = LirEngine::new(&p, &["main"]).expect("compiles");
@@ -105,6 +111,7 @@ fn the_lowered_program_names_the_bridge_import_and_its_primitive_table() {
 
 #[test]
 fn a_program_with_no_bridged_primitive_imports_no_bridge() {
+    bench_lir::lower::force_bridge(true);
     let c = checked("fn main() -> int { return 1 + 2 }");
     let p = lowered(&c, "main").expect("lowers to the IR");
     let e = LirEngine::new(&p, &["main"]).expect("compiles");
@@ -114,6 +121,7 @@ fn a_program_with_no_bridged_primitive_imports_no_bridge() {
 
 #[test]
 fn the_bridge_counts_its_calls_per_primitive() {
+    bench_lir::lower::force_bridge(true);
     let c = checked(
         "fn main() -> int { var n = 0\nfor i in 0..<7 { n = n + \"a b\".split(\" \").count }\nreturn n + \" x \".trim().chars.count }",
     );
@@ -128,6 +136,7 @@ fn the_bridge_counts_its_calls_per_primitive() {
 
 #[test]
 fn a_bridged_trap_leaves_the_engine_usable_for_the_next_call() {
+    bench_lir::lower::force_bridge(true);
     let src = "fn main(n: int) -> int { return \"ab\".repeat(n).chars.count }";
     let c = checked(src);
     let p = lowered(&c, "main").expect("lowers to the IR");

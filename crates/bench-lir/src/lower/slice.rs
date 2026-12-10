@@ -16,7 +16,7 @@ const I32: ScalarTy = ScalarTy::I32;
 
 impl Fx<'_, '_> {
     /// `x` clamped into `0..=n`.
-    fn clamp_to(&mut self, x: Operand, n: Operand) -> Operand {
+    pub(super) fn clamp_to(&mut self, x: Operand, n: Operand) -> Operand {
         let neg = self.bin32(BinKind::LtS, x, c32(0));
         let nonneg = self.em.tmp(
             I32,

@@ -150,10 +150,12 @@ fn abandoned(at: At) {
 
 #[test]
 fn a_throw_during_a_bridged_primitive_leaves_nothing_owned_by_the_frame() {
+    bench_lir::lower::force_bridge(true);
     abandoned(At::Store);
 }
 
 #[test]
 fn a_throw_while_the_result_is_allocated_leaves_nothing_owned_by_the_frame() {
+    bench_lir::lower::force_bridge(true);
     abandoned(At::Alloc);
 }

@@ -47,22 +47,22 @@ test("a cells trap inside split reports bench-eval's kind and place through the 
 
 test("the bridge counts its calls per primitive in the module", () => {
   const core = load();
-  const src = 'bench 1\nfn f(n: int) -> int { var k = 0\nfor i in 0..<n { k = k + "a b".split(" ").count }\nreturn k }\n';
+  const src = 'bench 1\nfn f(n: int) -> int { var k = 0\nfor i in 0..<n { k = k + "{i:x}".chars.count }\nreturn k }\n';
   const r = ask(core, { src, entry: "f", args: [7], bare: true });
   assert.ok(r.startsWith("ok compiled"), r);
-  assert.equal(bridge(core).calls.split, 7);
+  assert.equal(bridge(core).calls.format, 7);
 });
 
-// Each level trims before it recurses, so the deepest point of every level is the bridged call
+// Each level formats (a hex, the one bridged primitive left that makes a string) before it recurses, so the deepest point of every level is the bridged call
 // (the core's Rust, then `rt_alloc` called back): unguarded, the engine's stack runs out there.
-const DOWN = 'bench 1\nfn down(n: int, s: String) -> int {\nlet t = s.trim()\nif n == 0 { return t.chars.count }\nreturn down(n - 1, s) + 1 }\n';
+const DOWN = 'bench 1\nfn down(n: int, s: String) -> int {\nlet t = "{n:x}"\nif n == 0 { return t.chars.count }\nreturn down(n - 1, s) + 1 }\n';
 
 test("a throw out of compiled code during a bridged call leaves the core usable", () => {
   const core = load();
   const before = bridge(core).throws;
   const r = ask(core, { src: DOWN, entry: "down", args: [200000, " ab "], depth: 200010, steps: 100000000, bare: true });
   assert.match(r, /^ok interpreted: compiled code threw/, r);
-  assert.ok(/Value\(Int\(200002\)\)/.test(r), `the interpreter's rerun answers: ${r}`);
+  assert.ok(/Value\(Int\(200001\)\)/.test(r), `the interpreter's rerun answers: ${r}`);
   assert.ok(bridge(core).throws > before, "the throw happened inside a bridged call");
   // The next calls run compiled and agree with bench-eval, the same program included.
   const again = ask(core, { src: DOWN, entry: "down", args: [20, " ab "], depth: 30 });

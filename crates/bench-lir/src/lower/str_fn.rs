@@ -5,6 +5,9 @@
 //! function that allocates it runs.
 
 use super::Lowerer;
+use super::dec;
+use super::fmt;
+use super::str_more as more;
 use crate::lir::{BinKind, Const, FuncBuilder, FuncId, LocalId, Mem, Op, Operand, ScalarTy, Stmt};
 
 const I32: ScalarTy = ScalarTy::I32;
@@ -21,6 +24,38 @@ pub(super) enum StrFn {
     IntShow,
     IntShow64,
     CharStr,
+    IsSpace,
+    Cp,
+    Put,
+    Sub,
+    ByteAt,
+    CpIndex,
+    Find,
+    Ends,
+    CharsFill,
+    FromChars,
+    FromUnits,
+    Trim,
+    SplitFill,
+    Words,
+    Repeat,
+    ToInt,
+    DecTrim,
+    DecShr,
+    DecShl,
+    DecShift,
+    DecPow,
+    DecRound,
+    ToF64,
+    FromUtf8,
+    DecAssign,
+    DecRoundDown,
+    DecRoundUp,
+    DecShouldUp,
+    DecRoundNear,
+    DecShortest,
+    Layout,
+    ShowFloat,
 }
 
 fn c(n: i32) -> Operand {
@@ -83,6 +118,116 @@ impl Lowerer<'_> {
             StrFn::IntShow => int_show(),
             StrFn::IntShow64 => int_show64(),
             StrFn::CharStr => char_str(),
+            StrFn::IsSpace => more::is_space(),
+            StrFn::Cp => more::cp_at(),
+            StrFn::Put => more::put(),
+            StrFn::Sub => more::sub(),
+            StrFn::ByteAt => more::byte_at(),
+            StrFn::CpIndex => more::cp_index(),
+            StrFn::Find => {
+                let m = self.str_fn(StrFn::MatchAt);
+                more::find(m)
+            }
+            StrFn::Ends => {
+                let m = self.str_fn(StrFn::MatchAt);
+                more::ends(m)
+            }
+            StrFn::CharsFill => {
+                let cp = self.str_fn(StrFn::Cp);
+                more::chars_fill(cp)
+            }
+            StrFn::FromChars => {
+                let put = self.str_fn(StrFn::Put);
+                more::from_chars(put)
+            }
+            StrFn::FromUnits => {
+                let put = self.str_fn(StrFn::Put);
+                more::from_units(put)
+            }
+            StrFn::Trim => {
+                let (sp, cp) = (self.str_fn(StrFn::IsSpace), self.str_fn(StrFn::Cp));
+                more::trim_range(sp, cp)
+            }
+            StrFn::SplitFill => {
+                let (m, cp, sub) = (
+                    self.str_fn(StrFn::MatchAt),
+                    self.str_fn(StrFn::Cp),
+                    self.str_fn(StrFn::Sub),
+                );
+                more::split_fill(m, cp, sub)
+            }
+            StrFn::Words => {
+                let (sp, cp, sub) = (
+                    self.str_fn(StrFn::IsSpace),
+                    self.str_fn(StrFn::Cp),
+                    self.str_fn(StrFn::Sub),
+                );
+                more::words(sp, cp, sub)
+            }
+            StrFn::Repeat => more::repeat(),
+            StrFn::ToInt => more::to_int(),
+            StrFn::FromUtf8 => more::from_utf8(),
+            StrFn::DecAssign => {
+                let t = self.str_fn(StrFn::DecTrim);
+                fmt::assign(t)
+            }
+            StrFn::DecRoundDown => {
+                let t = self.str_fn(StrFn::DecTrim);
+                fmt::round_down(t)
+            }
+            StrFn::DecRoundUp => fmt::round_up(),
+            StrFn::DecShouldUp => fmt::should_up(),
+            StrFn::DecRoundNear => {
+                let (u, d, s) = (
+                    self.str_fn(StrFn::DecRoundUp),
+                    self.str_fn(StrFn::DecRoundDown),
+                    self.str_fn(StrFn::DecShouldUp),
+                );
+                fmt::round(u, d, s)
+            }
+            StrFn::DecShortest => {
+                let (a, sh, r, d, u) = (
+                    self.str_fn(StrFn::DecAssign),
+                    self.str_fn(StrFn::DecShift),
+                    self.str_fn(StrFn::DecRoundNear),
+                    self.str_fn(StrFn::DecRoundDown),
+                    self.str_fn(StrFn::DecRoundUp),
+                );
+                fmt::shortest(a, sh, r, d, u)
+            }
+            StrFn::Layout => fmt::layout(),
+            StrFn::ShowFloat => {
+                let (a, sh, s, l) = (
+                    self.str_fn(StrFn::DecAssign),
+                    self.str_fn(StrFn::DecShift),
+                    self.str_fn(StrFn::DecShortest),
+                    self.str_fn(StrFn::Layout),
+                );
+                fmt::show_float(a, sh, s, l, dec::SCRATCH_BYTES as i32)
+            }
+            StrFn::DecTrim => dec::trim(),
+            StrFn::DecShr => {
+                let t = self.str_fn(StrFn::DecTrim);
+                dec::shr(t)
+            }
+            StrFn::DecShl => {
+                let t = self.str_fn(StrFn::DecTrim);
+                dec::shl(t)
+            }
+            StrFn::DecShift => {
+                let (l, r) = (self.str_fn(StrFn::DecShl), self.str_fn(StrFn::DecShr));
+                dec::shift(l, r)
+            }
+            StrFn::DecPow => dec::powtab(),
+            StrFn::DecRound => dec::round_int(),
+            StrFn::ToF64 => {
+                let (sh, p, r) = (
+                    self.str_fn(StrFn::DecShift),
+                    self.str_fn(StrFn::DecPow),
+                    self.str_fn(StrFn::DecRound),
+                );
+                dec::to_f64(sh, p, r)
+            }
         };
         let id = self.out.add_func(func);
         self.str_fns.insert(f, id);

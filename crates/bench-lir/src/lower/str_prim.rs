@@ -15,7 +15,7 @@ use bench_rt::TrapKind;
 const I32: ScalarTy = ScalarTy::I32;
 
 impl Fx<'_, '_> {
-    fn str_call(&mut self, f: StrFn, args: Vec<Operand>) -> Operand {
+    pub(super) fn str_call(&mut self, f: StrFn, args: Vec<Operand>) -> Operand {
         let id = self.lw.str_fn(f);
         let out = self.em.local(I32);
         self.em.emit(Stmt::Call {
