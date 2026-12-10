@@ -182,6 +182,20 @@ fn target_may_repeat_and_unknown_names_are_refused_with_the_known_ones() {
 }
 
 #[test]
+fn two_parts_in_different_files_with_the_same_cause_range_are_each_reported() {
+    let dir = root("two-parts-gpu");
+    package(&dir, "loga", LOGGER, None);
+    package(&dir, "logb", &LOGGER.replace("Logger", "Logge2"), None);
+    let text = "bench 1\nuse workbench { Workbench }\nuse loga { Logger }\nuse logb { Logge2 }\nlet pa = Logger()\nlet pb = Logge2()\npub let w = Workbench()\n  .part(pa)\n  .part(pb)\n  .show(.state)\n";
+    put(&dir.join("w.bench"), text);
+    let file = dir.join("w.bench").to_string_lossy().into_owned();
+    let o = wb(&["check", &file, "--target", "gpu"]);
+    let text = out(&o);
+    let n = text.lines().filter(|l| l.contains(" R001 ")).count();
+    assert_eq!(n, 2, "one R001 per part: {text}");
+}
+
+#[test]
 fn the_help_lists_the_profiles() {
     let o = wb(&["check", "--help"]);
     assert_eq!(code(&o), 0);

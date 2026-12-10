@@ -50,7 +50,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     let mut needs: Vec<(String, Value)> = Vec::new();
     // Each part's figures on each `--target` profile with limits (memory, stack), by workbench.
     let mut limits: Vec<(String, Value)> = Vec::new();
-    let mut shown: Vec<(String, wb_base::Span)> = Vec::new();
+    let mut shown: Vec<(String, u32, wb_base::Span)> = Vec::new();
     // The checker's own warnings belong to the file: shown once, with the first workbench's rows.
     let own = file_warnings(c);
     if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &own) {
@@ -109,7 +109,11 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
                 .diagnostics
                 .iter()
                 .filter(|d| {
-                    let key = (d.diagnostic.code.clone() + &d.diagnostic.message, d.diagnostic.range);
+                    let key = (
+                        d.diagnostic.code.clone() + &d.diagnostic.message,
+                        d.file.0,
+                        d.diagnostic.range,
+                    );
                     let new = !shown.contains(&key);
                     if new {
                         shown.push(key);
