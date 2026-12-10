@@ -45,10 +45,8 @@ fn the_fm_shaped_fixtures_give_the_trees_record_on_every_engine_at_every_cut_bud
     }
 }
 
-/// About 32 s unoptimized (wasmi is not built with the other kit crates' `opt-level = 3`), 2.4 s with it; see the
-/// crate's README, Traps.
+/// About 2 s; 32 s if wasmi lost its dev-profile `opt-level = 3` (the workspace's `Cargo.toml`).
 #[test]
-#[ignore = "prerelease"]
 fn the_stage_2_legs_give_the_trees_record_on_every_engine_at_every_cut_budget() {
     let mut cut = 0;
     for (name, entry, scenario, program) in [

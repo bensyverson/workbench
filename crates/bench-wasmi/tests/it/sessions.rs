@@ -71,9 +71,8 @@ fn is_ok_steps(got: &str, steps: u32) -> bool {
     got.starts_with(&format!("ok steps={steps} "))
 }
 
-/// About 5 s unoptimized, 0.7 s with wasmi at `opt-level = 3` (the crate's README, Traps).
+/// About 0.5 s; the workspace builds wasmi at `opt-level = 3` in the dev profile, or this takes about 5 s.
 #[test]
-#[ignore = "prerelease"]
 fn a_session_runs_init_then_10000_steps_with_a_steady_live_block_count_and_bench_evals_hashes() {
     let got = session("\"steps\": 10000");
     assert!(

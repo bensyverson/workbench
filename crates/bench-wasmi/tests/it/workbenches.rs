@@ -86,10 +86,9 @@ fn key(kind: u32, value: &str) -> Event {
     }
 }
 
-/// The FM synth gallery example: a key held, then let go, gives the tree walker's samples bit for bit. About 7 s
-/// unoptimized (wasmi at the dev profile's `opt-level = 0`), under 1 s with wasmi at 3.
+/// The FM synth gallery example: a key held, then let go, gives the tree walker's samples bit for bit. About 0.6 s
+/// (7 s if wasmi lost its dev-profile `opt-level = 3`).
 #[test]
-#[ignore = "prerelease"]
 fn the_fm_synth_gallery_example_sounds_the_same_on_the_compiled_engine() {
     let play = |on: Option<CompilerRef<'static>>| {
         let (entry, provider) = fm_sources();

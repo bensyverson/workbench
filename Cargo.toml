@@ -78,3 +78,23 @@ opt-level = 3
 # The LIR interpreter runs the prelude over 100,000-deep chains in the fast suite.
 [profile.dev.package.bench-lir]
 opt-level = 3
+
+# Every engine's sin, exp and friends; unoptimized they slow each debug test that runs audio or optics.
+[profile.dev.package.bench-math]
+opt-level = 3
+
+# The native compiled engine (crates/bench-wasmi): unoptimized, wasmi runs about 12 times slower.
+[profile.dev.package.wasmi]
+opt-level = 3
+
+[profile.dev.package.wasmi_core]
+opt-level = 3
+
+[profile.dev.package.wasmi_ir]
+opt-level = 3
+
+[profile.dev.package.wasmi_collections]
+opt-level = 3
+
+[profile.dev.package.wasmparser]
+opt-level = 3

@@ -79,6 +79,8 @@ The profile after the pass is flat: in a Lens Bench `init`, no function holds mo
 | **Reuse a temporary's vector in vector arithmetic** (`a + b * c` makes three `Rc<[f64; 4]>`; the unshared one could be written in place) | 1 to 2% on optics | small; vectors are a minor share today |
 | **bench-math at opt-level 3 in the dev profile** (it is opt-level 0 there; `sin` and `exp` run unoptimized in every debug test) | debug FM several percent | a Cargo profile change, which this brief forbids; noted for whoever owns the profile |
 
+> **Done, 2026-12-09 (later the same day):** Ben approved the profile change; the workspace `Cargo.toml` now builds bench-math, and wasmi's crates, at `opt-level = 3` in the dev profile.
+
 ## Reproduce
 
 ```sh
