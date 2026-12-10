@@ -52,6 +52,8 @@ These need a decision, not a fix:
 
 The png package is not built in (about 1,000 lines into every check). It is found on disk, and that choice is Ben's.
 
+> **Corrected 2026-12-10:** "into every check" was wrong. A built-in package's text is read only when a program writes `use <name>` (`crates/bench-check/src/source.rs:345`), so building png in would cost no check time for programs that don't use it. The real costs are about 1,086 lines of text compiled into every `wb` binary and the page's wasm, and `builtin::text` returning one file per package where png has five.
+
 ## Lessons
 
 - **The hook flakes under heavy load.** `web/test/boot.test.mjs` timed out waiting for a download twice and hung once for 30 minutes while eight agents were building; it passed in 1 s once the load dropped. Integrate when the agents are done, or expect retries.

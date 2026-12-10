@@ -86,3 +86,31 @@ test("a pixels patch on a node that is not a canvas is ignored, not thrown", () 
   });
   assert.equal(puts.length, 0);
 });
+
+// review probes (revi87): a patch whose range or size the blob does not make is refused, never read past the blob
+/** A frame whose blob is the first `blobLen` bytes of a larger buffer, so a range past it is still inside the buffer. */
+function pastBlob(words, blobLen) {
+  const buf = new ArrayBuffer(blobLen + 64);
+  const blob = new Uint8Array(buf, 0, blobLen);
+  new TextEncoder().encodeInto("canvas", blob);
+  return { patches: Uint32Array.from([OP.CREATE, A, 0, 0, 0, 6, ...words]), blob, str: () => "canvas" };
+}
+
+test("a pixels range that runs past the blob is refused and draws nothing", () => {
+  const { dom, puts } = rig();
+  assert.throws(() => dom.apply(pastBlob([OP.PIXELS, A, 1, 1, 6, 4], 8)), /malformed frame/);
+  assert.equal(puts.length, 0);
+});
+
+test("a pixels size its bytes do not make is refused", () => {
+  const { dom, puts } = rig();
+  assert.throws(() => dom.apply(pastBlob([OP.PIXELS, A, 2, 2, 6, 4], 10)), /malformed frame/);
+  assert.throws(() => dom.apply(pastBlob([OP.PIXELS, A, 0, 3, 6, 0], 6)), /malformed frame/);
+  assert.equal(puts.length, 0);
+});
+
+test("a pixels patch of one pixel exactly at the end of the blob draws", () => {
+  const { dom, puts } = rig();
+  dom.apply(pastBlob([OP.PIXELS, A, 1, 1, 6, 4], 10));
+  assert.equal(puts.length, 1);
+});

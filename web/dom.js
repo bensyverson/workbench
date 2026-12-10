@@ -686,6 +686,9 @@ export function createDom(root, hooks) {
           const el = /** @type {HTMLCanvasElement} */ (need(a[0]));
           const ctx = typeof el.getContext === "function" ? el.getContext("2d") : null;
           if (!ctx) break;
+          // the core makes these right (`image::judge`); a frame that does not is refused before it reads past the blob
+          if (!a[1] || !a[2] || a[1] * a[2] * 4 !== a[4] || a[3] + a[4] > f.blob.length)
+            throw new Error("malformed frame: pixels the blob does not hold");
           if (el.width !== a[1]) el.width = a[1];
           if (el.height !== a[2]) el.height = a[2];
           const base = f.blob.byteOffset + a[3];
