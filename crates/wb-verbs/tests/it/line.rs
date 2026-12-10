@@ -134,7 +134,8 @@ fn errors_carry_a_code_and_a_tip_naming_the_nearest() {
     assert_eq!(err("open").code, "U005");
     assert_eq!(err("set value=1").code, "U006");
     assert_eq!(err("set param=a path=b value=1").code, "U007");
-    assert_eq!(err("control name=c").code, "U008");
+    // `control` has no rule of its own: which form a line gives is judged where the Control is played,
+    // because a `.record` Control's fields take the form names (a bare `control name=c` parses)
     for l in ["pres el=a/b", "open", "set value=1", "open name"] {
         assert!(!err(l).tip.is_empty(), "{l}");
     }
@@ -172,8 +173,10 @@ fn a_record_controls_fields_are_any_name_the_verb_does_not_name() {
     let c = cmd("control name=pick label=\"a b\"");
     assert_eq!(c.get("label"), Some("a b"));
     assert_eq!(c.to_line(), "control name=pick label=\"a b\"");
-    // the fields do not go with the other forms
-    assert_eq!(err("control name=c press=go by=3").code, "U008");
+    // a form's names among the fields parse too: the run judges them there (a record takes them as fields)
+    let c = cmd("control name=c press=go by=3");
+    assert_eq!(c.get("press"), Some("go"));
+    assert_eq!(c.get("by"), Some("3"));
     // and an unknown argument stays unknown on a verb without fields
     assert_eq!(err("names bogus=1").code, "U002");
 }

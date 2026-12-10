@@ -239,6 +239,28 @@ fn an_action_runs_as_its_button_does_and_its_edits_land_as_one_step() {
     );
 }
 
+/// 1D2ZxG: `action name=` was reported to say ok and do nothing. The edits action above proves one half;
+/// this proves the file half: a `.text` action's file reaches the writer `wb run --out` gives, by its name.
+#[test]
+fn a_text_actions_file_is_written_through_the_writers() {
+    let written = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = written.clone();
+    let mut page = dev().with_writer(move |name, bytes| {
+        sink.borrow_mut().push((name.to_owned(), bytes.to_vec()));
+        Ok(())
+    });
+    let b = page.run_script("action name=saveRate\n");
+    ok(&b);
+    let files = written.borrow();
+    assert_eq!(files.len(), 1, "the action's file was not written: {}", batch_text(&b));
+    assert_eq!(files[0].0, "rate.txt");
+    assert_eq!(String::from_utf8_lossy(&files[0].1), "1", "the file holds the rate");
+    // without a writer the file is kept for `expect saved=`, as a step's `Save` is
+    let mut page = dev();
+    let b = page.run_script("action name=saveRate\nexpect saved=rate.txt has=1\n");
+    ok(&b);
+}
+
 #[test]
 fn edit_is_one_undoable_text_edit_and_a_text_that_does_not_check_fails_with_its_findings() {
     let mut page = dev();

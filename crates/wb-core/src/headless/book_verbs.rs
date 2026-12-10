@@ -165,9 +165,10 @@ fn control(host: &mut Host, cmd: &Command) -> Status {
 }
 
 /// A `.record` Control played by its fields: `control name=<c> <field>=<value> …` builds the record from the arguments
-/// (a field left out takes the declaration's default), judges it by the Control's own type and delivers it as the
-/// Control's Event input, as a view's send does. `None` when the named Control is not a record's, so the form's plan
-/// plays it.
+/// (a field left out takes the declaration's default; a bare `control name=<c>` is every field's default, the plain
+/// button), judges it by the Control's own type and delivers it as the Control's Event input, as a view's send does.
+/// A record's fields take any name, so its `value=`, `press=`, `index=` and `hold=` are its fields, not the verb's
+/// forms. `None` when the named Control is not a record's, so the form's plan plays it.
 fn record_control(host: &mut Host, cmd: &Command) -> Option<Status> {
     let name = cmd.get("name").unwrap_or_default();
     // a workbench's record Control has no headless play yet: the form's plan refuses it

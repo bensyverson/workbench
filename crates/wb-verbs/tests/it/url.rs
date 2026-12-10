@@ -41,8 +41,6 @@ fn a_malformed_url_says_why() {
         ("wb:open", "needs name="),
         ("wb:open?name=a&colour=b", "unknown argument"),
         ("wb:open?name=a&name=b", "twice"),
-        ("wb:control?name=c", "one of value="),
-        ("wb:control?name=c&index=1", "go together"),
         ("wb:open?name=%zz", "percent"),
         ("wb:open?name", "name=value"),
         ("wb:pause?x=1", "unknown argument"),

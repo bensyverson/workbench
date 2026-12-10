@@ -148,6 +148,15 @@ fn wait(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         Ok(s) => s,
         Err(e) => return e,
     };
+    // a wait on a page that opens no run (a file that does not build, or a Program with no views) moves a clock
+    // nothing reads, so it fails where it happens instead of answering ok (rB0VT2)
+    if host.run.live().is_none() && host.run.bench().is_none() {
+        return Status::error(
+            NO_RUN,
+            "there is no run to wait on: the file does not build, or holds no Program with views",
+            "run `diagnostics` to see why; a `wait` moves the clock only for a run",
+        );
+    }
     if let Err(e) = host.advance(s) {
         return e;
     }

@@ -132,19 +132,16 @@ fn set_takes_param_or_path() {
 }
 
 #[test]
-fn control_index_without_hold_says_hold_is_seconds() {
-    let e = Command::new(Verb::Control, &[("name", "c"), ("index", "1")]).expect_err("refused");
-    assert!(e.tip.contains("hold=<seconds>"), "{}", e.tip);
-}
-
-#[test]
-fn control_takes_one_of_three_forms() {
+fn control_takes_any_shape_of_arguments_and_is_judged_where_it_is_played() {
+    // a `.record` Control's fields take the form names, so `control` has no rule of its own: a bare line
+    // plays a record Control, `index=` without `hold=` may be a field named `index`, and two forms together
+    // are refused by the resolver or `control_plan`, not by the grammar
+    ok(Verb::Control, &[("name", "c")]);
     ok(Verb::Control, &[("name", "c"), ("value", "1")]);
     ok(Verb::Control, &[("name", "c"), ("press", "yes")]);
+    ok(Verb::Control, &[("name", "c"), ("index", "1")]);
     ok(Verb::Control, &[("name", "c"), ("index", "1"), ("hold", "yes")]);
-    assert!(refused(Verb::Control, &[("name", "c")]).contains("one of value="));
-    assert!(refused(Verb::Control, &[("name", "c"), ("index", "1")]).contains("go together"));
-    assert!(refused(Verb::Control, &[("name", "c"), ("value", "1"), ("press", "y")]).contains("one of value="));
+    ok(Verb::Control, &[("name", "c"), ("value", "1"), ("press", "y")]);
 }
 
 #[test]
@@ -154,14 +151,12 @@ fn control_takes_a_record_controls_fields_as_bare_name_value_arguments() {
     ok(Verb::Control, &[("name", "c"), ("n", "7"), ("label", "hi")]);
     // `value=` among fields is a field named `value`, not the slider form
     ok(Verb::Control, &[("name", "c"), ("value", "1"), ("by", "2")]);
-    // the field form is one of the forms: it does not go with press= or index=
-    assert!(refused(Verb::Control, &[("name", "c"), ("press", "y"), ("by", "3")]).contains("one of value="));
-    assert!(
-        refused(
-            Verb::Control,
-            &[("name", "c"), ("index", "1"), ("hold", "1"), ("by", "3")]
-        )
-        .contains("one of")
+    // fields named like the forms, and fields with them: the grammar takes them all; the resolver and
+    // `control_plan` judge them where the Control is played
+    ok(Verb::Control, &[("name", "c"), ("press", "y"), ("by", "3")]);
+    ok(
+        Verb::Control,
+        &[("name", "c"), ("index", "1"), ("hold", "1"), ("by", "3")],
     );
     // the field form stays a form of control alone: another verb still refuses an unknown argument
     assert!(refused(Verb::Press, &[("el", "a/b"), ("bogus", "1")]).contains("unknown argument"));

@@ -68,12 +68,12 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     arg(
         &[Verb::Control],
         "index",
-        "a trigger of a `.triggers` Control, by its index; goes with hold=",
+        "a trigger of a `.triggers` Control, by its index (a `.record` Control's field named `index` is its own)",
     ),
     arg(
         &[Verb::Control],
         "hold",
-        "seconds of the clock the trigger stays down (0 is a tap); goes with index=",
+        "seconds of the clock the trigger stays down (0 is a tap), with index= (a `.record` Control's `hold` field is its own)",
     ),
     arg(
         &[Verb::Show],
@@ -289,7 +289,7 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     ),
     (
         Verb::Control,
-        "Goes through the form's own input, as a person's hand would. A `record` Control has no form: it takes each field it plays as a `<field>=<value>` argument; a field left out takes the record's default, and a field the record lacks is refused (N012). Headless only: on the page a view sends a record Control.",
+        "Goes through the form's own input, as a person's hand would. A `record` Control has no form: a bare `control name=<c>` plays it with every field's default, and each field it plays is a `<field>=<value>` argument — a field named `value`, `press`, `index` or `hold` is the record's own; a field left out takes the record's default, and a field the record lacks is refused (N012). Headless only: on the page a view sends a record Control.",
     ),
     (
         Verb::Action,
@@ -318,7 +318,7 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     (Verb::Resume, "Plays on from where the run paused."),
     (
         Verb::Wait,
-        "The only way the clock moves besides `@<T>`, `seek` and a gesture's `for=`. Its audio row only looks: it does not consume the audio window.",
+        "The only way the clock moves besides `@<T>`, `seek` and a gesture's `for=`. It needs a run: a page that holds none (a file that does not build, or a Program with no `ui`) fails it with WB024. Its audio row only looks: it does not consume the audio window.",
     ),
     (
         Verb::Press,

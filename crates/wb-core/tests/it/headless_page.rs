@@ -279,6 +279,47 @@ fn a_plain_program_runs_on_the_clock_and_pauses_and_resumes_as_the_timeline_does
     let _ = COUNTER;
 }
 
+/// A Program that checks, with a clock and a `text` hook but no `ui` block: the page opens it and runs nothing
+/// (rB0VT2).
+const NO_VIEWS: &str = "bench 1\n\
+record Count { n: int }\n\
+pub builder Solo { step: int in 1...5 = 1 }\n\
+pub language Solo {\n\
+  fn clock(p: Solo) -> Clock { return .tick(seconds: 0.1) }\n\
+  fn init(p: Solo) -> Count { return Count(n: 0) }\n\
+  fn step(st: inout Count, p: Solo) { st.n += p.step }\n\
+  fn text(st: Count, p: Solo) -> String { return \"n = {st.n}\" }\n\
+}\n\
+pub let solo = Solo().step(1)\n";
+
+#[test]
+fn a_wait_on_a_page_with_no_run_fails_saying_so() {
+    let mut page = Page::open(program(NO_VIEWS));
+    // the file checks: the page holds no run because the Program has no views, not because it does not build
+    let b = page.run_script("diagnostics\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+    let b = page.run_script("wait for=2\nexpect state=n value=1\n");
+    let first = &b.blocks[0];
+    assert!(
+        matches!(&first.status, Status::Error { code, .. } if code == "WB024"),
+        "the wait said ok to a Program that opens no run: {}",
+        batch_text(&b)
+    );
+    let text = batch_text(&b);
+    assert!(text.contains("no run"), "{text}");
+    assert!(text.contains("diagnostics"), "the failure teaches: {text}");
+    // the clock did not move: a failed act changes nothing after it
+    assert_eq!(page.clock(), 0.0);
+}
+
+#[test]
+fn a_wait_with_a_run_still_moves_the_clock() {
+    let mut page = Page::open(program(&counter_text()));
+    let b = page.run_script("wait for=0.5\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+    assert_eq!(page.clock(), 0.5);
+}
+
 #[test]
 fn seek_moves_the_run_as_the_timeline_scrubber_does_and_leaves_no_work_undrained() {
     let mut page = Page::open(program(&counter_text()));
@@ -349,20 +390,28 @@ fn two_runs_of_the_same_commands_print_the_same_on_the_example_workbenches() {
 
 #[test]
 fn a_failed_act_cascades_the_acts_and_assertions_after_it_but_a_failed_assertion_does_not() {
-    let mut page = Page::open(program("bench 1\nfn one() -> int { return \"text\" }\n"));
-    let b = page.run_script("diagnostics\nwait for=0.1\nwait for=soon\nwait for=1\ndiagnostics\nprint\nnot-a-verb\n");
+    // on the counter, whose run a `wait` moves: a file that does not build opens no run, and a `wait` there
+    // fails (rB0VT2), so the cascade is driven by a failed `edit` after a failed `expect`
+    let mut page = Page::open(program(&counter_text()));
+    let b = page.run_script(
+        "expect state=n value=999\n\
+         edit file=main.bench find=zzz with=q\n\
+         wait for=1\n\
+         diagnostics\n\
+         print\n\
+         not-a-verb\n",
+    );
     let st: Vec<&Status> = b.blocks.iter().map(|x| &x.status).collect();
-    assert!(st[0].failed(), "the error row fails diagnostics");
-    assert_eq!(st[1], &Status::Ok, "a failed assertion lets the next line run");
-    assert!(st[2].failed(), "a value that is no number");
-    assert_eq!(st[3], &Status::Cascaded { line: 3 });
-    assert_eq!(st[4], &Status::Cascaded { line: 3 });
-    assert_eq!(st[5], &Status::Ok, "a look still runs");
-    assert!(st[6].failed(), "a line that does not parse fails");
-    assert_eq!(b.counts(), (2, 3, 2));
+    assert!(st[0].failed(), "the assertion that did not hold fails");
+    assert!(st[1].failed(), "a find text that occurs no time fails");
+    assert_eq!(st[2], &Status::Cascaded { line: 2 });
+    assert_eq!(st[3], &Status::Cascaded { line: 2 });
+    assert_eq!(st[4], &Status::Ok, "a look still runs");
+    assert!(st[5].failed(), "a line that does not parse fails");
+    assert_eq!(b.counts(), (1, 3, 2));
     let text = batch_text(&b);
-    assert!(text.ends_with("2 ok, 3 failed, 2 cascaded\n"), "{text}");
-    assert!(text.contains("cascaded: not run (line 3 failed)"), "{text}");
+    assert!(text.ends_with("1 ok, 3 failed, 2 cascaded\n"), "{text}");
+    assert!(text.contains("cascaded: not run (line 2 failed)"), "{text}");
 }
 
 #[test]

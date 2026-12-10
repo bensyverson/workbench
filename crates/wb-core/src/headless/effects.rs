@@ -6,6 +6,7 @@ use super::host::Host;
 use super::{Row, Status};
 use crate::session_run::EffectEvent;
 use std::collections::{BTreeMap, VecDeque};
+use wb_abi::schema::save_outcome;
 use wb_base::Value;
 use wb_run::{Asked, Outcome, Refusal};
 use wb_verbs::Command;
@@ -88,6 +89,30 @@ impl Host {
         let f = self.run.effect_answered(tag, outcome);
         self.carry_run_later(f);
         Some(())
+    }
+
+    /// An action's file (`Request::Download` whose tag is no step `Save`'s): written by `--out`'s writer as a save is,
+    /// kept for `expect saved=`, and answered beside the action's button in the Run pane. Without a writer the file is
+    /// kept and the answer is the one a headless `Save` gets: done.
+    pub(super) fn save_action_file(&mut self, tag: u32, name: &str, bytes: &[u8]) {
+        let mut outcome = save_outcome::SAVED;
+        let mut why = None;
+        match self.files_out.writer.as_ref().map(|write| write(name, bytes)) {
+            Some(Err(e)) => {
+                outcome = save_outcome::REFUSED;
+                why = Some(e);
+            }
+            _ => {
+                self.files_out.saved.insert(name.to_owned(), bytes.to_vec());
+            }
+        }
+        let f = match why {
+            Some(e) => self.run.saved_frame(tag, outcome, &e),
+            None => self.run.saved_frame(tag, outcome, ""),
+        };
+        if let Some(f) = f {
+            self.carry_run_later(f);
+        }
     }
 
     /// The requests and answers the run worker has made, as rows.

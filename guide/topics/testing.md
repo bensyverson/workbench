@@ -85,7 +85,7 @@ The page lists the examples as presets a person can open, and runs both lists as
 
 - `expect out=<output> value=<number>` is exact: a float that reads `135` is not `135.2`. Add `within=<tolerance>`, an absolute difference in the output's own units, or bound it with `above=<n> below=<n>`.
 - `expect state=<path> value=<v>` reads any state field, not only an `out` one: `<path>` is `<field>`, `<record>.<field>` or `<list>[<i>]` (a workbench's: `<part>.<path>`), read as Bench text, with the same comparators.
-- A `.record` Control has no form to play: `control name=<control> <field>=<value> …` sends its record's fields, a field left out taking the record's default (`wb help run-verbs`).
+- A `.record` Control has no form to play: `control name=<control> <field>=<value> …` sends its record's fields, a field left out taking the record's default, and a bare `control name=<control>` plays one with no fields (a field named `value`, `press`, `index` or `hold` is the record's own) (`wb help run-verbs`).
 - `shot file=<name>.png` writes each pane as it is at that instant, `<name>-<pane>.<ext>`, into a folder that must exist: a panel is a PNG, a view an `.svg` (open it in a browser, or read its markup), the controls an `.html`. It is the only way to see a picture from a shell; `wb preview` prints text.
 
 ## Before you call it done

@@ -224,6 +224,8 @@ pub const VERBS: &[VerbSpec] = &[
         ALL,
         None,
     ),
+    // no rule: a `.record` Control's fields take any of these names, so which form a line gives is
+    // judged where the Control is played (`control_plan`, and the resolver per kind), not here
     with_fields(spec(
         Verb::Control,
         "control",
@@ -232,7 +234,7 @@ pub const VERBS: &[VerbSpec] = &[
         &[],
         &["value", "press", "index", "hold"],
         ALL,
-        Some(control_rule),
+        None,
     )),
     spec(
         Verb::Show,
@@ -586,30 +588,6 @@ impl VerbSpec {
 
 fn rule_error(message: impl Into<String>, tip: impl Into<String>) -> Result<(), VerbError> {
     Err(VerbError::new(U008, message, tip))
-}
-
-fn control_rule(c: &Command) -> Result<(), VerbError> {
-    // a bare `<field>=<value>` argument is a record Control's field: any name the verb does not name; `value=`
-    // among them is a field named `value`, not the slider form
-    let fields = c.args.iter().any(|a| !c.verb.spec().arg_names().any(|n| n == a.name));
-    let forms = [
-        c.has("value") || fields,
-        c.has("press"),
-        c.has("index") || c.has("hold"),
-    ];
-    if forms.iter().filter(|f| **f).count() != 1 {
-        return rule_error(
-            "control takes one of value=, press=, index=&hold= or a record Control's fields",
-            "value= sets a slider or field, press= taps a button, index= with hold= holds one of a pad's inputs for hold= seconds; a `.record` Control takes each field it plays as <field>=<value>, a field left out taking its default",
-        );
-    }
-    if c.has("index") != c.has("hold") {
-        return rule_error(
-            "control index= and hold= go together",
-            "write both: index=<n> hold=<seconds>",
-        );
-    }
-    Ok(())
 }
 
 fn element_rule(c: &Command) -> Result<(), VerbError> {

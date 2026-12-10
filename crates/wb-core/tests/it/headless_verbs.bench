@@ -37,6 +37,10 @@ pub ui Dev {
   action rateFive(st: State, p: Dev) -> Gives {
     return .edits(changes: [edit(p.rate, 5.0)])
   }
+  /// Save the rate
+  action saveRate(st: State, p: Dev) -> Gives {
+    return .text(name: "rate.txt", type: "text/plain", text: "{p.rate}")
+  }
   /// Board
   fn board(st: State, p: Dev, v: View) -> Node {
     return el(.div, .(), [text("v {st.v:.1}")])

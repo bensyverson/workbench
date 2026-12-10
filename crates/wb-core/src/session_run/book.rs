@@ -95,10 +95,31 @@ impl SessionRun {
     }
 
     /// How `control name= value=|press=|index= hold=` is played on the form now drawn: the events to send and the time
-    /// between them. A refusal says what the form lacks.
+    /// between them. A refusal says what the form lacks. The one-form rule is judged here and not at parse time: a
+    /// `.record` Control's fields take any of these names, so only the run knows whether `press=` is a form or a field.
     pub fn control_plan(&self, cmd: &Command) -> Result<Vec<Act>, String> {
         let name = cmd.get("name").unwrap_or_default();
         let els = self.control_elements(name);
+        // a bare `<field>=<value>` argument is a record Control's field: any name the verb does not name
+        let bare_field = cmd
+            .args
+            .iter()
+            .any(|a| !cmd.verb.spec().arg_names().any(|n| n == a.name));
+        let forms = [
+            cmd.has("value") || bare_field,
+            cmd.has("press"),
+            cmd.has("index") || cmd.has("hold"),
+        ];
+        let given = forms.iter().filter(|f| **f).count();
+        if given > 1 {
+            return Err("control takes one of value=, press=, index=&hold= or a record Control's fields".into());
+        }
+        // a form Control needs its form; a record Control draws no elements and is refused below, in its own words
+        if given == 0 && !els.is_empty() {
+            return Err(format!(
+                "`{name}` is played with one of value=, press=, index=&hold=; `names` lists what it takes"
+            ));
+        }
         let missing = |what: &str| {
             format!(
                 "the form draws no {what} for `{name}` (`names` lists the Controls the page can play; a `record` Control has no form)"

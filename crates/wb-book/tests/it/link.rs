@@ -61,8 +61,8 @@ fn a_malformed_link_says_why() {
         ("wb:open", "needs name="),
         ("wb:open?name=a&colour=b", "unknown argument"),
         ("wb:open?name=a&name=b", "twice"),
-        ("wb:control?name=c", "one of value="),
-        ("wb:control?name=c&index=1", "go together"),
+        // `wb:control?name=c` parses: a `.record` Control's fields take the form names, so which form
+        // a link gives is judged where the Control is played, not by the grammar
         ("wb:open?name=%zz", "percent"),
         ("wb:open?name", "name=value"),
         ("wb:pause?x=1", "unknown argument"),

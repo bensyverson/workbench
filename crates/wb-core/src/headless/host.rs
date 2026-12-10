@@ -315,13 +315,11 @@ impl Host {
                 }
                 // the blocks a pull made are taken where the clock pulls them; none come unasked
                 Request::AudioBlocks { .. } => {}
-                // a step's `Save` is answered here (`effects.rs`); an action's file the headless page saves nothing of, so
-                // that save is refused and the run told
+                // a step's `Save` is answered here (`effects.rs`); an action's file (its tag is no step Save's) is
+                // written by the same writer, kept for `expect saved=`, and its line answered beside its button
                 Request::Download { tag, name, bytes, .. } => {
-                    if self.save_file(tag, &name, &bytes).is_none()
-                        && let Some(f) = self.run.saved_frame(tag, save_outcome::REFUSED, "headless")
-                    {
-                        self.queue.push_back(Carry::Run(f));
+                    if self.save_file(tag, &name, &bytes).is_none() {
+                        self.save_action_file(tag, &name, &bytes);
                     }
                 }
                 Request::Frames { on } => self.frames_on = on,
