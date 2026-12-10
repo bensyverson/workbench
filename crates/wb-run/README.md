@@ -239,6 +239,7 @@ The run calls `clock`, `init`, `step` and `text` through `Hooks`, a trait it own
 | N023 | a step whose value input has no default and no value yet |
 | N024 | a rebuild input in a run with no source to rebuild from (started from a `Checked`, not `start_source`) |
 | N025 | a step left an audio output (`Mono`, `Stereo`) with a list that is not `block` samples long; nothing is padded or cut |
+| N026 | a call the Program uses (a capability of the `host` package that answers mid-step) that the place does not offer: the run is refused, naming the capability; registered, the refusal is leaf `vjP0RS`'s (`[host.refuse-up-front]`, bench/HOST.md) |
 
 N keeps the retired JS run module's numbers where the meaning carries over; N021 on are new (the retired JS run module's last is N020); the retired JS run module's N010 has no case here and is not given.
 

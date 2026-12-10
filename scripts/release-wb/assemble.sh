@@ -130,7 +130,7 @@ Build an interactive workbench: a page where a small language, its editor, live 
 EOF
 
 # A link out of the tree is a dead end for a model that cannot fetch it.
-dead_re='\]\(((\.\./)+(project|kit|crates|web)/|packages/)'
+dead_re='\]\(((\.\./)+(project|kit|crates|web|scripts)/|packages/)'
 dead="$(grep -rEoh "$dead_re" "$out" 2>/dev/null | wc -l | tr -d ' ')"
-if [ "$dead" != "0" ]; then warn "$dead link(s) still point outside the tree (e.g. into project/, crates/ or bench/packages/): see grep -rEno '$dead_re' $out"; fi
+if [ "$dead" != "0" ]; then warn "$dead link(s) still point outside the tree (e.g. into project/, crates/, scripts/ or bench/packages/): see grep -rEno '$dead_re' $out"; fi
 echo "$out"

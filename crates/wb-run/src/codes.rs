@@ -27,6 +27,8 @@ pub const N022: &str = "N022";
 pub const N023: &str = "N023";
 pub const N024: &str = "N024";
 pub const N025: &str = "N025";
+/// A call the Program uses that the place does not offer (`[host.refuse-up-front]`, bench/HOST.md).
+pub const N026: &str = "N026";
 
 /// Every code this crate gives; the README's Codes table is this list.
 pub const CODES: &[Code] = &[
@@ -88,5 +90,9 @@ pub const CODES: &[Code] = &[
     error(
         N025,
         "A step left an audio output with a list that is not `block` samples long: nothing is padded or cut, and the run stops at that step (`[audio.block]`)",
+    ),
+    error(
+        N026,
+        "A call the Program uses that the place does not offer: the run is refused, naming the capability and where it is offered (`[host.refuse-up-front]`)",
     ),
 ];

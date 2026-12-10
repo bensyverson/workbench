@@ -42,6 +42,17 @@ The terms the Bench documents and the Rust crates still use, as ruled on 2026-11
 - **Target**: a param or a literal in the Program's text, which a Grip, a Control with `to` or an action's edit changes.
 - **Write-back**: a release, an action's edits or an applied edit, written into the Program's text as literals, one undo step each.
 
+## The host
+
+- **Capability**: one thing a place may offer a Program (`host.file.pick`, `host.date`, `host.store`, `host.file.save`). A Program never declares them: the kit finds the set by what the Program uses ([HOST.md](HOST.md)).
+- **Place**: where a Program runs and what it offers: the page in a browser, the page in a Claude artifact, headless `wb run`. Each compares a Program's capability set with its own before the run starts.
+- **Input** (host): a value the host puts in the run's log at its instant: a picked file, the wall clock, the kept values at the start. Not to be confused with a `step` input.
+- **Effect**: a request a step pushes on an event output (`Save`), which the host performs after the instant commits, never on replay.
+- **Outcome**: what became of a request, an input of the request's outcome union (`.done`, `.refused`, `.failed`) that carries the request, routed by the port the request left on.
+- **Blob**: bytes the host holds and that never change (a picked file's content): a handle, equal by hash, free to copy and to keep in the state.
+- **WallTime**: the wall clock and the person's time zone, a parameter of `step` found by its type, logged once and on drift.
+- **persist**: a mark on a field of the state record: its value is kept between visits, in the place's own store.
+
 ## The workflow
 
 - **Dream Code**: example Programs a model writes before it reads Bench's rules, in a domain language of its own design (a fluent builder in JavaScript), so the design starts from the domain and not from our API. A hypothesis, not yet the guide's workflow (Ben, 2026-12-09): after a few examples the model reads the rest of the guide and revises its Dream Code into Bench, a second chance to design once it has seen its own examples ([backlog](../project/backlog.md), "Dream Code first").

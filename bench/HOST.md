@@ -1,0 +1,317 @@
+# The `host` package
+
+**This is the spec** of the built-in `host` package: how a Bench Program reaches outside itself. A file a person gives it, the wall clock, values kept between visits, and requests the host performs for it. It was drafted in [`scripts/host-draft/`](../scripts/host-draft/README.md) (superseded by this file), argued in [the Chapter 2 converge](../project/2026-12-08-chapter-2-converge.md), tried on paper by four blind legs ([the findings](../project/2026-12-09-host-paper-dogfood-findings.md)) and cut to stage 2 by [the stage 2 plan](../project/2026-12-09-stage-2-host-contract-plan.md) ("Decisions made here").
+
+**Nothing here is built unless a section says so.** Each section ends or opens with a marker, **Not built yet: leaf `<id>`**, and the leaf that builds it deletes its marker. A section with no marker is built. The leaves: **core** `vjP0RS` (the capability set, places, refusing up front, the headless defaults), **file** `ksOMyy`, **date** `KgLeO2`, **persist** `4xbe9f`, **save** `w84dDN`, **verbs** `LT9DZh` (two general `wb run` verbs, in their own leaf), and the stage's dogfood, which closes the stage and deletes the last marker.
+
+Rule ids are `[host.<name>]`, unique across all the spec files (README.md, "Codes", says how ids and codes are kept). A code in `A<nnn>` is a checker refusal, `N<nnn>` the run's, both in `wb help codes`. Syntax shown as `<name>` is a placeholder (LANGUAGE.md `[guarantee.placeholders]`): take names and numbers from your task, never from a snippet.
+
+## A Program declares nothing
+
+**[host.by-use]** A Program never says "I use the host". It uses a type of `host` in `step`'s parameters, a `.file` Control, a `persist` field or a request on an event output, and the kit derives the set from that, as it finds `t: Time` by its type. `wb check` prints the set (`uses: <capability>, …`). A workbench's set is the union of its parts'. Each place compares the set with what it offers before the run starts ([host.refuse-up-front]). *Not built yet: leaf `vjP0RS`.*
+
+| Capability | A Program uses it by | Kind |
+|---|---|---|
+| `host.file.pick` | a `.file` Control, its `File` input, `pick` and `drop` | input |
+| `host.date` | a `WallTime` parameter of `step` | input |
+| `host.store` | a `persist` field of the state | input at the start, kept from the live end |
+| `host.file.save` | an event output of `Save` | effect |
+
+`use host { <name>, … }` imports the names, as `use view { … }` does; `host` is built in and needs no folder. The picture decode and encode (`host.image`) and the text calls (`host.text`) are not in this table: see "Where the draft's parts went".
+
+**[host.kinds]** Everything the host does for a Program is one of four kinds:
+
+- **An input** enters the run's log at its instant, as every Control's record does: a file a person gave, the wall clock, the kept values at the start. A replay reads it from the log.
+- **An effect** is a request the Program pushes on an event output. The host performs it after the instant, and its outcome comes back as an input.
+- **A resource** is something the host holds that the Program names by a handle: `Blob`, bytes that never change.
+- **A call** is a host function that answers at once, mid-step, whose result is logged. Stage 2 has none (the text calls are stage 5); the kind is named so a later capability has a place.
+
+There are no affine types and no ids to count: a failure outside the Program is a value (`.refused`, `.failed`), never a trap.
+
+## The package's names
+
+The text of the package, as `wb` will hold it built in. A body marked `// host` is the host's; the text there is only a stand-in so the file checks. Rules cite these names as `[host.<rule>]`.
+
+```
+bench 1
+
+/// Bytes the host holds and never changes ([host.blob]). `size` is in bytes; `hash` is the sha256
+/// of the bytes, as 64 hex digits. Opaque: code never makes one.
+export record Blob { size: i64, hash: String }
+
+/// The whole content as `Bytes` ([host.blob-read]).
+export fn asBytes(b: Blob) -> Bytes { return Bytes([]) } // host
+
+/// `<count>` bytes from byte `<from>`: fewer at the end, none past it ([host.blob-read]).
+export fn window(b: Blob, from: i64, count: int) -> Bytes { return Bytes([]) } // host
+
+/// The content read as UTF-8 (a leading byte-order mark is dropped); `none` when it is not valid UTF-8.
+export fn asText(b: Blob) -> String? { return none } // host
+
+/// A file a person picked or dropped: what a `.file` Control plays ([host.file-control]). `name` is
+/// the file's name without its folder; `media` its media type as the place reports it (`""` when unknown).
+export record File { name: String, media: String, blob: Blob }
+
+/// The wall clock and the person's zone as they stand when the step runs ([host.date]).
+/// `offsetMinutes` is east positive (`-300` is five hours behind UTC).
+export record WallTime { epochMs: i64, offsetMinutes: int }
+
+/// Milliseconds from 1970-01-01T00:00 local time.
+export fn localMs(w: WallTime) -> i64 {
+  return w.epochMs + i64(w.offsetMinutes) * 60000
+}
+
+/// Whole days since 1970-01-01 in the person's zone; changes at local midnight.
+export fn localDay(w: WallTime) -> i64 {
+  let ms = localMs(w)
+  let day = ms / 86400000
+  if ms < 0 && day * 86400000 != ms {
+    return day - 1
+  }
+  return day
+}
+
+/// Why the host did not perform a request ([host.refused]).
+export enum Refusal {
+  /// This place does not offer the capability, or the run was told `deny`.
+  notOffered,
+  /// The person said no when asked.
+  declined,
+  /// The request or its result is past a limit of this place.
+  tooLarge,
+}
+
+/// Save a file to the person ([host.save]). `name` has its extension and no `/` or `\`.
+export record Save { name: String, media: String, bytes: Bytes }
+
+/// What became of a `Save`: each outcome carries its request ([host.outcome]).
+export union Saved {
+  done(request: Save),
+  refused(request: Save, why: Refusal),
+  failed(request: Save, why: String),
+}
+```
+
+A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. *Not built yet:* the `Blob`, `File` names are leaf `ksOMyy`'s; `WallTime`, `localMs`, `localDay` leaf `KgLeO2`'s; `Refusal`, `Save`, `Saved` leaf `w84dDN`'s. The package text lands with the first of them, and each leaf marks off its own names.
+
+## A file a person gives the Program
+
+*Not built yet: leaf `ksOMyy`.*
+
+**[host.file-control]** A `.file` Control in the `ui` block plays a file into an Event input of `step`, as any Control plays its record:
+
+```
+pub ui <B> {
+  /// <label>
+  control <input> = .file(accept: [<"media/type" or ".ext">, …], multiple: <bool>)
+}
+
+fn step(st: inout <State>, p: <B>, <input>: [File max <n>]) {
+  for <f> in <input> { … <f>.name … <f>.blob … }
+}
+```
+
+- Every argument is optional: `accept` (media types, `<type>/*`, or extensions; empty takes any file) and `multiple` (`false`: one file per pick). `perFrame` and `latency` work as on every Control. **There is no `max`:** a `Blob` is a handle, so a large file costs nothing until it is read, and the Program checks `<f>.blob.size` itself and says what it wants in its own words. A `.file` Control has no `to:` and no `shows:` (A096).
+- Its input is `<input>: [File max <n>]` (or `last <n>`), named as the Control is (A096).
+- **`accept` filters the picker, and a file it refuses is never played.** The page says why beside the Control (the name and the types accepted), since the Program never hears of it: nothing is logged and nothing comes back. A Program that wants to refuse by content reads the file and answers in its own text.
+- The generated `controls` view draws it as a button that opens the place's file picker, with the last file's name beside it; a file dropped on that row is played too.
+
+**[host.gestures]** A view may offer the same Control two more ways, both from the `view` package (`use view { pick, drop, … }`):
+
+- `on: pick(<input>)`: a click on the element opens the picker for the `.file` Control `<input>`.
+- `drop: drop(<input>)`: files dropped on the element play into `<input>`, held to its `accept`. It is its own attribute, so an element may take both: `.(on: pick(<input>), drop: drop(<input>))`.
+
+Each names a `.file` Control of the file (A097). A browser opens a picker only inside a person's own click, which is why picking is a Control and a gesture, and never something `step` asks for.
+
+**[host.blob]** A `Blob` is bytes the host holds and that never change: a file's content, today. It is a handle: copying one is free, `==` compares contents (by hash), and it may sit in the state, a record, a port or a map key. Hashing a state that holds a `Blob` reads its 32-byte digest, not its bytes. A `Blob` prints as `blob <first 6 digits> (<size> bytes)`. Code never makes one (`Blob(…)` is A100). A run that took a file is portable: the record stores every blob it holds, so a replay on another machine and another engine reaches the same hashes.
+
+**[host.blob-read]** Reading it is a pure call, never logged (the hash fixes the content), imported with `use host { asBytes, window, asText }`: `<blob>.asBytes()` (all of it, as `Bytes`), `<blob>.window(<from>, <count>)` (part of it; `<from>` is an `i64`), `<blob>.asText()` (`String?`: `none` when it is not UTF-8). `<blob>.size` is its length in bytes, an `i64`. Each read charges memory cells for the `Bytes` or text it makes, as any `Bytes` does (LANGUAGE.md `[decide.budgets]`). `Bytes` and its accessors are LANGUAGE.md's (`[decide.bytes-accessors]`), `i64` and `u64` its `[num.wide]`, and a file shipped with the Program, as `Bytes`, MODULES.md's `[file.bytes]` (a `file` constant is `Bytes`, never `Blob`): this page does not restate them.
+
+## The wall clock
+
+*Not built yet: leaf `KgLeO2`.*
+
+**[host.date]** `step` takes a parameter of type `WallTime`, at most one and never `inout` (A095), found by its type as `t: Time` is:
+
+```
+fn step(st: inout <State>, p: <B>, <w>: WallTime) {
+  let <day> = localDay(<w>)
+}
+```
+
+- `<w>.epochMs` is milliseconds since 1970-01-01T00:00Z, an `i64`; `<w>.offsetMinutes` is the person's zone's offset from UTC now. `localMs(<w>)` and `localDay(<w>)` turn it into local time and a local day number; calendar math (the date of a day number, the weekday) is the `date` package's, written in Bench.
+- It is the time **when the step runs**. On a `.demand` clock a step runs only when an input arrives or a param changes, so nothing steps at midnight by itself: a Program that must notice a new day runs on a `.tick(seconds: <n>)` clock, or checks the day whenever it steps.
+- It is read only in `step`. A view does not see it: keep what a view shows in the state.
+- **[host.date-log]** The run logs the wall clock once, at the start, and again only when it drifts more than a second from start plus T (a laptop slept, a frame ran long). A replay reads those entries, so it sees the same `WallTime` at every step, a year later.
+
+## Values kept between visits: `persist`
+
+*Not built yet: leaf `4xbe9f`.*
+
+**[host.persist]** A field of the state record marked `persist` is kept between visits: closing the page and opening it tomorrow finds it as it was.
+
+```
+record <State> {
+  persist <field>: <T> = <default>,
+  <other>: <T>,
+}
+```
+
+- **Only on the state record**, the type `init` returns (A092), and only on its own fields (not inside a record the state holds). Not together with `out` (A094).
+- **Plain data only**: numbers, text, lists, maps, records, enums and unions of those. Not a `Blob` or anything holding one (a `File`), a function or a `Node` (A093). Keep what you need of a file (its name, its text, numbers read from it), not the file.
+- **[host.persist-size]** **A persist value has a size the checker can bound**: its type's `max`es (every list and map in it has one) fix the most JSON it can write, and the whole of a Program's `persist` fields may not bound past the cap (A101). A value past the cap is refused at check time, never truncated by the place. The cap is set by leaf `4xbe9f` and stated here; it is well under the 137 KB of JSON the artifact `db` was seen to accept (the document limit lies between 137 KB and 956 KB: [the probe](../project/2026-12-09-artifact-host-probe-findings.md)).
+- **At the start**, after `init`, the kept value replaces the field's value; it enters the log as an input, so a replay restores the same. When nothing is kept yet (the first visit, or a place that keeps nothing), the field keeps what `init` gave it. A kept value of another shape than the field's type now (the Program changed) is dropped, with a note.
+- **After each step at the live end**, the kit keeps the field's value when it changed, coalesced: written once the state settles, never every step. Nothing is asked and nothing comes back: the Program writes the field and the kit keeps it.
+- **[host.persist-rewind]** Scrubbing back writes nothing. Resuming from a moment a person scrubbed back to is a new branch, and it keeps that branch's values from then on.
+- **[host.store-places]** **Where the store lives, by place.** One store per Program per place; two Programs never share one. Two copies of one page open at once: the last write wins.
+
+  | Place | The store |
+  |---|---|
+  | headless `wb run` | `--store <file>`: a JSON object, one key per field, read at the start (a missing file is an empty store) and written whenever the live end keeps a value. Without it nothing is kept |
+  | a Claude artifact | the `db` capability under the person's own path (`data/users/<id>/`), written after the state settles (about 300 ms a round trip), so the value follows the person across browsers and devices. A `Blob` never goes there |
+  | a plain page, from a file or a server | the browser's own storage, on that origin |
+  | the native app | not designed yet |
+
+  The artifact's declaration adds `db` when the set has `host.store` (leaf `vjP0RS`).
+
+## Requests and their outcomes
+
+*Not built yet: leaf `w84dDN`.*
+
+**[host.effect]** A request is a record a step pushes on an event output (MODULES.md `[port.event-out]`). Its outcome arrives on an event input of the request's outcome union:
+
+```
+fn step(st: inout <State>, p: <B>, <asks>: inout [<Request> max <n>], <answers>: [<Outcome> max <m>]) {
+  <asks>.push(<Request>(<field>: <value>, …))
+  for <a> in <answers> {
+    match <a> {
+      .done(request) => …
+      .refused(request, why) => …
+      .failed(request, why) => …
+    }
+  }
+}
+```
+
+| Request | Outcome | `.done` carries | Capability |
+|---|---|---|---|
+| `Save { name, media, bytes }` | `Saved` | the request | `host.file.save` |
+
+A second request type is a row here, not a second path: the effect kind is built once.
+
+- **[host.effect-when]** The host performs a step's requests **after the step's instant commits**, in the order pushed. A step that traps performs none. A replay performs none (their outcomes are in the log). **A rewind never undoes one**: a file saved stays saved. Resuming from a scrubbed-back moment performs that branch's requests.
+- **[host.outcome]** Each request gets exactly one outcome, on a later instant than its request (at least a millisecond later), and **the outcome carries the request**: compare `request` with what you sent to tell answers apart. The outcome is a logged input like any other; a large payload is logged by its hash.
+- **[host.outcome-port]** **An outcome is routed by the port its request left on.** The outcome goes to the one event input whose union is the outcome type of that port's request type (`Saved` for a port of `Save`), and the host feeds it, never a wire: `[port.union]`'s one input per case does not apply there, and two outcome unions may share `.done`. **Two requests on one port that are equal records** have equal outcomes you cannot tell apart by `request`: make the requests differ by a field the Program owns (a counter in the state, a purpose tag) when it must know which was answered; there are no ids to count. A Program with two ports of one request type is not specified yet (leaf `w84dDN` decides it and records the rule here). Today's checker refuses a shared `.done` with A072; the leaf lifts that for outcome inputs.
+- **[host.outcome-needed]** A Program that pushes a request takes its outcome union as an input (A098): a failure outside the Program is a value it handles. A request type is never an input, and an outcome never an output (A099).
+- **[host.refused]** `.refused(why: <Refusal>)` is the host declining: `.notOffered` (this place has no such capability, or the run was told `deny`), `.declined` (the person said no), `.tooLarge` (past a limit of this place). `.failed(why: <String>)` is the attempt going wrong (a full disk, a name the place cannot write). Neither is a trap.
+- **[host.save]** `Save` gives a file to the person. `name` has its extension and no `/` or `\`; a name that breaks that is `.failed`. Places: the browser's downloads on a plain page; in a Claude artifact, the `downloads` capability, which asks the person each time (the probe measured 2 to 3 s with the click), so `.declined` is common there; headless, the `--out <dir>` folder (without it, a save is listed and not written, and is `.done`).
+
+## Refusing up front, and the headless defaults
+
+**[host.refuse-up-front]** Before a run starts, a place compares the Program's set with what it offers. **A missing call refuses the run** (N026: the page says which capability, and where it is offered); the editor and the checker still work. No capability of stage 2 is a call, so today the rule has no case. **A missing input or effect does not**: the page lists it with *Run anyway*, and then a `.file` Control is disabled, requests are refused `.notOffered`, `persist` keeps nothing, and the wall clock is a fixed date. So a Program always handles `.refused`. *Not built yet: leaf `vjP0RS`.*
+
+**[host.headless]** **Headless (`wb run`, `wb play`, an agent's checks), every capability is simulated, with fixed defaults**, so a run is a pure function of its arguments. The verbs below vary them:
+
+| Capability | Headless default |
+|---|---|
+| `host.file.pick` | no file is given until `pick` or `drop` gives one |
+| `host.date` | `2026-01-01T12:00:00Z`, offset 0, advancing with T; `now` moves it |
+| `host.store` | nothing kept; `--store <file>` reads and writes the kept values |
+| `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `deny` vary it |
+
+The defaults live in the core, so `wb run` and tests share them. *Not built yet: leaf `vjP0RS`.*
+
+### The places
+
+What each place does with each capability, from [the artifact probe](../project/2026-12-09-artifact-host-probe-findings.md) (Safari 27.2 and Chromium 159, in and out of an artifact). A Claude artifact's installed desktop app is not a place to design for (Ben, 2026-12-09).
+
+| Capability | Plain page | Claude artifact | Headless `wb run` |
+|---|---|---|---|
+| `host.file.pick` | the browser's file input and drop (22 MB read in about 14 ms) | the same; nothing artifact-specific | `pick`, `drop` |
+| `host.date` | the browser's clock and zone | the same | `--now`, `now` |
+| `host.store` | the browser's storage | the `db` capability, per person | `--store` |
+| `host.file.save` | a download | the `downloads` capability | `--out` |
+
+## `wb run`'s host verbs
+
+`wb run <file.bench>` opens a Program with no browser and runs commands from stdin, one a line: `[@<T>] <verb> <arg>=<value> …` (a value with a space is double-quoted). `wb run --help` has the rest of the grammar. Each verb ships with the capability it serves: no capability without its simulator. The two general verbs, `control name=<c> <field>=<value> …` (plays a `.record` Control's fields) and `expect state=<path> value=<v>` (compares a state field), are leaf `LT9DZh`'s and are not specified here.
+
+| Verb | Arguments | Does | Leaf |
+|---|---|---|---|
+| `pick` | `input=<control>` `path=<file>` (several: `path=<file>,<file>`); `media=<type>` | plays the `.file` Control as if the person picked the file(s): one `File` record each, `name` the file's name, `media` from `media=` or the extension, `blob` its bytes. Held to the Control's `accept` and `multiple`: a file they refuse is an error, and nothing is played | `ksOMyy` |
+| `drop` | an element (`el=<view>/<key>`, `label=…` or `view=<view> at=<x>,<y>`, as `press` takes); `path=<file>`; `media=<type>` | drops the file(s) on the element; it must carry `drop: drop(<control>)`, and the Control's rules hold as for `pick` | `ksOMyy` |
+| `now` | `at=<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>` (`Z` or `±<hh>:<mm>`) | sets the wall clock: from this instant, `WallTime` is `at` plus the T that has passed since, in `at`'s zone. It changes no state by itself; the next step reads it | `KgLeO2` |
+| `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge`; with `failed`, `why="<text>"` | sets how the host answers the **next** request on `<port>`. Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |
+| `deny` | `cap=<capability>` (`host.file.pick`, `host.date`, `host.store`, `host.file.save`) | from this line on, the place does not offer it: `pick` and `drop` are refused, requests get `.refused(why: .notOffered)`, `persist` keeps nothing, the wall clock stays at its default. Before the first step, a denied call refuses the run ([host.refuse-up-front]) | `vjP0RS` |
+
+| Flag | Does | Leaf |
+|---|---|---|
+| `--store <file>` | the kept `persist` values ([host.store-places]). Run twice with the same file to reopen the Program the next day | `4xbe9f` |
+| `--out <dir>` | where `Save` writes its files. Without it, a save is listed and not written | `w84dDN` |
+| `--now <iso>` | the wall clock at the start, as `now at=` | `KgLeO2` |
+| `--deny <capability>` | as `deny cap=` before the first line; repeatable | `vjP0RS` |
+
+**What a command prints.** Beside today's rows (`text`, `out`, `view`, `diag`, …), the host adds four, each line starting with its kind so a script can grep it (the leaf of its capability adds each):
+
+```
+  input <port> <record as Bench text>                 a File played, an outcome arrived
+  effect <port> <request as Bench text>               a request the step pushed, performed after the instant
+  store <field> = <value as Bench text>                a persist field kept
+  wall <yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>           the wall clock a step read, when it moved
+```
+
+**`expect` subjects.** Beside today's (`text=`, `value=`, `has=`, `lacks=`, `above=`, `below=`, `changed=`), `expect` takes three more:
+
+| Subject | Is | Leaf |
+|---|---|---|
+| `store=<field>` | the value the store keeps for `<field>` | `4xbe9f` |
+| `effect=<port>` | the requests pushed on `<port>` since the last `expect` of it, as text, one a line; `value=<n>` compares their count | `w84dDN` |
+| `saved=<name>` | the file a `Save` wrote, by its name; `has=` searches its text, `value=<n>` compares its size in bytes | `w84dDN` |
+
+A script's shape: `now at=<date>T<time>Z`, then `pick input=<control> path=<fixture file>`, `expect text=<part> has="<words>"`, `respond to=<port> outcome=failed why="<text>"`, `expect store=<field> value=<json>`; run it with `wb run <program>.bench --store <file> --out <dir> < <program>.wbrun`, and again with the same `--store` and a later `now` to see what a person finds the next day.
+
+## The rules and their codes
+
+**[host.rules]** Each rule, and what refuses or checks it. **A-codes** are the checker's (`wb check`, registered in `crates/bench-check/src/codes.rs`), **N-codes** the run's, **run** is a behavior with no refusal. Registered codes are listed in `wb help codes`; the draft's `HD<nn>` names, which the paper dogfood used, are the second column's.
+
+| Rule | What | Draft | Code | Built by |
+|---|---|---|---|---|
+| [host.by-use] | the capability set is what the Program uses; nothing declares it | | `wb check` prints it | `vjP0RS` |
+| [host.persist] | `persist` only on the state record's own fields | HD01 | A092 | `4xbe9f` |
+| [host.persist] | a `persist` field holds no `Blob`, function or `Node` | HD02 | A093 | `4xbe9f` |
+| [host.persist] | a `persist` field is not an `out` field | HD03 | A094 | `4xbe9f` |
+| [host.date] | at most one `WallTime` in `step`, never `inout` | HD04 | A095 | `KgLeO2` |
+| [host.file-control] | a `.file` Control plays `<input>: [File max <n>]`; it takes `accept`, `multiple`, `perFrame`, `latency`, no `to:` or `shows:` | HD05 | A096 | `ksOMyy` |
+| [host.gestures] | `on: pick(<input>)` and `drop: drop(<input>)` name a `.file` Control | HD06 | A097 | `ksOMyy` |
+| [host.outcome-needed] | a request output has its outcome input | HD07 | A098 | `w84dDN` |
+| [host.outcome-needed] | a request is never an input, an outcome never an output | HD08 | A099 | `w84dDN` |
+| [host.blob] | code never makes a `Blob` | HD09 | A100 | `ksOMyy` |
+| [host.persist-size] | the persist fields' bounded size is within the cap | (new) | A101 | `4xbe9f` |
+| [host.refuse-up-front] | a missing call refuses the run, the capability named | (new) | N026 | `vjP0RS` |
+| [host.outcome-port] | a shared `.done` of outcome inputs is accepted (A072 lifted) | | run | `w84dDN` |
+| [host.date-log], [host.outcome] | what is logged: inputs at their stamp (a `File`'s bytes by hash), the wall clock once plus drift, the kept values at the start, every outcome | | run | `KgLeO2`, `4xbe9f`, `w84dDN` |
+| [host.effect-when] | effects after the instant commits, in push order; none on a trap, none on replay, never undone by a rewind | | run | `w84dDN` |
+| [host.persist-rewind] | a scrub writes nothing; a branch keeps its own values | | run | `4xbe9f` |
+| [host.refused] | a refusal is a value, never a trap | | run | `w84dDN` |
+
+Three refusals have no code of their own here. A `.file` Control given `max:` is the ordinary refusal of a label a Control kind lacks. `file <c>: Bytes` with a path outside the Program's folder (the draft's HD10) is A061 and one that names no file A060, both built (MODULES.md `[file.bytes]`, `[file.constant]`). A verb that names a Control or port the Program lacks is `wb run`'s own error, in leaf `LT9DZh`'s and each verb's leaf.
+
+## Where the draft's parts went
+
+Every rule id of the draft, and where it is now.
+
+| Draft id | Now |
+|---|---|
+| `[host.by-use]`, `[host.kinds]`, `[host.file-control]`, `[host.gestures]`, `[host.blob]`, `[host.blob-read]`, `[host.date]`, `[host.date-log]`, `[host.persist]`, `[host.persist-rewind]`, `[host.effect]`, `[host.effect-when]`, `[host.outcome]`, `[host.outcome-port]`, `[host.outcome-needed]`, `[host.refused]`, `[host.save]`, `[host.refuse-up-front]`, `[host.headless]`, `[host.rules]` | kept, above (`[host.file-control]` without `max`; `[host.outcome-port]` routes by port) |
+| `[host.bytes]` | LANGUAGE.md `[decide.bytes-accessors]` (the accessors, `Bytes(count: <n>)`, `fill`, `copy`); the draft's `setBytes` is that page's `copy(from:, at:)` |
+| `[host.i64]` | LANGUAGE.md `[num.wide]` |
+| `[host.file-bytes]` | MODULES.md `[file.bytes]` |
+| `[host.image-node]` | VIEWS.md `[node.reserved]` (the `image` node, built by leaf `PicRC4`) |
+| `[host.decode]`, `[host.picture]` | **cut to stage 6**: `Decode`, `Encode`, `Picture`, `PictureFormat` and `host.image` wait for the photo-filter dogfood and the host's picture call. Stage 2 reads a picked PNG with the `png` kit package, written in Bench, so a Program that decodes works headless. The paper dogfood's change 5 (pixels answered as a `Blob`) goes with them |
+| `[host.call]`, `lower`, `upper`, `host.text` | **cut to stage 5**, with the text calls (regex, Unicode; the case-mapping-as-a-core-function option is weighed there) |
+| HD01 to HD09 | A092 to A100, above |
+| HD10 | A060 and A061, built |
+
+## Not in stage 2
+
+Live resources (a stream, a device, a socket) and their handles; network requests; MIDI out; picture decode and encode (stage 6); text calls (stage 5); the `csv` and `json` packages are Bench, not host; a picked file kept across visits; a `max` on `.file` (the Program checks `size`).

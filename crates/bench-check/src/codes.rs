@@ -127,6 +127,28 @@ pub const MATCH_AS_EXPRESSION: &str = "W014";
 /// the checker refuses a duplicate instead of the run picking the first.
 pub const PARAM_NAME_CLASH: &str = "A091";
 
+// The `host` package's rules (bench/HOST.md); the builder leaf of each rule gives the checker its test.
+/// A `persist` field anywhere but the state record's own fields (`[host.persist]`).
+pub const PERSIST_PLACE: &str = "A092";
+/// A `persist` field whose type holds a `Blob`, a function or a `Node` (`[host.persist]`).
+pub const PERSIST_TYPE: &str = "A093";
+/// A `persist` field that is also an `out` field (`[host.persist]`).
+pub const PERSIST_OUT: &str = "A094";
+/// A `WallTime` parameter of `step` that is `inout` or a second one (`[host.date]`).
+pub const WALL_TIME_PARAM: &str = "A095";
+/// A `.file` Control with a `to:` or `shows:`, or whose input is not `[File max <n>]` or `last <n>` (`[host.file-control]`).
+pub const FILE_CONTROL: &str = "A096";
+/// A `pick` or `drop` gesture that names no `.file` Control (`[host.gestures]`).
+pub const FILE_GESTURE: &str = "A097";
+/// A request pushed on an event output with no input of its outcome union (`[host.outcome-needed]`).
+pub const OUTCOME_MISSING: &str = "A098";
+/// A request type taken as an input, or an outcome type given as an output (`[host.outcome-needed]`).
+pub const REQUEST_DIRECTION: &str = "A099";
+/// `Blob(...)` written in code: only the host makes one (`[host.blob]`).
+pub const BLOB_MADE: &str = "A100";
+/// The `persist` fields' bounded size is past the cap (`[host.persist-size]`).
+pub const PERSIST_SIZE: &str = "A101";
+
 const fn error(code: &'static str, title: &'static str) -> Code {
     Code {
         code,
@@ -382,6 +404,43 @@ pub const CODES: &[Code] = &[
     error(
         PARAM_NAME_CLASH,
         "Two params in reach of one name: a run holds params by name and would play only the first",
+    ),
+    error(
+        PERSIST_PLACE,
+        "A `persist` field that is not one of the state record's own fields (the type `init` returns): not on another record, not inside a record the state holds",
+    ),
+    error(
+        PERSIST_TYPE,
+        "A `persist` field whose type is not plain data: it holds a `Blob`, a function or a `Node`",
+    ),
+    error(
+        PERSIST_OUT,
+        "A field that is both `persist` and `out`: a kept value is state, an output is not",
+    ),
+    error(
+        WALL_TIME_PARAM,
+        "A `WallTime` parameter of `step` that is `inout`, or a second one: `step` takes at most one, read-only",
+    ),
+    error(
+        FILE_CONTROL,
+        "A `.file` Control with `to:` or `shows:`, or whose Event input is not `[File max <n>]` or `[File last <n>]`",
+    ),
+    error(
+        FILE_GESTURE,
+        "A `pick` or `drop` gesture whose argument is no `.file` Control of the file",
+    ),
+    error(
+        OUTCOME_MISSING,
+        "A request pushed on an event output with no event input of its outcome union: a failure outside the Program is a value to handle",
+    ),
+    error(
+        REQUEST_DIRECTION,
+        "A request type taken as an input of `step`, or an outcome type given as an output: the Program sends requests and receives outcomes",
+    ),
+    error(BLOB_MADE, "`Blob(...)` written in code: only the host makes a `Blob`"),
+    error(
+        PERSIST_SIZE,
+        "The `persist` fields can write more JSON than the cap allows: bound their lists and maps with a smaller `max`",
     ),
     error(
         HANDLE_MISS,

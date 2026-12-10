@@ -91,6 +91,16 @@ A086 | a `control` of a kind that does not fit the record it plays or the `to:` 
 A089 | a record declared `record R<T>` | make it a function generic over `T`; records are not generic
 A090 | a package named in quotes, `use "view" { ... }`: only a file is quoted | write the name bare, `use view { ... }`; the fix does it
 A091 | two params a run would hold under one name: a package module's private `let <name> = param(…)` beside the entry's, or any two `let`s of one name across the files a Program reaches | rename one of the params so the name is a param once
+A092 | `persist` on a field of a record that is not the state record, or inside a record the state holds | move it to the state record's own fields (the type `init` returns)
+A093 | a `persist` field whose type holds a `Blob`, a function or a `Node` | keep plain data: numbers, text, lists, maps, records, enums; keep what you need of a file (its name, its text), not the file
+A094 | a field marked both `persist` and `out` | choose one: a kept value is state, an output is not
+A095 | a `WallTime` parameter of `step` that is `inout`, or a second one | take one `<w>: WallTime`, read-only, and keep what a view needs in the state
+A096 | a `.file` Control with `to:` or `shows:`, or whose input is not `[File max <n>]` or `[File last <n>]` | drop `to:` and `shows:`; type the input `<input>: [File max <n>]`, named as the Control is
+A097 | `pick(...)` or `drop(...)` naming something that is no `.file` Control of the file | declare `control <input> = .file(...)` in the `ui` block and name it
+A098 | a request such as `Save` pushed on an event output with no event input of its outcome union | add `<answers>: [Saved max <n>]` to `step` and handle `.refused` and `.failed`
+A099 | a request type taken as an input of `step`, or an outcome type given as an output | the Program pushes requests on an `inout [<Request> max <n>]` output and takes outcomes as an input
+A100 | `Blob(...)` written in code | a `Blob` arrives inside a host record such as `File`; read it with `asBytes`, `window` or `asText`
+A101 | the `persist` fields can write more JSON than the cap allows: a list or map in them has a large `max` | give the lists and maps a smaller `max`, or keep less; the message prints the bound and the cap
 B003 | a `.in(...)`, `.out(...)` or `.frame(...)` handle of a name the part does not declare | use the nearest name the message lists
 B004 | a value that is not a part passed to `.part(...)` | pass a top-level `let` holding a Program
 B020 | a Program `let` in the file that no `.part(...)` takes | add the `.part(...)` or delete the `let`
@@ -156,6 +166,7 @@ N022 | a Program that does not build, has no `init`, or a workbench wire naming 
 N023 | a `step` value input with no default and no value yet | give the input a default, or send one first
 N024 | a rebuild input in a run started from a checked program | the run has no text to rebuild from; start it from the file
 N025 | a `step` that left an audio output list not exactly `block` samples long | fill the list to the block size with zeros
+N026 | a Program that uses a host call (a capability that answers mid-step) the place does not offer | run it where the capability is offered; the message names it and the places; the editor and `wb check` still work
 R001 | an `f64` in a `gpu` function other than a narrowed param or a literal | use `f32(...)` of a param, or an `f32`-friendly type | An `f64` a `gpu` function depends on, other than a narrowed param read or a literal
 R002 | a string, map, list without `max`, recursive type, `while`, `u8`, `u16`, `i16`, `i64` or `u64`, or a saturating `+|` or `-|` in a `gpu` function | use fixed lists, `int`, `f32`; use `for` with a bound; use `+%` or `-%` | A value, type or statement with no form on the GPU
 R003 | a core function with no GLSL form such as `trim` or `show` | use a numeric function | A core function with no GLSL form

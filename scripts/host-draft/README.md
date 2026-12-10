@@ -1,5 +1,7 @@
 # host-draft
 
+**Superseded by [bench/HOST.md](../../bench/HOST.md) (2026-12-09, leaf `vAHIpE`).** The spec lives there now, with the paper dogfood's changes: no `max` on `.file`, outcomes routed by port, `Decode`/`Encode`/`Picture` cut to stage 6 and `lower`/`upper` to stage 5, the `HD<nn>` codes registered as A092 to A101. This folder stays as the record the paper dogfood ran against and `check.sh` still checks the draft as written; do not edit it to follow the spec.
+
 The draft of Chapter 2's built-in `host` package, for the paper dogfood of stage 0 ([the converge](../../project/2026-12-08-chapter-2-converge.md), leaf `bm5FMJ`; the legs are leaf `fiULHu`). Fresh Sonnet and Haiku legs write four Programs against it (a CSV explorer of the person's own file, a habit tracker with date and `persist`, a photo filter, a CHIP-8 machine loading a ROM) and report what they guessed; [dogfooding.md](../../project/dogfooding.md) says how to read them. Nothing here is built: the draft is Bench text and rules, and `check.sh` checks a Program against it with today's checker plus a small checker of the draft's own rules.
 
 It lives in `scripts/`, not `project/`, because `check.sh` is a tool the legs and the main thread re-run; the dogfood's prompts, tasks and legs join this folder in the next leaf, as in the other dogfood folders.
