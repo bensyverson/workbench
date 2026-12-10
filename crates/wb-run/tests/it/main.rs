@@ -75,4 +75,5 @@ mod slow_example;
 mod state_path;
 mod text80_record_bytes;
 mod timeline;
+mod wall_clock;
 mod workbench;

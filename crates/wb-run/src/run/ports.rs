@@ -31,6 +31,9 @@ impl<'a> Run<'a> {
                 std::rc::Rc::make_mut(&mut map).insert(bench_rt::Key(name.clone()), v.clone());
                 values[target] = Some(Val::Map(map));
             }
+        } else if matches!(self.cur.lang.ports[target].kind, PortKind::Wall { .. }) {
+            // The clock's entry says the clock at its stamp; it is held as the clock at T = 0.
+            values[target] = Some(self.wall_origin(&self.cur.lang.ports[target], &value, input.t));
         } else {
             values[target] = Some(value);
         }
@@ -147,6 +150,7 @@ impl<'a> Run<'a> {
                         return Err(e);
                     }
                 },
+                PortKind::Wall { default } => self.wall_arg(port, default.as_ref(), values[i].as_ref(), t)?,
                 PortKind::Time => record_of(&self.cur.ck, port.ty, vec![Val::F64(t.as_f64()), Val::F64(dt)]),
                 PortKind::Rng => record_of(&self.cur.ck, port.ty, vec![Val::Int(i64::from(self.rng))]),
                 PortKind::Audio { channels } => self.silent_port(port.ty, *channels),

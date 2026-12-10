@@ -172,6 +172,11 @@ pub const ARG_DOCS: &[ArgDoc] = &[
         "the path to write, relative to where `wb run` was started; `shot` writes one file per pane, named from it",
     ),
     arg(
+        &[Verb::Now],
+        "at",
+        "an instant, `<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss>` and a zone (`Z`, `+<hh>:<mm>` or `-<hh>:<mm>`): from here the wall clock reads it, in that zone, and moves with the run's T",
+    ),
+    arg(
         &[Verb::Expect],
         "out",
         "an output (`<part>.<output>` in a workbench file)",
@@ -315,6 +320,10 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     (
         Verb::Names,
         "Everything addressable, as ready lines: panes, Controls, params, actions, and each element that takes a gesture with its key path, point and label.",
+    ),
+    (
+        Verb::Now,
+        "Changes no state by itself; the next step reads the clock. The run logs the move, so a replay sees it. Without `now` or `--now` the clock starts at 2026-01-01T12:00:00Z; a place that denies `host.date` ignores it.",
     ),
     (
         Verb::Record,

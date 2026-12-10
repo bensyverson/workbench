@@ -81,6 +81,16 @@ pub extern "C" fn live_host(place: *const u8, place_len: usize, deny: *const u8,
     0
 }
 
+/// The browser's wall clock and zone (bench/HOST.md `[host.date]`): `epoch_ms` is `Date.now()` and `offset_minutes` the zone's
+/// offset from UTC, east positive (`-new Date().getTimezoneOffset()`). The page calls it before each job, frame and event the
+/// run worker is given, so a run's `WallTime` follows the person's own clock; the session logs it once and again only on a
+/// drift past a second (`wb_core::session_run::SessionRun::set_wall_browser`). The return is 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_wall(epoch_ms: f64, offset_minutes: f64) -> i32 {
+    session(|s| s.set_wall_browser(epoch_ms, offset_minutes as i32));
+    0
+}
+
 /// The views the last job offered, as `n` names then labels (not used by the page; for tests).
 #[unsafe(no_mangle)]
 pub extern "C" fn live_views() -> i32 {

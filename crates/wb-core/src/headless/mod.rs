@@ -146,6 +146,8 @@ pub enum Row {
     Audio(AudioRow),
     /// A line of what `layouts` measured: a size, the dock, a pane's box, a view listed as unmeasured.
     Layout(String),
+    /// The wall clock a `WallTime` reads from now on, as `now at=` set it (`2026-03-01T23:59:59-05:00`).
+    Wall(String),
     /// A finding the author said must not happen (a `.fit` box that overflows, a `.px(n)` box squeezed): information
     /// that is warned of. It never fails a command.
     Warn(String),

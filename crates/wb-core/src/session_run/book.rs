@@ -188,6 +188,7 @@ impl SessionRun {
     /// [`book_frame`](Self::book_frame) for a command written as a `wb:` URL (a `Request::Book`'s). A command the run cannot
     /// do, or text that is no command, is told to the editor core as a [`Request::BookRefused`], which says why in the pane.
     pub fn book_url_frame(&mut self, url: &str) -> Frame {
+        self.sync_wall();
         let done = wb_verbs::parse_url(url, wb_verbs::Surface::Link)
             .map_err(|e| e.message)
             .and_then(|cmd| self.book_frame(&cmd));

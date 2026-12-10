@@ -32,6 +32,7 @@ mod seal;
 #[cfg(test)]
 mod tests;
 mod timeline;
+mod wall;
 pub use audio::{AudioBlock, AudioFormat};
 pub use debug::{HookCall, HookName};
 pub use display::Pacing;
@@ -43,6 +44,7 @@ pub(crate) use rebuild::SharedCheck;
 use redo::Redo;
 pub use timeline::Later;
 use timeline::{Checkpoint, History};
+pub use wall::{WALL_INPUT, WallReading};
 
 /// How the run is set up beside the Program: the seed of its `Rng` (`[decide.rng]`), the
 /// interpreter's budget per hook call, and how far apart in T the run keeps checkpoints for a

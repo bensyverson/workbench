@@ -56,6 +56,26 @@ impl<'a> WorkbenchRun<'a> {
         Ok(stamp)
     }
 
+    /// Tells every part that takes a `WallTime` what the host's clock reads at T (`Run::observe_wall`): each logs its own
+    /// entry, addressed `<part>.host.date`, when its reading is the first or has drifted. True when any part logged.
+    pub fn observe_wall(&mut self, reading: crate::WallReading) -> Result<bool, RunError> {
+        let entries: Vec<Input> = self
+            .parts
+            .iter()
+            .zip(&self.names)
+            .filter_map(|(part, name)| {
+                let mut entry = part.wall_entry(reading)?;
+                entry.name = format!("{name}.{}", crate::WALL_INPUT);
+                Some(entry)
+            })
+            .collect();
+        let any = !entries.is_empty();
+        for entry in entries {
+            self.input(entry)?;
+        }
+        Ok(any)
+    }
+
     /// Appends a judged input to the log (a frame also to the frames' stamps).
     pub(super) fn log_push(&mut self, input: Input) {
         if input.kind == InputKind::Frame {

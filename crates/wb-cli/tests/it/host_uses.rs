@@ -156,3 +156,84 @@ fn run_deny_names_the_capabilities_when_it_is_given_a_wrong_one() {
         err(&o)
     );
 }
+
+// ---- the wall clock: `--now` and `now at=` (bench/HOST.md `[host.date]`) ----
+
+/// A Program that keeps the local day it read.
+const DAYS: &str = "bench 1
+use host { WallTime, localDay }
+record State { day: i64 = 0 }
+export builder Days { step: int in 1...5 = 1 }
+pub language Days {
+  fn clock(p: Days) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Days) -> State { return State() }
+  fn step(st: inout State, p: Days, w: WallTime) { st.day = localDay(w) }
+}
+";
+
+/// `wb run <file> <flags>` with `script` on stdin.
+fn run_script(file: &str, flags: &[&str], script: &str) -> Output {
+    use std::io::Write;
+    let mut child = Command::new(WB)
+        .args(["run", file])
+        .args(flags)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run wb");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(script.as_bytes())
+        .expect("write the script");
+    child.wait_with_output().expect("wait")
+}
+
+#[test]
+fn run_starts_the_clock_at_the_default_and_now_moves_it() {
+    let dir = root("now");
+    package(&dir, "days", DAYS);
+    let file = workbench(&dir, &[("d", "days", "Days")]);
+    // 2026-01-01 is day 20454; 2026-03-01 is day 20513
+    let o = run_script(
+        &file,
+        &[],
+        "wait for=0.2\nexpect state=d.day value=20454\nnow at=2026-03-01T12:00:00Z\nwait for=0.1\nexpect state=d.day value=20513\n",
+    );
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("wall 2026-03-01T12:00:00Z"), "{}", out(&o));
+}
+
+#[test]
+fn run_now_flag_sets_the_start_and_its_zone_decides_the_local_day() {
+    let dir = root("now-flag");
+    package(&dir, "days", DAYS);
+    let file = workbench(&dir, &[("d", "days", "Days")]);
+    // 23:30 on the 1st in New York is the 2nd in UTC: the person's day is the 1st
+    let o = run_script(
+        &file,
+        &["--now", "2026-03-01T23:30:00-05:00"],
+        "wait for=0.2\nexpect state=d.day value=20513\n",
+    );
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let utc = run_script(
+        &file,
+        &["--now", "2026-03-02T04:30:00Z"],
+        "wait for=0.2\nexpect state=d.day value=20514\n",
+    );
+    assert_eq!(code(&utc), 0, "{}{}", out(&utc), err(&utc));
+}
+
+#[test]
+fn run_now_flag_refuses_a_text_that_is_no_instant() {
+    let dir = root("now-bad");
+    package(&dir, "days", DAYS);
+    let file = workbench(&dir, &[("d", "days", "Days")]);
+    let o = wb(&["run", &file, "--now", "tomorrow"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("yyyy-mm-ddThh:mm:ss"), "{}", err(&o));
+    let missing = wb(&["run", &file, "--now"]);
+    assert_eq!(code(&missing), 2);
+}

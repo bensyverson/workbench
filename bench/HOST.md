@@ -92,7 +92,7 @@ export union Saved {
 }
 ```
 
-A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. *Not built yet:* the `Blob`, `File` names are leaf `ksOMyy`'s; `WallTime`, `localMs`, `localDay` leaf `KgLeO2`'s; `Refusal`, `Save`, `Saved` leaf `w84dDN`'s. The package text lands with the first of them, and each leaf marks off its own names. **Built so far** (`bench/packages/host/host.bench`, built in as `view` is): `WallTime` alone, so the date finder has a type to find; leaf `KgLeO2` adds `localMs`, `localDay` and the rules around it.
+A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. *Not built yet:* the `Blob`, `File` names are leaf `ksOMyy`'s; `Refusal`, `Save`, `Saved` leaf `w84dDN`'s; each leaf marks off its own names. **Built so far** (`bench/packages/host/host.bench`, built in as `view` is): `WallTime`, `localMs` and `localDay`, the wall clock's, each leaf's names in a block of its own.
 
 ## A file a person gives the Program
 
@@ -129,8 +129,6 @@ Each names a `.file` Control of the file (A097). A browser opens a picker only i
 
 ## The wall clock
 
-*Not built yet: leaf `KgLeO2`.* Only the finding is built (leaf `vjP0RS`): a `WallTime` parameter of `step` puts `host.date` in the set. Until the leaf lands, the checker reads it as any value input, so it needs a default (`<w>: WallTime = WallTime(epochMs: 0, offsetMinutes: 0)`) and no clock is logged.
-
 **[host.date]** `step` takes a parameter of type `WallTime`, at most one and never `inout` (A095), found by its type as `t: Time` is:
 
 ```
@@ -142,7 +140,8 @@ fn step(st: inout <State>, p: <B>, <w>: WallTime) {
 - `<w>.epochMs` is milliseconds since 1970-01-01T00:00Z, an `i64`; `<w>.offsetMinutes` is the person's zone's offset from UTC now. `localMs(<w>)` and `localDay(<w>)` turn it into local time and a local day number; calendar math (the date of a day number, the weekday) is the `date` package's, written in Bench.
 - It is the time **when the step runs**. On a `.demand` clock a step runs only when an input arrives or a param changes, so nothing steps at midnight by itself: a Program that must notice a new day runs on a `.tick(seconds: <n>)` clock, or checks the day whenever it steps.
 - It is read only in `step`. A view does not see it: keep what a view shows in the state.
-- **[host.date-log]** The run logs the wall clock once, at the start, and again only when it drifts more than a second from start plus T (a laptop slept, a frame ran long). A replay reads those entries, so it sees the same `WallTime` at every step, a year later.
+- A `WallTime` needs no default: the run gives it the clock. A default, if one is written, is only what a step reads when the place keeps no clock for the run (a place or `--deny` without `host.date`, or a session told none); without one, that step reads the fixed date, 2026-01-01T12:00:00Z, advancing with T.
+- **[host.date-log]** The run logs the wall clock once, at the start, and again only when it drifts more than a second from start plus T (a laptop slept, a frame ran long) or its zone changes. A replay reads those entries, so it sees the same `WallTime` at every step, a year later. **Built.** The host tells the run what its clock reads (`Run::observe_wall`, before each frame, event and job, and as a workbench's first instant is made); the run logs a reading only when it is the first, the zone changed, or it is more than a second from the last logged reading advanced by T. An entry is a `Value` input named `host.date` (`<part>.host.date` in a workbench's log) whose value is the clock at its stamp, `{"epochMs": "<digits>", "offsetMinutes": <n>}` (a 64-bit integer is a string of digits in the kit's JSON), and an entry a step at the same T already ran at is stamped a millisecond later. The run holds it as the clock at T = 0, so a step at `t` reads that plus `t` (whole milliseconds) and a rewind brings back what the moment had. The clock never wakes a `.demand` Program: a step that is not made for an input does not run for it.
 
 ## Values kept between visits: `persist`
 
@@ -219,7 +218,7 @@ A second request type is a row here, not a second path: the effect kind is built
 | `host.store` | nothing kept; `--store <file>` reads and writes the kept values |
 | `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `deny` vary it |
 
-The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock constant and `--deny`; each capability's leaf adds its simulator. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it.
+The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock, `--now` and the `now` verb, and `--deny`; each other capability's leaf adds its simulator. The headless clock starts at `2026-01-01T12:00:00Z` (or `--now`), in a zone, and reads that plus T from then on, so a run is the same however the clock is chunked. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it.
 
 ### The places
 
@@ -228,7 +227,7 @@ What each place does with each capability, from [the artifact probe](../project/
 | Capability | Plain page | Claude artifact | Headless `wb run` |
 |---|---|---|---|
 | `host.file.pick` | the browser's file input and drop (22 MB read in about 14 ms) | the same; nothing artifact-specific | `pick`, `drop` |
-| `host.date` | the browser's clock and zone | the same | `--now`, `now` |
+| `host.date` | the browser's clock and zone, read with `Date.now()` and the zone's offset before each job, frame and event (`web/host.js`, `live_wall`) | the same | `--now`, `now` |
 | `host.store` | the browser's storage | the `db` capability, per person | `--store` |
 | `host.file.save` | a download | the `downloads` capability | `--out` |
 
@@ -240,7 +239,7 @@ What each place does with each capability, from [the artifact probe](../project/
 |---|---|---|---|
 | `pick` | `input=<control>` `path=<file>` (several: `path=<file>,<file>`); `media=<type>` | plays the `.file` Control as if the person picked the file(s): one `File` record each, `name` the file's name, `media` from `media=` or the extension, `blob` its bytes. Held to the Control's `accept` and `multiple`: a file they refuse is an error, and nothing is played | `ksOMyy` |
 | `drop` | an element (`el=<view>/<key>`, `label=…` or `view=<view> at=<x>,<y>`, as `press` takes); `path=<file>`; `media=<type>` | drops the file(s) on the element; it must carry `drop: drop(<control>)`, and the Control's rules hold as for `pick` | `ksOMyy` |
-| `now` | `at=<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>` (`Z` or `±<hh>:<mm>`) | sets the wall clock: from this instant, `WallTime` is `at` plus the T that has passed since, in `at`'s zone. It changes no state by itself; the next step reads it | `KgLeO2` |
+| `now` | `at=<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>` (`Z` or `±<hh>:<mm>`) | sets the wall clock: from this instant, `WallTime` is `at` plus the T that has passed since, in `at`'s zone. It changes no state by itself; the next step reads it. The run logs the move (a drift past a second, or a new zone), so a record replays it; it prints `wall <instant>`. **Built**; a place that denies `host.date` ignores it and says so in a note | `KgLeO2` |
 | `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge`; with `failed`, `why="<text>"` | sets how the host answers the **next** request on `<port>`. Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |
 | `deny` | `cap=<capability>` (`host.file.pick`, `host.date`, `host.store`, `host.file.save`) | from this line on, the place does not offer it: `pick` and `drop` are refused, requests get `.refused(why: .notOffered)`, `persist` keeps nothing, the wall clock stays at its default. Before the first step, a denied call refuses the run ([host.refuse-up-front]). *Not built yet: the script verb (it is a `wb-verbs` grammar change, with the verbs leaf `LT9DZh`); the `--deny` flag below is built* | `vjP0RS` |
 
@@ -248,7 +247,7 @@ What each place does with each capability, from [the artifact probe](../project/
 |---|---|---|
 | `--store <file>` | the kept `persist` values ([host.store-places]). Run twice with the same file to reopen the Program the next day | `4xbe9f` |
 | `--out <dir>` | where `Save` writes its files. Without it, a save is listed and not written | `w84dDN` |
-| `--now <iso>` | the wall clock at the start, as `now at=` | `KgLeO2` |
+| `--now <iso>` | the wall clock at the start, as `now at=`. **Built** (`wb run --help`) | `KgLeO2` |
 | `--deny <capability>` | as `deny cap=` before the first line; repeatable. **Built** (`wb run --help`) | `vjP0RS` |
 
 **What a command prints.** Beside today's rows (`text`, `out`, `view`, `diag`, …), the host adds four, each line starting with its kind so a script can grep it (the leaf of its capability adds each):
@@ -257,7 +256,7 @@ What each place does with each capability, from [the artifact probe](../project/
   input <port> <record as Bench text>                 a File played, an outcome arrived
   effect <port> <request as Bench text>               a request the step pushed, performed after the instant
   store <field> = <value as Bench text>                a persist field kept
-  wall <yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>           the wall clock a step read, when it moved
+  wall <yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>           the wall clock `now` set (built); the clock a step read, when it moved, is not printed yet
 ```
 
 **`expect` subjects.** Beside today's (`text=`, `value=`, `has=`, `lacks=`, `above=`, `below=`, `changed=`), `expect` takes three more:

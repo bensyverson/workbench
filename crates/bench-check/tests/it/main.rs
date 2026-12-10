@@ -30,6 +30,7 @@ mod flow;
 mod fuzz;
 mod gpu_ranges;
 mod gpu_type;
+mod host_date;
 mod image_node;
 mod mod50c_rulings;
 mod modules_builders;

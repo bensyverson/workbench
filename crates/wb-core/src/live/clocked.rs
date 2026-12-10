@@ -68,6 +68,11 @@ impl Live {
         self.inner.run.t()
     }
 
+    /// Tells the run what the host's wall clock reads now (`wb_run::Run::observe_wall`); true when it logged it.
+    pub fn observe_wall(&mut self, reading: wb_run::WallReading) -> Result<bool, wb_run::RunError> {
+        self.inner.run.observe_wall(reading)
+    }
+
     /// The T the run shows: the target of a forward seek still owed, else where it stands.
     pub fn t_shown(&self) -> Seconds {
         self.inner.seeking.unwrap_or(self.inner.run.t())

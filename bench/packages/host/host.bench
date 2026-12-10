@@ -1,9 +1,25 @@
 bench 1
 
-// The built-in `host` package (bench/HOST.md, "The package's names"). Only what the host core's finder needs is here
-// so far: each capability leaf adds its own names (File and Blob, localMs and localDay, Save and Saved) and takes off
-// its "Not built yet" marker.
+// The built-in `host` package (bench/HOST.md, "The package's names"). Each capability leaf adds its own names in a block
+// of its own (File and Blob, Save and Saved) and takes off its "Not built yet" marker; the wall clock's are below.
 
 /// The wall clock and the person's zone as they stand when the step runs ([host.date]).
 /// `offsetMinutes` is east positive (`-300` is five hours behind UTC).
 export record WallTime { epochMs: i64, offsetMinutes: int }
+
+// ---- the wall clock ([host.date]): localMs, localDay ----
+
+/// Milliseconds from 1970-01-01T00:00 local time.
+export fn localMs(w: WallTime) -> i64 {
+  return w.epochMs + i64(w.offsetMinutes) * 60000
+}
+
+/// Whole days since 1970-01-01 in the person's zone; changes at local midnight.
+export fn localDay(w: WallTime) -> i64 {
+  let ms = localMs(w)
+  let day = ms / 86400000
+  if ms < 0 && day * 86400000 != ms {
+    return day - 1
+  }
+  return day
+}

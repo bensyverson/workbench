@@ -78,6 +78,7 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         Verb::Diagnostics => print::diagnostics(host, rows),
         Verb::Names => super::names::names(host, rows),
         Verb::Record => record(host, cmd, rows),
+        Verb::Now => now(host, cmd, rows),
         Verb::Ask => Status::Note("not run headless: there is no model to ask".into()),
         // the book's verbs: book_verbs.rs
         Verb::Open
@@ -155,6 +156,26 @@ fn seek(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
     let patches = host.run.seek(t);
     host.pane_frame(patches);
     rows.push(Row::At(run_t(host)));
+    Status::Ok
+}
+
+/// `now at=<instant>`: the wall clock reads the instant from here on (`[host.headless]`).
+fn now(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
+    let text = cmd.get("at").unwrap_or("");
+    let at = match wb_host::parse_instant(text) {
+        Ok(at) => at,
+        Err(message) => {
+            return Status::error(
+                UNRESOLVED,
+                message,
+                "write `at=2026-01-01T12:00:00Z`, or a zone as `-05:00`",
+            );
+        }
+    };
+    if !host.run.set_now(at) {
+        return Status::Note("the place does not offer `host.date`: the clock stays at its fixed date".into());
+    }
+    rows.push(Row::Wall(at.text()));
     Status::Ok
 }
 

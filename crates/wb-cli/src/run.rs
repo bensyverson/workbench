@@ -11,7 +11,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -44,6 +44,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             "--layouts" => a.layouts = true,
             "--diagnostics" => a.diagnostics = true,
             "--book" => a.book = true,
+            "--now" => match it.next() {
+                Some(at) => a.host.set_now(at).map_err(|e| format!("`--now`: {e} {USAGE}"))?,
+                None => return Err(format!("`--now` needs an instant. {USAGE}")),
+            },
             "--deny" => match it.next() {
                 Some(name) => a.host.deny(name).map_err(|e| format!("`--deny`: {e} {USAGE}"))?,
                 None => return Err(format!("`--deny` needs a capability. {USAGE}")),

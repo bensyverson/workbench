@@ -17,7 +17,8 @@ let d = wb_host::Offers::new(Place::Artifact).decide(&set);  // d.refused: calls
 | `uses_of_language`, `uses_of_program`, `uses_of_parts`, `uses_of_entry`, and each `_with(defs, ...)` | the set of a `language` block, of the Program a `let` holds, of the `let`s named (a workbench's parts), of every Program the entry file holds (what `wb bundle` declares for). The `_with` forms take another table, which is how tests give the core a capability the real table lacks |
 | `CapabilitySet` | a set: `insert`, `extend` (union), `uses_line()` (`uses: host.date, host.file.save` or `uses: none`), `artifact_needs(defs)` |
 | `Offers::new(place)`, `deny`, `decide(&set) -> Decision` | what a place offers, less what was denied; the up-front decision. A **call** it lacks is in `Decision::refused` with `refusal` text naming each and where it is offered (the run's N026). An **input or effect** it lacks is in `anyway`, with `anyway_notes` (the page's Run anyway card). Today every capability is an input or an effect and every place offers all four, so only `deny` (or a test's table) makes a decision non-empty |
-| `Settings`, `DEFAULT_NOW_EPOCH_MS`, `UnknownCapability` | the headless place's simulator settings: the fixed clock (`2026-01-01T12:00:00Z`, offset 0) and `deny(name)` for `--deny`. A capability leaf adds the settings its simulator needs (the store file, the out folder) |
+| `Settings`, `DEFAULT_NOW_EPOCH_MS`, `UnknownCapability` | the headless place's simulator settings: the clock at the start (`2026-01-01T12:00:00Z`, offset 0; `set_now(text)` for `--now`), and `deny(name)` for `--deny`. A capability leaf adds the settings its simulator needs (the store file, the out folder) |
+| `parse_instant(text) -> Result<WallInstant, String>`, `WallInstant { epoch_ms, offset_minutes }`, `WallInstant::text()` | the text of `now at=` and `--now`: `yyyy-mm-ddThh:mm:ss` and `Z`, `+hh:mm` or `-hh:mm`, whole seconds, no looser (the error names the shape). `text()` writes one back in its own zone. The calendar math is Hinnant's civil-days algorithm, in Rust: the Bench `date` package's is its own |
 
 ## Who calls it
 
@@ -25,7 +26,7 @@ let d = wb_host::Offers::new(Place::Artifact).decide(&set);  // d.refused: calls
 - `wb bundle` (wb-commands): `uses_of_entry`, then `wb_bundle::capabilities` (the one function from a set to the artifact declaration: the page's own `downloads` and `sample`, plus each capability's `artifact` needs, so `host.store` adds `db` and `user`) and `wb_bundle::declaration`.
 - The run (wb-run): `RunOptions::offers`, a start's N026 when a call is missing. `None` offers everything.
 - The page and headless page (wb-core `session_run/host_gate.rs`): before a new run starts the gate decides for the file. Refused: N026 in the report. Held: the Timeline pane lists what is missing with *Run anyway* (`WB009`); headless it never holds (nobody to ask), it notes and runs without. The page's host reports its place and `?deny=` through the `live_host` export; a name that is no capability refuses every run with a finding listing the known names (`parse_denied`, as `--deny` does). A new text is judged whether the run takes it in place or anew: a text that newly uses what the place lacks is held like one that does not check (the run keeps its last text, the card is for the new one); a text with errors drops the hold.
-- `wb run --deny <capability>` (wb-cli): `Settings::deny`.
+- `wb run --deny <capability>` and `--now <instant>` (wb-cli): `Settings::deny`, `Settings::set_now`; wb-core's headless host hands the settings' clock to the session (`SessionRun::with_wall`) and the `now` verb moves it (`parse_instant`).
 
 ## Traps
 

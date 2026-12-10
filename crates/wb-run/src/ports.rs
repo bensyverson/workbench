@@ -43,6 +43,9 @@ pub enum PortKind {
     Time,
     /// `rng: inout Rng` (`[port.rng]`).
     Rng,
+    /// `w: WallTime` of the `host` package (`[host.date]`): the run gives it the wall clock it logged, advanced by T.
+    /// `default` is what a step with no clock logged reads (the place lacks the capability); without one, the fixed date.
+    Wall { default: Option<ValueDefault> },
     /// `<port>: inout Mono` or `inout Stereo` (`[audio.output]`): `channels` lists of `block` silent samples
     /// a step, written by index.
     Audio { channels: usize },
@@ -205,6 +208,13 @@ fn step_ports(ck: &Checked, program: &Program, decl: DeclRef, info: &LanguageInf
             (PortKind::Time, ps.ty)
         } else if core_named("Rng") {
             (PortKind::Rng, ps.ty)
+        } else if is_wall_time(ck, ps.ty) {
+            (
+                PortKind::Wall {
+                    default: ps.default.map(|expr| ValueDefault { decl: info.decl, expr }),
+                },
+                ps.ty,
+            )
         } else if core_named("Mono") {
             (PortKind::Audio { channels: 1 }, ps.ty)
         } else if core_named("Stereo") {
@@ -344,6 +354,14 @@ fn limit_of(ck: &Checked, program: &Program, file: FileId, e: ExprId) -> Option<
         }
         _ => None,
     }
+}
+
+/// Whether `ty` is the record `WallTime` of the built-in `host` package.
+fn is_wall_time(ck: &Checked, ty: TyId) -> bool {
+    let TyKind::Record(d) = ck.types.kind(ty) else {
+        return false;
+    };
+    ck.file(d.file).pkg.as_deref() == Some("host") && ck.decl_name(*d) == Some("WallTime")
 }
 
 /// The name of the core record `ty` is (`Time`, `Rng`, `ParamF64`), if it is one.

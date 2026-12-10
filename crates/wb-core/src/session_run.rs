@@ -13,9 +13,11 @@ mod frames;
 mod host_gate;
 pub(crate) mod log;
 mod package;
+mod wall;
 
 pub use frames::MOST_BLOCKS_A_PULL;
 pub use log::log_kind;
+pub use wall::WallSource;
 
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
 use crate::chrome::status_run::{RunStatus, StatusRun};
@@ -152,6 +154,8 @@ pub struct SessionRun {
     book_pending: Vec<(f64, Event)>,
     /// Where the session runs and what a new run is held or refused for (`host_gate.rs`).
     host: host_gate::HostGate,
+    /// Where the wall clock a run reads comes from (`wall.rs`).
+    wall: WallSource,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -476,7 +480,7 @@ impl SessionRun {
 
     /// No run: the text opens one if it holds a live Program. One that will not start is listed, and there is no run.
     fn open(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
-        match LiveBench::open_on(&job.name, &job.text, &job.files, self.hooks) {
+        match LiveBench::open_with(&job.name, &job.text, &job.files, self.hooks, self.wall_at_start()) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
                 return Taken::Opened;
@@ -498,6 +502,7 @@ impl SessionRun {
         ) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
+                self.sync_wall();
                 Taken::Opened
             }
             Ok(None) => {
@@ -520,7 +525,7 @@ impl SessionRun {
 
     /// The text goes to a new run, which judges it whole: accepted with the note saying why, or refused with nothing moved.
     fn judge_whole(&mut self, job: &RunJob, why: &str, report: &mut RunReport) -> Taken {
-        match LiveBench::open_on(&job.name, &job.text, &job.files, self.hooks) {
+        match LiveBench::open_with(&job.name, &job.text, &job.files, self.hooks, self.wall_at_start()) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
                 report.diags.push(note(
@@ -547,6 +552,7 @@ impl SessionRun {
         ) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
+                self.sync_wall();
                 report.diags.push(note(
                     RESTARTED,
                     format!("A new run started, so the timeline restarted: {why}."),
@@ -1186,6 +1192,7 @@ impl SessionRun {
     /// An event on a node a workbench's pane made, and the patches that draw what it did (what an edit taken in place drew
     /// first). `None` when the session holds no workbench.
     pub fn bench_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
+        self.sync_wall();
         let mut out = std::mem::take(&mut self.pending);
         out.extend(self.bench.as_mut()?.event(ev));
         self.bench_commit();
@@ -1194,6 +1201,7 @@ impl SessionRun {
 
     /// A pointer-up on a workbench's pane with the page's viewport: a release off the page cancels a Grip's drag.
     pub fn bench_event_seen(&mut self, ev: &Event, seen: &Seen) -> Option<Vec<Patch>> {
+        self.sync_wall();
         let mut out = std::mem::take(&mut self.pending);
         out.extend(self.bench.as_mut()?.event_seen(ev, seen));
         self.bench_commit();

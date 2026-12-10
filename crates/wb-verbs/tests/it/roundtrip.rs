@@ -47,6 +47,7 @@ fn samples() -> Vec<Command> {
         c(Verb::Expect, &[("audio", "sound")]),
         c(Verb::Names, &[]),
         c(Verb::Record, &[("file", "r.json")]),
+        c(Verb::Now, &[("at", "2026-03-01T23:59:59-05:00")]),
     ]
 }
 
@@ -63,7 +64,7 @@ fn every_command_printed_as_a_line_parses_back_to_itself() {
     for c in samples() {
         let line = c.to_line();
         assert!(!line.contains('\n'), "one line: {line:?}");
-        let back = parse_line(&line, Surface::Bridge).unwrap_or_else(|e| panic!("{line}: {}", e.message));
+        let back = parse_line(&line, Surface::Headless).unwrap_or_else(|e| panic!("{line}: {}", e.message));
         assert_eq!(back, Some(c), "{line}");
     }
 }
@@ -74,7 +75,7 @@ fn every_command_printed_as_a_url_parses_back_to_itself() {
         let url = c.to_url();
         assert!(url.starts_with("wb:"), "{url}");
         assert!(!url.contains(char::is_whitespace), "{url:?}");
-        let back = parse_url(&url, Surface::Bridge).unwrap_or_else(|e| panic!("{url}: {}", e.message));
+        let back = parse_url(&url, Surface::Headless).unwrap_or_else(|e| panic!("{url}: {}", e.message));
         assert_eq!(back, c, "{url}");
     }
 }
@@ -82,7 +83,7 @@ fn every_command_printed_as_a_url_parses_back_to_itself() {
 #[test]
 fn a_url_read_as_a_line_is_the_same_command() {
     for c in samples() {
-        let back = parse_line(&c.to_url(), Surface::Bridge).unwrap().unwrap();
+        let back = parse_line(&c.to_url(), Surface::Headless).unwrap().unwrap();
         assert_eq!(back, c);
     }
 }

@@ -1,0 +1,111 @@
+//! The wall clock the run worker tells a run (bench/HOST.md `[host.date]`). Where the clock comes from depends on the place:
+//! the page reads the browser's clock and zone and says so before each frame and event; headless simulates one that starts
+//! at 2026-01-01T12:00:00Z (or `--now`) and moves with T; a session told neither runs on the fixed date. The run decides
+//! what its log keeps of it (`wb_run::Run::observe_wall`).
+
+use super::SessionRun;
+use wb_host::{Capability, WallInstant};
+use wb_run::{Seconds, WallReading};
+
+/// Where a session's wall clock comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WallSource {
+    /// None told: a run reads the fixed date.
+    #[default]
+    Unset,
+    /// Headless: the clock reads `epoch_at_zero_ms` plus T, in a zone.
+    Simulated { epoch_at_zero_ms: i64, offset_minutes: i32 },
+    /// The browser's clock and zone as the page last said.
+    Browser { epoch_ms: i64, offset_minutes: i32 },
+}
+
+impl WallSource {
+    /// What the clock reads when the run stands at `t`.
+    fn reading(self, t: Seconds) -> Option<WallReading> {
+        match self {
+            WallSource::Unset => None,
+            WallSource::Simulated {
+                epoch_at_zero_ms,
+                offset_minutes,
+            } => Some(WallReading {
+                epoch_ms: epoch_at_zero_ms + t.floor_div(Seconds::MILLI),
+                offset_minutes,
+            }),
+            WallSource::Browser {
+                epoch_ms,
+                offset_minutes,
+            } => Some(WallReading {
+                epoch_ms,
+                offset_minutes,
+            }),
+        }
+    }
+}
+
+impl SessionRun {
+    /// Where the clock comes from: headless `wb run` gives `Simulated`, from `wb_host::Settings` (`--now`).
+    pub fn with_wall(mut self, source: WallSource) -> SessionRun {
+        self.wall = source;
+        self
+    }
+
+    /// The page's clock and zone (`live_wall`), read by the host before it sends a frame or an event: milliseconds since
+    /// 1970-01-01T00:00Z and the zone's offset from UTC, east positive. A place that denies the clock keeps the fixed date.
+    pub fn set_wall_browser(&mut self, epoch_ms: f64, offset_minutes: i32) {
+        if epoch_ms.is_finite() {
+            self.wall = WallSource::Browser {
+                epoch_ms: epoch_ms as i64,
+                offset_minutes,
+            };
+        }
+    }
+
+    /// `now at=`: from now on the simulated clock reads `at` where the run stands, and moves with T from there. The clock
+    /// of a place that is not simulated, or that denies it, stays as it is. The run logs the move at once.
+    pub fn set_now(&mut self, at: WallInstant) -> bool {
+        let t = self.run_t();
+        let WallSource::Simulated { .. } = self.wall else {
+            return false;
+        };
+        self.wall = WallSource::Simulated {
+            epoch_at_zero_ms: at.epoch_ms - t.floor_div(Seconds::MILLI),
+            offset_minutes: at.offset_minutes,
+        };
+        self.sync_wall();
+        !self.host.denies(Capability::Date)
+    }
+
+    /// The T the run stands at: 0 when there is none.
+    fn run_t(&self) -> Seconds {
+        match (&self.live, &self.bench) {
+            (Some(l), _) => l.t_exact(),
+            (None, Some(b)) => b.t_exact(),
+            (None, None) => Seconds::ZERO,
+        }
+    }
+
+    /// What the clock reads at T = 0, for a workbench's first instant (it is made as the run opens, before any frame).
+    pub(super) fn wall_at_start(&self) -> Option<WallReading> {
+        if self.host.denies(Capability::Date) {
+            return None;
+        }
+        self.wall.reading(Seconds::ZERO)
+    }
+
+    /// Tells the run what the clock reads now (before a frame, an event, and a new run's first instant).
+    pub(super) fn sync_wall(&mut self) {
+        // a recovery replays a log that holds the clock it read: nothing is added to it until the replay is over
+        if self.host.denies(Capability::Date) || self.replaying() {
+            return;
+        }
+        let Some(reading) = self.wall.reading(self.run_t()) else {
+            return;
+        };
+        // a refusal (an input stamp the run took already) leaves the run on the clock the log implies: the next reading logs it
+        let _ = match (self.live.as_mut(), self.bench.as_mut()) {
+            (Some(l), _) => l.observe_wall(reading),
+            (None, Some(b)) => b.observe_wall(reading),
+            (None, None) => Ok(false),
+        };
+    }
+}

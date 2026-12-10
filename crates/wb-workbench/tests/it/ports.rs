@@ -70,7 +70,7 @@ fn run_ports(ck: &Checked, part: &str) -> Vec<String> {
             PortKind::Value { .. } => rows.push(row("in", "value", None, &[])),
             PortKind::ValueEach { names, .. } => rows.push(row("in", "value-each", None, names)),
             PortKind::EventEach { names, limit, .. } => rows.push(row("in", "event-each", Some(*limit), names)),
-            PortKind::Time | PortKind::Rng | PortKind::Audio { .. } => {}
+            PortKind::Time | PortKind::Rng | PortKind::Wall { .. } | PortKind::Audio { .. } => {}
         }
     }
     for (o, _) in run.outputs() {

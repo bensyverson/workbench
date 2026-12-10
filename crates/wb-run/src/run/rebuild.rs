@@ -581,7 +581,7 @@ impl<'a> Run<'a> {
                         ));
                     }
                 }
-                (PortKind::Value { .. }, PortKind::Value { .. }) => {
+                (PortKind::Value { .. }, PortKind::Value { .. }) | (PortKind::Wall { .. }, PortKind::Wall { .. }) => {
                     values[j] = self.values[i].as_ref().and_then(|v| carry(port.ty, to.ty, v));
                 }
                 // A port per declared name: each waiting record keeps its name, and each held

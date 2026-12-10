@@ -162,10 +162,16 @@ impl<'a> Run<'a> {
     ) -> bool {
         params_changed
             || queues.iter().any(|q| q.front().is_some_and(|(s, _)| *s <= t))
-            || values.iter().zip(&self.read).any(|(now, then)| match (now, then) {
-                (Some(a), Some(b)) => !val_eq(a, b),
-                (a, b) => a.is_some() != b.is_some(),
-            })
+            || values
+                .iter()
+                .zip(&self.read)
+                .zip(&self.cur.lang.ports)
+                // the clock moves on its own: it never wakes a demand Program (`[host.date]`)
+                .filter(|(_, port)| !matches!(port.kind, PortKind::Wall { .. }))
+                .any(|((now, then), _)| match (now, then) {
+                    (Some(a), Some(b)) => !val_eq(a, b),
+                    (a, b) => a.is_some() != b.is_some(),
+                })
     }
 
     pub(super) fn run_step(&mut self, t: Seconds, applied: Vec<usize>) -> Result<(), RunError> {

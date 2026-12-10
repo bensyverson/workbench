@@ -14,6 +14,8 @@ use wb_base::Span;
 enum Port {
     Time,
     Rng,
+    /// `<port>: WallTime` of the `host` package (`[host.date]`).
+    Wall,
     EventIn,
     EventOut,
     Value,
@@ -52,7 +54,7 @@ pub(crate) fn check_ports(
         }
     };
     let mut names: Vec<String> = Vec::new();
-    let (mut times, mut rngs, mut audios) = (0, 0, 0);
+    let (mut times, mut rngs, mut audios, mut walls) = (0, 0, 0, 0);
     for (p, ps) in step.params.iter().zip(&sig.params).skip(2) {
         if ps.ty == ERROR {
             continue;
@@ -64,6 +66,8 @@ pub(crate) fn check_ports(
             Port::Time
         } else if Some(ps.ty) == rng {
             Port::Rng
+        } else if is_wall_time(src, sema, ps.ty) {
+            Port::Wall
         } else if let TypeKind::List { max, last, .. } = &node.kind
             && let TyKind::List { elem, .. } = sema.types.kind(ps.ty).clone()
             && matches!(sema.types.kind(elem), TyKind::Record(_) | TyKind::Union(_))
@@ -167,6 +171,20 @@ pub(crate) fn check_ports(
                     );
                 }
             }
+            Port::Wall => {
+                walls += 1;
+                refuse_case_limits(sema, file, node, "`WallTime`");
+                no_doc(sema, p);
+                if p.inout {
+                    sema.err(
+                        file,
+                        codes::WALL_TIME_PARAM,
+                        p.span,
+                        "`WallTime` is read, not changed: no `inout`.".to_string(),
+                        "Write `<name>: WallTime` (`[host.date]`).",
+                    );
+                }
+            }
             Port::Rng => {
                 rngs += 1;
                 refuse_case_limits(sema, file, node, "`Rng`");
@@ -215,7 +233,7 @@ pub(crate) fn check_ports(
             }
             Port::EventIn | Port::EventOut => {}
         }
-        if !matches!(port, Port::Time | Port::Rng) {
+        if !matches!(port, Port::Time | Port::Rng | Port::Wall) {
             names.push(p.name.clone());
         }
     }
@@ -228,6 +246,15 @@ pub(crate) fn check_ports(
                 "Keep one, under any name.",
             );
         }
+    }
+    if walls > 1 {
+        sema.err(
+            file,
+            codes::WALL_TIME_PARAM,
+            step.head.span,
+            "`step` takes at most one `WallTime`.".to_string(),
+            "Keep one, under any name (`[host.date]`).",
+        );
     }
     if audios > 1 {
         bad(
@@ -273,6 +300,16 @@ pub(crate) fn check_ports(
         seen.push(n);
     }
     audios
+}
+
+/// Whether `ty` is the record `WallTime` of the built-in `host` package (`[host.date]`).
+fn is_wall_time(src: &Sources, sema: &Sema, ty: TyId) -> bool {
+    let TyKind::Record(d) = sema.types.kind(ty) else {
+        return false;
+    };
+    let file = &src.files[d.file.0 as usize];
+    file.pkg.as_deref() == Some("host")
+        && matches!(decl_of(src, *d), Decl::Record { head, .. } if head.name == "WallTime")
 }
 
 /// `<port>: [<Name>: <T>]`, `[<Name>: <T>?]` and `[<Name>: [<Rec> max <n>]]` (`[port.each]`,

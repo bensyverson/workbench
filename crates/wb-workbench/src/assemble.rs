@@ -50,7 +50,7 @@ fn parts(cx: &Cx) -> Vec<PartRec> {
                 PortKind::EventEach { names, limit, last } => {
                     rec("in", "event-each", Some(*limit), *last, false, names.clone())
                 }
-                PortKind::Time | PortKind::Rng | PortKind::Audio { .. } => {}
+                PortKind::Time | PortKind::Rng | PortKind::Wall { .. } | PortKind::Audio { .. } => {}
             }
         }
         for o in &p.outs {

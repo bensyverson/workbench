@@ -482,6 +482,22 @@ impl LiveBench {
         files: &[RunFile],
         compiler: Option<CompilerRef<'static>>,
     ) -> Result<Option<LiveBench>, String> {
+        LiveBench::open_with(name, text, files, compiler, None)
+    }
+
+    /// As [`open_on`](Self::open_on), telling the run the wall clock `wall` before its instant at 0, so the first step reads
+    /// it (`[host.date]`).
+    #[allow(
+        unsafe_code,
+        reason = "the run borrows the allocation this leaks; `Drop` frees it after the run"
+    )]
+    pub fn open_with(
+        name: &str,
+        text: &str,
+        files: &[RunFile],
+        compiler: Option<CompilerRef<'static>>,
+        wall: Option<wb_run::WallReading>,
+    ) -> Result<Option<LiveBench>, String> {
         let owned = Box::into_raw(Box::new(Owned {
             opened: Version::opened(files.to_vec()),
             versions: RefCell::new(Vec::new()),
@@ -499,6 +515,9 @@ impl LiveBench {
                     inner: ManuallyDrop::new(inner),
                     owned: NonNull::new(owned).expect("a box is not null"),
                 };
+                if let Some(reading) = wall {
+                    let _ = b.inner.run.observe_wall(reading);
+                }
                 b.open_instant();
                 Ok(Some(b))
             }
@@ -569,6 +588,16 @@ impl LiveBench {
     /// The run's T, in seconds.
     pub fn t(&self) -> f64 {
         self.inner.run.t().as_f64()
+    }
+
+    /// The run's T, exactly.
+    pub fn t_exact(&self) -> wb_run::Seconds {
+        self.inner.run.t()
+    }
+
+    /// Tells the parts the host's wall clock reads now (`WorkbenchRun::observe_wall`); true when one logged it.
+    pub fn observe_wall(&mut self, reading: wb_run::WallReading) -> Result<bool, wb_run::RunError> {
+        self.inner.run.observe_wall(reading)
     }
 
     /// The text in force.

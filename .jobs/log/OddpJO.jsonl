@@ -10018,3 +10018,6 @@
 {"v":1,"rep":"OddpJO","seq":10018,"ts":1796908553486,"actor":"qjson87","type":"done","task":"EXS398","data":{"note":"Landed 03883823; non-finite numbers print as null (main thread).","cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":10019,"ts":1796908553487,"actor":"qjson87","type":"unblocked","task":"TLEmW5","data":{"blocked_id":"TLEmW5","blocker_id":"EXS398","reason":"blocker_done"}}
 {"v":1,"rep":"OddpJO","seq":10020,"ts":1796908587084,"actor":"file87","type":"released","task":"ksOMyy","data":{"was_claimed_by":"file87","was_expires_at":1796925559}}
+{"v":1,"rep":"OddpJO","seq":10021,"ts":1796909069549,"actor":"date87","type":"released","task":"KgLeO2","data":{"was_claimed_by":"date87","was_expires_at":1796921959}}
+{"v":1,"rep":"OddpJO","seq":10022,"ts":1796909115514,"actor":"page87","type":"done","task":"Bh1ydX","data":{"note":"Landed 56fbb69a; csv, date and json built in too (main thread). Persisted-format change: review before the stage 1 dogfood builds on it.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":10023,"ts":1796909115515,"actor":"page87","type":"done","task":"qyerVR","data":{"note":"Landed 56fbb69a; csv, date and json built in too (main thread). Persisted-format change: review before the stage 1 dogfood builds on it.","cascade":false,"was_status":"available"}}

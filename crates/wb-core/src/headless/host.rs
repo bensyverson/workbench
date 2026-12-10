@@ -87,7 +87,12 @@ impl Host {
             .collect();
         let mut h = Host {
             editor: Session::new().with_remote_runs(),
-            run: SessionRun::new().with_host(wb_host::Place::Headless, settings.denied().collect()),
+            run: SessionRun::new()
+                .with_host(wb_host::Place::Headless, settings.denied().collect())
+                .with_wall(crate::session_run::WallSource::Simulated {
+                    epoch_at_zero_ms: settings.now_epoch_ms,
+                    offset_minutes: settings.now_offset_minutes,
+                }),
             mirror: Mirror::default(),
             queue: VecDeque::new(),
             editor_ms: 0.0,

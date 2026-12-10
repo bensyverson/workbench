@@ -133,6 +133,7 @@ impl SessionRun {
 
     /// A display frame at the page's clock `wall_ms` (`live_frame`): a clocked run advances, a drag's preview is flushed.
     pub fn display_frame(&mut self, wall_ms: f64) -> Frame {
+        self.sync_wall();
         let since = self
             .last_wall
             .map_or(super::book::TAP_SECONDS, |w| ((wall_ms - w) / 1000.0).max(0.0));
@@ -180,6 +181,7 @@ impl SessionRun {
     /// An event on a node the run worker made (`live_event`): the Timeline and package panes take it first, then a
     /// workbench's panes, else the single Program's views. `None` when nothing took it.
     pub fn event_frame(&mut self, ev: &Event) -> Option<Frame> {
+        self.sync_wall();
         if let Some(patches) = self.pane_event(ev) {
             let mut f = patches_frame(patches);
             self.attach_commits(&mut f);
@@ -195,6 +197,7 @@ impl SessionRun {
     /// A pointer-up and what the page sees of the view (`live_event_seen`): a release outside what is seen cancels. With
     /// no `seen` the event is taken alone. `None` when nothing took it.
     pub fn event_seen_frame(&mut self, ev: &Event, seen: Option<&Seen>) -> Option<Frame> {
+        self.sync_wall();
         if let Some(f) = self.bench_event_frame(ev, seen) {
             return Some(f);
         }
@@ -247,6 +250,7 @@ impl SessionRun {
         if self.live().is_none() && self.bench().is_none() {
             return None;
         }
+        self.sync_wall();
         let made = self.pull_audio(blocks.min(MOST_BLOCKS_A_PULL));
         let mut f = Frame::default();
         if let Some(first) = made.first() {

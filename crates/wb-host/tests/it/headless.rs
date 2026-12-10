@@ -37,3 +37,80 @@ fn a_denied_list_trims_each_name_and_refuses_an_unknown_one() {
     assert_eq!(e.0, "host.nope");
     assert!(e.to_string().contains("host.file.save"), "{e}");
 }
+
+// ---- `now at=` and `--now`: an instant with its zone ----
+
+use wb_host::{WallInstant, parse_instant};
+
+#[test]
+fn an_instant_reads_utc_and_a_numeric_zone() {
+    let z = parse_instant("2026-01-01T12:00:00Z").unwrap();
+    assert_eq!(
+        z,
+        WallInstant {
+            epoch_ms: DEFAULT_NOW_EPOCH_MS,
+            offset_minutes: 0
+        }
+    );
+    // the same instant, written five hours behind
+    let w = parse_instant("2026-01-01T07:00:00-05:00").unwrap();
+    assert_eq!(
+        w,
+        WallInstant {
+            epoch_ms: DEFAULT_NOW_EPOCH_MS,
+            offset_minutes: -300
+        }
+    );
+    let e = parse_instant("2026-03-08T01:30:00+05:30").unwrap();
+    assert_eq!(e.offset_minutes, 330);
+    // 2026-03-07T20:00:00Z
+    assert_eq!(e.epoch_ms, parse_instant("2026-03-07T20:00:00Z").unwrap().epoch_ms);
+}
+
+#[test]
+fn an_instant_before_1970_and_a_leap_day_count_right() {
+    assert_eq!(parse_instant("1969-12-31T23:59:59Z").unwrap().epoch_ms, -1000);
+    assert_eq!(parse_instant("1970-01-01T00:00:00Z").unwrap().epoch_ms, 0);
+    // 2024 is a leap year; 2100 is not
+    assert!(parse_instant("2024-02-29T00:00:00Z").is_ok());
+    assert!(parse_instant("2100-02-29T00:00:00Z").is_err());
+    assert_eq!(parse_instant("2000-03-01T00:00:00Z").unwrap().epoch_ms, 951_868_800_000);
+}
+
+#[test]
+fn a_malformed_instant_is_refused_saying_the_shape() {
+    for bad in [
+        "",
+        "2026-01-01",
+        "2026-01-01 12:00:00Z",
+        "2026-01-01T12:00:00",
+        "2026-13-01T12:00:00Z",
+        "2026-02-30T12:00:00Z",
+        "2026-01-01T24:00:00Z",
+        "2026-01-01T12:60:00Z",
+        "2026-01-01T12:00:60Z",
+        "2026-01-01T12:00:00+25:00",
+        "2026-01-01T12:00:00+0500",
+        "26-01-01T12:00:00Z",
+        "2026-01-01T12:00:00.5Z",
+    ] {
+        let e = parse_instant(bad).expect_err(bad);
+        assert!(e.contains("yyyy-mm-ddThh:mm:ss"), "{bad}: {e}");
+    }
+}
+
+#[test]
+fn the_text_of_an_instant_reads_back_and_the_settings_take_it() {
+    let at = parse_instant("2026-07-04T23:30:15-07:00").unwrap();
+    assert_eq!(at.text(), "2026-07-04T23:30:15-07:00");
+    assert_eq!(parse_instant(&at.text()).unwrap(), at);
+    assert_eq!(
+        parse_instant("2026-01-01T12:00:00Z").unwrap().text(),
+        "2026-01-01T12:00:00Z"
+    );
+    let mut s = Settings::default();
+    s.set_now("2026-07-04T23:30:15-07:00").unwrap();
+    assert_eq!((s.now_epoch_ms, s.now_offset_minutes), (at.epoch_ms, -420));
+    assert!(s.set_now("tomorrow").is_err());
+    assert_eq!(s.now_offset_minutes, -420, "a refused instant changes nothing");
+}

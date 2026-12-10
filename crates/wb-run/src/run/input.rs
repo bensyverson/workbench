@@ -110,7 +110,12 @@ impl<'a> Run<'a> {
             .lang
             .ports
             .iter()
-            .position(|p| p.name == input.name && matches!(p.kind, PortKind::Value { .. }))
+            .position(|p| match &p.kind {
+                PortKind::Value { .. } => p.name == input.name,
+                // the clock's entry is addressed by the capability, whatever the port is called (`[host.date-log]`)
+                PortKind::Wall { .. } => input.name == super::WALL_INPUT,
+                _ => false,
+            })
             .ok_or_else(|| self.no_input(input, "value"))?;
         let v = self
             .cur
@@ -161,6 +166,7 @@ impl<'a> Run<'a> {
                 .iter()
                 .flat_map(|p| match &p.kind {
                     PortKind::Value { .. } => vec![p.name.clone()],
+                    PortKind::Wall { .. } => vec![super::WALL_INPUT.to_string()],
                     PortKind::ValueEach { names, .. } => names.iter().map(|n| format!("{}.{n}", p.name)).collect(),
                     _ => Vec::new(),
                 })

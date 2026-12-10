@@ -33,6 +33,7 @@ pub enum Verb {
     Expect,
     Names,
     Record,
+    Now,
 }
 
 /// Where a command may come from.
@@ -92,6 +93,13 @@ const FILES: Surfaces = Surfaces {
     link: false,
     agent: false,
     ..ALL
+};
+/// The wall clock is the page's own: only a headless run sets it.
+const HEADLESS_ONLY: Surfaces = Surfaces {
+    link: false,
+    headless: true,
+    bridge: false,
+    agent: false,
 };
 /// `ask` hands a question to the in-page agent, so the agent never sends it to itself.
 const NO_AGENT: Surfaces = Surfaces { agent: false, ..ALL };
@@ -432,6 +440,16 @@ pub const VERBS: &[VerbSpec] = &[
         &[],
         &[],
         FILES,
+        None,
+    ),
+    spec(
+        Verb::Now,
+        "now",
+        "set the wall clock a `WallTime` reads",
+        &["at"],
+        &[],
+        &[],
+        HEADLESS_ONLY,
         None,
     ),
 ];

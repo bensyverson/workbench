@@ -198,3 +198,45 @@ test("a slice that traps is posted as a trap, and the loop stops", async () => {
   assert.equal(posted[0].more, true);
   assert.match(posted[0].trap, /unreachable/);
 });
+
+test("the page tells the core the browser's clock and zone before a frame, an event, a book link, an audio pull and a job", () => {
+  const told = [];
+  const memory = { get buffer() { return new ArrayBuffer(64); } };
+  const x = {
+    memory,
+    frame_ptr: () => 0,
+    alloc: () => 0,
+    dealloc: () => {},
+    live_wall: (epochMs, offsetMinutes) => told.push([epochMs, offsetMinutes]),
+    live_frame: () => 0,
+    live_event: () => 0,
+    live_event_seen: () => 0,
+    live_book: () => 0,
+    live_audio_pull: () => 0,
+    run_job: () => -3,
+  };
+  const core = makeCore(x);
+  const now = Date.now();
+  const zone = -new Date().getTimezoneOffset();
+  for (const [op, args] of [
+    ["liveframe", [16]],
+    ["liveevent", [Uint8Array.of(1)]],
+    ["liveeventseen", [Uint8Array.of(1), Uint8Array.of(2)]],
+    ["livebook", ["wb:seek?t=1"]],
+    ["liveaudiopull", [2]],
+    ["runjob", [Uint8Array.of(1)]],
+  ]) {
+    told.length = 0;
+    core.run(op, args);
+    assert.equal(told.length, 1, `${op} tells the clock once, before it runs`);
+    const [epochMs, offsetMinutes] = told[0];
+    assert.ok(epochMs >= now && epochMs < now + 5000, `${op}: the browser's Date.now()`);
+    assert.equal(offsetMinutes, zone, `${op}: east of UTC is positive`);
+  }
+});
+
+test("a core with no clock call is left alone: an older core knows no clock", () => {
+  const memory = { get buffer() { return new ArrayBuffer(64); } };
+  const core = makeCore({ memory, frame_ptr: () => 0, live_frame: () => 0 });
+  assert.equal(core.run("liveframe", [16]).buf, 0);
+});

@@ -79,6 +79,11 @@ impl HostGate {
         self.denied = denied.unwrap_or_default();
     }
 
+    /// Whether the place was told to take `cap` away (`--deny`, `?deny=`).
+    pub fn denies(&self, cap: Capability) -> bool {
+        self.denied.contains(&cap)
+    }
+
     /// What the Timeline pane lists while a text is held: one line per missing capability.
     pub fn notes(&self) -> Option<&[String]> {
         self.held.as_ref().map(|h| h.notes.as_slice())

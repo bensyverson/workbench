@@ -227,7 +227,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A092 | a `persist` field that is not one of the state record's own fields: on another record, or inside a record the state holds (`[host.persist]`, bench/HOST.md; registered, the check is leaf `4xbe9f`) |
 | A093 | a `persist` field whose type holds a `Blob`, a function or a `Node` (`[host.persist]`; leaf `4xbe9f`) |
 | A094 | a field that is both `persist` and `out` (`[host.persist]`; leaf `4xbe9f`) |
-| A095 | a `WallTime` parameter of `step` that is `inout`, or a second one (`[host.date]`; leaf `KgLeO2`) |
+| A095 | a `WallTime` parameter of `step` that is `inout`, or a second one (`[host.date]`) |
 | A096 | a `.file` Control with `to:` or `shows:`, or whose input is not `[File max <n>]` or `last <n>` (`[host.file-control]`; leaf `ksOMyy`) |
 | A097 | a `pick` or `drop` gesture that names no `.file` Control (`[host.gestures]`; leaf `ksOMyy`) |
 | A098 | a request pushed on an event output with no input of its outcome union (`[host.outcome-needed]`; leaf `w84dDN`) |

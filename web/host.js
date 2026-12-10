@@ -76,6 +76,12 @@ export function makeCore(x) {
     const [p, n] = putUnits(s);
     try { return f(p, n); } finally { free(p, n * 2); }
   };
+  // The browser's own clock and zone for the run worker's session (`[host.date]`): told before every job, frame and event, so a
+  // run's `WallTime` follows the person's clock and the session logs only a drift. East of UTC is positive.
+  const tellWall = () => {
+    if (typeof x.live_wall !== "function") return; // a core older than the page's modules knows no clock
+    x.live_wall(Date.now(), -new Date().getTimezoneOffset());
+  };
   const calls = {
     init: () => x.init(),
     // a set of several texts as `encodeOpen` writes it (the core's `wb_abi::Open`)
@@ -108,6 +114,7 @@ export function makeCore(x) {
     },
     // The run worker's job (the core's bytes, forwarded unread), and the editor core's side of its answer.
     runjob: (/** @type {Uint8Array} */ job) => {
+      tellWall();
       const [p, n] = putBytes(job);
       try { return x.run_job(p, n); } finally { free(p, n); }
     },
@@ -123,6 +130,7 @@ export function makeCore(x) {
     // view made, a frame passing; and the editor core's side of a Grip's release, one edit it applies as a step of its own.
     liveshow: (/** @type {number} */ index) => x.live_show(index),
     liveevent: (/** @type {Uint8Array} */ ev) => {
+      tellWall();
       const [p, n] = putBytes(ev);
       try { return x.live_event(p, n); } finally { free(p, n); }
     },
@@ -135,11 +143,13 @@ export function makeCore(x) {
     },
     // a book link's command for the run worker (a `wb:` URL the editor core resolved): a control played, an action, the clock
     livebook: (/** @type {string} */ url) => {
+      tellWall();
       const [p, n] = putBytes(new TextEncoder().encode(url));
       try { return x.live_book(p, n); } finally { free(p, n); }
     },
     // a pointer-up with the page's viewport (`encodeSeen`): a release off the page cancels
     liveeventseen: (/** @type {Uint8Array} */ ev, /** @type {Uint8Array} */ seen) => {
+      tellWall();
       const [p, n] = putBytes(ev);
       const [q, m] = putBytes(seen);
       try { return x.live_event_seen(p, n, q, m); } finally { free(p, n); free(q, m); }
@@ -155,10 +165,10 @@ export function makeCore(x) {
       try { return x.live_gpu_answered(p, n); } finally { free(p, n); }
     },
     // the run worker's frame loop ticking (the page's clock), and the next slice of work a call left
-    liveframe: (/** @type {number} */ wallMs) => x.live_frame(wallMs),
+    liveframe: (/** @type {number} */ wallMs) => { tellWall(); return x.live_frame(wallMs); },
     livecontinue: () => x.live_continue(),
     // the audio device's pull (blocks it wants) and its underruns so far
-    liveaudiopull: (/** @type {number} */ blocks) => x.live_audio_pull(blocks),
+    liveaudiopull: (/** @type {number} */ blocks) => { tellWall(); return x.live_audio_pull(blocks); },
     liveaudiounder: (/** @type {number} */ total) => x.live_audio_underruns(total),
     // a download's outcome for the run worker, which asked for it
     livesaved: (/** @type {number} */ tag, /** @type {number} */ outcome, /** @type {string} */ code) => {

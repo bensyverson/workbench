@@ -45,6 +45,7 @@ pub use run::{
     AudioBlock, AudioFormat, Clock, CompilerRef, Emitted, HookCall, HookName, Later, Note, Pacing, Run, RunError,
     RunOptions, clock_of,
 };
+pub use run::{WALL_INPUT, WallReading};
 pub use seconds::Seconds;
 pub use source::Source;
 pub use state_path::state_at;

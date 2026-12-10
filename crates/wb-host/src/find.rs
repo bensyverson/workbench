@@ -34,8 +34,8 @@ pub fn uses_of_program_with(defs: &[Def], ck: &Checked, decl: DeclRef) -> Capabi
     }
 }
 
-/// `host.date`: a `step` parameter of the `host` package's `WallTime` (HOST.md `[host.date]`). Leaf `KgLeO2` adds the
-/// rules around it (A095).
+/// `host.date`: a `step` parameter of the `host` package's `WallTime` (HOST.md `[host.date]`; the checker's A095 holds
+/// the rules around it).
 pub(crate) fn date(ck: &Checked, lang: &LanguageInfo) -> bool {
     let Some(step) = lang.hooks.iter().find(|h| h.name == "step") else {
         return false;
