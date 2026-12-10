@@ -99,7 +99,7 @@ fn drive(seed: u64, steps: usize) -> BTreeSet<String> {
                     job.files = vec![RunFile {
                         pkg: 0,
                         path: "pkg/a.bench".into(),
-                        text: r.below(3).to_string(),
+                        bytes: (r.below(3).to_string()).into(),
                     }];
                 }
                 seen.insert(format!("{:?}", s.take(&job, None).taken));

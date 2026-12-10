@@ -1,5 +1,5 @@
 bench 1
-use csv { Row as CsvRow, parseCsv }
+use csvrows { Row as CsvRow, parseCsv }
 use stats { sum, mean, min, max }  // min and max clash with the core's, so they are written stats.min, stats.max
 
 // ---- names ----

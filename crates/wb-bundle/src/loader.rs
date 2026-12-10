@@ -1,6 +1,6 @@
 //! The CDN loader: the page's runtime as a versioned npm package, and the small page that loads it.
 
-use crate::{CSS, Doc, INDEX, MODULES, escape_html, join_modules, json_string, page_title};
+use crate::{BASE64, CSS, Doc, INDEX, MODULES, escape_html, join_modules, json_string, page_title};
 
 const LICENSE: &str = "MIT";
 
@@ -83,10 +83,11 @@ fn script_hazard(text: &str) -> Option<&'static str> {
     }
 }
 
-/// The loader page: the pinned script tags and each document as plain text in its own element, keyed by path
-/// (`data-wb-doc`: the name, `packages/<label>/<path>` for a package's file, `book/<file>` for a book page), so
-/// nothing is escaped by hand. Short on purpose: an agent writes it whole. An error names a file whose text holds
-/// `</script` or `<!--`.
+/// The loader page: the pinned script tags and each document in its own element, keyed by path
+/// (`data-wb-doc`: the name, `packages/<label>/<path>` for a package's file, `book/<file>` for a book page). A file of
+/// UTF-8 text is plain text, so nothing is escaped by hand; any other (a picture, a ROM) is base64 in an
+/// `application/octet-stream` element that says `data-wb-encoding="base64"`. Short on purpose: an agent writes it whole.
+/// An error names a text file whose text holds `</script` or `<!--`.
 pub fn page(docs: &[Doc], book: &[Doc], title: Option<&str>) -> Result<String, String> {
     let base = format!("{CDN}/{PACKAGE_NAME}@{PACKAGE_VERSION}");
     let mut elements = String::new();
@@ -95,15 +96,21 @@ pub fn page(docs: &[Doc], book: &[Doc], title: Option<&str>) -> Result<String, S
             Some(label) => format!("packages/{label}/{}", d.name),
             None => d.name.to_owned(),
         };
-        if let Some(hazard) = script_hazard(d.text) {
+        let attr = escape_html(&path).replace('"', "&quot;");
+        let Some(text) = d.text() else {
+            elements.push_str(&format!(
+                "<script type=\"application/octet-stream\" data-wb-doc=\"{attr}\" data-wb-encoding=\"{BASE64}\">\n{}\n</script>\n",
+                wb_base::base64::encode(d.bytes)
+            ));
+            continue;
+        };
+        if let Some(hazard) = script_hazard(text) {
             return Err(format!(
                 "`{path}` holds `{hazard}`, which a plain-text loader page cannot carry (the page would hold other text than the file). Remove it from the file, or write the single-file page (`wb bundle` without --loader), which escapes it.\n"
             ));
         }
-        let attr = escape_html(&path).replace('"', "&quot;");
         elements.push_str(&format!(
-            "<script type=\"text/plain\" data-wb-doc=\"{attr}\">\n{}</script>\n",
-            d.text
+            "<script type=\"text/plain\" data-wb-doc=\"{attr}\">\n{text}</script>\n"
         ));
     }
     Ok(format!(
@@ -117,11 +124,7 @@ mod tests {
     use super::*;
 
     fn doc(name: &'static str, text: &'static str) -> Doc<'static> {
-        Doc {
-            name,
-            text,
-            package: None,
-        }
+        Doc::of_text(name, text, None)
     }
 
     fn file<'a>(files: &'a [PackageFile], name: &str) -> &'a str {
@@ -171,11 +174,7 @@ mod tests {
     }
 
     fn pkg(name: &'static str, text: &'static str, package: &'static str) -> Doc<'static> {
-        Doc {
-            name,
-            text,
-            package: Some(package),
-        }
+        Doc::of_text(name, text, Some(package))
     }
 
     #[test]
@@ -246,5 +245,32 @@ mod tests {
         for ok in ["", "\n", "\n\n", "\u{feff}caf\u{e9} \u{1f600}\n", "a\tb\u{85}c\u{2028}"] {
             assert!(page(&[doc("a.bench", ok)], &[], None).is_ok(), "{ok:?}");
         }
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_base64_in_an_octet_stream_element_and_text_stays_text() {
+        let png = [0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0xFF, 0xC3];
+        let picture = Doc {
+            name: "cat.png",
+            bytes: &png,
+            package: Some("pic"),
+        };
+        let html = page(&[doc("a.bench", "bench 1\n"), picture], &[], None).expect("a page");
+        assert!(
+            html.contains(&format!(
+                "<script type=\"application/octet-stream\" data-wb-doc=\"packages/pic/cat.png\" data-wb-encoding=\"base64\">\n{}\n</script>",
+                wb_base::base64::encode(&png)
+            )),
+            "{html}"
+        );
+        assert!(
+            html.contains("<script type=\"text/plain\" data-wb-doc=\"a.bench\">\nbench 1\n</script>"),
+            "{html}"
+        );
+        assert_eq!(
+            html.matches("data-wb-encoding").count(),
+            1,
+            "only the picture names an encoding"
+        );
     }
 }

@@ -17,7 +17,7 @@ fn files() -> Vec<RunFile> {
     vec![RunFile {
         pkg: 0,
         path: "plots/plots.bench".into(),
-        text: PLOTS.into(),
+        bytes: PLOTS.into(),
     }]
 }
 
@@ -152,7 +152,7 @@ fn a_grip_on_a_field_the_step_left_out_inserts_its_argument_on_release() {
     let files = vec![RunFile {
         pkg: 0,
         path: "plots/plots.bench".into(),
-        text: plots,
+        bytes: plots.into(),
     }];
     let mut b = LiveBench::open("plots-page.bench", &page, &files)
         .expect("composes")
@@ -425,7 +425,7 @@ fn a_drag_after_a_package_edit_previews_on_the_edited_files_not_the_ones_the_run
     let edited = PLOTS.replace("heading(\"Marks\"", "heading(\"Stakes\"");
     assert_ne!(edited, PLOTS);
     let mut files = files();
-    files[0].text = edited;
+    files[0].bytes = edited.into_bytes();
     let mut said: Vec<String> = texts(&b.retext_files(PAGE, &files).expect("taken in place"))
         .into_iter()
         .map(str::to_owned)

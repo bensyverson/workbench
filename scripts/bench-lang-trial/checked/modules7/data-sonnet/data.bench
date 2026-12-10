@@ -1,5 +1,5 @@
 bench 1
-use csv
+use csvrows
 use stats
 
 // ---- names ----
@@ -122,7 +122,7 @@ fn toFlag(s: String) -> bool? {
 }
 
 fn loadSource(sb: SourceB) -> Frame {
-  let rows = csv.parseCsv(sb.input.entry)
+  let rows = csvrows.parseCsv(sb.input.entry)
   if rows.count == 0 { return Frame() }
   let header: [String] = rows[0]
   var columns: [Col] = []
@@ -307,7 +307,7 @@ pub language Analysis {
   fn check(p: Analysis) -> [Problem] {
     var found: [Problem] = []
     for s in p.source.keys {
-      let rows = csv.parseCsv(p.source[s].input.entry)
+      let rows = csvrows.parseCsv(p.source[s].input.entry)
       let header: [String] = if rows.count > 0 { rows[0] } else { [] }
       // STRAIN: three near-identical loops; I wanted one loop over all columns, but `site(…)` takes a path from `p`, so each field needs its own loop
       for (i, c) in p.source[s].number.indexed() {

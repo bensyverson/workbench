@@ -239,13 +239,15 @@ fn an_authored_package_with_a_manifest_k004_still_gets_its_file_checks() {
 }
 
 #[test]
-fn an_authored_package_holding_a_non_text_file_warns_k024_naming_the_file() {
+fn an_authored_package_holding_a_non_text_file_the_manifest_does_not_list_warns_k024_naming_the_file() {
     let list: [(&str, &[u8]); 3] = [
         ("a.bench", MODULE.as_bytes()),
         ("data/x.json", b"{}"),
         ("shot.png", &[0x89, 0xff]),
     ];
-    let f = files(&list, &manifest_for(&list, ""));
+    // the manifest lists the two text files and not the screenshot
+    let mut f = files(&list[..2], &manifest_for(&list[..2], ""));
+    f.insert("shot.png".to_string(), vec![0x89, 0xff]);
     let c = check_package_from(&f, PackageSource::Authored);
     assert_eq!(severities(&c), [("K024", wb_base::Severity::Warning)]);
     assert_eq!(c.diagnostics[0].file.as_deref(), Some("shot.png"));
@@ -254,8 +256,25 @@ fn an_authored_package_holding_a_non_text_file_warns_k024_naming_the_file() {
         "{}",
         c.diagnostics[0].message
     );
-    // A Delivered package says nothing about a binary data file: a bundle may carry base64 bytes.
+    // A Delivered package has no K024 (a bundle may carry base64 bytes): an unlisted file is its K005, as any file is.
+    assert_eq!(codes(&check_package(&f)), ["K005"]);
+}
+
+#[test]
+fn a_non_text_file_the_manifest_lists_is_the_packages_own_and_draws_no_k024() {
+    // a picture the package ships: listed with its hash, it is hashed and checked as any file is
+    let list: [(&str, &[u8]); 3] = [
+        ("a.bench", MODULE.as_bytes()),
+        ("data/x.json", b"{}"),
+        ("cat.png", &[0x89, 0xff]),
+    ];
+    let f = files(&list, &manifest_for(&list, ""));
+    assert!(check_package_from(&f, PackageSource::Authored).diagnostics.is_empty());
     assert!(check_package(&f).diagnostics.is_empty());
+    // its hash is held to, as a text file's is: a changed picture is K006
+    let mut changed = f.clone();
+    changed.insert("cat.png".to_string(), vec![0x89, 0xfe]);
+    assert_eq!(codes(&check_package(&changed)), ["K006"]);
 }
 
 #[test]

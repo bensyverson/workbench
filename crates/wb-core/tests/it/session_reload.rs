@@ -57,7 +57,7 @@ fn job(n: u32, pads: &str) -> RunJob {
         files: vec![RunFile {
             pkg: 0,
             path: "pads/pads.bench".into(),
-            text: pads.into(),
+            bytes: pads.into(),
         }],
         ..RunJob::default()
     }

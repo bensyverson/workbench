@@ -220,10 +220,11 @@ impl<'a> Inner<'a> {
             return;
         }
         for f in now.files() {
+            let text = String::from_utf8_lossy(&f.bytes);
             if let Some(was) = files.file(&f.path).as_deref()
-                && was != f.text
+                && was != text
             {
-                self.commit.record(Some(&f.path), was, &f.text);
+                self.commit.record(Some(&f.path), was, &text);
             }
         }
     }

@@ -1,13 +1,34 @@
 #![doc = include_str!("../README.md")]
 
-/// A document the page opens: a name and its text.
+/// A document the page opens: a name and the file's bytes. A file whose bytes are UTF-8 is written as text in the page
+/// file (readable and editable there); any other (a picture, a ROM) as base64.
 #[derive(Clone, Copy, Debug)]
 pub struct Doc<'a> {
     pub name: &'a str,
-    pub text: &'a str,
+    pub bytes: &'a [u8],
     /// The package the file is of (its path is then `name`, inside the package); `None` for the Program.
     pub package: Option<&'a str>,
 }
+
+impl<'a> Doc<'a> {
+    /// A document of text.
+    pub fn of_text(name: &'a str, text: &'a str, package: Option<&'a str>) -> Doc<'a> {
+        Doc {
+            name,
+            bytes: text.as_bytes(),
+            package,
+        }
+    }
+
+    /// The file as text, when its bytes are UTF-8; `None` for a file the page file holds as base64.
+    pub fn text(&self) -> Option<&'a str> {
+        std::str::from_utf8(self.bytes).ok()
+    }
+}
+
+/// The name of the base64 encoding in a page file (`data-wb-encoding`, and `"encoding"` in `#wb-docs`): the one a
+/// document may name besides plain text.
+pub const BASE64: &str = "base64";
 
 mod artifact;
 mod gzip;
@@ -126,26 +147,37 @@ fn docs_script(docs: &[Doc], book: &[Doc]) -> String {
     let mut list: Vec<String> = docs
         .iter()
         .map(|d| match d.package {
-            None => format!("{{\"name\":{},\"text\":{}}}", json_string(d.name), json_string(d.text)),
+            None => format!("{{\"name\":{},{}}}", json_string(d.name), content_fields(d)),
             Some(p) => format!(
-                "{{\"name\":{},\"text\":{},\"package\":{}}}",
+                "{{\"name\":{},{},\"package\":{}}}",
                 json_string(d.name),
-                json_string(d.text),
+                content_fields(d),
                 json_string(p)
             ),
         })
         .collect();
     list.extend(book.iter().map(|d| {
         format!(
-            "{{\"name\":{},\"text\":{},\"role\":\"book\"}}",
+            "{{\"name\":{},{},\"role\":\"book\"}}",
             json_string(d.name),
-            json_string(d.text)
+            content_fields(d)
         )
     }));
     format!(
         "<script type=\"application/json\" id=\"wb-docs\">[{}]</script>",
         list.join(",")
     )
+}
+
+/// A document's content as `#wb-docs` holds it: `"text"` for UTF-8, else `"encoding":"base64"` and `"data"`.
+fn content_fields(d: &Doc) -> String {
+    match d.text() {
+        Some(text) => format!("\"text\":{}", json_string(text)),
+        None => format!(
+            "\"encoding\":\"{BASE64}\",\"data\":\"{}\"",
+            wb_base::base64::encode(d.bytes)
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -197,11 +229,7 @@ mod tests {
 
     #[test]
     fn the_title_is_the_given_one_else_the_first_programs_stem_else_bench() {
-        let a = Doc {
-            name: "pendulum.bench",
-            text: "",
-            package: None,
-        };
+        let a = Doc::of_text("pendulum.bench", "", None);
         assert_eq!(titled(&[a], None), "pendulum");
         assert_eq!(titled(&[a], Some("Swing")), "Swing");
         assert_eq!(titled(&[], None), "Bench");
@@ -219,15 +247,7 @@ mod tests {
 
     #[test]
     fn the_built_page_holds_the_wasm_the_docs_and_every_module() {
-        let page = build(
-            &[1, 2, 3],
-            &[Doc {
-                name: "a.bench",
-                text: "bench 1\n",
-                package: None,
-            }],
-            None,
-        );
+        let page = build(&[1, 2, 3], &[Doc::of_text("a.bench", "bench 1\n", None)], None);
         let tag = "id=\"wb-wasm\" data-encoding=\"gzip\">";
         let start = page.find(tag).expect("the core is inlined, gzipped") + tag.len();
         let inlined = &page[start..start + page[start..].find("</script>").expect("closed")];
@@ -249,23 +269,43 @@ mod tests {
 
     #[test]
     fn a_books_files_ride_wb_docs_after_the_documents_with_the_role_book() {
-        let doc = Doc {
-            name: "a.bench",
-            text: "bench 1\n",
-            package: None,
-        };
+        let doc = Doc::of_text("a.bench", "bench 1\n", None);
         let page = |book: &[Doc]| build_with_book(&[1], &[doc], book, None);
         assert_eq!(page(&[]), build(&[1], &[doc], None), "no book, no change");
-        let with = page(&[Doc {
-            name: "book/quick-start.md",
-            text: "# T\n\n</script>\n",
-            package: None,
-        }]);
+        let with = page(&[Doc::of_text("book/quick-start.md", "# T\n\n</script>\n", None)]);
         assert!(
             with.contains(
                 "{\"name\":\"a.bench\",\"text\":\"bench 1\\n\"},{\"name\":\"book/quick-start.md\",\"text\":\"# T\\n\\n\\u003c/script>\\n\",\"role\":\"book\"}"
             ),
             "the book follows the Program and is escaped as any text is"
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_rides_wb_docs_as_base64_and_a_text_file_stays_text() {
+        let png = [0x89u8, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0xFF, 0xC3];
+        let picture = Doc {
+            name: "cat.png",
+            bytes: &png,
+            package: Some("pic"),
+        };
+        let page = build(&[1], &[Doc::of_text("a.bench", "bench 1\n", None), picture], None);
+        assert!(
+            page.contains(&format!(
+                "{{\"name\":\"cat.png\",\"encoding\":\"base64\",\"data\":\"{}\",\"package\":\"pic\"}}",
+                wb_base::base64::encode(&png)
+            )),
+            "the picture is base64 in its own entry"
+        );
+        assert!(
+            page.contains("{\"name\":\"a.bench\",\"text\":\"bench 1\\n\"}"),
+            "a Bench file is still plain text"
+        );
+        let docs = &page[page.find("id=\"wb-docs\"").expect("the docs")..];
+        let docs = &docs[..docs.find("</script>").expect("closed")];
+        assert!(
+            !docs.contains("\\ufffd") && !docs.contains('\u{FFFD}'),
+            "no byte is guessed into text"
         );
     }
 }

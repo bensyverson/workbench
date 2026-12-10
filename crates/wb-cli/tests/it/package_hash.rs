@@ -105,6 +105,27 @@ fn a_non_text_file_is_skipped_and_said_so() {
 }
 
 #[test]
+fn a_non_text_file_the_manifest_lists_is_hashed_and_kept_current() {
+    let d = hand_written("listed-binary");
+    let png = [0x89u8, 0xff, 0x00];
+    std::fs::write(d.join("cat.png"), png).expect("write");
+    put(
+        &d.join("wb-package.json"),
+        "{\"name\": \"tiles\", \"version\": \"1.0.0\", \"modules\": [\"tiles.bench\"], \"files\": {\"cat.png\": \"sha256-stale\"}}",
+    );
+    let dir = d.display().to_string();
+    let o = wb(&["package", "hash", &dir]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(!out(&o).contains("skipped"), "{}", out(&o));
+    let text = std::fs::read_to_string(d.join("wb-package.json")).expect("read");
+    assert!(
+        text.contains(&hash_bytes(&png)),
+        "the picture's hash is written: {text}"
+    );
+    assert!(!text.contains("sha256-stale"), "{text}");
+}
+
+#[test]
 fn a_second_run_changes_nothing() {
     let d = hand_written("again");
     let dir = d.display().to_string();

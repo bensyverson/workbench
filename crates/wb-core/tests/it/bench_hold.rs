@@ -68,7 +68,7 @@ fn open() -> (LiveBench, Vec<u32>) {
     let files = [wb_abi::RunFile {
         pkg: 0,
         path: "tone/tone.bench".into(),
-        text: TONE.into(),
+        bytes: TONE.into(),
     }];
     let mut b = LiveBench::open("w.bench", ENTRY, &files)
         .expect("composes")
@@ -163,7 +163,7 @@ fn probe_a_hold_element_removed_by_a_new_render_still_lets_its_note_go() {
     let files = [wb_abi::RunFile {
         pkg: 0,
         path: "tone/tone.bench".into(),
-        text: tone_without_s(),
+        bytes: tone_without_s().into(),
     }];
     b.retext_files(ENTRY, &files).expect("takes the edit");
     // the page's lostpointercapture for the removed element: a cancel naming the node that is gone
@@ -182,7 +182,7 @@ fn probe_two_pointers_on_one_place_one_in_the_view_one_in_the_form_are_one_note(
     let files = [wb_abi::RunFile {
         pkg: 0,
         path: "tone/tone.bench".into(),
-        text: TONE.into(),
+        bytes: TONE.into(),
     }];
     let mut b = LiveBench::open("w.bench", ENTRY, &files)
         .expect("composes")

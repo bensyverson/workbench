@@ -173,25 +173,17 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     notes.stdout.push_str(&skipped.concat());
     let mut docs: Vec<Doc> = texts
         .iter()
-        .map(|(name, text)| Doc {
-            name,
-            text,
-            package: None,
-        })
+        .map(|(name, text)| Doc::of_text(name, text, None))
         .collect();
-    docs.extend(package_files.iter().map(|(label, name, text)| Doc {
+    docs.extend(package_files.iter().map(|(label, name, bytes)| Doc {
         name,
-        text,
+        bytes,
         package: Some(label),
     }));
     let book: Vec<Doc> = book_files
         .files
         .iter()
-        .map(|(name, text)| Doc {
-            name,
-            text,
-            package: None,
-        })
+        .map(|(name, text)| Doc::of_text(name, text, None))
         .collect();
     if loader {
         let mut o = write_loader(out_path, &bytes, &docs, &book, title, notes, host);
@@ -285,18 +277,22 @@ fn write_loader(
     notes
 }
 
-/// The files a page carries: the Program files by name and text, and each package's files as (label, path, text),
-/// plus a line per package file the commands skipped (a package holds text files only, K024).
+/// A file of a package: its label, its path in the package and its bytes (a module is UTF-8 text; a picture the manifest
+/// lists is not).
+pub type PackageFile = (String, String, Vec<u8>);
+
+/// The files a page carries: the Program files by name and text, and each package's files as (label, path, bytes),
+/// plus a line per package file the commands skipped (a non-text file the manifest does not list, K024).
 pub struct Gathered {
     pub texts: Vec<(String, String)>,
-    pub packages: Vec<(String, String, String)>,
+    pub packages: Vec<PackageFile>,
     pub warnings: Vec<String>,
 }
 
 /// Reads `files` and the packages they use (the named `package_dirs`, then every `packages/<name>/` found as `wb check`
 /// finds them), exactly as `wb bundle` carries them; `wb run` opens the same set. An unreadable file or a package not
-/// found is a refusal (exit 4) whose advice says to run `command` again. A package file that is not UTF-8 text is
-/// skipped with a line in `Gathered::warnings`: a package holds text files only (K024).
+/// found is a refusal (exit 4) whose advice says to run `command` again. A package file that is not UTF-8 text and that
+/// the manifest does not list is skipped with a line in `Gathered::warnings` (K024); one it lists travels as bytes.
 pub fn gather(files: &[&str], package_dirs: &[&str], host: &dyn Host, command: &str) -> Result<Gathered, Output> {
     let mut texts = Vec::new();
     for f in files {
@@ -310,7 +306,7 @@ pub fn gather(files: &[&str], package_dirs: &[&str], host: &dyn Host, command: &
             }
         }
     }
-    let mut packages: Vec<(String, String, String)> = Vec::new();
+    let mut packages: Vec<PackageFile> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
     for dir in package_dirs {
         packages.append(&mut package_docs(dir, host, command, &mut warnings)?);
@@ -335,7 +331,7 @@ pub fn check_gathered(files: &[&str], gathered: &Gathered, host: &dyn Host) -> R
 fn carry_found_packages(
     files: &[&str],
     texts: &[(String, String)],
-    package_files: &mut Vec<(String, String, String)>,
+    package_files: &mut Vec<PackageFile>,
     warnings: &mut Vec<String>,
     host: &dyn Host,
     command: &str,
@@ -351,7 +347,7 @@ fn carry_found_packages(
         package_files
             .iter()
             .filter(|(_, name, _)| name.ends_with(".bench"))
-            .map(|(_, name, text)| (name.clone(), text.clone())),
+            .map(|(_, name, bytes)| (name.clone(), String::from_utf8_lossy(bytes).into_owned())),
     );
     while let Some((from, text)) = pending.pop() {
         for u in &bench_syntax::parse(&text).file.uses {
@@ -373,7 +369,7 @@ fn carry_found_packages(
                 found
                     .iter()
                     .filter(|(_, name, _)| name.ends_with(".bench"))
-                    .map(|(_, name, text)| (name.clone(), text.clone())),
+                    .map(|(_, name, bytes)| (name.clone(), String::from_utf8_lossy(bytes).into_owned())),
             );
             package_files.append(&mut found);
         }
@@ -390,13 +386,13 @@ fn file_name(path: &str) -> String {
 
 /// A package folder's documents: its manifest, then every text file the manifest lists, each as (label, path,
 /// text). The label is the manifest's name, which `use <name>` finds. A file that is not UTF-8 text is skipped
-/// with a line in `warnings`: a package holds text files only (K024), so the page never carries one.
+/// with a line in `warnings` (K024), so the page never carries one.
 fn package_docs(
     dir: &str,
     host: &dyn Host,
     command: &str,
     warnings: &mut Vec<String>,
-) -> Result<Vec<(String, String, String)>, Output> {
+) -> Result<Vec<PackageFile>, Output> {
     package_docs_inner(dir, host, command, warnings).map_err(|mut o| {
         // what was skipped so far is still said: a refusal returns before the bundle prints its warnings
         o.stderr = format!("{}{}", warnings.concat(), o.stderr);
@@ -409,7 +405,7 @@ fn package_docs_inner(
     host: &dyn Host,
     command: &str,
     warnings: &mut Vec<String>,
-) -> Result<Vec<(String, String, String)>, Output> {
+) -> Result<Vec<PackageFile>, Output> {
     let unreadable = |path: &str, e: &str| {
         Output::fail(
             Exit::Target,
@@ -420,10 +416,10 @@ fn package_docs_inner(
     // The folder's own files, not the manifest's list of them: the hashes are written fresh (below), so a package
     // its author edited and never rehashed still bundles, whole.
     let folder = host.read_folder(dir).map_err(|e| unreadable(dir, &e))?;
-    let (files, skipped) = crate::package_hash::text_files(&folder);
+    let (files, skipped) = crate::package_hash::carried_files(&folder);
     for p in &skipped {
         warnings.push(format!(
-            "skipped {dir}/{p}: not UTF-8 text; a package holds text files only\n"
+            "skipped {dir}/{p}: not UTF-8 text and not listed in wb-package.json, so it is no part of the package (K024)\n"
         ));
     }
     // A module that is not text is the one K007 finding, as every tool words it, before the manifest is read.
@@ -453,14 +449,16 @@ fn package_docs_inner(
         let found: Vec<String> = e.iter().map(|d| format!("{} {}", d.code, d.message)).collect();
         unreadable(&manifest_path, &found.join("; "))
     })?;
-    let mut out = vec![(m.name.clone(), wb_package::MANIFEST_PATH.to_owned(), manifest)];
+    let mut out = vec![(
+        m.name.clone(),
+        wb_package::MANIFEST_PATH.to_owned(),
+        manifest.into_bytes(),
+    )];
     let mut paths: Vec<&String> = m.files.keys().collect();
     paths.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     for path in paths {
         let bytes = files.get(path.as_str()).expect("hashed from the folder's own files");
-        let text = String::from_utf8(bytes.clone())
-            .map_err(|_| unreadable(&format!("{dir}/{path}"), "it is not UTF-8 text"))?;
-        out.push((m.name.clone(), path.clone(), text));
+        out.push((m.name.clone(), path.clone(), bytes.clone()));
     }
     Ok(out)
 }
@@ -540,25 +538,28 @@ impl Host for Bundled<'_> {
 /// packages are checked through the files that use them. Warnings come back as text to print; an error refuses (exit 1).
 fn check_all(
     files: &[&str],
-    package_files: &[(String, String, String)],
+    package_files: &[PackageFile],
     book: Option<(&str, &str)>,
     host: &dyn Host,
 ) -> Result<(String, wb_host::CapabilitySet), Output> {
     let mut uses = wb_host::CapabilitySet::new();
     // What `use <name>` finds is the manifest's `modules`, not every `.bench` it lists (examples, refusals).
     let mut modules: HashMap<String, Vec<(String, String)>> = HashMap::new();
-    for (label, name, text) in package_files {
+    for (label, name, bytes) in package_files {
         if name != wb_package::MANIFEST_PATH {
             continue;
         }
-        let Ok(m) = wb_package::check_manifest(text) else {
+        let Ok(m) = std::str::from_utf8(bytes)
+            .map_err(|_| ())
+            .and_then(|t| wb_package::check_manifest(t).map_err(|_| ()))
+        else {
             continue;
         };
         let held = |path: &String| {
             package_files
                 .iter()
                 .find(|(l, n, _)| l == label && n == path)
-                .map(|(_, n, t)| (n.clone(), t.clone()))
+                .map(|(_, n, t)| (n.clone(), String::from_utf8_lossy(t).into_owned()))
         };
         modules.insert(label.clone(), m.modules.iter().filter_map(held).collect());
     }

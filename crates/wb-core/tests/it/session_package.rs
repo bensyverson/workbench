@@ -19,7 +19,7 @@ fn job_with(n: u32, files: &[(String, String)]) -> RunJob {
             .map(|(p, t)| RunFile {
                 pkg: 1,
                 path: format!("lang/{p}"),
-                text: t.clone(),
+                bytes: t.clone().into(),
             })
             .collect(),
         ..RunJob::default()

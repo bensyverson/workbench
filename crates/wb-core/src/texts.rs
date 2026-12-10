@@ -111,32 +111,44 @@ pub fn open_single(name: &str, text: &[u16]) -> Open {
     }
 }
 
-/// A single-file page's documents (`wb bundle`'s `wb-docs` list, JSON): each `{"name", "text"}`, a package's files also
-/// naming their `"package"`. The first document of no package is the Program. `None` when the text is not such a list.
+/// A document of a page's `wb-docs` list: its text, or the bytes of a file that is not text. `None` when the entry
+/// names an encoding other than `base64`, or holds base64 that is not (never a guess at what the file was).
+fn doc_bytes(d: &wb_base::Value) -> Option<Vec<u8>> {
+    match d.get("encoding") {
+        None => Some(d.get("text")?.as_str()?.as_bytes().to_vec()),
+        Some(e) if e.as_str() == Some(wb_bundle::BASE64) => wb_base::base64::decode(d.get("data")?.as_str()?),
+        Some(_) => None,
+    }
+}
+
+/// A single-file page's documents (`wb bundle`'s `wb-docs` list, JSON): each `{"name", "text"}`, or `{"name",
+/// "encoding": "base64", "data"}` for a file that is not text; a package's files also naming their `"package"`. The
+/// first document of no package is the Program. `None` when the text is not such a list (an unknown encoding or bad
+/// base64 is not one).
 pub fn open_from_docs(json: &str) -> Option<Open> {
     let list = wb_base::parse(json).ok()?;
     let mut open = Open::default();
     for d in list.as_array()? {
         let name = d.get("name")?.as_str()?;
-        let text = d.get("text")?.as_str()?;
+        let bytes = doc_bytes(d)?;
         if is_book_doc(d) {
             open.book.push(Doc {
                 path: name.to_owned(),
-                bytes: text.as_bytes().to_vec(),
+                bytes,
             });
             continue;
         }
         match d.get("package").map(|p| p.as_str()) {
             None => {
                 if open.program.is_none() {
-                    open.program = Some((name.to_owned(), text.to_owned()));
+                    open.program = Some((name.to_owned(), String::from_utf8(bytes).ok()?));
                 }
             }
             Some(label) => {
                 let label = label?;
                 let doc = Doc {
                     path: name.to_owned(),
-                    bytes: text.as_bytes().to_vec(),
+                    bytes,
                 };
                 match open.packages.iter_mut().find(|p| p.label == label) {
                     Some(p) => p.files.push(doc),
@@ -162,7 +174,10 @@ pub fn book_from_docs(json: &str) -> Option<Vec<(String, String)>> {
     let mut out = Vec::new();
     for d in list.as_array()? {
         if is_book_doc(d) {
-            out.push((d.get("name")?.as_str()?.to_owned(), d.get("text")?.as_str()?.to_owned()));
+            out.push((
+                d.get("name")?.as_str()?.to_owned(),
+                String::from_utf8(doc_bytes(d)?).ok()?,
+            ));
         }
     }
     Some(out)
@@ -409,6 +424,15 @@ impl Text {
             self.model.text.replace('\n', "\r\n").into_bytes()
         } else {
             self.model.text.clone().into_bytes()
+        }
+    }
+
+    /// What the run worker reads of the file: a file the page shows no text of (binary or over the size cap) as delivered,
+    /// else the text as the model holds it (line ends as LF).
+    fn run_bytes(&self) -> Vec<u8> {
+        match &self.kept {
+            Some(kept) => kept.clone(),
+            None => self.model.text.clone().into_bytes(),
         }
     }
 
@@ -743,7 +767,7 @@ impl Texts {
                 Some(wb_abi::RunFile {
                     pkg: t.pkg as u32,
                     path: format!("{}/{}", t.package.as_deref()?, t.path),
-                    text: t.model.text.clone(),
+                    bytes: t.run_bytes(),
                 })
             })
             .collect()

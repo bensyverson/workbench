@@ -181,7 +181,7 @@ fn new_package_code_always_takes_a_new_run() {
     j.files = vec![RunFile {
         pkg: 0,
         path: "pkg/a.bench".into(),
-        text: "bench 1\n".into(),
+        bytes: "bench 1\n".into(),
     }];
     let a = s.take(&j, None);
     assert_eq!(a.taken, Taken::Restarted);

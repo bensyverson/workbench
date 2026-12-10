@@ -53,7 +53,12 @@ impl Packages {
                 None => {
                     let texts: Vec<(String, String)> = mine
                         .iter()
-                        .map(|f| (f.path[label.len() + 1..].to_owned(), f.text.clone()))
+                        .map(|f| {
+                            (
+                                f.path[label.len() + 1..].to_owned(),
+                                f.text().unwrap_or_default().to_owned(),
+                            )
+                        })
                         .collect();
                     tests.extend(PackageTests::plan(label, &texts).map(|t| t.for_pkg(pkg)));
                 }

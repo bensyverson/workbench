@@ -117,12 +117,12 @@ fn camera() -> LiveBench {
         wb_abi::RunFile {
             pkg: 0,
             path: "lensbench/lensbench.bench".into(),
-            text: CAM_LENS.into(),
+            bytes: CAM_LENS.into(),
         },
         wb_abi::RunFile {
             pkg: 1,
             path: "scene/scene.bench".into(),
-            text: CAM_SCENE.into(),
+            bytes: CAM_SCENE.into(),
         },
     ];
     LiveBench::open("camera.bench", CAMERA, &files)

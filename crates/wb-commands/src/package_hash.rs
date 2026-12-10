@@ -42,8 +42,8 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             ),
         );
     };
-    // A package holds text files only: a non-UTF-8 file (a screenshot, say) is skipped and said so, not hashed.
-    let (mut files, skipped) = text_files(&files);
+    // A non-UTF-8 file the manifest does not list (a screenshot, say) is no part of the package: skipped and said so, not hashed.
+    let (mut files, skipped) = carried_files(&files);
     let old_text = String::from_utf8_lossy(old_bytes).into_owned();
     let mut manifest = match parse(&old_text) {
         Ok(Value::Object(m)) => m,
@@ -111,14 +111,26 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
-/// The files a package may carry: every UTF-8 file and every `.bench` module (a module that is not UTF-8 is kept so the
-/// package check names it, K007), and the paths of the rest (sorted), which a package skips because a package holds text
-/// files only (K024). `wb package hash` and `wb bundle` read a folder this way.
-pub(crate) fn text_files(files: &wb_package::Files) -> (wb_package::Files, Vec<String>) {
+/// The files a package carries: every UTF-8 file, every `.bench` module (a module that is not UTF-8 is kept so the
+/// package check names it, K007) and every file the folder's manifest lists (a picture or a ROM the package ships, which
+/// travels as bytes), and the paths of the rest (sorted), which a package skips (K024: a non-text file nobody listed is
+/// no part of the package). `wb package hash` and `wb bundle` read a folder this way.
+pub(crate) fn carried_files(files: &wb_package::Files) -> (wb_package::Files, Vec<String>) {
+    let listed: Vec<String> = match files
+        .get(MANIFEST_PATH)
+        .and_then(|m| std::str::from_utf8(m).ok())
+        .map(parse)
+    {
+        Some(Ok(Value::Object(m))) => match m.get("files") {
+            Some(Value::Object(f)) => f.iter().map(|(p, _)| p.clone()).collect(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
     let mut kept = wb_package::Files::new();
     let mut skipped = Vec::new();
     for (p, b) in files.iter() {
-        if std::str::from_utf8(b).is_ok() || wb_package::paths::is_module_path(p) {
+        if std::str::from_utf8(b).is_ok() || wb_package::paths::is_module_path(p) || listed.contains(p) {
             kept.insert(p.clone(), b.clone());
         } else {
             skipped.push(p.clone());
@@ -130,10 +142,10 @@ pub(crate) fn text_files(files: &wb_package::Files) -> (wb_package::Files, Vec<S
 
 /// `manifest_text` with its `files` rewritten from `files`' hashes, as `wb package hash` writes it; `None` when the
 /// text is not a JSON object. `wb bundle` carries a package's manifest this way, so a bundle is always hashed.
-/// Only text files are listed: a package holds text files only (K024).
+/// Only the files a package carries are listed ([`carried_files`]: text, modules and what the manifest lists).
 pub fn hashed_manifest(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
-    let (text_files, _) = text_files(files);
-    hashed_manifest_all(manifest_text, &text_files)
+    let (carried, _) = carried_files(files);
+    hashed_manifest_all(manifest_text, &carried)
 }
 
 /// [`hashed_manifest`] over every file given, whatever its bytes: for a page that carries a package's files as it was

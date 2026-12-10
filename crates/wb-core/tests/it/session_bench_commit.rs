@@ -15,7 +15,7 @@ const SCENE: &str = include_str!("../../../../scripts/bench-wb-dogfood/kits/came
 fn file(path: &str, text: &str) -> RunFile {
     RunFile {
         path: path.into(),
-        text: text.into(),
+        bytes: text.into(),
         pkg: 0,
     }
 }

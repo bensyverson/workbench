@@ -355,7 +355,7 @@ fn camera_files() -> Vec<RunFile> {
     let lens = LENSBENCH.replace(at, &format!("{control}{at}"));
     let file = |path: &str, text: &str| RunFile {
         path: path.into(),
-        text: text.into(),
+        bytes: text.into(),
         pkg: 0,
     };
     vec![
@@ -499,8 +499,9 @@ fn a_package_edit_after_a_preview_draws_the_views_again() {
         .map(|f| {
             let mut f = f.clone();
             if f.path == "lensbench/section.bench" {
-                assert!(f.text.contains("mm diagonal"), "the section's sensor label moved");
-                f.text = f.text.replace("mm diagonal", "millimeters diagonal");
+                let text = f.text().expect("a module");
+                assert!(text.contains("mm diagonal"), "the section's sensor label moved");
+                f.bytes = text.replace("mm diagonal", "millimeters diagonal").into_bytes();
             }
             f
         })

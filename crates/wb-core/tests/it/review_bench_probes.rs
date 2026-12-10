@@ -36,7 +36,7 @@ fn open() -> LiveBench {
     let files = vec![RunFile {
         pkg: 0,
         path: "plots/plots.bench".into(),
-        text: plots(),
+        bytes: plots().into(),
     }];
     LiveBench::open("plots-page.bench", &page(), &files)
         .expect("composes")

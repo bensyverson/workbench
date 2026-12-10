@@ -167,7 +167,11 @@ fn a_typed_edit_of_a_package_file_under_an_unchanged_entry_text_is_one_input() {
         .map(|f| {
             let mut f = f.clone();
             if f.path == "lensbench/section.bench" {
-                f.text = f.text.replace("mm diagonal", "millimeters diagonal");
+                f.bytes = f
+                    .text()
+                    .expect("a module")
+                    .replace("mm diagonal", "millimeters diagonal")
+                    .into_bytes();
             }
             f
         })

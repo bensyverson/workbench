@@ -63,12 +63,12 @@ pub(super) fn files(lens: &str) -> Vec<RunFile> {
     vec![
         RunFile {
             path: LENS_PATH.into(),
-            text: lens.into(),
+            bytes: lens.into(),
             pkg: 0,
         },
         RunFile {
             path: "scene/scene.bench".into(),
-            text: SCENE.into(),
+            bytes: SCENE.into(),
             pkg: 0,
         },
     ]
@@ -223,13 +223,21 @@ fn the_editor_core_takes_the_commit_as_one_step_and_its_job_carries_the_file() {
     let mut editor = editor_on(&camera(), &lens);
     editor.commit(&commits, 0, 1.0).expect("a frame");
     let sent = editor.texts().run_files();
-    let lens_now = &sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text;
+    let lens_now = &sent
+        .iter()
+        .find(|f| f.path == LENS_PATH)
+        .expect("sent")
+        .text()
+        .expect("text");
     assert!(lens_now.contains(".surface(radius: 55.0, t: 6,"), "{lens_now}");
     let a = s.take(&job(2, &camera(), lens_now), None);
     assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
     editor.undo(2.0).expect("one undo");
     let sent = editor.texts().run_files();
-    assert_eq!(sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text, lens);
+    assert_eq!(
+        sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text(),
+        Some(lens.as_str())
+    );
 }
 
 /// The editor core with the camera workbench `text` and its two packages loaded, the lens package's file `lens`.

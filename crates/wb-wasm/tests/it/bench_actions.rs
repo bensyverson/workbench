@@ -43,13 +43,13 @@ fn a_workbench_files_actions_are_drawn_when_the_page_shows_its_views() {
         .map(|(p, t)| RunFile {
             pkg: 0,
             path: format!("lensbench/{p}"),
-            text: (*t).into(),
+            bytes: (*t).into(),
         })
         .collect();
     files.push(RunFile {
         pkg: 1,
         path: "scene/scene.bench".into(),
-        text: include_str!("../../../../examples/lens-bench/packages/scene/scene.bench").into(),
+        bytes: include_str!("../../../../examples/lens-bench/packages/scene/scene.bench").into(),
     });
     let job = RunJob {
         job: 1,

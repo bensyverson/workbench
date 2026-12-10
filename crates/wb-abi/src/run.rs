@@ -45,14 +45,22 @@ pub struct RunJob {
     pub program: Option<String>,
 }
 
-/// A package file of a step: its path and its text.
+/// A package file of a step: its path and its bytes, as the file is (a Bench module is UTF-8 text; a picture or a ROM is
+/// not, and a `file <c>: Bytes` constant reads it whole).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunFile {
     /// The file's package number in the open workbench (1 for the first; 0 when not told): two packages may share a label,
     /// which is the path's first segment.
     pub pkg: u32,
     pub path: String,
-    pub text: String,
+    pub bytes: Vec<u8>,
+}
+
+impl RunFile {
+    /// The file as text, when its bytes are UTF-8.
+    pub fn text(&self) -> Option<&str> {
+        std::str::from_utf8(&self.bytes).ok()
+    }
 }
 
 /// A checker finding with its range in bytes of the job's text (the editor maps it to UTF-16
@@ -148,7 +156,7 @@ impl RunJob {
         for f in &self.files {
             w.word(f.pkg);
             w.str(&f.path);
-            w.str(&f.text);
+            w.bytes(&f.bytes);
         }
         self.log.write(&mut w);
         w.word(u32::from(self.program.is_some()));
@@ -177,7 +185,7 @@ impl RunJob {
             files.push(RunFile {
                 pkg: r.word()?,
                 path: r.str()?,
-                text: r.str()?,
+                bytes: r.bytes()?,
             });
         }
         let log = LogTail::read(&mut r)?;

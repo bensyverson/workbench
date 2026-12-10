@@ -50,7 +50,7 @@ pub const CODES: &[Code] = &[
     ),
     warning(
         "K024",
-        "A file in the package that is not UTF-8 text: a package holds text files only",
+        "A file in the package folder that is not UTF-8 text and that the manifest does not list: it is no part of the package (one the manifest lists is the package's own)",
     ),
     error(
         "K010",

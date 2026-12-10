@@ -12,6 +12,8 @@ fn report(text: String) -> String fails {
 }
 ```
 
+`csv` is built into the checker, as `png` is (`crates/bench-check/src/builtin.rs`): `use csv` needs no `packages/` folder, in `wb`, in the page and in an artifact. After editing a file here, `wb package hash bench/packages/csv` refills the manifest; the checker holds the new text at its next build.
+
 ## API
 
 | Name | Does |

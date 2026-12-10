@@ -2,7 +2,7 @@
 // wires the editor, the DOM and the host together, and restarts the core with the text kept
 // when it panics. Every branch here is about the browser.
 import { EVENT, REQUEST, VIEW_NODE_BASE, encodeOpen, readFrame } from "./abi.js";
-import { docsOfPlain, openOfDocs } from "./docs.js";
+import { docsOfJson, docsOfPlain, openOfDocs } from "./docs.js";
 import { INSTANCE, createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
 import { createHost, createStorage, offer, probeDownloads } from "./host.js";
@@ -54,12 +54,14 @@ async function readWasm() {
   return new Uint8Array(await (await fetch("core.wasm")).arrayBuffer());
 }
 
-/** @returns {Array<{ name: string, text: string, package?: string, role?: string }>} */
+/** The page file's documents: its plain-text elements, else the single-file page's `#wb-docs`. A malformed one throws, naming the document. @returns {import("./docs.js").PageDoc[]} */
 function readDocs() {
   const plain = [...(document.querySelectorAll?.("script[data-wb-doc]") ?? [])];
-  if (plain.length) return docsOfPlain(plain.map((e) => ({ path: e.getAttribute("data-wb-doc") ?? "", text: e.textContent ?? "" })));
+  if (plain.length) {
+    return docsOfPlain(plain.map((e) => ({ path: e.getAttribute("data-wb-doc") ?? "", text: e.textContent ?? "", encoding: e.getAttribute("data-wb-encoding") })));
+  }
   const el = document.getElementById("wb-docs");
-  return el && el.textContent ? JSON.parse(el.textContent) : [];
+  return el && el.textContent ? docsOfJson(JSON.parse(el.textContent)) : [];
 }
 
 /** @type {Uint8Array} */
@@ -70,7 +72,7 @@ let editor = null;
 let host;
 let docName = "page.bench";
 /** The single-file page's documents; a package's files name their package (`wb bundle --package`). */
-/** @type {Array<{ name: string, text: string, package?: string, role?: string }>} */
+/** @type {import("./docs.js").PageDoc[]} */
 let docs = [];
 /** The text the page last held, for a restart that happens before an editor exists. */
 let lastText = "";
@@ -496,7 +498,7 @@ async function main() {
   if (location.search.includes("trace")) traceView();
   probeDownloads();
   void agent.probe();
-  lastText = docs.length ? docs[0].text : "";
+  lastText = docs.length ? (docs[0].text ?? "") : "";
   await open(lastText);
 }
 

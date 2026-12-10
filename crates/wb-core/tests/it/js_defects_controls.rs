@@ -82,7 +82,7 @@ pub let w = Workbench()
     let files = [RunFile {
         pkg: 0,
         path: "synths/synths.bench".into(),
-        text: SYNTHS.into(),
+        bytes: SYNTHS.into(),
     }];
     let mut b = LiveBench::open("w.bench", workbench, &files)
         .expect("composes")

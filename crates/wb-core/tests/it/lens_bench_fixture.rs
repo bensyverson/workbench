@@ -72,13 +72,13 @@ pub(crate) fn run_files() -> Vec<RunFile> {
         .map(|(p, t)| RunFile {
             pkg: 0,
             path: format!("lensbench/{p}"),
-            text: (*t).into(),
+            bytes: (*t).into(),
         })
         .collect();
     files.push(RunFile {
         pkg: 1,
         path: "scene/scene.bench".into(),
-        text: SCENE.into(),
+        bytes: SCENE.into(),
     });
     files
 }

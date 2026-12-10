@@ -8,14 +8,17 @@ use bench_check::MemorySources;
 use wb_abi::RunFile;
 use wb_package::{MANIFEST_PATH, check_manifest};
 
+/// A file of a package: its path in the package and its bytes.
+type Held<'a> = (&'a str, &'a [u8]);
+
 /// The files of a package `use` may load: with a valid manifest, all but the manifest, the examples and the
 /// refusals (those are the package's own tests, run alone); with no manifest at all (loose files), every file. A package
 /// whose manifest is present and invalid never reaches here: the page refuses it (`Texts::run_files`).
-fn loadable<'a>(list: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, &'a str)> {
+fn loadable(list: Vec<Held<'_>>) -> Vec<Held<'_>> {
     let manifest = list
         .iter()
         .find(|(path, _)| *path == MANIFEST_PATH)
-        .and_then(|(_, text)| check_manifest(text).ok());
+        .and_then(|(_, bytes)| check_manifest(std::str::from_utf8(bytes).ok()?).ok());
     let Some(manifest) = manifest else {
         return list;
     };
@@ -28,14 +31,14 @@ fn loadable<'a>(list: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, &'a str)> {
 
 /// The sources a job's `files` make: each package with its modules, in the order given.
 pub fn sources_of(files: &[RunFile]) -> MemorySources {
-    let mut packages: Vec<(&str, Vec<(&str, &str)>)> = Vec::new();
+    let mut packages: Vec<(&str, Vec<Held>)> = Vec::new();
     for f in files {
         let Some((package, path)) = f.path.split_once('/') else {
             continue;
         };
         match packages.iter_mut().find(|(p, _)| *p == package) {
-            Some((_, list)) => list.push((path, f.text.as_str())),
-            None => packages.push((package, vec![(path, f.text.as_str())])),
+            Some((_, list)) => list.push((path, f.bytes.as_slice())),
+            None => packages.push((package, vec![(path, f.bytes.as_slice())])),
         }
     }
     packages.into_iter().fold(MemorySources::new(), |m, (p, list)| {
@@ -43,7 +46,12 @@ pub fn sources_of(files: &[RunFile]) -> MemorySources {
         let (modules, data): (Vec<_>, Vec<_>) = list.into_iter().partition(|(path, _)| path.ends_with(".bench"));
         let m = data
             .into_iter()
-            .fold(m, |m, (path, text)| m.with_package_data_file(p, path, text.as_bytes()));
+            .fold(m, |m, (path, bytes)| m.with_package_data_file(p, path, bytes));
+        // a module is text (a package whose module is not never opens: K007), so one that is not is no module
+        let modules: Vec<(&str, &str)> = modules
+            .into_iter()
+            .filter_map(|(path, bytes)| Some((path, std::str::from_utf8(bytes).ok()?)))
+            .collect();
         m.with_package_files(p, &modules)
     })
 }

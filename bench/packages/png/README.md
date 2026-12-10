@@ -2,6 +2,8 @@
 
 `use png { decode, encode, Image }`. A PNG's `Bytes` in, width, height and RGBA `Bytes` out (four bytes a pixel, row by row from the top left, straight alpha: the layout the `image` node draws), and the way back. A bad file is a failure value, never a trap. Written entirely in Bench, so it gives the same pixels on every engine.
 
+`png` is built into the checker like `view` and `shade` (`crates/bench-check/src/builtin.rs`): `use png` needs no `packages/` folder, in `wb`, in the page and in an artifact. The five files below are its text, each under its own path; a folder named `png` holding other files is refused (A078). After editing a file here, `wb package hash bench/packages/png` refills the manifest; the checker holds the new text at its next build.
+
 ```
 use png { decode, encode, Image }
 file photo: Bytes = "photo.png"

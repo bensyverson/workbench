@@ -1,5 +1,5 @@
 bench 1
-use csv
+use csvrows
 use stats
 
 // The data workbench: a Program declares sources, params, tables and charts.
@@ -201,7 +201,7 @@ fn cellText(line: [String], header: [String], c: Col) -> String? {
 }
 
 fn loadSource(s: Source) -> [Cells] {
-  let all = csv.parseCsv(s.file.entry)
+  let all = csvrows.parseCsv(s.file.entry)
   var out: [Cells] = []
   if all.count == 0 {
     return out
@@ -371,7 +371,7 @@ pub language Analysis {
   fn check(p: Analysis) -> [Problem] {
     var found: [Problem] = []
     for (t, sb) in p.source {
-      let header = csv.parseCsv(sb.file.entry).first ?? []
+      let header = csvrows.parseCsv(sb.file.entry).first ?? []
       for (i, d) in sb.column.indexed() {
         let c = declared(d)
         if !header.contains(String(c)) {

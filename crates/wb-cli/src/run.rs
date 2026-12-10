@@ -77,11 +77,8 @@ fn is_size(s: &str) -> bool {
 /// The files the page opens: the first Program and each package's files, grouped by label.
 fn open_of(g: &Gathered) -> Open {
     let mut packages: Vec<PackageDoc> = Vec::new();
-    for (label, path, text) in g.packages.iter().cloned() {
-        let doc = Doc {
-            path,
-            bytes: text.into_bytes(),
-        };
+    for (label, path, bytes) in g.packages.iter().cloned() {
+        let doc = Doc { path, bytes };
         match packages.iter_mut().find(|p| p.label == label) {
             Some(p) => p.files.push(doc),
             None => packages.push(PackageDoc {

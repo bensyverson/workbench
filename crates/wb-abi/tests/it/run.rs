@@ -23,12 +23,12 @@ fn busy_job() -> RunJob {
             RunFile {
                 pkg: 0,
                 path: "dir/a.bench".into(),
-                text: "bench 1\n".into(),
+                bytes: "bench 1\n".into(),
             },
             RunFile {
                 pkg: 0,
                 path: "b.bench".into(),
-                text: String::new(),
+                bytes: Vec::new(),
             },
         ],
         log: LogTail {
@@ -332,4 +332,31 @@ fn a_note_diag_survives_a_slots_and_a_report_round_trip() {
         ..RunReport::default()
     };
     assert_eq!(RunReport::decode(&report.encode()), Ok(report));
+}
+
+#[test]
+fn a_job_carries_a_package_file_that_is_not_text_byte_for_byte() {
+    // a PNG signature and a byte (0xFF) no UTF-8 text holds
+    let png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0xFF, 0x00, 0xC3];
+    assert!(std::str::from_utf8(&png).is_err());
+    let j = RunJob {
+        files: vec![
+            RunFile {
+                pkg: 1,
+                path: "pic/cat.png".into(),
+                bytes: png.clone(),
+            },
+            RunFile {
+                pkg: 1,
+                path: "pic/a.bench".into(),
+                bytes: "bench 1\n".into(),
+            },
+        ],
+        ..job()
+    };
+    let back = RunJob::decode(&j.encode()).expect("a job");
+    assert_eq!(back.files[0].bytes, png);
+    assert_eq!(back.files[0].text(), None, "bytes that are not UTF-8 are no text");
+    assert_eq!(back.files[1].text(), Some("bench 1\n"));
+    assert_eq!(back, j);
 }

@@ -398,7 +398,7 @@ fn a_workbench_files_param_reaches_a_part_rebuilt_on_edited_files() {
     let files = [RunFile {
         pkg: 0,
         path: "dial/dial.bench".into(),
-        text: DIAL.into(),
+        bytes: DIAL.into(),
     }];
     let mut lb = LiveBench::open("p.bench", PAGE, &files)
         .expect("composes")
@@ -436,7 +436,7 @@ fn a_workbench_files_param_reaches_a_part_rebuilt_on_edited_files() {
     let files = [RunFile {
         pkg: 0,
         path: "dial/dial.bench".into(),
-        text: edited,
+        bytes: edited.into(),
     }];
     lb.retext_files(&text, &files).expect("the edit lands");
     lb.frame(0.2);

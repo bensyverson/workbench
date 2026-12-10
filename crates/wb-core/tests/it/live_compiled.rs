@@ -82,7 +82,7 @@ fn a_session_on_a_compiler_opens_restarts_and_recovers_a_programs_run_on_it() {
     j.files = vec![RunFile {
         pkg: 0,
         path: "pkg/a.bench".into(),
-        text: "bench 1\n".into(),
+        bytes: "bench 1\n".into(),
     }];
     assert_eq!(s.take(&j, None).taken, Taken::Restarted);
     assert_eq!(s.live().expect("a run").engine().requested, EngineKind::Wasm);

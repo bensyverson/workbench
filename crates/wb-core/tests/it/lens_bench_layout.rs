@@ -209,11 +209,12 @@ fn no_label_meets_another_with_three_wavelengths() {
     let mut files = run_files();
     for f in &mut files {
         if f.path.ends_with("design.bench") {
-            let was = f.text.clone();
-            f.text = was
+            let was = f.text().expect("a module").to_owned();
+            let now = was
                 .replace("bands: Bands = .d,", "bands: Bands = .fdc,")
                 .replace("field: Field = .axis,", "field: Field = .corner,");
-            assert_ne!(f.text, was, "the defaults are where the test looks");
+            assert_ne!(now, was, "the defaults are where the test looks");
+            f.bytes = now.into_bytes();
         }
     }
     let tree = page_over(&files);

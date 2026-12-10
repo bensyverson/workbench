@@ -94,3 +94,90 @@ fn an_empty_file_is_empty_bytes_and_a_missing_one_is_refused() {
     let o = wb(&["bench", "run", &m, "all"]);
     assert!(!o.status.success());
 }
+
+// ---- a package's file the page holds as bytes ----
+
+use wb_core::result::Outcome as PageOutcome;
+use wb_core::session::Session;
+use wb_core::texts::{Doc, Open, PackageDoc, Texts, open_from_docs};
+
+/// A PNG's signature and a few bytes no UTF-8 text holds: a picture the package carries.
+fn picture() -> Vec<u8> {
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D];
+    png.extend((0..=255u8).rev());
+    png
+}
+
+const PAGE_PROGRAM: &str = "bench 1\nuse pic { image }\nfn all() -> Bytes { return image() }\n";
+
+/// The workbench the page opens: a Program, and the package `pic` whose module reads `img.png`.
+fn pic_workbench(png: &[u8]) -> Open {
+    let module = "bench 1\nfile IMG: Bytes = \"img.png\"\nexport fn image() -> Bytes { return IMG }\n";
+    let manifest = format!(
+        "{{\"name\": \"pic\", \"version\": \"0.1.0\", \"modules\": [\"pic.bench\"], \"files\": {{\"img.png\": \"{}\", \"pic.bench\": \"{}\"}}}}",
+        wb_package::hash_bytes(png),
+        wb_package::hash_bytes(module.as_bytes())
+    );
+    let doc = |path: &str, bytes: &[u8]| Doc {
+        path: path.into(),
+        bytes: bytes.to_vec(),
+    };
+    Open {
+        program: Some(("m.bench".into(), PAGE_PROGRAM.into())),
+        packages: vec![PackageDoc {
+            label: "pic".into(),
+            files: vec![
+                doc("wb-package.json", manifest.as_bytes()),
+                doc("img.png", png),
+                doc("pic.bench", module.as_bytes()),
+            ],
+        }],
+        book: Vec::new(),
+    }
+}
+
+/// What the page core's run gives for `all` over the files a page opened on `open` hands the run worker.
+fn page_all(open: Open) -> String {
+    let texts = Texts::open(open);
+    let sources = wb_core::sources::sources_of(&texts.run_files());
+    match wb_core::run::run_function_in("m.bench", PAGE_PROGRAM, "all", &sources, None) {
+        PageOutcome::Value(v) => wb_base::canonical(&v),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_png_constant_of_a_package_gives_the_page_core_the_same_bytes_as_headless() {
+    let png = picture();
+    assert!(std::str::from_utf8(&png).is_err(), "a picture is no text");
+    let m = folder("png-headless", &png);
+    let headless_bytes = norm(&headless(&m, "all", "tree"));
+    assert_eq!(page_all(pic_workbench(&png)), headless_bytes);
+}
+
+#[test]
+fn a_page_saved_with_a_png_opens_to_the_same_bytes_again() {
+    let png = picture();
+    let mut s = Session::new();
+    s.load_texts(pic_workbench(&png), 0.0);
+    let f = s.bundle(&[0, 97, 115, 109]);
+    let Some(wb_abi::Request::Download { bytes, .. }) = f
+        .requests
+        .iter()
+        .find(|r| matches!(r, wb_abi::Request::Download { .. }))
+    else {
+        panic!("no download")
+    };
+    let html = String::from_utf8(bytes.clone()).expect("text");
+    let from = html.find("id=\"wb-docs\">").expect("the docs") + "id=\"wb-docs\">".len();
+    let json = &html[from..from + html[from..].find("</script>").expect("closed")];
+    let saved = open_from_docs(json).expect("a docs list");
+    let file = saved.packages[0]
+        .files
+        .iter()
+        .find(|d| d.path == "img.png")
+        .expect("img.png");
+    assert_eq!(file.bytes, png, "the saved page holds the picture byte for byte");
+    let m = folder("png-saved", &png);
+    assert_eq!(page_all(saved), norm(&headless(&m, "all", "tree")));
+}

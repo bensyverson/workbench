@@ -785,32 +785,20 @@ impl Session {
         let open = self.texts.open_doc();
         let name = open.program.as_ref().map_or(DEFAULT_NAME, |(n, _)| n.as_str());
         let program_text = open.program.as_ref().map_or("", |(_, t)| t.as_str());
-        let text_of = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-        let package_texts: Vec<(&str, &str, String)> = open
-            .packages
-            .iter()
-            .flat_map(|p| {
-                p.files
-                    .iter()
-                    .map(|d| (p.label.as_str(), d.path.as_str(), text_of(&d.bytes)))
+        let mut docs = vec![Doc::of_text(name, program_text, None)];
+        docs.extend(open.packages.iter().flat_map(|p| {
+            p.files.iter().map(|d| Doc {
+                name: d.path.as_str(),
+                bytes: &d.bytes,
+                package: Some(p.label.as_str()),
             })
-            .collect();
-        let book_texts: Vec<(&str, String)> = open.book.iter().map(|d| (d.path.as_str(), text_of(&d.bytes))).collect();
-        let mut docs = vec![Doc {
-            name,
-            text: program_text,
-            package: None,
-        }];
-        docs.extend(package_texts.iter().map(|(label, path, text)| Doc {
-            name: path,
-            text,
-            package: Some(label),
         }));
-        let book: Vec<Doc> = book_texts
+        let book: Vec<Doc> = open
+            .book
             .iter()
-            .map(|(path, text)| Doc {
-                name: path,
-                text,
+            .map(|d| Doc {
+                name: d.path.as_str(),
+                bytes: &d.bytes,
                 package: None,
             })
             .collect();

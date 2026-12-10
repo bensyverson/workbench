@@ -391,11 +391,15 @@ fn a_trapping_label_function_keeps_the_control_and_is_a_finding() {
         .find(|f| f.path.ends_with("setup.bench"))
         .expect("the setup module");
     let at = "pub fn formatName(f: Format) -> String {\n";
-    assert!(setup.text.contains(at));
-    setup.text = setup.text.replace(
-        at,
-        &format!("{at}  let xs: [int] = []\n  if xs[0] == 1 {{ return \"never\" }}\n"),
-    );
+    assert!(setup.text().expect("a module").contains(at));
+    setup.bytes = setup
+        .text()
+        .expect("a module")
+        .replace(
+            at,
+            &format!("{at}  let xs: [int] = []\n  if xs[0] == 1 {{ return \"never\" }}\n"),
+        )
+        .into_bytes();
     let mut b = LiveBench::open("lens-bench.bench", WORKBENCH, &files)
         .expect("composes")
         .expect("holds a workbench");

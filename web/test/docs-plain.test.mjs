@@ -2,7 +2,7 @@
 // so nobody JSON-escapes a file by hand. `docsOfPlain` turns those into the list `#wb-docs` holds.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { docsOfPlain } from "../docs.js";
+import { docsOfJson, docsOfPlain, openOfDocs } from "../docs.js";
 
 test("a path says what a document is: the Program, a package file, or a book page", () => {
   const docs = docsOfPlain([
@@ -22,4 +22,58 @@ test("a path says what a document is: the Program, a package file, or a book pag
 test("one newline right after the opening tag is not part of the text, so a person can start the file on its own line", () => {
   assert.deepEqual(docsOfPlain([{ path: "a.bench", text: "\nbench 1\n" }]), [{ name: "a.bench", text: "bench 1\n" }]);
   assert.deepEqual(docsOfPlain([{ path: "a.bench", text: "\n\nx" }]), [{ name: "a.bench", text: "\nx" }]);
+});
+
+// A file that is not text (a picture, a ROM) is base64 in its own element (`<script type="application/octet-stream"
+// data-wb-doc="<path>" data-wb-encoding="base64">`); a text file stays plain text.
+const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00]);
+const PNG_B64 = "iVBORw0KGgr/AA==";
+
+test("a base64 element is the file's own bytes, and a newline or indent around the data is not part of it", () => {
+  const docs = docsOfPlain([
+    { path: "a.bench", text: "bench 1\n" },
+    { path: "packages/pic/cat.png", text: `\n  ${PNG_B64.slice(0, 8)}\n  ${PNG_B64.slice(8)}\n`, encoding: "base64" },
+  ]);
+  assert.deepEqual(docs[0], { name: "a.bench", text: "bench 1\n" });
+  assert.equal(docs[1].name, "cat.png");
+  assert.equal(docs[1].package, "pic");
+  assert.equal(docs[1].text, undefined, "no text is guessed for a file that is not text");
+  assert.deepEqual([...docs[1].bytes], [...PNG_HEAD]);
+});
+
+test("a malformed element is refused with a finding that names the file, never guessed", () => {
+  assert.throws(() => docsOfPlain([{ path: "packages/pic/cat.png", text: "iVBO*w", encoding: "base64" }]), /packages\/pic\/cat\.png.*base64/s);
+  assert.throws(() => docsOfPlain([{ path: "packages/p/x.bin", text: "A", encoding: "base64" }]), /x\.bin.*base64/s);
+  assert.throws(() => docsOfPlain([{ path: "packages/p/x.bin", text: "AAAA", encoding: "gzip" }]), /x\.bin.*encoding.*gzip/s);
+  assert.throws(() => docsOfPlain([{ path: "packages/p/x.bin", text: "AAAA", encoding: "" }]), /x\.bin/);
+  assert.deepEqual(docsOfPlain([{ path: "packages/p/x.bin", text: "AAAA", encoding: "base64" }])[0].bytes, new Uint8Array([0, 0, 0]));
+  assert.throws(() => docsOfPlain([{ path: "main.bench", text: PNG_B64, encoding: "base64" }]), /main\.bench.*Program.*text/s, "a Program is text");
+});
+
+test("the single-file page's list reads the same: text entries as before, base64 entries as bytes, bad ones refused", () => {
+  const docs = docsOfJson([
+    { name: "a.bench", text: "bench 1\n" },
+    { name: "cat.png", encoding: "base64", data: PNG_B64, package: "pic" },
+    { name: "book/q.md", text: "# Q\n", role: "book" },
+  ]);
+  assert.deepEqual(docs[0], { name: "a.bench", text: "bench 1\n" });
+  assert.deepEqual(docs[2], { name: "book/q.md", text: "# Q\n", role: "book" });
+  assert.deepEqual([...docs[1].bytes], [...PNG_HEAD]);
+  assert.equal(docs[1].package, "pic");
+  assert.throws(() => docsOfJson([{ name: "x.bin", encoding: "base64", data: "A*A=", package: "p" }]), /x\.bin.*base64/s);
+  assert.throws(() => docsOfJson([{ name: "x.bin", encoding: "hex", data: "00", package: "p" }]), /x\.bin.*hex/s);
+  assert.throws(() => docsOfJson([{ name: "x.bin", encoding: "base64", package: "p" }]), /x\.bin/);
+  assert.deepEqual(docsOfJson([{ name: "a.bench", text: "t" }]), [{ name: "a.bench", text: "t" }], "an old page opens");
+});
+
+test("the core is handed a file's bytes as they are: a picture is not run through the text encoder", () => {
+  const docs = docsOfPlain([
+    { path: "a.bench", text: "bench 1\n" },
+    { path: "packages/pic/cat.png", text: PNG_B64, encoding: "base64" },
+    { path: "packages/pic/pic.bench", text: "bench 1\né" },
+  ]);
+  const open = openOfDocs(docs, "a.bench", "bench 1\n");
+  assert.deepEqual(open.packages[0].files.map((f) => f.path), ["cat.png", "pic.bench"]);
+  assert.deepEqual([...open.packages[0].files[0].bytes], [...PNG_HEAD]);
+  assert.deepEqual([...open.packages[0].files[1].bytes], [...new TextEncoder().encode("bench 1\né")]);
 });

@@ -11,6 +11,8 @@ mod common;
 mod advice;
 mod advice_match;
 mod audio_out;
+mod builtin_png;
+mod builtin_stdlib;
 mod calls;
 mod cascade;
 mod checker_messages;

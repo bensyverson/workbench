@@ -25,7 +25,7 @@ fn lensbench(extra: &str) -> String {
 fn file(path: &str, text: &str) -> RunFile {
     RunFile {
         path: path.into(),
-        text: text.into(),
+        bytes: text.into(),
         pkg: 0,
     }
 }

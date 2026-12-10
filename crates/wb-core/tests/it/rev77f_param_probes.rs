@@ -155,7 +155,7 @@ pub let w = Workbench()
         let files = vec![RunFile {
             pkg: 0,
             path: "dial/dial.bench".into(),
-            text: DIAL.into(),
+            bytes: DIAL.into(),
         }];
         let mut lb = LiveBench::open("p.bench", PAGE, &files).unwrap().unwrap();
         let shown = lb.show();

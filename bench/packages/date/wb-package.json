@@ -4,7 +4,7 @@
   "description": "Calendar math over local day numbers: the date of a day and back, weekdays, month lengths, added months, and ISO text, on the proleptic Gregorian calendar.",
   "modules": ["date.bench"],
   "files": {
-    "README.md": "sha256-rt8rOm7vyHWXgv0NNUvjwmiU2uA60ENeCd6PVzt06MM=",
+    "README.md": "sha256-oylHnPKRuh6nGtwh3LPyjEWT7RicspqlK0oZpNh6a4o=",
     "date.bench": "sha256-UKYgXuyUykA7W+T8BAW9aWSgHsiDwTBq5WgDCScqg54="
   }
 }

@@ -541,8 +541,113 @@ fn bundle_writes_the_hashes_of_the_package_folder_into_the_bundled_manifest() {
     );
 }
 
-/// A package folder that holds a non-text file (a screenshot, say): a package holds text files only, so
-/// `wb bundle` skips the file with a warning and bundles the rest (the same file is a K024 warning in
+/// A picture a package carries: a PNG's signature and bytes no UTF-8 text holds.
+fn picture() -> Vec<u8> {
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D];
+    png.extend((0..=255u8).rev());
+    png
+}
+
+/// A workbench folder: `w.bench` uses the package `pic`, whose module reads `img.png` as `Bytes`. `listed` says whether
+/// the package's manifest lists the picture (it is then the package's file) or the folder just holds it.
+fn pic_workbench(name: &str, listed: bool) -> std::path::PathBuf {
+    let root = fresh(name);
+    let dir = root.join("packages").join("pic");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let module = "bench 1\nfile IMG: Bytes = \"img.png\"\nexport fn image() -> Bytes { return IMG }\n";
+    std::fs::write(dir.join("pic.bench"), module).expect("write");
+    std::fs::write(dir.join("img.png"), picture()).expect("write");
+    let files = if listed {
+        format!(
+            r#", "files": {{"img.png": "{}", "pic.bench": "{}"}}"#,
+            wb_package::hash_bytes(&picture()),
+            wb_package::hash_bytes(module.as_bytes())
+        )
+    } else {
+        String::new()
+    };
+    std::fs::write(
+        dir.join("wb-package.json"),
+        format!(r#"{{"name": "pic", "version": "0.1.0", "modules": ["pic.bench"]{files}}}"#),
+    )
+    .expect("write");
+    std::fs::write(
+        root.join("w.bench"),
+        "bench 1\nuse pic { image }\nfn all() -> Bytes { return image() }\n",
+    )
+    .expect("write");
+    root
+}
+
+/// What the page core's run gives for `all` over the documents of a bundled page.
+fn page_all(html: &str) -> String {
+    let open = r#"id="wb-docs">"#;
+    let start = html.find(open).expect("a wb-docs script") + open.len();
+    let json = &html[start..start + html[start..].find("</script>").expect("its end")];
+    let opened = wb_core::texts::open_from_docs(json).expect("a documents list");
+    let program = opened.program.clone().expect("a Program").1;
+    let texts = wb_core::texts::Texts::open(opened);
+    let sources = wb_core::sources::sources_of(&texts.run_files());
+    match wb_core::run::run_function_in("w.bench", &program, "all", &sources, None) {
+        wb_core::result::Outcome::Value(v) => wb_base::canonical(&v),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The Stage 1 image filter's path: a PNG a package lists is bundled as bytes (base64 in the page), and the page core
+/// reads the same bytes headless does.
+#[test]
+fn a_bundled_package_carries_the_png_it_lists_and_the_page_reads_what_headless_does() {
+    let wasm = scratch("core-png.wasm", &[0, 97, 115, 109, 1, 0, 0, 0]);
+    let root = pic_workbench("png-listed", true);
+    let main = root.join("w.bench");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(
+        !format!("{}{}", out(&o), err(&o)).contains("skipped"),
+        "{}{}",
+        out(&o),
+        err(&o)
+    );
+    let html = std::fs::read_to_string(&page).expect("page written");
+    assert!(
+        html.contains(r#""encoding":"base64""#),
+        "the picture is base64 in the page"
+    );
+    let headless = wb(&["bench", "run", main.to_str().expect("utf-8"), "all"]);
+    assert_eq!(code(&headless), 0, "{}{}", out(&headless), err(&headless));
+    let headless = wb_base::canonical(&wb_base::parse(out(&headless).trim()).expect("JSON"));
+    let want = wb_base::canonical(&wb_base::Value::Array(
+        picture()
+            .iter()
+            .map(|b| wb_base::Value::Number(f64::from(*b)))
+            .collect(),
+    ));
+    assert_eq!(headless, want, "headless reads the picture's bytes");
+    assert_eq!(page_all(&html), headless, "so does the page core");
+}
+
+/// A non-text file the manifest does not list is still no part of the package: skipped with K024's message.
+#[test]
+fn a_png_the_manifest_does_not_list_is_still_skipped_and_said_so() {
+    let wasm = scratch("core-png2.wasm", &[0, 97, 115, 109, 1, 0, 0, 0]);
+    let root = pic_workbench("png-unlisted", false);
+    let page = root.join("page.html");
+    let o = bundle(&root.join("w.bench"), &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(
+        format!("{}{}", out(&o), err(&o)).contains("skipped"),
+        "{}{}",
+        out(&o),
+        err(&o)
+    );
+    let html = std::fs::read_to_string(&page).expect("page written");
+    assert!(!html.contains(r#""name":"img.png""#), "an unlisted file is not carried");
+}
+
+/// A package folder that holds a non-text file the manifest does not list (a screenshot, say): it is no part of the
+/// package, so `wb bundle` skips the file with a warning and bundles the rest (the same file is a K024 warning in
 /// `wb bench check`; the manifest `wb bundle` writes does not list the file either).
 #[test]
 fn bundle_skips_a_non_text_file_in_a_package_and_warns() {

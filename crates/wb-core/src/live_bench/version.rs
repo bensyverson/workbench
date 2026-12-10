@@ -17,10 +17,16 @@ struct Base {
     sources: MemorySources,
 }
 
-/// How a changed file's text is held.
+/// A file's bytes as text: a module is text, and a data file that is not (a picture) is never edited, so what a lossy
+/// reading drops is never written back.
+fn lossy(file: &RunFile) -> Cow<'_, str> {
+    String::from_utf8_lossy(&file.bytes)
+}
+
+/// How a changed file is held.
 enum Edit {
-    /// The whole text: a data file, which a provider lends as bytes.
-    Whole(String),
+    /// The whole file: a data file, which a provider lends as bytes.
+    Whole(Vec<u8>),
     /// A module as the opened text with its middle replaced: the opened text's first `prefix` bytes, `middle`, and its
     /// last `suffix` bytes.
     Patch {
@@ -46,14 +52,15 @@ struct Changed {
 impl Changed {
     fn of(at: usize, file: RunFile, opened: &str, live: bool) -> Changed {
         let edit = if file.path.ends_with(".bench") {
-            let (prefix, suffix) = common_ends(opened, &file.text);
+            let text = lossy(&file);
+            let (prefix, suffix) = common_ends(opened, &text);
             Edit::Patch {
                 prefix,
                 suffix,
-                middle: file.text[prefix..file.text.len() - suffix].to_owned(),
+                middle: text[prefix..text.len() - suffix].to_owned(),
             }
         } else {
-            Edit::Whole(file.text)
+            Edit::Whole(file.bytes)
         };
         Changed {
             at,
@@ -67,7 +74,7 @@ impl Changed {
     /// The text, given the opened text at its path.
     fn text<'t>(&'t self, opened: &'t str) -> Cow<'t, str> {
         match &self.edit {
-            Edit::Whole(text) => Cow::Borrowed(text),
+            Edit::Whole(bytes) => String::from_utf8_lossy(bytes),
             Edit::Patch { prefix, suffix, middle } => {
                 Cow::Owned([&opened[..*prefix], middle, &opened[opened.len() - suffix..]].concat())
             }
@@ -76,7 +83,7 @@ impl Changed {
 
     fn stored_bytes(&self) -> usize {
         match &self.edit {
-            Edit::Whole(text) => text.len(),
+            Edit::Whole(bytes) => bytes.len(),
             Edit::Patch { middle, .. } => middle.len(),
         }
     }
@@ -165,7 +172,7 @@ impl Version {
                         Some((package, path)) => base.sources.data_file(Some(package), path).is_some(),
                         None => false,
                     };
-                Changed::of(at, file, &b.text, live)
+                Changed::of(at, file, &lossy(b), live)
             })
             .collect();
         Version {
@@ -190,17 +197,13 @@ impl Version {
     /// The text of the file a job names `path` (`<package label>/<path in the package>`).
     pub(super) fn file(&self, path: &str) -> Option<Cow<'_, str>> {
         if let Some(o) = &self.own {
-            return o
-                .files
-                .iter()
-                .find(|f| f.path == path)
-                .map(|f| Cow::Borrowed(f.text.as_str()));
+            return o.files.iter().find(|f| f.path == path).map(lossy);
         }
         let at = self.base.files.iter().position(|f| f.path == path)?;
-        let opened = &self.base.files[at];
+        let opened = lossy(&self.base.files[at]);
         match self.changed.iter().find(|c| c.at == at) {
-            Some(c) => Some(c.text(&opened.text)),
-            None => Some(Cow::Borrowed(opened.text.as_str())),
+            Some(c) => Some(Cow::Owned(c.text(&opened).into_owned())),
+            None => Some(opened),
         }
     }
 
@@ -217,7 +220,10 @@ impl Version {
                 Some(c) => RunFile {
                     pkg: c.pkg,
                     path: b.path.clone(),
-                    text: c.text(&b.text).into_owned(),
+                    bytes: match &c.edit {
+                        Edit::Whole(bytes) => bytes.clone(),
+                        Edit::Patch { .. } => c.text(&lossy(b)).into_owned().into_bytes(),
+                    },
                 },
                 None => b.clone(),
             })
@@ -234,7 +240,7 @@ impl Version {
         let mut files = self.files();
         for f in &mut files {
             if let Some((_, text)) = changes.iter().find(|(p, _)| *p == f.path) {
-                f.text.clone_from(text);
+                f.bytes = text.as_bytes().to_vec();
             }
         }
         files
@@ -244,16 +250,19 @@ impl Version {
     pub(super) fn differing(&self) -> Vec<(String, String)> {
         self.files()
             .into_iter()
-            .filter(|f| self.opened_text(&f.path) != Some(f.text.as_str()))
-            .map(|f| (f.path, f.text))
+            .filter(|f| self.opened_bytes(&f.path) != Some(f.bytes.as_slice()))
+            .map(|f| {
+                let text = lossy(&f).into_owned();
+                (f.path, text)
+            })
             .collect()
     }
 
     /// The bytes of file text this version stores itself, the opened files' own included for the opened version.
     pub(super) fn stored_bytes(&self) -> usize {
         match &self.own {
-            Some(o) => o.files.iter().map(|f| f.text.len()).sum(),
-            None if self.label.is_empty() => self.base.files.iter().map(|f| f.text.len()).sum(),
+            Some(o) => o.files.iter().map(|f| f.bytes.len()).sum(),
+            None if self.label.is_empty() => self.base.files.iter().map(|f| f.bytes.len()).sum(),
             None => self.changed.iter().map(Changed::stored_bytes).sum(),
         }
     }
@@ -269,9 +278,18 @@ impl Version {
             .find(|c| c.live && c.path.split_once('/') == Some((package, path)))
     }
 
-    /// The text the run opened with of the file at `path` (a job's path).
-    fn opened_text(&self, path: &str) -> Option<&str> {
-        self.base.files.iter().find(|f| f.path == path).map(|f| f.text.as_str())
+    /// The bytes the run opened with of the file at `path` (a job's path).
+    fn opened_bytes(&self, path: &str) -> Option<&[u8]> {
+        self.base
+            .files
+            .iter()
+            .find(|f| f.path == path)
+            .map(|f| f.bytes.as_slice())
+    }
+
+    /// The text the run opened with of the file at `path`.
+    fn opened_text(&self, path: &str) -> Option<Cow<'_, str>> {
+        self.base.files.iter().find(|f| f.path == path).map(lossy)
     }
 }
 
@@ -290,7 +308,7 @@ impl SourceProvider for Version {
 
     fn package_file(&self, name: &str, path: &str) -> Option<String> {
         match self.shown(name, path).filter(|_| path.ends_with(".bench")) {
-            Some(c) => Some(c.text(self.opened_text(&c.path).unwrap_or_default()).into_owned()),
+            Some(c) => Some(c.text(&self.opened_text(&c.path).unwrap_or_default()).into_owned()),
             None => self.sources().package_file(name, path),
         }
     }
@@ -300,7 +318,7 @@ impl SourceProvider for Version {
             .and_then(|p| self.shown(p, path))
             .filter(|_| !path.ends_with(".bench"));
         match shown.map(|c| &c.edit) {
-            Some(Edit::Whole(text)) => Some(text.as_bytes()),
+            Some(Edit::Whole(bytes)) => Some(bytes.as_slice()),
             _ => self.sources().data_file(package, path),
         }
     }
@@ -322,7 +340,7 @@ mod tests {
         RunFile {
             pkg: 1,
             path: path.to_owned(),
-            text: text.to_owned(),
+            bytes: text.to_owned().into(),
         }
     }
 
@@ -357,19 +375,19 @@ mod tests {
     fn a_version_reads_every_file_as_sources_made_from_all_of_its_files_do() {
         let opened = Version::opened(opened_files());
         let mut module = opened_files();
-        module[0].text = "let radius = 9\nlet far = 2\n".to_owned();
+        module[0].bytes = ("let radius = 9\nlet far = 2\n".to_owned()).into();
         let mut data = opened_files();
-        data[2].text = "{\"a\":2}".to_owned();
+        data[2].bytes = ("{\"a\":2}".to_owned()).into();
         let mut both = module.clone();
-        both[2].text = "{\"a\":3}".to_owned();
+        both[2].bytes = ("{\"a\":3}".to_owned()).into();
         let mut other_package = opened_files();
-        other_package[3].text = "let size = 4\n".to_owned();
+        other_package[3].bytes = ("let size = 4\n".to_owned()).into();
         let mut grown = opened_files();
-        grown[0].text = "let radius = 1\nlet near = 7\nlet far = 2\n".to_owned();
+        grown[0].bytes = ("let radius = 1\nlet near = 7\nlet far = 2\n".to_owned()).into();
         let mut shrunk = opened_files();
-        shrunk[0].text = "let far = 2\n".to_owned();
+        shrunk[0].bytes = ("let far = 2\n".to_owned()).into();
         let mut emptied = opened_files();
-        emptied[1].text = String::new();
+        emptied[1].bytes = Vec::new();
         for files in [
             opened_files(),
             module,
@@ -384,7 +402,7 @@ mod tests {
             assert_eq!(reads(&v, &files), reads(&sources_of(&files), &files));
             assert_eq!(v.files(), files, "files read back in order");
             for f in &files {
-                assert_eq!(v.file(&f.path).as_deref(), Some(f.text.as_str()));
+                assert_eq!(v.file(&f.path).as_deref(), f.text());
             }
         }
     }
@@ -496,7 +514,7 @@ mod tests {
         let mut with_manifest = opened_files();
         with_manifest.push(file("lens/wb-package.json", "{}"));
         let base = Version::opened(with_manifest.clone());
-        with_manifest[4].text = "{\"changed\":true}".to_owned();
+        with_manifest[4].bytes = ("{\"changed\":true}".to_owned()).into();
         let v = derived(&base, &with_manifest);
         assert!(v.own.is_some());
         assert_eq!(

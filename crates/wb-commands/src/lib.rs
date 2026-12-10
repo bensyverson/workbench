@@ -43,7 +43,7 @@ mod wb_play_rows;
 mod wb_show;
 mod wb_views;
 
-pub use bundle::{Gathered, check_gathered, gather};
+pub use bundle::{Gathered, PackageFile, check_gathered, gather};
 pub use gpu_check::gpu_findings;
 pub use package_hash::{hashed_manifest, hashed_manifest_all, hashed_manifest_all_missing_kept};
 pub use packages::{Package, PackageProblem, PackageReport, load_package};

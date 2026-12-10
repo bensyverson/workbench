@@ -226,13 +226,22 @@ fn the_editor_core_takes_the_grips_commit_as_one_step_and_its_undo_puts_the_file
     let mut editor = editor_on(&text, &lens);
     editor.commit(&commits, 0, 1.0).expect("a frame");
     let sent = editor.texts().run_files();
-    let lens_now = sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text.clone();
+    let lens_now = sent
+        .iter()
+        .find(|f| f.path == LENS_PATH)
+        .expect("sent")
+        .text()
+        .expect("text")
+        .to_owned();
     assert_ne!(first_surface(&lens_now), first_surface(&lens));
     let a = s.take(&job(2, &text, &lens_now), None);
     assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
     editor.undo(2.0).expect("one undo");
     let sent = editor.texts().run_files();
-    assert_eq!(sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text, lens);
+    assert_eq!(
+        sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text(),
+        Some(lens.as_str())
+    );
     let back = s.take(&job(3, &text, &lens), None);
     assert_eq!(back.taken, Taken::InPlace, "{:?}", back.report.diags);
     assert_eq!(

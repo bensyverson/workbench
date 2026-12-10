@@ -372,6 +372,7 @@ dependencies = [
  "bench-check",
  "bench-wasm",
  "bench-wasmi",
+ "wb-abi",
  "wb-base",
  "wb-book",
  "wb-commands",

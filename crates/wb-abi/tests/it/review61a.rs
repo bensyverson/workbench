@@ -105,7 +105,7 @@ fn messages() -> Vec<Case> {
                 files: vec![RunFile {
                     pkg: 0,
                     path: "p".into(),
-                    text: "x".into(),
+                    bytes: "x".into(),
                 }],
                 log,
                 program: Some("p".into()),

@@ -251,12 +251,12 @@ fn camera_with(column: &str) -> (LiveBench, Vec<Patch>, Vec<Patch>) {
         RunFile {
             pkg: 0,
             path: "lensbench/lensbench.bench".into(),
-            text: LENSBENCH.into(),
+            bytes: LENSBENCH.into(),
         },
         RunFile {
             pkg: 1,
             path: "scene/scene.bench".into(),
-            text: scene,
+            bytes: scene.into(),
         },
     ];
     open_page("camera.bench", &text, &files)
@@ -368,7 +368,7 @@ pub let w = Workbench()
     let files = [RunFile {
         pkg: 0,
         path: "knobs/knobs.bench".into(),
-        text: KNOBS.into(),
+        bytes: KNOBS.into(),
     }];
     let (b, _, panels) = open_page("w.bench", &text, &files);
     let slider = *ranges(&panels).first().expect("the panel's slider");

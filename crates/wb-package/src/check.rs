@@ -36,7 +36,7 @@ fn by_utf16(a: &&String, b: &&String) -> std::cmp::Ordering {
 
 /// Checks a package: the manifest, that the files and the manifest's `files` list the same set, each file's
 /// hash (over its bytes), that every `.bench` file is UTF-8 text, (a warning, K024, for an `Authored` package)
-/// that every file is text, and (a warning, K023) that `modules` lists every `.bench` file. A path with a part starting with "."
+/// that no non-text file goes unlisted, and (a warning, K023) that `modules` lists every `.bench` file. A path with a part starting with "."
 /// is ignored (an upload may carry `.DS_Store` and the like). Imports are the checker's, not this crate's.
 pub fn check_package(all: &Files) -> Checked {
     check_package_from(all, PackageSource::Delivered)
@@ -195,15 +195,23 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
             ds.push(not_utf8_module(p));
         }
     }
-    // A package holds text files only. For an author's own package that is a warning naming the file;
-    // a Delivered package says nothing (a bundle may carry bytes as base64).
+    // A non-text file the manifest does not list is no part of the package (`wb package hash` and `wb bundle` skip it):
+    // for an author's own package a warning naming the file. A Delivered package has no K024 (a bundle may carry
+    // bytes as base64). A non-text file the manifest lists is the package's own, a picture or a ROM it ships.
     if source == PackageSource::Authored {
         for p in &paths {
-            if !is_module_path(p) && std::str::from_utf8(held.get(p.as_str()).expect("held")).is_err() {
+            if !is_module_path(p)
+                && !manifest.files.contains_key(p.as_str())
+                && std::str::from_utf8(held.get(p.as_str()).expect("held")).is_err()
+            {
                 ds.push(warn(
                     "K024",
-                    format!("{p} is not UTF-8 text, but a package holds text files only"),
-                    format!("remove {p} from the package, or move it out"),
+                    format!(
+                        "{p} is not UTF-8 text and {MANIFEST_PATH} does not list it, so it is no part of the package"
+                    ),
+                    format!(
+                        "list {p} in {MANIFEST_PATH} if the package ships it, or remove it from the package folder"
+                    ),
                     Some(p),
                 ));
             }

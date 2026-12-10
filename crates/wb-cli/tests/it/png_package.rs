@@ -84,15 +84,6 @@ fn a_wrong_expected_pixel_is_reported() {
     for name in ["tests.bench", "fixtures.bench"] {
         std::fs::copy(source.join(name), dir.join(name)).expect("copy");
     }
-    // The copy must still find the package, which lives above the real folder: link it in.
-    let packages = dir.join("packages");
-    std::fs::create_dir_all(&packages).expect("mkdir");
-    let png = source.join("../../packages/png");
-    std::fs::create_dir_all(packages.join("png")).expect("mkdir");
-    for entry in std::fs::read_dir(&png).expect("read_dir") {
-        let entry = entry.expect("entry");
-        std::fs::copy(entry.path(), packages.join("png").join(entry.file_name())).expect("copy");
-    }
     let target = dir.join("fixtures/rgb8.rgba");
     let mut want = std::fs::read(&target).expect("read");
     want[5] ^= 1;
@@ -109,4 +100,45 @@ fn a_wrong_expected_pixel_is_reported() {
         "{out}{}",
         String::from_utf8_lossy(&o.stderr)
     );
+}
+
+/// `use png` is built in (`[wb.kit-package]`): a program in a folder with no `packages/` anywhere above it decodes a picture
+/// on every engine, and the same program run from a folder that holds its own copy of the package finds no conflict.
+#[test]
+fn use_png_needs_no_folder() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-png-builtin-tests");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let picture = tests_file().parent().expect("folder").join("fixtures/rgb8.png");
+    std::fs::copy(picture, dir.join("photo.png")).expect("copy");
+    let program = "bench 1\nuse png { decode }\nfile photo: Bytes = \"photo.png\"\n\
+fn size() -> (int, int) fails { let p = try decode(photo)\n return (p.width, p.height) }\n";
+    std::fs::write(dir.join("main.bench"), program).expect("write");
+    for engine in ENGINES {
+        let o = Command::new(WB)
+            .args(["bench", "run"])
+            .arg(dir.join("main.bench"))
+            .args(["size", "--engine", engine])
+            .output()
+            .expect("run wb");
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(
+            o.status.success() && out.trim() == "[13,9]",
+            "{engine}: {out}{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+    }
+}
+
+/// The page's run path has no folder to find a package in at all: `use png` still decodes, to what the CLI says.
+#[test]
+fn use_png_decodes_in_the_page_with_no_package_files() {
+    let picture = std::fs::read(tests_file().parent().expect("folder").join("fixtures/rgb8.png")).expect("a PNG");
+    let program = "bench 1\nuse png { decode }\nfile photo: Bytes = \"photo.png\"\n\
+fn size() -> (int, int) fails { let p = try decode(photo)\n return (p.width, p.height) }\n";
+    let sources = bench_check::MemorySources::new().with_data_file("photo.png", &picture);
+    match wb_core::run::run_function_in("main.bench", program, "size", &sources, None) {
+        wb_core::result::Outcome::Value(v) => assert_eq!(wb_base::canonical(&v), "[13,9]"),
+        other => panic!("{other:?}"),
+    }
 }

@@ -207,14 +207,14 @@ impl Owned {
 
 /// The name a version of the package files goes by in the run's log: a hash of what the files say.
 fn version_label(files: &[RunFile]) -> String {
-    let mut text = String::new();
+    let mut held = Vec::new();
     for f in files {
-        text.push_str(&f.path);
-        text.push('\0');
-        text.push_str(&f.text);
-        text.push('\0');
+        held.extend_from_slice(f.path.as_bytes());
+        held.push(0);
+        held.extend_from_slice(&f.bytes);
+        held.push(0);
     }
-    format!("files-{}", &wb_base::sha256_hex(text.as_bytes())[..16])
+    format!("files-{}", &wb_base::sha256_hex(&held)[..16])
 }
 
 struct Inner<'a> {

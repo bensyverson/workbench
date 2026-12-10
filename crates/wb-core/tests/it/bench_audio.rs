@@ -64,7 +64,7 @@ fn job(block: u32) -> RunJob {
         files: vec![RunFile {
             pkg: 0,
             path: "tone/tone.bench".into(),
-            text: tone(block),
+            bytes: (tone(block)).into(),
         }],
         ..RunJob::default()
     }

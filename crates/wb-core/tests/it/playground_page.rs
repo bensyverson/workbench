@@ -31,7 +31,7 @@ fn playground_job(n: u32) -> RunJob {
             .map(|(p, bytes)| RunFile {
                 pkg: 1,
                 path: format!("langplay/{p}"),
-                text: String::from_utf8(bytes).expect("UTF-8"),
+                bytes: (String::from_utf8(bytes).expect("UTF-8")).into(),
             })
             .collect(),
         ..RunJob::default()

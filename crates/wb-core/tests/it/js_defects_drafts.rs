@@ -371,12 +371,12 @@ fn an_apply_the_run_cannot_put_in_force_is_listed_not_ok() {
             RunFile {
                 pkg: 0,
                 path: "lensbench/lensbench.bench".into(),
-                text: LENSBENCH.into(),
+                bytes: LENSBENCH.into(),
             },
             RunFile {
                 pkg: 0,
                 path: "scene/scene.bench".into(),
-                text: SCENE.into(),
+                bytes: SCENE.into(),
             },
         ],
         ..RunJob::default()

@@ -4,7 +4,7 @@
   "description": "Parse JSON text (RFC 8259) to a Json value, print it compact or indented, and read fields, items and kinds, written in Bench.",
   "modules": ["value.bench", "parse.bench", "print.bench"],
   "files": {
-    "README.md": "sha256-1LNFY/yIH7cS6/3sNlsX2Kxs27HwX0F1Q5LCZZ3ygnQ=",
+    "README.md": "sha256-FiTLQZkD2Q8L0+kkhXYPBb7VKoL/Nx1LBRynR8MTEj4=",
     "parse.bench": "sha256-rw5NRzFh7L2gGmOtxVrhkxnMM4I+1HhS2cY1Mx+8rZI=",
     "print.bench": "sha256-beyzZN0FZf91HUbKyM8IK/5DPDk2O6uCOLLCYdTGvXU=",
     "value.bench": "sha256-LbSbri5xoVaxerr7J4IGzK3Dl5PAJtQrHic1VSISW/4="

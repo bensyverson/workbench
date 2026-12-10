@@ -81,7 +81,7 @@ fn a_ui_of_actions_alone_opens_with_no_pane_and_still_shows_its_actions_section(
         step: 1,
         files: vec![wb_abi::RunFile {
             path: "langplay/langplay.bench".into(),
-            text: LANGPLAY.into(),
+            bytes: LANGPLAY.into(),
             pkg: 1,
         }],
         kind: wb_abi::schema::job_kind::TEXT,

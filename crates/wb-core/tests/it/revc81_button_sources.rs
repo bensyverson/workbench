@@ -86,7 +86,7 @@ fn logged(b: &LiveBench) -> Vec<String> {
 fn page() -> (LiveBench, Vec<u32>) {
     let files = vec![RunFile {
         path: "pads/pads.bench".into(),
-        text: PADS.into(),
+        bytes: PADS.into(),
         pkg: 0,
     }];
     let mut b = LiveBench::open("w.bench", BENCH, &files)

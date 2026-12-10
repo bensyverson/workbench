@@ -94,7 +94,8 @@ fn a_commit_naming_a_package_file_writes_that_file_and_leaves_the_program() {
         .find(|f| f.path == LANG_PATH)
         .expect("the package file is sent");
     assert_eq!(
-        lang.text, "bench 1\nexport let pi = 4\n",
+        lang.text(),
+        Some("bench 1\nexport let pi = 4\n"),
         "the next job carries the written file"
     );
 }

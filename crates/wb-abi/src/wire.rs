@@ -38,8 +38,11 @@ impl Writer {
         self.word((v >> 32) as u32);
     }
     pub(crate) fn str(&mut self, s: &str) {
-        self.word(s.len() as u32);
-        self.0.extend_from_slice(s.as_bytes());
+        self.bytes(s.as_bytes());
+    }
+    pub(crate) fn bytes(&mut self, b: &[u8]) {
+        self.word(b.len() as u32);
+        self.0.extend_from_slice(b);
     }
 }
 
@@ -78,8 +81,11 @@ impl<'a> Reader<'a> {
         Ok(lo | u64::from(self.word()?) << 32)
     }
     pub(crate) fn str(&mut self) -> Result<String, RunDecodeError> {
+        String::from_utf8(self.bytes()?).map_err(|_| RunDecodeError::Corrupt("utf-8"))
+    }
+    pub(crate) fn bytes(&mut self) -> Result<Vec<u8>, RunDecodeError> {
         let n = self.word()? as usize;
-        String::from_utf8(self.take(n)?.to_vec()).map_err(|_| RunDecodeError::Corrupt("utf-8"))
+        Ok(self.take(n)?.to_vec())
     }
     /// A count of records of at least `min` bytes each: refused when the rest cannot hold them, so a
     /// forged count cannot make the reader reserve or loop for more than the message is long.

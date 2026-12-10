@@ -92,7 +92,7 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | K007 | A `.bench` module that is not UTF-8 text |
 | K010 | A bundle that is not `{ "format": "wb-bundle", "files": { path: text \| { "base64": bytes } } }` |
 | K023 | Warning: a `.bench` file the package holds that `modules` does not list |
-| K024 | Warning: a file in an `Authored` package that is not UTF-8 text: a package holds text files only. It stands in for the K005 warning of the same file (`wb package hash` skips the file, so "list it with its hash" would name no fix); `wb package hash` and `wb bundle` skip it and say so. A `Delivered` package says nothing, since a bundle may carry bytes as base64 |
+| K024 | Warning: a file in an `Authored` package that is not UTF-8 text and that the manifest does not list: it is no part of the package. It stands in for the K005 warning of the same file (`wb package hash` skips the file, so "list it with its hash" would name no fix); `wb package hash` and `wb bundle` skip it and say so. A non-text file the manifest lists (a picture or a ROM the package ships) is the package's own: hashed, checked (K006) and carried as bytes, and draws no K024. A `Delivered` package has no K024, since a bundle may carry bytes as base64 |
 | K025 | A package holds one path twice: its file list names the same path more than once. The package is refused, one finding per path, no copy picked (`duplicate_paths`; a `Files` map cannot hold a path twice, so only a list-keeping caller, the page's documents, can meet it) |
 
 The letters and numbers are the retired JS package module's, so a message stays familiar; the Rust list is `codes::CODES` and a test holds the two together. Every diagnostic carries a message and a fix.

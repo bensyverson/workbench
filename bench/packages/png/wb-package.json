@@ -4,7 +4,7 @@
   "description": "Decode a PNG to RGBA bytes and encode RGBA bytes to a PNG, written in Bench.",
   "modules": ["checksum.bench", "inflate.bench", "decode.bench", "deflate.bench", "encode.bench"],
   "files": {
-    "README.md": "sha256-pmLK5po/+3W5kDvRdO/CE412Ec7A6KjU4wQ8QKxds2U=",
+    "README.md": "sha256-zogI3dxqkt1RUC3c0xZyAY74mokVqykDwkgY4s3lw+k=",
     "checksum.bench": "sha256-vlw/lDo8HIn5dKZquU7/SCdYU1BpaxXgvyPUtjpF+DM=",
     "decode.bench": "sha256-4aANmhgcHuidMbtblVsRNh2kuI9jD9rNx40r1DfPtwE=",
     "deflate.bench": "sha256-PTaQVP/I3VlNZ9eQkpM4H28NRebDJkFFlX24h5BGDtM=",

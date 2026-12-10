@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { El, installDocument } from "../../web/test/fake-dom.mjs";
-import { docsOfPlain } from "../../web/docs.js";
+import { docsOfJson, docsOfPlain } from "../../web/docs.js";
 
 const dir = process.argv[2];
 assert.ok(dir, "usage: check.mjs <folder>");
@@ -26,7 +26,8 @@ assert.equal(tags.length, 2, "the loader has two script tags");
 for (const t of tags) assert.ok(t.src.startsWith(pinned), `${t.src} is under ${pinned}`);
 const fileOf = (t) => join(dir, t.src.slice(pinned.length));
 
-const plain = [...loader.matchAll(/<script type="text\/plain" data-wb-doc="([^"]*)">([\s\S]*?)<\/script>/g)].map((m) => ({ path: m[1], text: m[2] }));
+// a file of text is a plain-text element; any other file is base64 in an octet-stream element that names its encoding
+const plain = [...loader.matchAll(/<script type="(?:text\/plain|application\/octet-stream)" data-wb-doc="([^"]*)"(?: data-wb-encoding="([^"]*)")?>([\s\S]*?)<\/script>/g)].map((m) => ({ path: m[1], text: m[3], encoding: m[2] ?? null }));
 assert.ok(plain.length > 0, "the loader holds its documents as plain text");
 assert.ok(!loader.includes("wb-docs"), "and no JSON");
 const docList = docsOfPlain(plain);
@@ -35,12 +36,12 @@ if (process.argv[3]) {
   const single = readFileSync(process.argv[3], "utf8");
   const json = /id="wb-docs">(\[[\s\S]*?\])<\/script>/.exec(single);
   assert.ok(json, "the single-file page holds #wb-docs");
-  assert.deepEqual(docList, JSON.parse(json[1]), "the loader's documents are the single-file page's");
+  assert.deepEqual(docList, docsOfJson(JSON.parse(json[1])), "the loader's documents are the single-file page's");
 }
 
 const root = new El("div");
 const doc = installDocument({ "wb-root": root });
-doc.plainDocs = plain.map((d) => { const e = new El("script"); e.setAttribute("data-wb-doc", d.path); e.textContent = d.text; return e; });
+doc.plainDocs = plain.map((d) => { const e = new El("script"); e.setAttribute("data-wb-doc", d.path); if (d.encoding !== null) e.setAttribute("data-wb-encoding", d.encoding); e.textContent = d.text; return e; });
 doc.head = new El("head");
 doc.body.insertAdjacentHTML = (where, html) => { doc.body.inserted = { where, html }; };
 const downloads = [];

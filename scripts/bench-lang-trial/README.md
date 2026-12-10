@@ -81,3 +81,5 @@ Findings: [round 1](../../project/2026-12-03-bench-language-trial-findings.md), 
 - **Difficulty scores track the model, not the draft** (Sonnet gave 2, Haiku 4, on every draft) → compare marked-line counts and correctness instead. (confirmed 2026-12-03)
 
 The `legs/` originals stay as the trial recorded them, so the four `data.bench` legs of modules6 and modules7 still quote their packages (`use "csv"`); the checker now refuses that with A090, which `crates/bench-check/tests/it/modules_legs.rs` lists. The `checked/` corrected copies use the bare form (`use csv`).
+
+> **Changed 2026-12-10:** the data legs' own `csv` package (and `csv.bench` module in modules6 and modules7) is renamed `csvrows`, because `csv` is now a built-in kit package and a package of that name is refused (A078). The legs are otherwise as written.

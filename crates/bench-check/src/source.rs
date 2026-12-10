@@ -333,7 +333,10 @@ impl Loader<'_> {
                 return Some(id);
             }
             let text = match from_pkg {
-                Some(p) => self.provider.package_file(p, &path),
+                // a built-in package's own files find each other whatever the host holds
+                Some(p) => crate::builtin::file(p, &path)
+                    .map(str::to_owned)
+                    .or_else(|| self.provider.package_file(p, &path)),
                 None => self.provider.file(&path),
             };
             (key, path, text)
@@ -342,7 +345,7 @@ impl Loader<'_> {
             if !u.bare {
                 self.quoted_package(from, u);
             }
-            if let Some(builtin) = crate::builtin::text(&u.path) {
+            if let Some(builtin) = crate::builtin::files(&u.path) {
                 return self.load_builtin(from, u, builtin);
             }
             if let Some(paths) = self.provider.package_paths(&u.path) {
@@ -398,17 +401,18 @@ impl Loader<'_> {
         }
     }
 
-    /// `use workbench` and `use units`: the kit's own text, before any package a host holds
-    /// (`[wb.kit-package]`). A host's package of that name with other text is refused.
-    fn load_builtin(&mut self, from: FileId, u: &Use, text: &str) -> Option<FileId> {
+    /// `use workbench`, `use png` and the other kit packages: the kit's own text, before any package a host holds
+    /// (`[wb.kit-package]`). A host's package of that name with other text is refused. A package of one file is keyed
+    /// by its name; one of several is loaded as a manifest package is, each file under its own path, the first
+    /// standing for the package.
+    fn load_builtin(&mut self, from: FileId, u: &Use, files: &[crate::builtin::File]) -> Option<FileId> {
         let key = format!("pkg:{}", u.path);
         if let Some(&id) = self.keys.get(&key) {
             return Some(id);
         }
-        let held = self.provider.package(&u.path).or_else(|| {
-            let paths = self.provider.package_paths(&u.path)?;
-            self.provider.package_file(&u.path, paths.first()?)
-        });
+        let single = files.len() == 1;
+        // asked first: a host loads the package on the first ask, and only then has findings to report
+        let other = self.host_holds_other(&u.path, files);
         // A folder the host holds under the kit's name that is itself wrong (a stale manifest hash) is
         // reported as the host reports any package's findings.
         // (Not "no such package": the kit's own is built in, so a folder need not exist.)
@@ -419,9 +423,7 @@ impl Loader<'_> {
             .filter(|n| n.code != codes::USE_UNRESOLVED)
             .collect();
         self.push_notes(from, u, notes);
-        if let Some(h) = held
-            && h.trim_end() != text.trim_end()
-        {
+        if other {
             self.err(
                 from,
                 codes::BUILTIN_PACKAGE,
@@ -430,10 +432,49 @@ impl Loader<'_> {
                     "`{}` is a package of the kit's, built in: a package of that name is refused.",
                     u.path
                 ),
-                "Rename your package; the kit's `workbench` and `units` are found before any folder.",
+                &format!(
+                    "Use the kit's own `{}` (its README is bench/packages/{}/README.md), or rename your package: a built-in name is found before any folder.",
+                    u.path, u.path
+                ),
             );
         }
-        Some(self.add(key, u.path.clone(), text, Some(u.path.clone())))
+        if single {
+            return Some(self.add(key, u.path.clone(), files[0].1, Some(u.path.clone())));
+        }
+        let mut first = None;
+        for (path, text) in files {
+            let key = format!("pkg:{}/{path}", u.path);
+            let id = match self.keys.get(&key) {
+                Some(&id) => id,
+                None => self.add(key, (*path).to_owned(), text, Some(u.path.clone())),
+            };
+            first.get_or_insert(id);
+        }
+        if let Some(id) = first {
+            self.keys.insert(key, id);
+        }
+        first
+    }
+
+    /// Whether the host holds a package named `name` that is not the kit's `files`: a package of one file is compared with
+    /// the host's first file, any other with every file of the host's package, by path and text.
+    fn host_holds_other(&self, name: &str, files: &[crate::builtin::File]) -> bool {
+        if let [(_, text)] = files {
+            let held = self.provider.package(name).or_else(|| {
+                let paths = self.provider.package_paths(name)?;
+                self.provider.package_file(name, paths.first()?)
+            });
+            return held.is_some_and(|h| h.trim_end() != text.trim_end());
+        }
+        let Some(paths) = self.provider.package_paths(name) else {
+            return false;
+        };
+        paths.len() != files.len()
+            || files.iter().any(|(path, text)| {
+                self.provider
+                    .package_file(name, path)
+                    .is_none_or(|h| h.trim_end() != text.trim_end())
+            })
     }
 
     /// Loads every file a manifest package lists; the first stands for the package in `uses`.

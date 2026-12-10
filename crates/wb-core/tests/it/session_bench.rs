@@ -19,7 +19,7 @@ fn file(path: &str, text: &str) -> RunFile {
     RunFile {
         pkg: 0,
         path: path.into(),
-        text: text.into(),
+        bytes: text.into(),
     }
 }
 

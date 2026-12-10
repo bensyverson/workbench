@@ -9,6 +9,8 @@ let doc = try parse("{\"name\": \"kit\", \"year\": 2026}")
 let name = asString(field(doc, "name") ?? .string(s: "")) ?? ""
 ```
 
+`json` is built into the checker, as `png` is (`crates/bench-check/src/builtin.rs`): `use json` needs no `packages/` folder, in `wb`, in the page and in an artifact. After editing a file here, `wb package hash bench/packages/json` refills the manifest; the checker holds the new text at its next build.
+
 ## API
 
 | Name | Does |

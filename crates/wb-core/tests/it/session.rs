@@ -242,11 +242,7 @@ fn the_download_button_asks_for_the_wasm_and_bundle_answers_with_the_file() {
         html,
         wb_bundle::build(
             &[0, 97, 115, 109],
-            &[wb_bundle::Doc {
-                name: "a.bench",
-                text: DOC,
-                package: None
-            }],
+            &[wb_bundle::Doc::of_text("a.bench", DOC, None)],
             None
         )
     );

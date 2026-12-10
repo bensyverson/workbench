@@ -21,6 +21,7 @@ wb-verbs = { path = "../wb-verbs" }
 wb-package = { path = "../wb-package" }
 
 [dev-dependencies]
+wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
 
 [lints]

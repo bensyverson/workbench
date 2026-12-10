@@ -22,6 +22,7 @@ mod debugger;
 mod demo;
 mod dock;
 mod dock_model;
+mod docs_encoding;
 mod downloads;
 mod fm_synth;
 mod form_pane;

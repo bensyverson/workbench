@@ -1,6 +1,6 @@
 bench 1
 
-use csv
+use csvrows
 use stats
 
 // The language of a data workbench: CSV sources, tables built step by step, and charts.
@@ -263,7 +263,7 @@ pub fn groupColumns(by: [Column], aggregates: [Column<T>: (Group) -> T?]) -> [Co
 // Running the tables.
 
 pub fn headerOf(s: SourceSpec) -> [String] {
-  let lines = csv.parseCsv(s.file.entry)
+  let lines = csvrows.parseCsv(s.file.entry)
   if lines.count == 0 { return [] }
   return lines[0]
 }
@@ -278,7 +278,7 @@ pub fn csvCell(cells: [String], header: [String], c: Column) -> String {
 pub fn loadSource(s: SourceSpec) -> Grid {
   let header = headerOf(s)
   var rows: [Row] = []
-  for cells in csv.parseCsv(s.file.entry).slice(1) {
+  for cells in csvrows.parseCsv(s.file.entry).slice(1) {
     var r: Row = []
     for c in s.numbers {
       let v = csvCell(cells, header, c).trim().toF64()

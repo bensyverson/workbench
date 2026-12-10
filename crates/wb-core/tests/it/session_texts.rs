@@ -299,7 +299,11 @@ fn first_job(f: &Frame) -> wb_abi::RunJob {
 fn the_run_job_carries_each_packages_modules_as_files_named_by_package_and_path() {
     let (mut s, _) = opened();
     let job = first_job(&s.tick(400.0).unwrap());
-    let files: Vec<(&str, &str)> = job.files.iter().map(|f| (f.path.as_str(), f.text.as_str())).collect();
+    let files: Vec<(&str, &str)> = job
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.text().expect("text")))
+        .collect();
     // the module, then the manifest the package's Tests plan from (`sources_of` leaves it out of what `use` loads)
     assert_eq!(files.len(), 2, "{files:?}");
     assert_eq!(files[0], ("lang/lang.bench", "bench 1\nlet pi = 3\n"));

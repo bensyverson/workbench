@@ -74,7 +74,7 @@ fn checked_files() -> Vec<String> {
         .flat_map(|d| bench_files(&checked_root().join(rel(d))))
         .map(|f| rel_checked(&f))
         // The package stubs `export`, which only a package's file may: they are checked through `use`.
-        .filter(|f| !f.ends_with("/csv.bench") && !f.ends_with("/stats.bench"))
+        .filter(|f| !f.ends_with("/csv.bench") && !f.ends_with("/csvrows.bench") && !f.ends_with("/stats.bench"))
         .collect()
 }
 
@@ -88,7 +88,7 @@ fn codes_of(root: &Path, f: &str) -> Vec<String> {
         let name = e.file_name().and_then(|n| n.to_str()).expect("name");
         m = m.with_file(name, &text);
         let stem = e.file_stem().and_then(|n| n.to_str()).expect("stem");
-        if stem == "csv" || stem == "stats" {
+        if stem == "csvrows" || stem == "stats" {
             m = m.with_package(stem, &text);
         }
     }

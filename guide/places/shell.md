@@ -23,7 +23,7 @@ cargo build --release -p wb-cli                                   # target/relea
 
 ## Set up
 
-Copy `guide/skeleton/` and work from inside it. `use <package>` finds `packages/<package>/` beside the file or above it; `view`, `workbench`, `units` and `shade` are built in. A stale package hash is a warning, not an error; `wb package hash packages/<package>` clears it.
+Copy `guide/skeleton/` and work from inside it. `use <package>` finds `packages/<package>/` beside the file or above it; `view`, `workbench`, `units`, `shade` and `png` are built in. A stale package hash is a warning, not an error; `wb package hash packages/<package>` clears it.
 
 ## The loop
 
