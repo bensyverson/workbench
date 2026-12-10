@@ -73,7 +73,7 @@ export fn localDay(w: WallTime) -> i64 {
 
 /// Why the host did not perform a request ([host.refused]).
 export enum Refusal {
-  /// This place does not offer the capability, or the run was told `deny`.
+  /// This place does not offer the capability, or the run was told `--deny`.
   notOffered,
   /// The person said no when asked.
   declined,
@@ -203,7 +203,7 @@ A second request type is a row here (and in `bench_check::EFFECTS`, with its arm
 - **[host.outcome]** Each request gets exactly one outcome, on a later instant than its request (at least a millisecond later), and **the outcome carries the request**: compare `request` with what you sent to tell answers apart. The outcome is a logged input like any other, addressed by its port's name; the request's `Bytes` are logged by their hash, and the record stores them once (`blobs`). An answer that comes while the run is scrubbed back waits until the run is at its live end. A branch from before the request drops its answer; a branch from between the request and its outcome logs the outcome again in the new branch (the file was saved). A request still unanswered when a worker is lost is never answered.
 - **[host.outcome-port]** **An outcome is routed by the port its request left on.** The outcome goes to the one event input whose union is the outcome type of that port's request type (`Saved` for a port of `Save`), and the host feeds it, never a wire: `[port.union]`'s one input per case does not apply there, and two outcome unions may share `.done`. The cases of an outcome union are no inputs of their own, so they clash with no other input's names (A072 does not apply), and nothing but the host sends one. **A step has at most one event output of each request type and one event input of its outcome union** (A098), so the pairing is never ambiguous. **Two requests on one port that are equal records** have equal outcomes you cannot tell apart by `request`: make the requests differ by a field the Program owns (a counter in the state, a purpose tag) when it must know which was answered; there are no ids to count.
 - **[host.outcome-needed]** A Program that pushes a request takes its outcome union as an input (A098): a failure outside the Program is a value it handles. A request type is never an input, and an outcome never an output (A099).
-- **[host.refused]** `.refused(why: <Refusal>)` is the host declining: `.notOffered` (this place has no such capability, or the run was told `deny`), `.declined` (the person said no), `.tooLarge` (past a limit of this place). `.failed(why: <String>)` is the attempt going wrong (a full disk, a name the place cannot write). Neither is a trap.
+- **[host.refused]** `.refused(why: <Refusal>)` is the host declining: `.notOffered` (this place has no such capability, or the run was told `--deny`), `.declined` (the person said no), `.tooLarge` (past a limit of this place). `.failed(why: <String>)` is the attempt going wrong (a full disk, a name the place cannot write). Neither is a trap.
 - **[host.save]** `Save` gives a file to the person. `name` has its extension and no `/`, `\` or control character; a name that breaks that is `.failed`, and nothing is offered. Places: the browser's downloads on a plain page; in a Claude artifact, the `downloads` capability, which asks the person each time (the probe measured 2 to 3 s with the click), so `.declined` is common there; headless, the `--out <dir>` folder (without it, a save is listed and not written, and is `.done`). In the page, `media` picks the download's class (HTML, text, ZIP or bytes), the extension is what the system opens it by, and an extension the artifact refuses is offered again zipped. The place's refusal `declined` is `.declined`, `too_large` is `.tooLarge`, and any other word is `.failed` with that word.
 
 ## Refusing up front, and the headless defaults
@@ -217,7 +217,7 @@ A second request type is a row here (and in `bench_check::EFFECTS`, with its arm
 | `host.file.pick` | no file is given until `pick` or `drop` gives one |
 | `host.date` | `2026-01-01T12:00:00Z`, offset 0, advancing with T; `now` moves it |
 | `host.store` | nothing kept; `--store <file>` reads and writes the kept values |
-| `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `deny` vary it |
+| `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `--deny` vary it |
 
 The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock, `--now` and the `now` verb, and `--deny`; each other capability's leaf adds its simulator. The headless clock starts at `2026-01-01T12:00:00Z` (or `--now`), in a zone, and reads that plus T from then on, so a run is the same however the clock is chunked. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it.
 
@@ -242,14 +242,13 @@ What each place does with each capability, from [the artifact probe](../project/
 | `drop` (built) | an element (`el=<view>/<key>`, `label=…` or `view=<view> at=<x>,<y>`, as `press` takes); `path=<file>`; `media=<type>` | drops the file(s) on the element; it, or an element around it, must carry `drop: drop(<control>)` (the generated form's file row does), and the Control's rules hold as for `pick`. `names` lists the elements that take a drop | `ksOMyy` |
 | `now` | `at=<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>` (`Z` or `±<hh>:<mm>`) | sets the wall clock: from this instant, `WallTime` is `at` plus the T that has passed since, in `at`'s zone. It changes no state by itself; the next step reads it. The run logs the move (a drift past a second, or a new zone), so a record replays it; it prints `wall <instant>`. **Built**; a place that denies `host.date` ignores it and says so in a note | `KgLeO2` |
 | `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge`; with `failed`, `why="<text>"` | (**built**) sets how the host answers the **next** request on `<port>` (`<part>.<port>` in a workbench file). Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |
-| `deny` | `cap=<capability>` (`host.file.pick`, `host.date`, `host.store`, `host.file.save`) | from this line on, the place does not offer it: `pick` and `drop` are refused, requests get `.refused(why: .notOffered)`, `persist` keeps nothing, the wall clock stays at its default. Before the first step, a denied call refuses the run ([host.refuse-up-front]). *Not built yet: the script verb; the `--deny` flag below is built* | `vjP0RS` |
 
 | Flag | Does | Leaf |
 |---|---|---|
 | `--store <file>` | the kept `persist` values ([host.store-places]). Run twice with the same file to reopen the Program the next day. **Built** (`wb run --help`) | `4xbe9f` |
 | `--out <dir>` | where `Save` writes its files. Without it, a save is listed and not written. **Built** (`wb run --help`) | `w84dDN` |
 | `--now <iso>` | the wall clock at the start, as `now at=`. **Built** (`wb run --help`) | `KgLeO2` |
-| `--deny <capability>` | as `deny cap=` before the first line; repeatable. **Built** (`wb run --help`) | `vjP0RS` |
+| `--deny <capability>` | the place does not offer the capability, for the whole run: `pick` and `drop` are refused, requests get `.refused(why: .notOffered)`, `persist` keeps nothing, the wall clock stays at its default; repeatable. **Built** (`wb run --help`) | `vjP0RS` |
 
 **What a command prints.** Beside today's rows (`text`, `out`, `view`, `diag`, …), the host adds four, each line starting with its kind so a script can grep it (the leaf of its capability adds each):
 

@@ -34,7 +34,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 3. **Picker rule:** the files of one pick or drop are taken or refused together, and a file named `.csv` matches `.csv`.
 4. **`persist` is capped at 64 KiB of JSON per document**, checked where it is written, because a type cannot bound a value's size (`iYdQYE`: a map's `max` is enforced nowhere).
 
-**Ruled after the handoff (Ben):** a media-type `accept` takes a file whose reported type or extension matches (153198e6, `LL3qNw`; integrator read only). **Open for Ben:** the `deny cap=` script verb in HOST.md is not built and has no leaf. Recommended: remove it from the spec.
+**Ruled after the handoff (Ben):** a media-type `accept` takes a file whose reported type or extension matches (153198e6, `LL3qNw`; integrator read only). The `deny cap=` script verb is removed from HOST.md (Ben); `--deny` stays.
 
 ## Qwen
 
