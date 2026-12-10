@@ -581,6 +581,39 @@ fn chars(s: &str) -> usize {
 }
 
 impl Control {
+    /// The record the `<field>=<value>` arguments build for this Control (`wb run`'s
+    /// `control name=<c> <field>=<value> …`): each argument read as its field's type, a field left out taking
+    /// the declaration's literal default, and the whole judged by [`judge`](Self::judge) as any record is.
+    pub fn record_of_texts(&self, fields: &[(&str, &str)]) -> Result<Record, Refusal> {
+        let what = self.name.clone();
+        let mut out = Record::new();
+        for (name, text) in fields {
+            let Some(decl) = self.schema.field(name) else {
+                return Err(refuse(
+                    &what,
+                    format!("it has a field `{name}` the Control's record lacks"),
+                ));
+            };
+            out.set(name, field_from_text(&what, name, &decl.ty, text)?);
+        }
+        for decl in &self.schema.fields {
+            if out.get(&decl.name).is_some() {
+                continue;
+            }
+            match &decl.default {
+                Some(f) => out.set(&decl.name, f.clone()),
+                None => {
+                    return Err(refuse(
+                        &what,
+                        format!("its field `{}` is missing and has no default", decl.name),
+                    ));
+                }
+            }
+        }
+        self.judge(&out)?;
+        Ok(out)
+    }
+
     /// Judges a record by the type of the Control's Event input and the range its declaration gives, with
     /// no build (`[control.refused]`): an unknown field, a missing one with no default, a wrong type, a
     /// number outside its range (never clamped), a member the enum lacks, a text past its `max`, a
@@ -747,6 +780,70 @@ impl Control {
             _ => Err(wrong()),
         }
     }
+}
+
+/// The field the command's text `t` is for a field of type `ty`, or the refusal that says why it is not.
+fn field_from_text(what: &str, name: &str, ty: &FieldTy, t: &str) -> Result<Field, Refusal> {
+    let wrong = || {
+        refuse(
+            what,
+            format!("its field `{name}` is `{t}`, which is not a {}", ty.name()),
+        )
+    };
+    match ty {
+        FieldTy::F64 { .. } => text_parse(t)
+            .filter(|n| n.is_finite())
+            .map(Field::Num)
+            .ok_or_else(wrong),
+        FieldTy::Int { .. } => text_parse(t)
+            .filter(|n| n.is_finite() && n.fract() == 0.0)
+            .map(|n| Field::Int(n as i64))
+            .ok_or_else(wrong),
+        FieldTy::Bool => match t {
+            "true" => Ok(Field::Bool(true)),
+            "false" => Ok(Field::Bool(false)),
+            _ => Err(wrong()),
+        },
+        FieldTy::Str => Ok(Field::Str(t.to_owned())),
+        FieldTy::Member(members) => match t.strip_prefix('.') {
+            Some(m) if members.iter().any(|x| x == m) => Ok(Field::Member(m.to_owned())),
+            _ => Err(refuse(
+                what,
+                format!(
+                    "its field `{name}` is `{t}`, which is not a case of the enum: write .<case> ({})",
+                    members.join(", ")
+                ),
+            )),
+        },
+        FieldTy::Vec(n) => {
+            let parts: Option<Vec<f64>> = t.split(',').map(|p| text_parse(p.trim())).collect();
+            match parts {
+                Some(v) if v.len() == usize::from(*n) && v.iter().all(|c| c.is_finite()) => Ok(Field::Vec(v)),
+                _ => Err(refuse(
+                    what,
+                    format!(
+                        "its field `{name}` is `{t}`, which is not a {} of {} numbers",
+                        ty.name(),
+                        n
+                    ),
+                )),
+            }
+        }
+        FieldTy::Points { .. } => Err(refuse(
+            what,
+            format!("its field `{name}` is a list of points, which a command cannot write; a view sends it"),
+        )),
+        FieldTy::Any => Err(refuse(
+            what,
+            format!(
+                "its field `{name}` is a type the kinds do not hold, which a command cannot write; a view sends it"
+            ),
+        )),
+    }
+}
+
+fn text_parse(t: &str) -> Option<f64> {
+    t.parse::<f64>().ok()
 }
 
 fn zero_in(lo: f64, hi: f64) -> f64 {

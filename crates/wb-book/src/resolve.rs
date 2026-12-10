@@ -6,6 +6,7 @@ use crate::link::{Target, Verb, WbLink, classify};
 use crate::names::{ControlName, Names, Probe, ProbeKind, Value, ValueTy, parse_number};
 use crate::reader::Fence;
 use wb_base::Severity;
+use wb_verbs::Surface;
 
 /// The fewest live links a Quick Start has before it is flagged, and the most words.
 pub const QUICK_START_MIN_LINKS: usize = 3;
@@ -58,7 +59,16 @@ pub fn check_book(book: &Book, names: &Names, probe: &dyn Probe) -> Vec<Finding>
 pub fn check_command(book: &Book, cmd: &wb_verbs::Command, names: &Names, probe: &dyn Probe) -> Vec<Finding> {
     let page = Page::read(&format!("{FOLDER}/run.md"), "");
     let mut out = Vec::new();
-    link_findings(book, &page, &WbLink::from(cmd.clone()), 0, names, probe, &mut out);
+    link_findings(
+        book,
+        &page,
+        &WbLink::from(cmd.clone()),
+        Surface::Headless,
+        0,
+        names,
+        probe,
+        &mut out,
+    );
     out
 }
 
@@ -140,7 +150,7 @@ fn page_findings(book: &Book, page: &Page, names: &Names, probe: &dyn Probe, out
                 why,
                 "see reference/BOOK.md for the verbs and their arguments",
             )),
-            Target::Wb(Ok(link)) => link_findings(book, page, &link, line, names, probe, out),
+            Target::Wb(Ok(link)) => link_findings(book, page, &link, Surface::Link, line, names, probe, out),
         }
     }
 }
@@ -255,10 +265,12 @@ fn count(text: &str, needle: &str) -> usize {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn link_findings(
     book: &Book,
     page: &Page,
     link: &WbLink,
+    surface: Surface,
     line: usize,
     names: &Names,
     probe: &dyn Probe,
@@ -330,7 +342,7 @@ fn link_findings(
         }
         Verb::Control => {
             let value = if link.has("value") { Some(text!("value")) } else { None };
-            control(link, value.as_deref(), names, &mut put)
+            control(link, value.as_deref(), surface, names, &mut put)
         }
         Verb::Action => {
             if !names.actions.iter().any(|x| x == arg("name")) {
@@ -462,7 +474,13 @@ fn link_findings(
     }
 }
 
-fn control(link: &WbLink, value: Option<&str>, names: &Names, put: &mut dyn FnMut(&'static str, String, &str)) {
+fn control(
+    link: &WbLink,
+    value: Option<&str>,
+    surface: Surface,
+    names: &Names,
+    put: &mut dyn FnMut(&'static str, String, &str),
+) {
     let name = link.get("name").unwrap_or_default();
     let Some(c) = names.controls.iter().find(|c| c.name == name) else {
         let all: Vec<String> = names.controls.iter().map(|c| c.name.clone()).collect();
@@ -516,6 +534,9 @@ fn control(link: &WbLink, value: Option<&str>, names: &Names, put: &mut dyn FnMu
                 );
             }
         }
+        // `wb run` plays a record Control by its fields (judged where it is played, N012); a book link cannot, since
+        // the page plays a record only from a view.
+        "record" if surface != Surface::Link => {}
         "record" => put(
             M003,
             format!("`{}` has no link form: only a view sends its record", c.name),

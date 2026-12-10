@@ -1,5 +1,5 @@
 //! `expect`: an assertion about what a person could read, so a script can fail on what a gesture did (the wb run design,
-//! section 5 and its correction). One subject (`out=`, `text=`, `pane=`, `path=`, `diag=`; `audio=` is audio.rs's) and
+//! section 5 and its correction). One subject (`out=`, `text=`, `pane=`, `path=`, `state=`, `diag=`; `audio=` is audio.rs's) and
 //! one comparator (`value=` with `within=`, `above=`, `below=`, `has=`, `lacks=`, `changed=yes|no`). A failed `expect`
 //! fails the command (`WB026`) and changes nothing, so the script's next lines run (the batch rule).
 //!
@@ -40,7 +40,7 @@ impl Reading {
     }
 }
 
-const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "audio", "diag"];
+const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "state", "audio", "diag"];
 
 fn unresolved(message: String, tip: impl Into<String>) -> Status {
     Status::error(UNRESOLVED, message, tip)
@@ -90,6 +90,45 @@ fn read(host: &mut Host, subject: &str, arg: &str, tab: Option<&str>) -> Result<
                 v => canonical(v),
             };
             Ok(Reading { text, json: Some(v) })
+        }
+        "state" => {
+            // the state at a key path — `<field>`, `<record>.<field>`, `<list>[<i>]` — as Bench text; a
+            // workbench's state is `<part>.<path>`
+            let state = |json: wb_base::Value, path: &str| -> Result<Reading, Status> {
+                let v = wb_run::state_at(&json, path).ok_or_else(|| {
+                    unresolved(
+                        format!("the state holds nothing at `{path}`"),
+                        "name a field, a record's field or a list item: `st.field`, `st.last.field`, `st.list[0]`",
+                    )
+                })?;
+                let text = match &v {
+                    Value::String(s) => s.clone(),
+                    v => canonical(v),
+                };
+                Ok(Reading { text, json: Some(v) })
+            };
+            match (host.run.live(), host.run.bench()) {
+                (Some(l), _) => state(l.state_json(), arg),
+                (None, Some(b)) => {
+                    let (part, path) = arg.split_once('.').ok_or_else(|| {
+                        unresolved(
+                            format!("`state={arg}` names no part"),
+                            format!(
+                                "a workbench's state is `<part>.<path>`; the parts are {}",
+                                b.part_names().join(", ")
+                            ),
+                        )
+                    })?;
+                    match b.state_json(part) {
+                        Some(json) => state(json, path),
+                        None => Err(unresolved(
+                            format!("no part `{part}`"),
+                            format!("the parts are {}", b.part_names().join(", ")),
+                        )),
+                    }
+                }
+                (None, None) => Err(unresolved("there is no run".into(), "run `diagnostics`")),
+            }
         }
         "text" => {
             let known = parts(host);

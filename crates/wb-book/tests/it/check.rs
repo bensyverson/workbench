@@ -150,6 +150,7 @@ fn a_bad_link_has_the_one_code_of_its_kind() {
         ("wb:control?name=gain&press=play", "M003"),
         ("wb:control?name=transport&value=1", "M003"),
         ("wb:control?name=sel&value=1", "M003"),
+        ("wb:control?name=sel&by=3&note=hi", "M003"),
         ("wb:edit?file=main.bench&find=let%20gain&with=#nofence", "M003"),
         ("wb:seek?t=-1", "M004"),
         ("wb:seek?t=soon", "M004"),

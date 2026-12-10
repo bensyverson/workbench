@@ -43,6 +43,7 @@ mod headless_layouts;
 mod headless_names_run;
 mod headless_page;
 mod headless_panel_text;
+mod headless_record_control;
 mod headless_shot;
 mod headless_shot_image;
 mod headless_stacked_addressing;

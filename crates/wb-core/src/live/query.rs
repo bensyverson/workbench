@@ -102,6 +102,33 @@ impl Live {
         self.inner.run.output_value(name)
     }
 
+    /// The state in force as JSON, the form `wb run`'s `expect state=` reads a key path at.
+    pub fn state_json(&self) -> wb_base::Value {
+        self.inner.run.state_json()
+    }
+
+    /// One record for Control `control`, delivered as the page delivers one: an event input a millisecond on, and
+    /// the run stepped to the instant it lands at, so the state holds what the record says (`wb run` plays a
+    /// `.record` Control's fields with it). Err is why the run refused the input or trapped on it.
+    pub fn play_record(&mut self, control: &str, value: wb_base::Value) -> Result<(), String> {
+        let now = self.inner.run.t();
+        let at = now.plus(wb_run::Seconds::MILLI).unwrap_or(now);
+        let input = wb_run::Input::event(at, control, value);
+        self.inner
+            .run
+            .input(input)
+            .map_err(|e| format!("{} {}", e.code, e.message))?;
+        // the input lands at the first instant past its stamp: step there, so `expect state=` reads it at once
+        while self.inner.run.t() <= at {
+            match self.inner.run.step() {
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(e) => return Err(format!("{} {}", e.code, e.message)),
+            }
+        }
+        Ok(())
+    }
+
     /// The Grips of view `i` as it was last drawn: each handle's node id and the addresses its move writes.
     pub fn grip_targets(&self, i: usize) -> Vec<(u32, Vec<String>)> {
         let Some(dom) = self.view_dom(i) else {

@@ -121,6 +121,11 @@ impl LiveBench {
         run.output_value(out)
     }
 
+    /// A part's state as JSON, the form `wb run`'s `expect state=` reads a key path at; `None` for no such part.
+    pub fn state_json(&self, part: &str) -> Option<wb_base::Value> {
+        self.inner.run.state_json(part)
+    }
+
     /// The Grips of pane `i` as it was last drawn: each handle's node id and the addresses its move writes.
     pub fn grip_targets(&self, i: usize) -> Vec<(u32, Vec<String>)> {
         let ck = self.inner.cache.checked();

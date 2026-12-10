@@ -17,6 +17,7 @@ mod run;
 pub mod seam;
 mod seconds;
 mod source;
+mod state_path;
 mod text;
 mod text_memo;
 mod workbench;
@@ -46,6 +47,7 @@ pub use run::{
 };
 pub use seconds::Seconds;
 pub use source::Source;
+pub use state_path::state_at;
 pub use text::Text;
 pub use workbench::{
     Compose, InstantHash, PartStepDifference, RecordVersion, Taken, WORKBENCH_RECORD_FORMAT, WorkbenchInterval,

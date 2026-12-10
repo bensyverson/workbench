@@ -185,6 +185,11 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     ),
     arg(
         &[Verb::Expect],
+        "state",
+        "the state at a key path: `<field>`, `<record>.<field>`, `<list>[<i>]` (`<part>.<path>` in a workbench file), read as Bench text",
+    ),
+    arg(
+        &[Verb::Expect],
         "audio",
         "`sound`, `silent`, `peak`, `rms` or `pitch`, read over the audio window below",
     ),
@@ -238,7 +243,7 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     ),
     (
         Verb::Control,
-        "Goes through the form's own input, as a person's hand would; a `record` Control has no form.",
+        "Goes through the form's own input, as a person's hand would. A `record` Control has no form: it takes each field it plays as a `<field>=<value>` argument; a field left out takes the record's default, and a field the record lacks is refused (N012). Headless only: on the page a view sends a record Control.",
     ),
     (
         Verb::Action,

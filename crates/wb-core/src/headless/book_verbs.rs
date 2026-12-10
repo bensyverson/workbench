@@ -130,8 +130,12 @@ fn write_literal(
 
 /// `control name= value=|press=|index= hold=`: the Control played through the form's own node, as a person would, by the
 /// plan the run worker makes (`SessionRun::control_plan`): a value is a change on its input; `press=` taps a button (down,
-/// a display frame, up); `index=` holds a trigger for `hold=` seconds of clock.
+/// a display frame, up); `index=` holds a trigger for `hold=` seconds of clock. A `.record` Control has no form: its
+/// record's fields are played by `record_control`.
 fn control(host: &mut Host, cmd: &Command) -> Status {
+    if let Some(status) = record_control(host, cmd) {
+        return status;
+    }
     let plan = match host.run.control_plan(cmd) {
         Ok(p) => p,
         Err(why) => return Status::error(UNRESOLVED, why, "play the Control the form draws"),
@@ -158,6 +162,56 @@ fn control(host: &mut Host, cmd: &Command) -> Status {
         }
     }
     Status::Ok
+}
+
+/// A `.record` Control played by its fields: `control name=<c> <field>=<value> …` builds the record from the arguments
+/// (a field left out takes the declaration's default), judges it by the Control's own type and delivers it as the
+/// Control's Event input, as a view's send does. `None` when the named Control is not a record's, so the form's plan
+/// plays it.
+fn record_control(host: &mut Host, cmd: &Command) -> Option<Status> {
+    let name = cmd.get("name").unwrap_or_default();
+    // a workbench's record Control has no headless play yet: the form's plan refuses it
+    let live = host.run.live()?;
+    let control = live
+        .controls()
+        .iter()
+        .find(|c| c.name == name && matches!(c.kind, wb_ui::controls::Kind::Record))
+        .cloned()?;
+    let fields: Vec<(&str, &str)> = cmd
+        .args
+        .iter()
+        .filter(|a| a.name != "name")
+        .filter_map(|a| cmd.get(&a.name).map(|v| (a.name.as_str(), v)))
+        .collect();
+    let record = match control.record_of_texts(&fields) {
+        Ok(r) => r,
+        Err(e) => {
+            return Some(Status::error(
+                e.code,
+                e.message,
+                "play a record Control by its record's fields: control name=<c> <field>=<value> …",
+            ));
+        }
+    };
+    let Ok(value) = wb_base::parse(&record.json()) else {
+        // unreachable: a record is well-formed JSON
+        return Some(Status::error(
+            UNRESOLVED,
+            "the record built for the Control is not JSON",
+            "report this as a bug",
+        ));
+    };
+    match host.run.live_mut() {
+        Some(l) => match l.play_record(&control.name, value) {
+            Ok(()) => Some(Status::Ok),
+            Err(why) => Some(Status::error(
+                UNRESOLVED,
+                why,
+                "play the Control by its record's fields",
+            )),
+        },
+        None => Some(Status::error(NO_RUN, "there is no run", "run `diagnostics`")),
+    }
 }
 
 /// `action name=`: the Run pane's button for it, pressed; the run worker slices it until it ends and its edits land.

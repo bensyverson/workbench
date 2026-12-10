@@ -27,9 +27,9 @@ A line is `[@<T>] <verb> <arg>=<value>...`: every argument named, in any order; 
 
 ## The verbs
 
-The book's thirteen, arguments unchanged: `open name`, `set value` + `param`|`path`, `control name` + one of `value`, `press`, `index`+`hold`, `show pane`, `reveal file` + `name`|`find`, `book page [at]`, `edit file find with`, `action name`, `seek t`, `pause`, `resume`, `play log`, `ask q`. The run verbs: `wait for`; `press`, `hold [for]`, `release`, `drag` (an element, and for `drag` one of `to`, `by`, `path`; `steps`); `key code [for]`; `print [pane]`; `diagnostics`; `layouts [size]`; `audio`; `shot file [pane]`; `expect`; `names`; `record file`.
+The book's thirteen, arguments unchanged: `open name`, `set value` + `param`|`path`, `control name` + one of `value`, `press`, `index`+`hold`, or a `.record` Control's fields as bare `<field>=<value>` arguments (any name the verb does not name, `fields` in the table), `show pane`, `reveal file` + `name`|`find`, `book page [at]`, `edit file find with`, `action name`, `seek t`, `pause`, `resume`, `play log`, `ask q`. The run verbs: `wait for`; `press`, `hold [for]`, `release`, `drag` (an element, and for `drag` one of `to`, `by`, `path`; `steps`); `key code [for]`; `print [pane]`; `diagnostics`; `layouts [size]`; `audio`; `shot file [pane]`; `expect`; `names`; `record file`.
 
-An element is one of `el=<view>/<key>/...`, `label=`, `grip=<key.path>` or `at=<x>,<y>` (which needs `view=`; `view=` also qualifies `label=`). `expect` takes one subject (`out`, `text`, `pane`, `path`, `audio`, `diag`) and at most one comparator (`value` with `within`; `above` and `below`, which together are a range; `has`; `lacks`; `changed=yes|no`); every subject but `audio` and `diag` needs one.
+An element is one of `el=<view>/<key>/...`, `label=`, `grip=<key.path>` or `at=<x>,<y>` (which needs `view=`; `view=` also qualifies `label=`). `expect` takes one subject (`out`, `text`, `pane`, `path`, `state`, `audio`, `diag`) and at most one comparator (`value` with `within`; `above` and `below`, which together are a range; `has`; `lacks`; `changed=yes|no`); every subject but `audio` and `diag` needs one.
 
 Surfaces: a link never sends `shot`, `expect` or `record`; the agent never sends `ask` (it is the one asked), `shot` or `record` (no files); headless and the bridge carry every verb (headless answers `ask` with a note).
 
@@ -41,7 +41,7 @@ Surfaces: a link never sends `shot`, `expect` or `record`; the agent never sends
 
 - **One table.** Every surface reads `VERBS`; nothing else names a verb or an argument.
 - **Round trip.** A command printed as a line parses back to itself, and as a URL too (the instant, which a URL cannot carry, aside); a test runs every verb in both forms.
-- **Text stays text.** Nothing here reads a number or a name; only the shapes the grammar fixes (`@T`, `changed=yes|no`, which arguments go together) are checked.
+- **Text stays text.** Nothing here reads a number or a name; only the shapes the grammar fixes (`@T`, `changed=yes|no`, which arguments go together) are checked. A record Control's fields keep this: the table admits any name they carry, and the executor judges the fields.
 - **A line has no fences.** `value=#id` is refused with the reason; a fence is a book page's, and `wb-book` allows it on `value`, `find` and `with` of a link.
 - **Arguments keep the order written**, and printing keeps it.
 

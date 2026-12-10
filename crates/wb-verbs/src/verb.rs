@@ -122,6 +122,9 @@ pub struct VerbSpec {
     pub required: &'static [&'static str],
     pub groups: &'static [Group],
     pub optional: &'static [&'static str],
+    /// Whether it takes bare `<field>=<value>` arguments of any name it does not name itself: a `.record`
+    /// Control is played by its record's fields.
+    pub fields: bool,
     pub surfaces: Surfaces,
     pub rule: Option<Rule>,
 }
@@ -154,7 +157,7 @@ const fn at_most_one(args: &'static [&'static str]) -> Group {
 }
 
 const ELEMENT: &[&str] = &["el", "label", "grip", "at"];
-const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "audio", "diag"];
+const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "state", "audio", "diag"];
 const COMPARATORS: &[&str] = &["value", "above", "below", "has", "lacks", "changed"];
 
 #[allow(clippy::too_many_arguments)]
@@ -175,9 +178,15 @@ const fn spec(
         required,
         groups,
         optional,
+        fields: false,
         surfaces,
         rule,
     }
+}
+
+/// A spec that also takes bare `<field>=<value>` arguments: a `.record` Control is played by its record's fields.
+const fn with_fields(s: VerbSpec) -> VerbSpec {
+    VerbSpec { fields: true, ..s }
 }
 
 /// The verbs: the book's thirteen in the order BOOK.md lists them, then the run verbs.
@@ -202,7 +211,7 @@ pub const VERBS: &[VerbSpec] = &[
         ALL,
         None,
     ),
-    spec(
+    with_fields(spec(
         Verb::Control,
         "control",
         "play a Control through the generated form, as a person would",
@@ -211,7 +220,7 @@ pub const VERBS: &[VerbSpec] = &[
         &["value", "press", "index", "hold"],
         ALL,
         Some(control_rule),
-    ),
+    )),
     spec(
         Verb::Show,
         "show",
@@ -459,6 +468,10 @@ impl VerbSpec {
                 format!("give `{name}=` once"),
             ));
         }
+        // a verb with `fields` takes any name it does not name itself: a record Control's fields
+        if self.fields && !self.arg_names().any(|n| n == name) {
+            return Ok(());
+        }
         if self.arg_names().any(|n| n == name) {
             return Ok(());
         }
@@ -523,11 +536,18 @@ fn rule_error(message: impl Into<String>, tip: impl Into<String>) -> Result<(), 
 }
 
 fn control_rule(c: &Command) -> Result<(), VerbError> {
-    let forms = [c.has("value"), c.has("press"), c.has("index") || c.has("hold")];
+    // a bare `<field>=<value>` argument is a record Control's field: any name the verb does not name; `value=`
+    // among them is a field named `value`, not the slider form
+    let fields = c.args.iter().any(|a| !c.verb.spec().arg_names().any(|n| n == a.name));
+    let forms = [
+        c.has("value") || fields,
+        c.has("press"),
+        c.has("index") || c.has("hold"),
+    ];
     if forms.iter().filter(|f| **f).count() != 1 {
         return rule_error(
-            "control takes one of value=, press= or index=&hold=",
-            "value= sets a slider or field, press= taps a button, index= with hold= holds one of a pad's inputs for hold= seconds",
+            "control takes one of value=, press=, index=&hold= or a record Control's fields",
+            "value= sets a slider or field, press= taps a button, index= with hold= holds one of a pad's inputs for hold= seconds; a `.record` Control takes each field it plays as <field>=<value>, a field left out taking its default",
         );
     }
     if c.has("index") != c.has("hold") {

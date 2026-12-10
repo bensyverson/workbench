@@ -1,0 +1,40 @@
+bench 1
+use view { Node, View, el, text }
+
+record Pick { n: int = 0, label: String = "none" }
+record Bump { by: int in 0...9, note: String = "n" }
+record Gain { value: f64 in 0...9 = 1 }
+record State { picked: f64, label: String, last: Pick, seen: [int max 16] }
+pub builder Picker { stepf: f64 in 0...1 = 0.5 }
+pub language Picker {
+  fn clock(p: Picker) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Picker) -> State { return State(picked: 0, label: "none", last: Pick(n: 0, label: "none"), seen: []) }
+  fn step(st: inout State, p: Picker, pick: [Pick last 1], bump: [Bump last 1], gain: [Gain last 1]) {
+    for x in pick {
+      st.picked = f64(x.n)
+      st.label = x.label
+      st.last = x
+      st.seen.push(x.n)
+    }
+    for b in bump {
+      st.picked += f64(b.by)
+    }
+    for g in gain {
+      st.picked += g.value
+    }
+  }
+  fn text(st: State, p: Picker) -> String {
+    return "picked = {st.picked}"
+  }
+}
+
+pub let picker = Picker()
+
+pub ui Picker {
+  control pick = .record
+  control bump = .record
+  control gain = .number
+  fn board(st: State, p: Picker, v: View) -> Node {
+    return el(.div, .(), [text("picked {st.picked}")])
+  }
+}

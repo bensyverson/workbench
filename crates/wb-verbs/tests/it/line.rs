@@ -152,3 +152,37 @@ fn a_verb_the_surface_does_not_carry_is_refused_by_surface() {
     assert!(parse_line("ask q=hi", Surface::Agent).is_err());
     assert!(parse_line("ask q=hi", Surface::Headless).is_ok());
 }
+
+#[test]
+fn a_record_controls_fields_are_any_name_the_verb_does_not_name() {
+    let c = cmd("control name=pick n=7 label=\"hi\"");
+    assert_eq!(c.verb, Verb::Control);
+    assert_eq!(c.get("name"), Some("pick"));
+    assert_eq!(c.get("n"), Some("7"));
+    assert_eq!(c.get("label"), Some("hi"));
+    // it prints and parses back as itself, in a line and in a URL
+    assert_eq!(c.to_line(), "control name=pick n=7 label=hi");
+    assert_eq!(parse_line(&c.to_line(), Surface::Headless).unwrap(), Some(c.clone()));
+    assert_eq!(c.to_url(), "wb:control?name=pick&n=7&label=hi");
+    // `value=` among fields is one of them
+    let c = cmd("control name=pick value=1 by=2");
+    assert_eq!(c.get("value"), Some("1"));
+    assert_eq!(c.get("by"), Some("2"));
+    // a field's text may hold spaces, quoted as any value is
+    let c = cmd("control name=pick label=\"a b\"");
+    assert_eq!(c.get("label"), Some("a b"));
+    assert_eq!(c.to_line(), "control name=pick label=\"a b\"");
+    // the fields do not go with the other forms
+    assert_eq!(err("control name=c press=go by=3").code, "U008");
+    // and an unknown argument stays unknown on a verb without fields
+    assert_eq!(err("names bogus=1").code, "U002");
+}
+
+#[test]
+fn expect_state_is_a_subject() {
+    let c = cmd("expect state=st.n value=3");
+    assert_eq!(c.get("state"), Some("st.n"));
+    assert_eq!(c.get("value"), Some("3"));
+    let e = err("expect state=st.n");
+    assert!(e.message.contains("expect state= needs a comparator"), "{}", e.message);
+}

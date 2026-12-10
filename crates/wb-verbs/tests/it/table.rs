@@ -144,6 +144,26 @@ fn control_takes_one_of_three_forms() {
 }
 
 #[test]
+fn control_takes_a_record_controls_fields_as_bare_name_value_arguments() {
+    // a `.record` Control is played by its record's fields: any argument the verb does not name
+    ok(Verb::Control, &[("name", "c"), ("by", "3")]);
+    ok(Verb::Control, &[("name", "c"), ("n", "7"), ("label", "hi")]);
+    // `value=` among fields is a field named `value`, not the slider form
+    ok(Verb::Control, &[("name", "c"), ("value", "1"), ("by", "2")]);
+    // the field form is one of the forms: it does not go with press= or index=
+    assert!(refused(Verb::Control, &[("name", "c"), ("press", "y"), ("by", "3")]).contains("one of value="));
+    assert!(
+        refused(
+            Verb::Control,
+            &[("name", "c"), ("index", "1"), ("hold", "1"), ("by", "3")]
+        )
+        .contains("one of")
+    );
+    // the field form stays a form of control alone: another verb still refuses an unknown argument
+    assert!(refused(Verb::Press, &[("el", "a/b"), ("bogus", "1")]).contains("unknown argument"));
+}
+
+#[test]
 fn an_element_is_one_of_el_label_grip_or_a_place() {
     for verb in [Verb::Press, Verb::Hold] {
         ok(verb, &[("el", "pads/kick")]);
@@ -190,8 +210,11 @@ fn expect_names_one_subject_and_one_comparator() {
     ok(Verb::Expect, &[("audio", "pitch"), ("value", "440"), ("within", "10")]);
     ok(Verb::Expect, &[("audio", "sound")]);
     ok(Verb::Expect, &[("diag", "none")]);
+    ok(Verb::Expect, &[("state", "st.n"), ("value", "3")]);
+    ok(Verb::Expect, &[("state", "seen[0]"), ("above", "1")]);
     assert!(
-        refused(Verb::Expect, &[("value", "1")]).contains("needs out= or text= or pane= or path= or audio= or diag=")
+        refused(Verb::Expect, &[("value", "1")])
+            .contains("needs out= or text= or pane= or path= or state= or audio= or diag=")
     );
     assert!(refused(Verb::Expect, &[("out", "a"), ("text", "b"), ("value", "1")]).contains("not both"));
     assert!(refused(Verb::Expect, &[("out", "a"), ("value", "1"), ("has", "x")]).contains("not both"));
