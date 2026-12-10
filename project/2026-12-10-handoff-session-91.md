@@ -23,6 +23,7 @@ The reload check passed.
 
 ## Next
 
+0. **Memory (Ben's gut check, urgent):** checkpoints are never thinned, so a 16 MB state grows about 31 MB a second (the newest issue under `TLEmW5` has the measurements). Do this before the pictures work.
 1. **Two bugs Ben hit:** the habit tracker keeps nothing for an outside viewer (the newest issue under `TLEmW5`); `xCyZ7k`, a view trap's debug banner on the page, which also stays after later draws. The CSV explorer's own trap (a fraction into `int()`, files over 128 KB) is fixed and republished.
 2. The pictures plan's steps, once ruled; then `en9tR2`, `1D2ZxG`, `6DNYEg`, `iRnv6c`, `WAImmx`, `rB0VT2`, `7vNjIV`.
 3. **Qwen run 4:** `cVHMi6`, on a quiet machine (carried over).
