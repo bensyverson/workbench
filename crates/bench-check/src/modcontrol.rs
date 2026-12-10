@@ -89,6 +89,11 @@ fn kind_fits(sema: &Sema, kind: &str, fields: &[FieldSig], shown: &str, plays: P
             "`{ value: <Name> }` of a kind of name",
             "Declare `record <Rec> { value: <Name> }`.",
         ),
+        "file" => (
+            fields.iter().map(|f| f.name.as_str()).eq(["name", "media", "blob"]),
+            "the `host` package's `File`",
+            "Take `<input>: [File max <n>]`, with `use host { File }`.",
+        ),
         "points" => (
             one && matches!(sema.types.kind(value), TyKind::List { elem, max: Some(_) } if *elem == VEC2),
             "`{ value: [vec2 max <n>] }`",
@@ -273,7 +278,12 @@ pub(crate) fn check_control(
     let shown = sema.types.show(rec);
     let bad = |sema: &mut Sema, msg: String, tip: &str| sema.err(file, codes::CONTROL, span, msg, tip);
     if let Err((msg, tip)) = kind_fits(sema, &kind, &fields, &shown, Plays::Input) {
-        bad(sema, msg, &tip);
+        let code = if kind == "file" {
+            codes::FILE_CONTROL
+        } else {
+            codes::CONTROL
+        };
+        sema.err(file, code, span, msg, &tip);
         return (rec, None);
     }
     // What only an Event input's record is held to: one button or trigger per field and key.

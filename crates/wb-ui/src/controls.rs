@@ -344,6 +344,12 @@ pub enum Kind {
     },
     /// The Event input's own record, of any shape (`[control.kinds]`): only a view sends it.
     Record,
+    /// A file a person gives (`[host.file-control]`): plays the host's `File`. `accept` holds media types,
+    /// `<type>/*` and extensions (empty takes any file); `multiple` lets a pick give several.
+    File {
+        accept: Vec<String>,
+        multiple: bool,
+    },
 }
 
 impl Kind {
@@ -361,6 +367,7 @@ impl Kind {
             Kind::Points { .. } => "points",
             Kind::Triggers { .. } => "triggers",
             Kind::Record => "record",
+            Kind::File { .. } => "file",
         }
     }
 }

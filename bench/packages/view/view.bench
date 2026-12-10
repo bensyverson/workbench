@@ -278,6 +278,7 @@ export union ControlKind {
   points(look: PointsLook = .curve, to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
   triggers(count: int in 1...128, first: int in 0...127 = 0, keys: [Key] = [], midi: Notes? = none, perFrame: int? = none, latency: Latency = .frame),
   record(perFrame: int? = none, latency: Latency = .frame),
+  file(accept: [String] = [], multiple: bool = false, perFrame: int? = none, latency: Latency = .frame),
 }
 
 /// What a Program run alone lays its views out in ([ui.page]): the page's split vocabulary (a workbench's `.show`,

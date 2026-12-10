@@ -43,6 +43,18 @@ pub(crate) fn date(ck: &Checked, lang: &LanguageInfo) -> bool {
     step.sig.params.iter().any(|p| is_host_type(ck, p.ty, "WallTime"))
 }
 
+/// `host.file.pick`: a `step` input of the `host` package's `File` (a `.file` Control and the `pick` and `drop`
+/// gestures play one; nothing else can give a Program a `File`).
+pub(crate) fn file_pick(ck: &Checked, lang: &LanguageInfo) -> bool {
+    let Some(step) = lang.hooks.iter().find(|h| h.name == "step") else {
+        return false;
+    };
+    step.sig.params.iter().any(|p| match ck.types.kind(p.ty) {
+        TyKind::List { elem, .. } => is_host_type(ck, *elem, "File"),
+        _ => is_host_type(ck, p.ty, "File"),
+    })
+}
+
 /// Whether `ty` is the record `name` of the built-in `host` package.
 fn is_host_type(ck: &Checked, ty: bench_check::TyId, name: &str) -> bool {
     let TyKind::Record(d) = ck.types.kind(ty) else {

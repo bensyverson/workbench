@@ -44,7 +44,7 @@ fn build(leg: &str, entry: &str) -> String {
             let text = std::fs::read_to_string(&p).expect("read");
             m = m.with_file(&name, &text);
             let stem = p.file_stem().and_then(|n| n.to_str()).expect("stem");
-            if stem == "csv" || stem == "stats" {
+            if stem == "csvrows" || stem == "stats" {
                 m = m.with_package(stem, &text);
             }
         }

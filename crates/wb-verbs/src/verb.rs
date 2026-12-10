@@ -34,6 +34,7 @@ pub enum Verb {
     Names,
     Record,
     Now,
+    Pick,
 }
 
 /// Where a command may come from.
@@ -450,6 +451,16 @@ pub const VERBS: &[VerbSpec] = &[
         &[],
         &[],
         HEADLESS_ONLY,
+        None,
+    ),
+    spec(
+        Verb::Pick,
+        "pick",
+        "play a `.file` Control a file, as if a person picked it",
+        &["input", "path"],
+        &[],
+        &["media"],
+        FILES,
         None,
     ),
 ];

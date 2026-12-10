@@ -1,0 +1,126 @@
+//! A picked file in a run (bench/HOST.md `[host.blob]`, `[host.blob-read]`, converge agreement 7): the same result and
+//! hashes on every engine, and a record that carries its blobs, so it replays with nothing else.
+
+use crate::common;
+use bench_rt::blob;
+use common::{checked, json, s};
+use wb_run::{EngineKind, Input, Run, RunOptions, RunRecord, replay};
+
+const SUM: &str = "
+use host { File, asBytes, window, asText }
+record State { total: int, name: String, head: int, text: String, size: i64 }
+pub builder B { speed: int in 1...5 = 1 }
+pub language B {
+  fn init(p: B) -> State { return State(total: 0, name: \"\", head: 0, text: \"\", size: 0) }
+  fn step(st: inout State, p: B, files: [File max 2]) {
+    for f in files {
+      st.name = f.name
+      st.size = f.blob.size
+      for x in f.blob.asBytes() { st.total += int(x) }
+      st.head = f.blob.window(1, 2).count
+      st.text = f.blob.asText() ?? \"not text\"
+    }
+  }
+}
+pub let b = B()
+";
+
+/// The blob store is the process's: a test that empties it (another machine) holds the others off.
+static STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn held() -> std::sync::MutexGuard<'static, ()> {
+    STORE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn file_json(name: &str, bytes: &[u8]) -> String {
+    let (hash, size) = blob::put(bytes.to_vec());
+    format!(r#"{{"name": "{name}", "media": "text/plain", "blob": {{"size": {size}, "hash": "{hash}"}}}}"#)
+}
+
+fn picked(engine: EngineKind) -> Run<'static> {
+    let ck = checked(SUM);
+    let mut run = Run::start(
+        ck,
+        "b",
+        RunOptions {
+            engine,
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
+    let f = file_json("notes.txt", b"hello");
+    run.input(Input::event(s(1, 4), "files", json(&f))).unwrap();
+    run.run_until(s(1, 2)).unwrap();
+    run
+}
+
+#[test]
+fn a_program_that_sums_a_picked_files_bytes_agrees_on_every_engine() {
+    let _held = held();
+    let want = picked(EngineKind::Tree);
+    let state = want.state_json();
+    let text = wb_base::canonical(&state);
+    assert!(text.contains(r#""total":532"#), "104+101+108+108+111: {text}");
+    assert!(text.contains(r#""size":"5""#) && text.contains(r#""head":2"#), "{text}");
+    assert!(
+        text.contains(r#""name":"notes.txt""#) && text.contains(r#""text":"hello""#),
+        "{text}"
+    );
+    for engine in [EngineKind::Ir, EngineKind::Lir] {
+        let run = picked(engine);
+        assert_eq!(wb_base::canonical(&run.state_json()), text, "{engine:?}");
+        assert_eq!(run.hashes(), want.hashes(), "{engine:?}");
+    }
+}
+
+#[test]
+fn bytes_that_are_not_text_read_as_none() {
+    let _held = held();
+    let ck = checked(SUM);
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    let f = file_json("bin", &[0xFF, 0xFE, 0x00]);
+    run.input(Input::event(s(1, 4), "files", json(&f))).unwrap();
+    run.run_until(s(1, 2)).unwrap();
+    let text = wb_base::canonical(&run.state_json());
+    assert!(
+        text.contains(r#""text":"not text""#) && text.contains(r#""total":509"#),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_record_of_a_run_with_a_picked_file_replays_on_another_engine_from_the_record_alone() {
+    let _held = held();
+    let run = picked(EngineKind::Tree);
+    let text = run.record().to_text();
+    assert!(text.contains(r#""blobs""#), "the record stores the blob: {text}");
+    // another machine: nothing held but the record
+    blob::clear();
+    let record = RunRecord::from_json(&wb_base::parse(&text).unwrap()).unwrap();
+    for engine in [EngineKind::Ir, EngineKind::Lir, EngineKind::Tree] {
+        let rp = replay(
+            checked(SUM),
+            &record,
+            RunOptions {
+                engine,
+                ..RunOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(rp.diverged.is_none(), "{engine:?}: {:?}", rp.diverged);
+        assert_eq!(rp.run.hashes(), run.hashes(), "{engine:?}");
+    }
+}
+
+#[test]
+fn a_record_whose_blob_does_not_match_its_hash_is_refused() {
+    let _held = held();
+    let run = picked(EngineKind::Tree);
+    let text = run.record().to_text();
+    let hash = wb_base::sha256_hex(b"hello");
+    let bad = text.replace(&wb_base::base64::encode(b"hello"), &wb_base::base64::encode(b"jello"));
+    assert_ne!(bad, text, "the blob's bytes are in the record: {hash}");
+    let e = RunRecord::from_json(&wb_base::parse(&bad).unwrap()).expect_err("refused");
+    assert!(e.contains("blob") && e.contains("hash"), "{e}");
+}

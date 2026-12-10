@@ -168,6 +168,19 @@ impl Kind {
                 midi: record_of(ck, get("midi")).map(|(r, f)| num(field(&r.fields, f, "channel")).map(|c| c as u8)),
             },
             "record" => Kind::Record,
+            "file" => Kind::File {
+                accept: match get("accept") {
+                    Some(Val::List(xs)) => xs
+                        .iter()
+                        .filter_map(|x| match x {
+                            Val::Str(s) => Some(s.to_string()),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                },
+                multiple: matches!(get("multiple"), Some(Val::Bool(true))),
+            },
             _ => return None,
         })
     }

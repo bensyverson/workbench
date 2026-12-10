@@ -1,0 +1,26 @@
+bench 1
+use host { File, asBytes, asText }
+use view { Node, View, el, text }
+
+record State { total: int, name: String, text: String, files: int }
+pub builder Reader { stepf: f64 in 0...1 = 0.5 }
+pub language Reader {
+  fn clock(p: Reader) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Reader) -> State { return State(total: 0, name: "", text: "", files: 0) }
+  fn step(st: inout State, p: Reader, rom: [File max 4]) {
+    for f in rom {
+      st.files += 1
+      st.name = f.name
+      st.text = f.blob.asText() ?? "binary"
+      for x in f.blob.asBytes() { st.total += int(x) }
+    }
+  }
+}
+pub let reader = Reader()
+
+pub ui Reader {
+  control rom = .file(accept: [".txt", "image/*"], multiple: false)
+  fn board(st: State, p: Reader, v: View) -> Node {
+    return el(.div, .(), [text("{st.name}: {st.total}")])
+  }
+}

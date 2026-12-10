@@ -26,6 +26,7 @@ mod meter;
 mod mirror;
 mod names;
 mod panel_text;
+mod pick;
 pub(crate) mod print;
 mod render;
 mod resolve;
@@ -343,6 +344,13 @@ impl Page {
     /// Gives the page the workbench's book (its `book/` files as (`book/<file>`, text)), which `book` and `play` read.
     pub fn with_book(mut self, files: &[(String, String)]) -> Page {
         self.host.book = wb_book::Book::new(files);
+        self
+    }
+
+    /// Gives `pick` its files: `read` answers a path as the script wrote it with the file's bytes, `None` for one it has
+    /// not (the core does no I/O of its own: `wb run` reads the disk, a test an in-memory table).
+    pub fn with_files(mut self, read: impl Fn(&str) -> Option<Vec<u8>> + 'static) -> Page {
+        self.host.files = Some(Box::new(read));
         self
     }
 

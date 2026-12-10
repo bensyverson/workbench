@@ -291,7 +291,8 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
         Kind::Vector => multi::vector(&cx, shown),
         Kind::Points { .. } => multi::points(&cx, shown),
         Kind::Pick => multi::pick(&cx),
-        Kind::Record => return None,
+        // the file Control's row waits on the pick and drop gestures: no row is drawn yet
+        Kind::Record | Kind::File { .. } => return None,
     };
     let mut body = body;
     body.extend(auto_box);

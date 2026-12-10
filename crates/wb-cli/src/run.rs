@@ -203,7 +203,8 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             return o.exit as i32;
         }
     }
-    let mut page = Page::open_with(open_of(&gathered), &a.host);
+    // `pick` reads the disk, as `wb run` is the one place with a file system
+    let mut page = Page::open_with(open_of(&gathered), &a.host).with_files(|path| std::fs::read(path).ok());
     let out = Out { json: a.json };
 
     let mut failed = false;

@@ -30,7 +30,7 @@ There are no affine types and no ids to count: a failure outside the Program is 
 
 ## The package's names
 
-The text of the package, as `wb` will hold it built in. A body marked `// host` is the host's; the text there is only a stand-in so the file checks. Rules cite these names as `[host.<rule>]`.
+The text of the package, as `wb` will hold it built in. The blob reads call two functions of the core file, `hostBlobRead` and `hostBlobText` (bench-rt `blob`: the one narrow interface a C build answers with a platform function); a body marked `// host` is the host's, its text a stand-in so the file checks. Rules cite these names as `[host.<rule>]`.
 
 ```
 bench 1
@@ -40,13 +40,13 @@ bench 1
 export record Blob { size: i64, hash: String }
 
 /// The whole content as `Bytes` ([host.blob-read]).
-export fn asBytes(b: Blob) -> Bytes { return Bytes([]) } // host
+export fn asBytes(b: Blob) -> Bytes { return hostBlobRead(b.hash, 0, b.size) }
 
 /// `<count>` bytes from byte `<from>`: fewer at the end, none past it ([host.blob-read]).
-export fn window(b: Blob, from: i64, count: int) -> Bytes { return Bytes([]) } // host
+export fn window(b: Blob, from: i64, count: int) -> Bytes { return hostBlobRead(b.hash, from, i64(count)) }
 
 /// The content read as UTF-8 (a leading byte-order mark is dropped); `none` when it is not valid UTF-8.
-export fn asText(b: Blob) -> String? { return none } // host
+export fn asText(b: Blob) -> String? { return hostBlobText(b.hash) }
 
 /// A file a person picked or dropped: what a `.file` Control plays ([host.file-control]). `name` is
 /// the file's name without its folder; `media` its media type as the place reports it (`""` when unknown).
@@ -92,11 +92,11 @@ export union Saved {
 }
 ```
 
-A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. *Not built yet:* the `Blob`, `File` names are leaf `ksOMyy`'s; `Refusal`, `Save`, `Saved` leaf `w84dDN`'s; each leaf marks off its own names. **Built so far** (`bench/packages/host/host.bench`, built in as `view` is): `WallTime`, `localMs` and `localDay`, the wall clock's, each leaf's names in a block of its own.
+A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. *Not built yet:* `Refusal`, `Save`, `Saved` are leaf `w84dDN`'s; each leaf marks off its own names. **Built so far** (`bench/packages/host/host.bench`, built in as `view` is): `Blob`, `File`, `asBytes`, `window` and `asText` (leaf `ksOMyy`), and `WallTime`, `localMs` and `localDay` (the wall clock's), each leaf's names in a block of its own.
 
 ## A file a person gives the Program
 
-*Not built yet: leaf `ksOMyy`.*
+*Built (leaf `ksOMyy`):* the `Blob` and `File` names and the blob reads on every engine, the blob in a run record (`blobs`), the `.file` Control's checking (A096), A100, the `host.file.pick` finder, and headless `pick`. *Not built yet (leaf `ksOMyy`, left):* the Control's generated row, the `pick` and `drop` gestures of the `view` package (A097), the page's file input and drop and the refusal shown beside the Control, the `drop` verb, and a `Blob`'s `blob <6 digits> (<n> bytes)` print (it prints as the record `{ size, hash }` today).
 
 **[host.file-control]** A `.file` Control in the `ui` block plays a file into an Event input of `step`, as any Control plays its record:
 
@@ -123,7 +123,7 @@ fn step(st: inout <State>, p: <B>, <input>: [File max <n>]) {
 
 Each names a `.file` Control of the file (A097). A browser opens a picker only inside a person's own click, which is why picking is a Control and a gesture, and never something `step` asks for.
 
-**[host.blob]** A `Blob` is bytes the host holds and that never change: a file's content, today. It is a handle: copying one is free, `==` compares contents (by hash), and it may sit in the state, a record, a port or a map key. Hashing a state that holds a `Blob` reads its 32-byte digest, not its bytes. A `Blob` prints as `blob <first 6 digits> (<size> bytes)`. Code never makes one (`Blob(…)` is A100). A run that took a file is portable: the record stores every blob it holds, so a replay on another machine and another engine reaches the same hashes.
+**[host.blob]** A `Blob` is bytes the host holds and that never change: a file's content, today. It is a handle: copying one is free, `==` compares contents (by hash), and it may sit in the state, a record, a port or a map key. Hashing a state that holds a `Blob` reads its 32-byte digest, not its bytes. A `Blob` prints as `blob <first 6 digits> (<size> bytes)`. Code never makes one (`Blob(…)` is A100). A run that took a file is portable: the record stores every blob its log names (`blobs`: hash to base64, each checked against its hash when read), so a replay on another machine and another engine reaches the same hashes. **A `Blob` is the record `{ size, hash }` in every engine** (the bytes live in bench-rt's blob store, found by hash), so a state that holds one hashes its size and its 64-digit hash text, the same on every engine.
 
 **[host.blob-read]** Reading it is a pure call, never logged (the hash fixes the content), imported with `use host { asBytes, window, asText }`: `<blob>.asBytes()` (all of it, as `Bytes`), `<blob>.window(<from>, <count>)` (part of it; `<from>` is an `i64`), `<blob>.asText()` (`String?`: `none` when it is not UTF-8). `<blob>.size` is its length in bytes, an `i64`. Each read charges memory cells for the `Bytes` or text it makes, as any `Bytes` does (LANGUAGE.md `[decide.budgets]`). `Bytes` and its accessors are LANGUAGE.md's (`[decide.bytes-accessors]`), `i64` and `u64` its `[num.wide]`, and a file shipped with the Program, as `Bytes`, MODULES.md's `[file.bytes]` (a `file` constant is `Bytes`, never `Blob`): this page does not restate them.
 
@@ -237,7 +237,7 @@ What each place does with each capability, from [the artifact probe](../project/
 
 | Verb | Arguments | Does | Leaf |
 |---|---|---|---|
-| `pick` | `input=<control>` `path=<file>` (several: `path=<file>,<file>`); `media=<type>` | plays the `.file` Control as if the person picked the file(s): one `File` record each, `name` the file's name, `media` from `media=` or the extension, `blob` its bytes. Held to the Control's `accept` and `multiple`: a file they refuse is an error, and nothing is played | `ksOMyy` |
+| `pick` (built) | `input=<control>` `path=<file>` (several: `path=<file>,<file>`); `media=<type>` | plays the `.file` Control as if the person picked the file(s): one `File` record each, `name` the file's name, `media` from `media=` or the extension, `blob` its bytes. Held to the Control's `accept` and `multiple`: a file they refuse is an error, and nothing is played | `ksOMyy` |
 | `drop` | an element (`el=<view>/<key>`, `label=…` or `view=<view> at=<x>,<y>`, as `press` takes); `path=<file>`; `media=<type>` | drops the file(s) on the element; it must carry `drop: drop(<control>)`, and the Control's rules hold as for `pick` | `ksOMyy` |
 | `now` | `at=<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>` (`Z` or `±<hh>:<mm>`) | sets the wall clock: from this instant, `WallTime` is `at` plus the T that has passed since, in `at`'s zone. It changes no state by itself; the next step reads it. The run logs the move (a drift past a second, or a new zone), so a record replays it; it prints `wall <instant>`. **Built**; a place that denies `host.date` ignores it and says so in a note | `KgLeO2` |
 | `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge`; with `failed`, `why="<text>"` | sets how the host answers the **next** request on `<port>`. Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |

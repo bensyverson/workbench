@@ -286,6 +286,16 @@ impl Cx<'_> {
             );
             return Out::plain(ERROR);
         }
+        if name == "Blob" && self.src.files[d.file.0 as usize].pkg.as_deref() == Some("host") {
+            self.loose_args(args);
+            self.err(
+                span,
+                codes::BLOB_MADE,
+                "A `Blob` is made by the host, never by code.".to_string(),
+                "Take one from a `File` the host gave, or from a `.file` Control.",
+            );
+            return Out::plain(ERROR);
+        }
         self.sema.note_dep(self.decl, d);
         let made = self.make_fields(&fields, args, &format!("`{name}`"), span);
         Out::new(

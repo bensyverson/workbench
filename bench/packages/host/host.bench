@@ -3,6 +3,32 @@ bench 1
 // The built-in `host` package (bench/HOST.md, "The package's names"). Each capability leaf adds its own names in a block
 // of its own (File and Blob, Save and Saved) and takes off its "Not built yet" marker; the wall clock's are below.
 
+// --- the file capability (leaf ksOMyy) ---
+
+/// Bytes the host holds and never changes ([host.blob]). `size` is in bytes; `hash` is the sha256
+/// of the bytes, as 64 hex digits. Opaque: code never makes one (A100).
+export record Blob { size: i64, hash: String }
+
+/// The whole content as `Bytes` ([host.blob-read]).
+export fn asBytes(b: Blob) -> Bytes {
+  return hostBlobRead(b.hash, 0, b.size)
+}
+
+/// `<count>` bytes from byte `<from>`: fewer at the end, none past it ([host.blob-read]).
+export fn window(b: Blob, from: i64, count: int) -> Bytes {
+  return hostBlobRead(b.hash, from, i64(count))
+}
+
+/// The content read as UTF-8 (a leading byte-order mark is dropped); `none` when it is not valid UTF-8.
+export fn asText(b: Blob) -> String? {
+  return hostBlobText(b.hash)
+}
+
+/// A file a person picked or dropped: what a `.file` Control plays ([host.file-control]). `name` is
+/// the file's name without its folder; `media` its media type as the place reports it (`""` when unknown).
+export record File { name: String, media: String, blob: Blob }
+
+
 /// The wall clock and the person's zone as they stand when the step runs ([host.date]).
 /// `offsetMinutes` is east positive (`-300` is five hours behind UTC).
 export record WallTime { epochMs: i64, offsetMinutes: int }

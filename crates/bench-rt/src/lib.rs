@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod binary;
+pub mod blob;
 mod core;
 pub mod core_bytes;
 mod core_list;

@@ -185,3 +185,28 @@ pub let day = Day()
     let c = checked(text);
     assert_eq!(uses_of_language(&c, &c.languages[0]).uses_line(), "uses: host.date");
 }
+
+const PICKER: &str = "bench 1
+use host { File }
+record State { n: int }
+pub builder Reader { step: int in 1...5 = 1 }
+pub language Reader {
+  fn init(p: Reader) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Reader, rom: [File max 1]) { st.n += rom.count }
+}
+pub let reader = Reader()
+";
+
+#[test]
+fn a_file_input_of_step_is_the_file_pick_capability() {
+    let c = checked(PICKER);
+    let set = uses_of_language(&c, &c.languages[0]);
+    assert!(set.contains(Capability::FilePick));
+    assert_eq!(set.uses_line(), "uses: host.file.pick");
+}
+
+#[test]
+fn a_program_with_another_records_input_does_not_use_the_file_pick() {
+    let c = checked(&PICKER.replace("use host { File }\n", "record File { n: int }\n"));
+    assert!(!uses_of_language(&c, &c.languages[0]).contains(Capability::FilePick));
+}

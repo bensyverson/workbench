@@ -79,6 +79,7 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         Verb::Names => super::names::names(host, rows),
         Verb::Record => record(host, cmd, rows),
         Verb::Now => now(host, cmd, rows),
+        Verb::Pick => super::pick::pick(host, cmd),
         Verb::Ask => Status::Note("not run headless: there is no model to ask".into()),
         // the book's verbs: book_verbs.rs
         Verb::Open

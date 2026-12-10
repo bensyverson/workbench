@@ -96,6 +96,8 @@ pub(crate) fn core_source() -> String {
             ));
         }
     }
+    // The host's blob reads (`[host.blob-read]`): the `host` package's `asBytes`, `window` and `asText` call these two.
+    s.push_str("fn hostBlobRead(hash: String, from: i64, count: i64) -> Bytes {}\nfn hostBlobText(hash: String) -> String? {}\n");
     s.push_str("fn f64RoundHalfEven(x: i64) -> f64 {}\nfn f64RoundHalfEven(x: u64) -> f64 {}\n");
     s.push_str("fn cross(a: vec3, b: vec3) -> vec3 {}\n");
     for v in ["vec2", "vec3", "vec4"] {

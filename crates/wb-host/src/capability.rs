@@ -136,7 +136,7 @@ pub const DEFS: [Def; 4] = [
         artifact: &[],
         without: "the file Control is disabled",
         headless_default: "no file is given until `pick` or `drop` gives one",
-        find: never, // leaf ksOMyy: a `.file` Control
+        find: crate::find::file_pick,
     },
     Def {
         cap: Capability::Date,

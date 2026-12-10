@@ -2,6 +2,7 @@
 //! through an engine seam (bench-eval or the IR interpreter), event and value ports, params, the
 //! seeded `Rng` and `Time`, the run log, and replay by state hashes. No I/O; builds for `wasm32-unknown-unknown`.
 
+mod blobs;
 mod build_event;
 mod build_key;
 mod build_why;

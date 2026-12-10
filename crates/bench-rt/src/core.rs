@@ -83,6 +83,9 @@ pub trait CoreHost: Sized {
         if let Some(v) = self.host_call(name, args) {
             return Ok(v);
         }
+        if name == crate::blob::READ || name == crate::blob::TEXT {
+            return self.blob_call(name, args, cx);
+        }
         // `<rng>.next()` (`[decide.rng]`): mulberry32 over the `Rng`'s state, which it advances.
         if name == "next"
             && let Some(Val::Record(r)) = args.first_mut()
@@ -115,6 +118,40 @@ pub trait CoreHost: Sized {
                 None => Err(self.internal(cx.fid, cx.span)),
             },
         }
+    }
+
+    /// The host's blob reads (`[host.blob-read]`): the `host` package's `asBytes`, `window` and `asText` call these.
+    /// Whatever a build does with the store (a C build asks the platform), these two names are all it must answer.
+    #[inline(never)]
+    fn blob_call(&mut self, name: &str, args: &mut [Val], cx: &CoreCx) -> R {
+        let (fid, span) = cx.site();
+        let hash = match args.first() {
+            Some(Val::Str(h)) => h.as_str(),
+            _ => return Err(self.internal(fid, span)),
+        };
+        if name == crate::blob::TEXT {
+            let Some(text) = crate::blob::text(hash) else {
+                return Err(self.internal(fid, span));
+            };
+            return Ok(match text {
+                Some(t) => {
+                    self.charge(t.chars().count(), fid, span)?;
+                    Val::str(&t)
+                }
+                None => Val::None,
+            });
+        }
+        let (from, count) = match (args.get(1), args.get(2)) {
+            (Some(f), Some(c)) => (f.as_int(), c.as_int()),
+            _ => return Err(self.internal(fid, span)),
+        };
+        let Some(size) = crate::blob::size(hash) else {
+            return Err(self.internal(fid, span));
+        };
+        let take = (size as i64).saturating_sub(from.max(0)).clamp(0, count.max(0)) as usize;
+        self.guard(crate::value::bytes_cells(take), fid, span)?;
+        self.charge(crate::value::bytes_cells(take), fid, span)?;
+        Ok(Val::bytes(crate::blob::read(hash, from, count).unwrap_or_default()))
     }
 
     #[inline(never)]

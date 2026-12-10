@@ -37,10 +37,11 @@ fn the_table_holds_the_books_thirteen_then_the_run_verbs() {
         "names",
         "record",
         "now",
+        "pick",
     ] {
         assert!(names.contains(&run), "{run}");
     }
-    assert_eq!(names.len(), 28);
+    assert_eq!(names.len(), 29);
     for s in VERBS {
         assert_eq!(s.verb.name(), s.name);
         assert_eq!(Verb::from_name(s.name), Some(s.verb));

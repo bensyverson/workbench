@@ -40,6 +40,21 @@ pub const ARG_DOCS: &[ArgDoc] = &[
         "a builder literal: `<let>.<key path>`, the entry's top-level `let` (a workbench file: the part's name) then the builder's keys; `names` lists them",
     ),
     arg(
+        &[Verb::Pick],
+        "input",
+        "a `.file` Control by its name (`<part>.<control>` in a workbench file)",
+    ),
+    arg(
+        &[Verb::Pick],
+        "path",
+        "the file to give, or several with `multiple: true`, as `<file>,<file>`; read relative to where `wb run` runs",
+    ),
+    arg(
+        &[Verb::Pick],
+        "media",
+        "the media type to give each file; without it the file's extension names one (`\"\"` when unknown)",
+    ),
+    arg(
         &[Verb::Control],
         "name",
         "a Control by name (`<part>.<control>` in a workbench file)",
@@ -324,6 +339,10 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     (
         Verb::Now,
         "Changes no state by itself; the next step reads the clock. The run logs the move, so a replay sees it. Without `now` or `--now` the clock starts at 2026-01-01T12:00:00Z; a place that denies `host.date` ignores it.",
+    ),
+    (
+        Verb::Pick,
+        "The Control's `accept` and `multiple` hold, as in the page: a file they refuse is an error and plays nothing. The run record stores the file's bytes with it.",
     ),
     (
         Verb::Record,

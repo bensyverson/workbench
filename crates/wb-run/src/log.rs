@@ -456,6 +456,9 @@ impl RunRecord {
         if let Some(p) = &self.params {
             fields.push(("params", params_to_json(p)));
         }
+        if let Some(b) = crate::blobs::to_json(&self.log) {
+            fields.push(("blobs", b));
+        }
         if let Some(m) = self.rebuild_params.as_ref().filter(|m| !m.is_empty()) {
             fields.push(("rebuildParams", marks(m)));
         }
@@ -472,6 +475,7 @@ impl RunRecord {
             return Err(format!("$.format: expected \"{RECORD_FORMAT}\""));
         }
         let log = RunLog::from_json(j.get("log").ok_or("$.log: missing")?)?;
+        crate::blobs::read_json(j.get("blobs"))?;
         let pacing = match j.get("pacing") {
             None | Some(Value::Null) => crate::run::Pacing::Nominal,
             Some(v) => v

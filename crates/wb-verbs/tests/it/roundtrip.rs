@@ -48,6 +48,14 @@ fn samples() -> Vec<Command> {
         c(Verb::Names, &[]),
         c(Verb::Record, &[("file", "r.json")]),
         c(Verb::Now, &[("at", "2026-03-01T23:59:59-05:00")]),
+        c(
+            Verb::Pick,
+            &[
+                ("input", "rom"),
+                ("path", "my files/a b.txt,c.png"),
+                ("media", "text/plain"),
+            ],
+        ),
     ]
 }
 

@@ -34,6 +34,7 @@ mod headless_audio_review;
 mod headless_book_verbs;
 mod headless_click_point;
 mod headless_expect_refusal;
+mod headless_file;
 mod headless_frame_fit;
 mod headless_gestures;
 mod headless_gestures_review;

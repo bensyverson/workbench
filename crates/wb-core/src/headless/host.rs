@@ -28,6 +28,9 @@ enum Carry {
     Run(Frame),
 }
 
+/// Reads a file's bytes by the path a script wrote.
+pub(crate) type FileReader = Box<dyn Fn(&str) -> Option<Vec<u8>>>;
+
 pub(crate) struct Host {
     pub(crate) editor: Session,
     pub(crate) run: SessionRun,
@@ -68,6 +71,8 @@ pub(crate) struct Host {
     pub(crate) gestures: super::gestures::State,
     /// What each `expect` subject read last (`expect.rs`), for `changed=`.
     pub(crate) readings: super::expect::Readings,
+    /// Where `pick` reads a file's bytes from (a path as the script wrote it); `None` has no files.
+    pub(crate) files: Option<FileReader>,
 }
 
 impl Host {
@@ -113,6 +118,7 @@ impl Host {
             book: wb_book::Book::new(&book_files),
             gestures: Default::default(),
             readings: Default::default(),
+            files: None,
         };
         let f = h.editor.init();
         h.queue.push_back(Carry::Core(f));

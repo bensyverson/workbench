@@ -32,6 +32,7 @@ mod seeded;
 mod session;
 
 mod backend;
+mod blob_reads;
 mod bytes;
 mod cases;
 mod cli;
