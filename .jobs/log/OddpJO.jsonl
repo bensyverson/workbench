@@ -9947,3 +9947,4 @@
 {"v":1,"rep":"OddpJO","seq":9947,"ts":1796876058705,"actor":"png86","type":"released","task":"RaHd3M","data":{"was_claimed_by":"png86","was_expires_at":1796881002}}
 {"v":1,"rep":"OddpJO","seq":9948,"ts":1796876060144,"actor":"qverbs86","type":"noted","task":"LT9DZh","data":{"text":"Done. Report: /private/tmp/claude-501/s/349912850102/scratchpad/LT9DZh-report.md. Gate green (fmt, clippy, 7288 rust tests, typecheck, 604 npm tests). Criterion covered by crates/wb-core/tests/it/headless_record_control.rs (5 tests) — left for jtw to verify, not force-closed."}}
 {"v":1,"rep":"OddpJO","seq":9949,"ts":1796876060145,"actor":"qverbs86","type":"released","task":"LT9DZh","data":{"was_claimed_by":"qverbs86","was_expires_at":1796884402}}
+{"v":1,"rep":"OddpJO","seq":9950,"ts":1796876666438,"actor":"claude","type":"labeled","task":"T5Uxy3","data":{"names":["reviewed"],"existing":[]}}

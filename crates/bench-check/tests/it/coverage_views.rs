@@ -15,6 +15,7 @@ const TEST_FILES: &[(&str, &str)] = &[
     ("views_paths.rs", include_str!("views_paths.rs")),
     ("views_decls.rs", include_str!("views_decls.rs")),
     ("views_actions.rs", include_str!("views_actions.rs")),
+    ("image_node.rs", include_str!("image_node.rs")),
     // A built UI is run time: bench-eval's `ok!` and `bad!` read each entry as a host does.
     (
         "bench-eval views_decls.rs",
@@ -55,8 +56,14 @@ const EXEMPT: &[(&str, &str)] = &[
     ("node.key", "G008: two siblings with one key, the render check's"),
     (
         "node.reserved",
-        "a reservation: no `image` or `surface` node is in the union to refuse",
+        "a pointer to `[image.node]` and `[gpu.surface]`: both nodes are built, nothing is reserved",
     ),
+    (
+        "image.draw",
+        "wb-ui and web/dom.js: the canvas, its size, and pixels sent when changed",
+    ),
+    ("image.size", "W016: a size the bytes do not make, the render check's"),
+    ("image.shot", "wb-core: `shot` writes each image's pixels as a PNG"),
     (
         "attr.misplaced",
         "W007: an attribute on a tag that does not take it, found on rendered nodes by the render check",

@@ -19,6 +19,7 @@ struct N {
     kids: Vec<u32>,
     listens: BTreeSet<u32>,
     boxed: bool,
+    pixels: Option<(u32, u32, Vec<u8>)>,
 }
 
 pub struct Page {
@@ -39,6 +40,7 @@ impl Page {
                 kids: Vec::new(),
                 listens: BTreeSet::new(),
                 boxed: false,
+                pixels: None,
             },
         );
         p
@@ -62,6 +64,7 @@ impl Page {
                 kids: Vec::new(),
                 listens: BTreeSet::new(),
                 boxed: false,
+                pixels: None,
             },
         );
         self.place(id, parent, before);
@@ -151,6 +154,19 @@ impl Page {
                 }
                 Patch::MarkBox { id } => self.need(*id).boxed = true,
                 Patch::UnmarkBox { id } => self.need(*id).boxed = false,
+                Patch::Pixels {
+                    id,
+                    width,
+                    height,
+                    rgba,
+                } => {
+                    let n = self.need(*id);
+                    assert!(
+                        matches!(&n.body, Body::Element { tag } if tag == "canvas"),
+                        "pixels on node {id}, which is no canvas"
+                    );
+                    n.pixels = Some((*width, *height, rgba.to_vec()));
+                }
                 Patch::Editor { .. } => panic!("no editor in a view"),
             }
         }
@@ -178,6 +194,10 @@ impl Page {
     }
     pub fn listens(&self, id: u32) -> Vec<u32> {
         self.nodes[&id].listens.iter().copied().collect()
+    }
+    /// The pixels the page last drew into canvas `id`: its width, height and RGBA bytes.
+    pub fn pixels(&self, id: u32) -> Option<&(u32, u32, Vec<u8>)> {
+        self.nodes[&id].pixels.as_ref()
     }
     pub fn boxed(&self, id: u32) -> bool {
         self.nodes[&id].boxed

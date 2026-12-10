@@ -84,7 +84,8 @@ impl Mirror {
                 self.node(*id).attrs.insert(name.clone(), value.clone());
                 self.touched.insert(*id);
             }
-            Patch::Listen { .. } | Patch::MarkBox { .. } | Patch::UnmarkBox { .. } => {}
+            // the mirror keeps no pixels: a shot reads an image node's from the view's tree
+            Patch::Listen { .. } | Patch::MarkBox { .. } | Patch::UnmarkBox { .. } | Patch::Pixels { .. } => {}
         }
     }
 

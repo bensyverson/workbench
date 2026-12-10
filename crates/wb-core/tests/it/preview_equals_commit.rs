@@ -114,7 +114,11 @@ impl Page {
                     self.detach(*id);
                     self.drop_tree(*id);
                 }
-                Patch::Listen { .. } | Patch::Editor { .. } | Patch::MarkBox { .. } | Patch::UnmarkBox { .. } => {}
+                Patch::Listen { .. }
+                | Patch::Editor { .. }
+                | Patch::MarkBox { .. }
+                | Patch::UnmarkBox { .. }
+                | Patch::Pixels { .. } => {}
             }
         }
     }

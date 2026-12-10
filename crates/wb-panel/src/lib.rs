@@ -36,7 +36,7 @@ pub use layout::{BAR, BUTTON_HEIGHT, BUTTON_PAD, SCROLLBAR, TAB_HEIGHT, TAB_PAD}
 pub use measure::{LINE, Measure, Monospace, SIZE, graphemes, text_width, truncate, wrap};
 pub use node::{Child, Issue, Node, NodeType};
 pub use picture::{PICTURES, Picture, picture};
-pub use png::{Image, png};
+pub use png::{Image, png, png_rgba};
 pub use problems::{Axis, ProblemKind};
 pub use props::{COLORS, EDGES, Props};
 pub use report::report;

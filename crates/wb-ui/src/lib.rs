@@ -25,6 +25,7 @@ pub mod grip_target;
 pub mod grips;
 pub mod hold;
 pub mod hold_marks;
+pub mod image;
 pub mod keys;
 pub mod land;
 pub mod lower;

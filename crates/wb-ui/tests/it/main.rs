@@ -17,6 +17,7 @@ mod drag;
 mod golden;
 mod grips;
 mod hold_gesture;
+mod image;
 mod js_defects_controls;
 mod js_defects_render_check;
 mod land;

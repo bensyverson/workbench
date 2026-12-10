@@ -2,7 +2,9 @@
 //! positions: the case, field and member names come from the checked program, so a reordered field of
 //! the package does not misread, and an attribute the table lacks is refused, never dropped.
 
-use crate::node::{Attrs, Color, Element, Extent, Fit, Gesture, GestureKind, Ink, Node, Surface, Transform, Value};
+use crate::node::{
+    Attrs, Color, Element, Extent, Fit, Gesture, GestureKind, Image, Ink, Node, Surface, Transform, Value,
+};
 use crate::table::{AttrId, AttrTy, attr_id, tag};
 use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, UiEntryKind};
 use bench_rt::{Rec, Val};
@@ -93,6 +95,18 @@ impl<'a> Reader<'a> {
                 (Some(shader @ Val::Func(_)), Some(attrs)) => Ok(Node::Surface(Surface {
                     shader: shader.clone(),
                     attrs: self.attrs(attrs)?,
+                })),
+                _ => Err(ReadError::NotANode(v.show())),
+            },
+            "image" => match (
+                field(&rec.fields, fields, "width"),
+                field(&rec.fields, fields, "height"),
+                field(&rec.fields, fields, "rgba"),
+            ) {
+                (Some(Val::Int(width)), Some(Val::Int(height)), Some(Val::Bytes(rgba))) => Ok(Node::Image(Image {
+                    width: *width,
+                    height: *height,
+                    rgba: rgba.clone(),
                 })),
                 _ => Err(ReadError::NotANode(v.show())),
             },

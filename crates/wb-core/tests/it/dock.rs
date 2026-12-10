@@ -101,7 +101,8 @@ impl Page {
                 | Patch::Prop { .. }
                 | Patch::Listen { .. }
                 | Patch::MarkBox { .. }
-                | Patch::UnmarkBox { .. } => {}
+                | Patch::UnmarkBox { .. }
+                | Patch::Pixels { .. } => {}
                 Patch::Editor { .. } => panic!("no editor here"),
             }
         }

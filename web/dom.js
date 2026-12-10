@@ -680,6 +680,19 @@ export function createDom(root, hooks) {
           if (boxes.delete(el)) observer?.unobserve(el);
           break;
         }
+        case OP.PIXELS: {
+          // an image node's canvas (`[image.node]`): sized to the image, drawn from the frame's own bytes, which are read in place
+          // (putImageData copies them before it returns) and kept nowhere
+          const el = /** @type {HTMLCanvasElement} */ (need(a[0]));
+          const ctx = typeof el.getContext === "function" ? el.getContext("2d") : null;
+          if (!ctx) break;
+          if (el.width !== a[1]) el.width = a[1];
+          if (el.height !== a[2]) el.height = a[2];
+          const base = f.blob.byteOffset + a[3];
+          const data = new Uint8ClampedArray(/** @type {ArrayBuffer} */ (f.blob.buffer), base, a[4]);
+          ctx.putImageData(new ImageData(data, a[1], a[2]), 0, 0);
+          break;
+        }
         case OP.EDITOR: {
           const host = document.createElement("div");
           need(a[1]).appendChild(host);

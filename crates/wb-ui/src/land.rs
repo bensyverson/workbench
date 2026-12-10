@@ -89,6 +89,7 @@ pub fn land(root: &Node, extent: Option<&Extent>, opts: &Options) -> Landed {
                         Node::El(r) => format!("`.{}`", r.tag.name()),
                         Node::Text(_) => "text".to_owned(),
                         Node::Surface(_) => "a surface".to_owned(),
+                        Node::Image(_) => "an image".to_owned(),
                     }
                 ),
                 "return `el(.svg, .(), [<geometry in frame units>, <labels and handles with at:>])`",

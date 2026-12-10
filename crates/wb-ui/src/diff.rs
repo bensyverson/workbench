@@ -9,6 +9,7 @@
 //! costs one per node made or removed.
 
 use crate::dom::{DomNode, Kind};
+use crate::image::Pixels;
 use std::collections::BTreeMap;
 use wb_abi::Patch;
 
@@ -29,6 +30,16 @@ impl Diff<'_> {
         let id = self.ids.next;
         self.ids.next += 1;
         id
+    }
+
+    /// The pixels of canvas `id`: a patch that shares the run's bytes (they are copied once, where the frame is encoded).
+    fn pixels(&mut self, id: u32, px: &Pixels) {
+        self.out.push(Patch::Pixels {
+            id,
+            width: px.width,
+            height: px.height,
+            rgba: px.rgba.clone(),
+        });
     }
 
     /// Makes `old`'s children into `new`, under `parent`; the result is `new` with ids.
@@ -132,6 +143,13 @@ impl Diff<'_> {
                 } else if !new.mark_box && old.mark_box {
                     self.out.push(Patch::UnmarkBox { id });
                 }
+                // after the attributes: a canvas's `width` or `height` clears it, so its pixels come last. An image that did
+                // not change sends nothing: the page's canvas holds what it drew
+                if let Some(px) = &new.pixels
+                    && old.pixels.as_ref() != Some(px)
+                {
+                    self.pixels(id, px);
+                }
                 let kids = std::mem::take(&mut new.kids);
                 new.kids = self.kids(id, &old.kids, kids);
             }
@@ -187,6 +205,9 @@ impl Diff<'_> {
                 if n.mark_box {
                     self.out.push(Patch::MarkBox { id });
                 }
+                if let Some(px) = &n.pixels {
+                    self.pixels(id, px);
+                }
                 let kids = std::mem::take(&mut n.kids);
                 n.kids = kids.into_iter().map(|k| self.create(id, 0, k)).collect();
             }
@@ -199,7 +220,11 @@ impl Diff<'_> {
 fn same_kind(a: &DomNode, b: &DomNode) -> bool {
     match (&a.kind, &b.kind) {
         (Kind::Text(_), Kind::Text(_)) => true,
-        (Kind::Element { tag: ta, svg: sa }, Kind::Element { tag: tb, svg: sb }) => ta == tb && sa == sb,
+        // a canvas that holds an image is not the same node as one that does not: the page's canvas is drawn into only by
+        // the one that made it
+        (Kind::Element { tag: ta, svg: sa }, Kind::Element { tag: tb, svg: sb }) => {
+            ta == tb && sa == sb && a.pixels.is_some() == b.pixels.is_some()
+        }
         _ => false,
     }
 }

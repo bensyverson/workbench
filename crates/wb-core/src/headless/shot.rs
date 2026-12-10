@@ -2,7 +2,8 @@
 //! files the executable writes (the library writes none), named `<f>-<pane>[-<what>].<ext>`. A panel is a PNG
 //! (`wb-panel`'s `picture`, pixel-equal to the JavaScript one); a view is its markup, `.svg` when its root is an SVG
 //! element and `.html` when it is not, since an HTML root is no SVG file; a part's `text` hook is `.txt`. No rasterizer
-//! is linked, so a view is never a PNG. A GPU surface is not drawn: its shader's IR stays inside the editor's
+//! is linked, so a view is never a PNG; but each `image` node of a view is written as a PNG of its own pixels, beside the
+//! markup, as `<f>-<pane>[-<what>]-image<n>.png` (`n` counts from 1 in document order). A GPU surface is not drawn: its shader's IR stays inside the editor's
 //! `Surfaces`, and the run's requests carry only its GLSL, so the CPU reference of `wb gpu` has nothing to run on here.
 //! The shot says so in a note and still writes the rest of the view.
 
@@ -10,8 +11,9 @@ use super::codes::{NO_RUN, UNRESOLVED};
 use super::host::Host;
 use super::{Row, Status, print};
 use crate::live_bench::PaneShows;
-use wb_panel::{Monospace, inspect, picture};
+use wb_panel::{Monospace, inspect, picture, png_rgba};
 use wb_ui::dom::{DomNode, Kind};
+use wb_ui::image::Pixels;
 use wb_verbs::Command;
 
 /// One file of a pane, before it is named: what it shows when the pane has several (a tab, a layer, a part), its
@@ -240,6 +242,30 @@ impl Found {
             ext: if svg { "svg" } else { "html" },
             bytes: text.into_bytes(),
         });
+        // the markup of an image node is an empty canvas, so each image's own pixels are written beside it
+        let mut images = Vec::new();
+        collect_images(dom, &mut images);
+        for (i, px) in images.into_iter().enumerate() {
+            let what = [name, &format!("image{}", i + 1)]
+                .iter()
+                .filter(|s| !s.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join("-");
+            self.shots.push(Shot {
+                what,
+                ext: "png",
+                bytes: png_rgba(px.width, px.height, &px.rgba),
+            });
+        }
+    }
+}
+
+/// The pixels of every image node of the tree, in document order.
+fn collect_images<'a>(n: &'a DomNode, out: &mut Vec<&'a Pixels>) {
+    out.extend(n.pixels.as_ref());
+    for k in &n.kids {
+        collect_images(k, out);
     }
 }
 

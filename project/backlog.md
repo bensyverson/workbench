@@ -387,11 +387,7 @@ Ben (2026-12-06): "eventually optimize the primitives as much as we can, and the
 
 ## 2026-12-06: the custom element, a view drawn by JavaScript
 
-A view whose package ships a JavaScript module that draws it (Canvas, WebGL, a view's own state, a list that changes under a focused input): kit/API.md's "escape hatch". Stage 3 keeps it as the one loud exception and builds none of it: [VIEWS.md](../kit/bench/VIEWS.md) `[ui.unlowered]` says how one would be declared (`unlowered view <view>: "<file>.js"` in the `ui` block, listed by `wb check` on every run as code that lowers to no backend). **Why parked:** AGENTS.md rules out a lasting JavaScript escape hatch (a renderer is computation), none of the gallery's 51 views uses one (only the `examples/views` test fixture does), and an image node and a GPU surface cover the pictures markup cannot draw. **Un-park when** a package needs Canvas that neither the image node nor bench-gpu's surface can give, or a view needs state of its own that a Control cannot hold; first ask whether the kit's vocabulary should grow instead.
-
-## 2026-12-06: the image node, a picture of pixels a view returns
-
-A `Node` case holding a buffer of pixels the core fills and the page draws with `putImageData` (a rendered photograph, a heat map too dense for SVG, a frame of an emulator), reserved by [VIEWS.md](../kit/bench/VIEWS.md) `[node.reserved]` beside the GPU surface (leaf `4Czla0`). **Why parked:** neither task the stage 3 dogfood serves (Lens Bench's cross-section and spots, the PEG playground's tree) needs one, and its shape (the buffer's type, its size against the view's box, how it crosses the boundary without a copy per frame) is best designed against a real user. **Un-park when** the first workbench being ported draws pixels: the build leaf of that workbench builds the node, with the boundary's flat-value rule.
+A view whose package ships a JavaScript module that draws it (Canvas, WebGL, a view's own state, a list that changes under a focused input): kit/API.md's "escape hatch". Stage 3 keeps it as the one loud exception and builds none of it: [VIEWS.md](../kit/bench/VIEWS.md) `[ui.unlowered]` says how one would be declared (`unlowered view <view>: "<file>.js"` in the `ui` block, listed by `wb check` on every run as code that lowers to no backend). **Why parked:** AGENTS.md rules out a lasting JavaScript escape hatch (a renderer is computation), none of the gallery's 51 views uses one (only the `examples/views` test fixture does), and an image node and a GPU surface (both built) cover the pictures markup cannot draw. **Un-park when** a package needs Canvas that neither the image node nor bench-gpu's surface can give, or a view needs state of its own that a Control cannot hold; first ask whether the kit's vocabulary should grow instead.
 
 ## 2026-12-06: keyed Controls (`each`), one Control per item
 
@@ -427,7 +423,7 @@ What: a `ui` view's render as a call the Debugger pane steps (`debugger::Call::V
 
 ## 2026-12-07: images and samplers in `gpu` functions
 
-**What:** a `gpu` function that reads a texture (`sample`, `imageSize`), the image half of fields' coverage sketch and any workbench that shades a photograph. **Why parked:** Bench has no image value, and the `image` node itself is parked ("The image node", 2026-12-06), so there is nothing to bind to a sampler; the first slice's `R002` covers the shapes it would need. **What would un-park it:** the `image` node landing, or a workbench that needs a texture (the path tracer's accumulation buffer is the likely first). Then: an image type in the checker, a sampler row in the uniform table, `texture()` in the LIR and a parity case that reads one.
+**What:** a `gpu` function that reads a texture (`sample`, `imageSize`), the image half of fields' coverage sketch and any workbench that shades a photograph. **Why parked:** the `image` node has landed (2026-12-09, [VIEWS.md](../bench/VIEWS.md) `[image.node]`: a `Bytes` of RGBA a view draws on a CPU canvas), but a `gpu` function still has no sampler to read it with, and the first slice's `R002` covers the shapes it would need. **What would un-park it:** a workbench that needs a texture (a `gpu` function that filters a photograph the Program holds as `Bytes`) (the path tracer's accumulation buffer is the likely first). Then: an image type in the checker, a sampler row in the uniform table, `texture()` in the LIR and a parity case that reads one.
 
 ## 2026-12-07: multi-pass rendering and accumulation on the GPU
 
@@ -535,3 +531,7 @@ record, and send it when the union changes.
 **Why parked.** It needs native compilation (Chapter 2 stages 3 and 4) and a native window (stage 6) first.
 
 **What would un-park it.** Stage 4's C export shipping; stage 6's design should read this entry, since its native window shows whether drawing Bench's own views is enough.
+
+## 2026-12-09: scaling and placing an image node
+
+`image(<w>, <h>, <rgba>)` draws at its own size, scaled down to fit and never up (VIEWS.md `[image.draw]`); a view that wants a 160 by 144 emulator frame at 3x must repeat each pixel in the Program, and an image has no rectangle in a frame's units, no `key`, `title` or gestures. **Why parked:** the first leaf served three pictures (a 256 by 256 heat map, a filter's output, an emulator's frame) with the plain case, and a scale attribute is a design question (an `Attrs` argument, as `surface` takes, against a `scale:` of the case) best asked of a real workbench. **Un-park when** a workbench draws an image at another size than its pixels, or must put one in a frame; then give `image` an `attrs` the way `surface` has (`x`, `y`, `width`, `height`, `key`, `title`) and a CSS size.

@@ -28,6 +28,7 @@ mod flow;
 mod fuzz;
 mod gpu_ranges;
 mod gpu_type;
+mod image_node;
 mod mod50c_rulings;
 mod modules_builders;
 mod modules_case_max;

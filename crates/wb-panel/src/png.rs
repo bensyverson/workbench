@@ -81,3 +81,23 @@ pub fn png(image: &Image) -> Vec<u8> {
     chunk(&mut out, b"IEND", &[]);
     out
 }
+
+/// The PNG of `width` by `height` RGBA pixels (`rgba` is `width * height * 4` bytes, row-major): color type 6, 8 bits a
+/// channel, the same stored blocks, so the same pixels give the same bytes. An image view's pixels exactly: no palette.
+pub fn png_rgba(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let row = width as usize * 4;
+    let mut raw = Vec::with_capacity((row + 1) * height as usize);
+    for line in rgba.chunks(row.max(1)).take(height as usize) {
+        raw.push(0);
+        raw.extend_from_slice(line);
+    }
+    let mut out = vec![137, 80, 78, 71, 13, 10, 26, 10];
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &header);
+    chunk(&mut out, b"IDAT", &stored(&raw));
+    chunk(&mut out, b"IEND", &[]);
+    out
+}

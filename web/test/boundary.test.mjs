@@ -169,7 +169,7 @@ test("highlighting paints the window with classes and underlines a finding with 
 });
 
 test("the patch opcodes the decoder knows are the ones the schema generated", () => {
-  assert.deepEqual(Object.values(OP).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  assert.deepEqual(Object.values(OP).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 });
 
 /** The run request a frame carries: `{ job, bytes }`, or undefined. */

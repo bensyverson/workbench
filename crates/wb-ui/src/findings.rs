@@ -8,7 +8,7 @@ use crate::table::attr_id;
 /// One finding of the render check.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
-    /// `W007` or `G008` (VIEW-CODES.md).
+    /// `W007`, `W016` or `G008` (VIEW-CODES.md).
     pub code: &'static str,
     pub message: String,
     pub fix: String,
@@ -18,6 +18,15 @@ impl Finding {
     /// A code the table of VIEW-CODES.md calls a warning (W013, W015); every other is an error.
     pub fn is_warning(&self) -> bool {
         matches!(self.code, "W013" | "W015")
+    }
+
+    /// An image the page cannot draw (`[image.size]`).
+    pub fn w016(message: impl Into<String>, fix: impl Into<String>) -> Finding {
+        Finding {
+            code: "W016",
+            message: message.into(),
+            fix: fix.into(),
+        }
     }
 
     pub fn w007(message: impl Into<String>, fix: impl Into<String>) -> Finding {
@@ -63,6 +72,11 @@ pub fn misplaced(n: &Node) -> Vec<Finding> {
                     "a surface takes `x`, `y`, `width`, `height`, `key` and `title`; draw anything else in the shader, or over it with a sibling",
                 ));
             }
+        }
+    });
+    visit_images(n, &mut |i| {
+        if let Err(r) = crate::image::judge(i) {
+            out.push(Finding::w016(r.message(), r.fix()));
         }
     });
     option_rules(n, false, &mut out);
@@ -175,7 +189,16 @@ pub fn visit_surfaces(n: &Node, f: &mut dyn FnMut(&crate::node::Surface)) {
     match n {
         Node::Surface(s) => f(s),
         Node::El(e) => e.kids.iter().for_each(|k| visit_surfaces(k, f)),
-        Node::Text(_) => {}
+        Node::Text(_) | Node::Image(_) => {}
+    }
+}
+
+/// Every image of the tree, parents first.
+pub fn visit_images(n: &Node, f: &mut dyn FnMut(&crate::node::Image)) {
+    match n {
+        Node::Image(i) => f(i),
+        Node::El(e) => e.kids.iter().for_each(|k| visit_images(k, f)),
+        Node::Text(_) | Node::Surface(_) => {}
     }
 }
 

@@ -204,3 +204,54 @@ fn a_views_node_ids_start_above_the_chromes() {
     const { assert!(schema::VIEW_NODE_SPAN >= 1 << 16) };
     const { assert!(schema::VIEW_NODE_BASE as u64 + schema::VIEW_NODE_SPAN as u64 <= u32::MAX as u64) };
 }
+
+fn pixels(id: u32, w: u32, h: u32, fill: u8) -> Patch {
+    Patch::Pixels {
+        id,
+        width: w,
+        height: h,
+        rgba: std::rc::Rc::new(vec![fill; (w * h * 4) as usize]),
+    }
+}
+
+#[test]
+fn a_pixels_patch_round_trips_with_its_bytes_in_the_blob() {
+    let patches = vec![pixels(7, 3, 2, 9), Patch::MarkBox { id: 7 }, pixels(8, 1, 1, 255)];
+    assert_eq!(round_trip(patches.clone()), patches);
+    assert_eq!(op::PIXELS, 15);
+    assert_eq!(schema::PATCH_ARGS[op::PIXELS as usize - 1], 5);
+}
+
+#[test]
+fn a_pixels_patch_costs_its_bytes_once_in_the_frame() {
+    let mut bytes = Vec::new();
+    Frame {
+        patches: vec![pixels(7, 16, 16, 1)],
+        ..Frame::default()
+    }
+    .encode(&mut bytes);
+    let empty = {
+        let mut b = Vec::new();
+        Frame::default().encode(&mut b);
+        b.len()
+    };
+    assert!(
+        bytes.len() >= empty + 1024 && bytes.len() <= empty + 1024 + 64,
+        "{}",
+        bytes.len()
+    );
+}
+
+#[test]
+fn a_pixels_patch_whose_size_does_not_match_its_bytes_is_refused() {
+    let mut bytes = Vec::new();
+    Frame {
+        patches: vec![pixels(7, 2, 2, 1)],
+        ..Frame::default()
+    }
+    .encode(&mut bytes);
+    let at = (schema::header::WORDS as usize + 1) * 4;
+    // the opcode, then id, width, height, off, len: say the image is 3 wide
+    bytes[at + 2 * 4..at + 2 * 4 + 4].copy_from_slice(&3u32.to_le_bytes());
+    assert!(Frame::decode(&bytes).is_err());
+}

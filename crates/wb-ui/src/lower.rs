@@ -85,6 +85,7 @@ impl<'a> Lowering<'a> {
         match n {
             Node::Text(t) => DomNode::text(t),
             Node::Surface(s) => self.unframed_surface(s),
+            Node::Image(i) => self.image(i),
             Node::El(e) => {
                 let mut d = self.shell(e);
                 let outer = self.in_svg;
@@ -137,6 +138,34 @@ impl<'a> Lowering<'a> {
             canvas.key = Some(k.clone());
         }
         Placed { canvas, rect }
+    }
+
+    /// An image's `<canvas>` (`[image.node]`): its size is the image's, in CSS pixels, scaled down to fit a narrower box
+    /// and drawn without smoothing; the pixels ride the node for the diff to send when they are new. An image the page
+    /// cannot draw (`image::judge`) is a canvas of no size, and its finding says why. In an `.svg` it is a `foreignObject`
+    /// of the image's size, in that svg's units.
+    fn image(&mut self, i: &crate::node::Image) -> DomNode {
+        self.next_src += 1;
+        let pixels = crate::image::judge(i).ok().flatten();
+        let (w, h) = pixels.as_ref().map_or((0, 0), |p| (p.width, p.height));
+        let mut canvas = DomNode::element("canvas", false);
+        canvas.src = self.next_src;
+        canvas.attrs.insert("width".into(), w.to_string());
+        canvas.attrs.insert("height".into(), h.to_string());
+        canvas.attrs.insert(
+            "style".into(),
+            "display:block;image-rendering:pixelated;max-width:100%;height:auto".into(),
+        );
+        canvas.pixels = pixels;
+        if !self.in_svg {
+            return canvas;
+        }
+        let mut o = DomNode::element("foreignObject", true);
+        for (k, v) in [("x", 0), ("y", 0), ("width", w), ("height", h)] {
+            o.attrs.insert(k.into(), v.to_string());
+        }
+        o.kids = vec![canvas];
+        o
     }
 
     /// A surface in a view with no frame: its rectangle is CSS pixels, y down, in an `.svg` (a `foreignObject`) and its

@@ -85,12 +85,13 @@ export record Attrs {
   from: vec2? = none, key: String? = none,
 }
 
-/// What a view's function returns ([node.surface]): an element, text or a GPU surface. Text is data, never
-/// markup, so nothing needs escaping ([node.text]).
+/// What a view's function returns ([node.surface]): an element, text, a GPU surface or an image. Text is data,
+/// never markup, so nothing needs escaping ([node.text]).
 export union Node {
   el(tag: Tag, attrs: Attrs, kids: [Node]),
   text(value: String),
   surface(shader: gpu (vec2f) -> vec4f, attrs: Attrs),
+  image(width: int, height: int, rgba: Bytes),
 }
 
 /// `el(.<tag>, .(<attr>: <value>, …), [<child>, …])`: one element ([node.el]).
@@ -102,6 +103,12 @@ export fn el(tag: Tag, attrs: Attrs, kids: [Node]) -> Node {
 /// `<shader>` call per pixel ([gpu.surface], draft). The one node that holds a function.
 export fn surface(shader: gpu (vec2f) -> vec4f, attrs: Attrs) -> Node {
   return .surface(shader: shader, attrs: attrs)
+}
+
+/// `image(width: <w>, height: <h>, rgba: <bytes>)`: `<w>` by `<h>` pixels the Program computed, row-major RGBA, four
+/// bytes a pixel ([image.node]). Drawn by the browser on a canvas of the kit's own; `<bytes>` is `<w> * <h> * 4` long.
+export fn image(width: int, height: int, rgba: Bytes) -> Node {
+  return .image(width: width, height: height, rgba: rgba)
 }
 
 /// A text node ([node.text]).

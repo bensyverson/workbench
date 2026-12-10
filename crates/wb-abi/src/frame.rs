@@ -133,6 +133,15 @@ pub enum Patch {
     UnmarkBox {
         id: u32,
     },
+    /// The pixels of an image node's canvas: `rgba` is `width * height * 4` bytes, row-major, drawn with `putImageData`.
+    /// Shared with the core's value, so a patch costs a copy only where the frame is encoded; the diff makes one only
+    /// when the pixels changed.
+    Pixels {
+        id: u32,
+        width: u32,
+        height: u32,
+        rgba: std::rc::Rc<Vec<u8>>,
+    },
 }
 
 /// Something the core asks the host to do. Not `Eq`: audio blocks hold `f32` samples.
@@ -541,6 +550,15 @@ impl Frame {
                 }
                 Patch::MarkBox { id } => patches.extend_from_slice(&[op::MARK_BOX, *id]),
                 Patch::UnmarkBox { id } => patches.extend_from_slice(&[op::UNMARK_BOX, *id]),
+                Patch::Pixels {
+                    id,
+                    width,
+                    height,
+                    rgba,
+                } => {
+                    let (a, b) = blob.put(rgba);
+                    patches.extend_from_slice(&[op::PIXELS, *id, *width, *height, a, b]);
+                }
             }
         }
         let (panic_off, panic_len) = self.panic.as_ref().map_or((0, 0), |m| blob.put(m.as_bytes()));
@@ -756,7 +774,7 @@ impl Frame {
                 _ => return Err(DecodeError::Corrupt("request kind")),
             });
         }
-        let patches = decode_patches(&pw, &text)?;
+        let patches = decode_patches(&pw, &text, &ranged)?;
         let edit = has_edit.then(|| EditStep {
             start: g(h::EDIT_START),
             del: g(h::EDIT_DEL),
@@ -799,9 +817,10 @@ impl Frame {
     }
 }
 
-fn decode_patches(
+fn decode_patches<'b>(
     pw: &[u32],
     text: &dyn Fn(u32, u32) -> Result<String, DecodeError>,
+    ranged: &dyn Fn(u32, u32) -> Result<&'b [u8], DecodeError>,
 ) -> Result<Vec<Patch>, DecodeError> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -860,6 +879,18 @@ fn decode_patches(
             },
             op::MARK_BOX => Patch::MarkBox { id: a[0] },
             op::UNMARK_BOX => Patch::UnmarkBox { id: a[0] },
+            op::PIXELS => {
+                let bytes = ranged(a[3], a[4])?;
+                if u64::from(a[1]) * u64::from(a[2]) * 4 != bytes.len() as u64 {
+                    return Err(DecodeError::Corrupt("pixels"));
+                }
+                Patch::Pixels {
+                    id: a[0],
+                    width: a[1],
+                    height: a[2],
+                    rgba: std::rc::Rc::new(bytes.to_vec()),
+                }
+            }
             _ => return Err(DecodeError::Corrupt("opcode")),
         });
         i += 1 + argc;

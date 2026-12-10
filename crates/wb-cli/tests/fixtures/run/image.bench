@@ -1,0 +1,28 @@
+bench 1
+use view { Node, View, el, image }
+
+// A 4 by 2 picture: red goes right, green goes down, blue is the phase.
+pub builder Pic { phase: int in 0...255 = 200 }
+record State { px: Bytes = Bytes([]) }
+
+pub language Pic {
+  fn init(p: Pic) -> State {
+    var b = Bytes(count: 4 * 2 * 4)
+    for y in 0 ..< 2 {
+      for x in 0 ..< 4 {
+        let word: u32 = u32(p.phase * 65536 + y * 32768 + x * 16) + 0xff000000
+        b.setU32le((y * 4 + x) * 4, word)
+      }
+    }
+    return State(px: b)
+  }
+}
+
+pub ui Pic {
+  /// The picture
+  fn picture(st: State, p: Pic, v: View) -> Node {
+    return el(.div, .(), [image(4, 2, st.px)])
+  }
+}
+
+pub let pic = Pic()

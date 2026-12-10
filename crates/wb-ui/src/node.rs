@@ -231,12 +231,23 @@ impl PartialEq for Surface {
     }
 }
 
-/// What a view returns (`[node.surface]`): an element, text, which is data and never markup, or a GPU surface.
+/// An image (`[image.node]`): `width` by `height` pixels of row-major RGBA the run made. The size is as the run wrote it,
+/// so a node can hold one that is wrong; `image::judge` says which.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    pub width: i64,
+    pub height: i64,
+    /// The run's own bytes, shared: reading a render copies none.
+    pub rgba: std::rc::Rc<Vec<u8>>,
+}
+
+/// What a view returns (`[node.surface]`): an element, text, which is data and never markup, a GPU surface or an image.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Text(String),
     El(Element),
     Surface(Surface),
+    Image(Image),
 }
 
 impl Node {

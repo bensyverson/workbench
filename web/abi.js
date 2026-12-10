@@ -6,7 +6,7 @@ export const ROOT_NODE = 0;
 export const VIEW_NODE_BASE = 16777216;
 export const VIEW_NODE_SPAN = 1048576;
 /** Argument words per patch opcode, indexed by opcode - 1. */
-export const PATCH_ARGS = [5, 5, 3, 1, 1, 2, 2, 6, 5, 3, 3, 5, 1, 1];
+export const PATCH_ARGS = [5, 5, 3, 1, 1, 2, 2, 6, 5, 3, 3, 5, 1, 1, 5];
 export const HEADER = Object.freeze({ VERSION: 0, FLAGS: 1, TEXT_LEN: 2, NLINES: 3, WIN_LO: 4, WIN_HI: 5, N_SPANS: 6, N_DIAGS: 7, PATCH_WORDS: 8, N_REQUESTS: 9, BLOB_BYTES: 10, EDIT_START: 11, EDIT_DEL: 12, EDIT_INS: 13, CARET: 14, UNDO_DEPTH: 15, REDO_DEPTH: 16, WIN_TEXT: 17, PANIC_OFF: 18, PANIC_LEN: 19, TEXT_HASH: 20, COMMIT_MOVES: 21, COMMITS_OFF: 22, COMMITS_LEN: 23, WORDS: 24 });
 export const FLAGS = Object.freeze({ STALE: 1, HAS_EDIT: 2, COMPOSING: 4 });
 export const SENTINEL = Object.freeze({ NO_CARET: 4294967295 });
@@ -21,7 +21,7 @@ export const EVENT_WORDS = Object.freeze({ NODE: 0, TARGET: 1, KIND: 2, MODS: 3,
 export const SEEN_WORDS = Object.freeze({ VIEWPORT: 0, WORDS: 4 });
 export const MEASURE_KIND = Object.freeze({ ASK: 1, ANSWER: 2 });
 export const MEASURE_WORDS = Object.freeze({ VERSION: 0, KIND: 1, JOB: 2, COUNT: 3, WORDS: 4 });
-export const OP = Object.freeze({ CREATE: 1, ATTR: 2, TEXT: 3, CLEAR: 4, REMOVE: 5, LISTEN: 6, EDITOR: 7, CREATE_BEFORE: 8, TEXT_NODE: 9, MOVE: 10, REMOVE_ATTR: 11, PROP: 12, MARK_BOX: 13, UNMARK_BOX: 14 });
+export const OP = Object.freeze({ CREATE: 1, ATTR: 2, TEXT: 3, CLEAR: 4, REMOVE: 5, LISTEN: 6, EDITOR: 7, CREATE_BEFORE: 8, TEXT_NODE: 9, MOVE: 10, REMOVE_ATTR: 11, PROP: 12, MARK_BOX: 13, UNMARK_BOX: 14, PIXELS: 15 });
 export const STORE_STATUS = Object.freeze({ FOUND: 1, MISSING: 2, REFUSED: 3 });
 export const SAVE_OUTCOME = Object.freeze({ SAVED: 1, DOWNLOADED: 2, REFUSED: 3 });
 export const KEY_MODS = Object.freeze({ ANY: 4294967295 });

@@ -68,6 +68,7 @@ fn el(n: &Node) -> &wb_ui::node::Element {
         Node::El(e) => e,
         Node::Text(t) => panic!("text {t}"),
         Node::Surface(_) => panic!("a surface"),
+        Node::Image(_) => panic!("an image"),
     }
 }
 

@@ -7,3 +7,4 @@ mod edges;
 mod golden;
 mod invariants;
 mod picture;
+mod png_rgba;

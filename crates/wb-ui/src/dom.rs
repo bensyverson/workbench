@@ -60,6 +60,8 @@ pub struct DomNode {
     pub holds: Option<u32>,
     /// A surface's canvas: what the GPU draws into it (`surface::Surfaces`).
     pub canvas: Option<Canvas>,
+    /// An image node's canvas: the pixels the page draws into it (`[image.node]`), shared with the run's value.
+    pub pixels: Option<crate::image::Pixels>,
     pub kids: Vec<DomNode>,
 }
 
@@ -80,6 +82,7 @@ impl DomNode {
             src: 0,
             holds: None,
             canvas: None,
+            pixels: None,
             kids: Vec::new(),
         }
     }

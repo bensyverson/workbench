@@ -496,11 +496,13 @@ table! {
         MARK_BOX = 13,
         /// `id`: the node is no longer a marked box: its pointer points are reported against the box above it (or its own), and its size is not reported (version 6).
         UNMARK_BOX = 14,
+        /// `id, width, height, off, len`: the pixels of an image node's canvas, `width * height * 4` bytes of RGBA, row-major, at `off` in the blob; the page sizes the canvas to `width` by `height` and draws them with `putImageData`. Additive at `VERSION` 17: the page and the core ship as one build.
+        PIXELS = 15,
     }
 }
 
 /// Argument words per opcode, in `op` order (index = opcode - 1).
-pub const PATCH_ARGS: [u32; 14] = [5, 5, 3, 1, 1, 2, 2, 6, 5, 3, 3, 5, 1, 1];
+pub const PATCH_ARGS: [u32; 15] = [5, 5, 3, 1, 1, 2, 2, 6, 5, 3, 3, 5, 1, 1, 5];
 
 /// The first node id of a view. The chrome allocates below it; a view's ids come from a range of
 /// its own (plan question 14), `VIEW_NODE_SPAN` ids wide, so a run worker and the editor core never
