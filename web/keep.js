@@ -39,7 +39,11 @@ export function createKeeper(host = globalThis, options = {}) {
   const latest = new Map();
   /** The artifact's own collection of this person's documents, once read. @type {any} */
   let collection = null;
-  /** Each document's write: what waits, whether one is out, when the last went. @type {Map<string, { text: string | null, busy: boolean, at: number, timer: any }>} */
+  /**
+   * Each document's write: the text not yet written, how many sets are out, the number of the last one, when it went, the
+   * timer for the next, how many failed in a row, and whether it has given up until something asks again.
+   * @type {Map<string, { text: string | null, out: number, sent: number, at: number, timer: any, failures: number, stalled: boolean }>}
+   */
   const writes = new Map();
   let said = false;
 
@@ -110,20 +114,46 @@ export function createKeeper(host = globalThis, options = {}) {
   /** Writes what waits for `program`, when nothing is out for it and it was not just written. @param {string} program */
   function write(program) {
     const w = writes.get(program);
-    if (!w || w.busy || w.text === null || w.timer !== null) return;
+    if (!w || w.out > 0 || w.text === null || w.timer !== null || w.stalled) return;
     const wait = w.at + KEEP_WRITE_MS - now();
     if (wait > 0) {
       w.timer = setTimer(() => { w.timer = null; write(program); }, wait);
       return;
     }
+    send(program);
+  }
+
+  /** Sends what waits for `program` now. A text that fails stays waiting unless a later one has gone. @param {string} program */
+  function send(program) {
+    const w = writes.get(program);
+    if (!w || w.text === null) return;
+    if (w.timer !== null) clearTimer(w.timer);
+    w.timer = null;
     const text = w.text;
+    const number = ++w.sent;
     w.text = null;
-    w.busy = true;
+    w.out++;
     w.at = now();
     void Promise.resolve()
       .then(() => collection.doc(keptDocId(program)).set({ p: program, v: text }))
-      .catch(failed)
-      .finally(() => { w.busy = false; write(program); });
+      .then(() => { w.failures = 0; }, (e) => {
+        // `unavailable` passes: one more try. Anything else, or twice, is said and waits to be asked for
+        const again = e?.code === "unavailable" && ++w.failures < 2;
+        if (!again) failed(e);
+        if (w.text === null && number === w.sent) {
+          w.text = text;
+          w.stalled = !again;
+        }
+      })
+      .finally(() => { w.out--; write(program); });
+  }
+
+  /** Writes everything that waits, without waiting for the second or for a write that is out: the page may be going. */
+  function flush() {
+    for (const [program, w] of writes) {
+      w.stalled = false;
+      send(program);
+    }
   }
 
   /** Keeps `bytes`, the JSON of `program`'s document. @param {string} program @param {Uint8Array} bytes */
@@ -137,10 +167,28 @@ export function createKeeper(host = globalThis, options = {}) {
     }
     if (!collection) return;
     let w = writes.get(program);
-    if (!w) writes.set(program, (w = { text: null, busy: false, at: -KEEP_WRITE_MS, timer: null }));
+    if (!w) writes.set(program, (w = { text: null, out: 0, sent: 0, at: -KEEP_WRITE_MS, timer: null, failures: 0, stalled: false }));
     w.text = text;
+    w.stalled = false;
     write(program);
   }
 
-  return { load, save };
+  return { load, save, flush };
+}
+
+/**
+ * Keeps what waits when the page is hidden or left, the last a closing page may hear of. What the keeper holds goes at once;
+ * `ask` then has the run say what it has not yet (it is asked only so often while it plays), and that goes too.
+ * @param {EventTarget & { visibilityState: string }} doc
+ * @param {EventTarget} win
+ * @param {{ flush: () => void }} keeper
+ * @param {() => Promise<unknown>} ask
+ */
+export function watchHiding(doc, win, keeper, ask) {
+  const flush = () => {
+    keeper.flush();
+    ask().then(() => keeper.flush(), () => {});
+  };
+  doc.addEventListener("visibilitychange", () => { if (doc.visibilityState === "hidden") flush(); });
+  win.addEventListener("pagehide", flush);
 }

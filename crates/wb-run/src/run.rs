@@ -41,7 +41,8 @@ use display::Slowdown;
 pub(crate) use display::{grid_frames, min_frame};
 use epoch::{Epoch, Fresh, Given, build_epoch};
 use kept::Keeping;
-pub use kept::{Kept, STORE_INPUT};
+pub use kept::STORE_INPUT;
+pub(crate) use kept::store_entry;
 pub use rebuild::Note;
 pub(crate) use rebuild::SharedCheck;
 use redo::Redo;
@@ -401,7 +402,6 @@ impl<'a> Run<'a> {
         };
         run.checkpoints.push(run.snapshot(None));
         run.rebase();
-        run.start_keeping();
         run
     }
 

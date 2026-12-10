@@ -122,8 +122,8 @@ Each is reported to the integrator; a ruling can overturn one.
 
 `src/run/kept.rs`; bench/HOST.md `[host.persist]`. The run does no I/O: the host reads and writes the store.
 
-- `run.restore_kept(&object)` before the first instant (N021 after one): the `persist` fields the object names are logged as one value input `host.store` (`STORE_INPUT`) at 0 and put into the state at once, not at an instant (a `.demand` Program may have none). A replay logs the same input, so it restores the same; a rewind to the start applies it again. A value that is not its field's shape is dropped with N027.
-- `run.take_kept()` answers `Kept::Values` (the fields, when a step changed them since the store was read or last asked), `Kept::TooBig` (past `bench_check::PERSIST_CAP`, said once) or nothing. Nothing while a later history is held, and nothing a rewind's own replay stepped.
+- `run.restore_kept(&object)` before the first instant (N021 after one), once the host has read its store (an empty object on a first visit; not called when it could not read): one value input `host.store` (`STORE_INPUT`) at 0 logs `{"read": [every persist field], "kept": {those the object names}}` (N012 for another shape), and the kept values are put into the state at once, not at an instant (a `.demand` Program may have none). A replay logs the same input, so it restores the same; a rewind to the start applies it again. A value that is not its field's shape is dropped with N027.
+- `run.take_kept()` answers an object of the fields the log says were read (`[host.persist-read]`), when a step changed them since the store was read or last asked, or nothing. The cap (`bench_check::PERSIST_CAP`) is the writer's to hold, on the whole document. Nothing while a later history is held, and nothing a rewind's own replay stepped.
 - A rebuild that runs `init` again carries the kept fields into the new state.
 - A workbench: `restore_kept(&[(part, object)])`, `take_kept()` per part; its log addresses `<part>.host.store`, and a restored value goes down its value wires before any instant.
 

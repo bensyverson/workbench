@@ -627,7 +627,7 @@ impl LiveBench {
     }
 
     /// What the parts have to keep (`WorkbenchRun::take_kept`).
-    pub fn take_kept(&mut self) -> Vec<(String, wb_run::Kept)> {
+    pub fn take_kept(&mut self) -> Vec<(String, wb_base::Value)> {
         self.inner.run.take_kept()
     }
 

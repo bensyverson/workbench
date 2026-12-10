@@ -89,7 +89,12 @@ async function page(store) {
       await settle();
     }
   };
-  return { log, frames, waiting };
+  // what the page asks as it is hidden (`watchHiding`)
+  const hide = async () => {
+    carry(send(runner, "livekeep"));
+    await settle();
+  };
+  return { log, frames, hide, waiting };
 }
 
 test("a value kept in an artifact's db survives a reload", async () => {
@@ -109,4 +114,15 @@ test("a value kept in an artifact's db survives a reload", async () => {
   await second.frames(0, 2000);
   const after = JSON.parse(store.docs.get("data/users/u1/persist:day").v).ticks;
   assert.ok(after > kept, `the second visit counts on from ${kept}: ${after}`);
+});
+
+test("a hidden page keeps the steps the playing run had not yet said", async () => {
+  const store = artifact();
+  const first = await page(store);
+  // the run is asked at most twice a second, so the last steps wait in it
+  await first.frames(0, 300);
+  const ticks = () => JSON.parse(store.docs.get("data/users/u1/persist:day")?.v ?? "{}").ticks ?? 0;
+  const before = ticks();
+  await first.hide();
+  assert.ok(ticks() > before, `${before} then ${ticks()}`);
 });

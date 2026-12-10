@@ -615,6 +615,7 @@ impl SessionRun {
     }
 
     fn replace_bench(&mut self, bench: LiveBench, name: &str) {
+        self.keeper.forget_unwritten();
         self.live = None;
         self.bench = Some(bench);
         self.fresh = true;
@@ -629,6 +630,7 @@ impl SessionRun {
     }
 
     fn replace(&mut self, live: Live, name: &str) {
+        self.keeper.forget_unwritten();
         self.log_text = live.opened_text().to_owned();
         self.bench = None;
         self.live = Some(live);
@@ -682,6 +684,8 @@ impl SessionRun {
                 }
                 self.replay = entries;
                 self.replay_text = text;
+                // now, since a log with nothing left to replay reaches no end of a replay
+                self.ask_for_recovered();
                 Taken::Recovered
             }
             Ok(None) => Taken::NoRun,

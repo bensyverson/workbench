@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { STORE_STATUS } from "../abi.js";
-import { createKeeper } from "../keep.js";
+import { createKeeper, watchHiding } from "../keep.js";
 
 const enc = (s) => new TextEncoder().encode(s);
 const loaded = (r) => JSON.parse(new TextDecoder().decode(r.bytes));
@@ -78,6 +78,7 @@ test("a storage that refuses, or a document that does not read, is refused and n
 /** A `claude` with `db` and `user`, over a map of documents. */
 function artifact({ docs = new Map(), id = "u1", fromCache = false, failSet = null, useNull = false } = {}) {
   const sets = [];
+  const fails = [...(Array.isArray(failSet) ? failSet : [])];
   let held = 0;
   const gate = [];
   const col = (path) => ({
@@ -95,7 +96,8 @@ function artifact({ docs = new Map(), id = "u1", fromCache = false, failSet = nu
         held++;
         return new Promise((res, rej) => gate.push(() => {
           held--;
-          if (failSet) return rej({ code: failSet });
+          const code = Array.isArray(failSet) ? fails.shift() : failSet;
+          if (code) return rej({ code });
           docs.set(`${path}/${docId}`, data);
           res();
         }));
@@ -201,4 +203,122 @@ test("a write the store refuses is said once", async () => {
   }
   assert.equal(said.length, 1);
   assert.match(said[0], /invalid_argument/);
+});
+
+test("a write the store was not there for is tried once more, and the text is kept until written", async () => {
+  const said = [];
+  const w = artifact({ failSet: ["unavailable"] });
+  const c = clock();
+  const k = createKeeper(w.host, { ...c, say: (m) => said.push(m) });
+  await k.load();
+  k.save("habits", enc('{"n":1}'));
+  await c.tick(0);
+  await w.release();
+  await c.tick(1000);
+  assert.equal(w.sets.length, 2, "tried again, a second later");
+  assert.equal(w.sets[1].data.v, '{"n":1}');
+  await w.release();
+  await c.tick(5000);
+  assert.equal(w.sets.length, 2);
+  assert.deepEqual(said, [], "nothing was lost, so nothing is said");
+});
+
+test("a write that fails twice is said, tried no more, and still waits for the page to be hidden", async () => {
+  const said = [];
+  const w = artifact({ failSet: ["unavailable", "unavailable"] });
+  const c = clock();
+  const k = createKeeper(w.host, { ...c, say: (m) => said.push(m) });
+  await k.load();
+  k.save("habits", enc('{"n":1}'));
+  await c.tick(0);
+  await w.release();
+  await c.tick(1000);
+  await w.release();
+  await c.tick(60_000);
+  assert.equal(w.sets.length, 2);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /unavailable/);
+  k.flush();
+  await c.tick(0);
+  assert.equal(w.sets.length, 3);
+  assert.equal(w.sets[2].data.v, '{"n":1}');
+});
+
+test("a newer value gets its own try after a write gave up, and replaces what failed", async () => {
+  const w = artifact({ failSet: ["unavailable", "unavailable"] });
+  const c = clock();
+  const k = createKeeper(w.host, c);
+  await k.load();
+  k.save("habits", enc('{"n":1}'));
+  await c.tick(0);
+  await w.release();
+  await c.tick(1000);
+  await w.release();
+  await c.tick(1000);
+  k.save("habits", enc('{"n":2}'));
+  await c.tick(1000);
+  assert.equal(w.sets.length, 3);
+  assert.equal(w.sets[2].data.v, '{"n":2}');
+});
+
+test("a write the store will never take is not tried again", async () => {
+  const w = artifact({ failSet: ["invalid_argument"] });
+  const c = clock();
+  const k = createKeeper(w.host, c);
+  await k.load();
+  k.save("habits", enc('{"n":1}'));
+  await c.tick(0);
+  await w.release();
+  await c.tick(60_000);
+  assert.equal(w.sets.length, 1);
+});
+
+test("a flush writes what waits at once, inside the second and while a write is out", async () => {
+  const w = artifact();
+  const c = clock();
+  const k = createKeeper(w.host, c);
+  await k.load();
+  k.flush();
+  await c.tick(0);
+  assert.equal(w.sets.length, 0, "nothing waits");
+  k.save("habits", enc('{"n":1}'));
+  await c.tick(0);
+  k.save("habits", enc('{"n":2}'));
+  k.flush();
+  await c.tick(0);
+  assert.equal(w.sets.length, 2);
+  assert.equal(w.sets[1].data.v, '{"n":2}');
+  await w.release();
+  await w.release();
+  await c.tick(5000);
+  assert.equal(w.sets.length, 2, "and it is not written again");
+});
+
+test("a page that is hidden or left flushes, asks the run for what it has not said, and flushes that", async () => {
+  const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  const win = new EventTarget();
+  const calls = [];
+  watchHiding(doc, win, { flush: () => calls.push("flush") }, async () => { calls.push("ask"); });
+  const settle = () => new Promise((r) => setImmediate(r));
+  doc.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+  assert.deepEqual(calls, [], "shown again is not hidden");
+  doc.visibilityState = "hidden";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.deepEqual(calls, ["flush", "ask"], "what waits goes before the run answers");
+  await settle();
+  assert.deepEqual(calls, ["flush", "ask", "flush"]);
+  calls.length = 0;
+  win.dispatchEvent(new Event("pagehide"));
+  await settle();
+  assert.deepEqual(calls, ["flush", "ask", "flush"]);
+});
+
+test("a run that cannot be asked leaves the flush standing", async () => {
+  const doc = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  const calls = [];
+  watchHiding(doc, new EventTarget(), { flush: () => calls.push("flush") }, async () => { throw new Error("no run"); });
+  doc.dispatchEvent(new Event("visibilitychange"));
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(calls, ["flush"]);
 });

@@ -101,6 +101,13 @@ pub extern "C" fn live_kept(status: u32, found: *const u8, len: usize) -> i32 {
     say_if_any(session(|s| s.kept_frame_after(read)))
 }
 
+/// What the run has to keep, asked at once as the page is hidden: a playing run is otherwise asked only so often. 0 when
+/// it says nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_keep() -> i32 {
+    say_if_any(session(|s| s.kept_frame()))
+}
+
 /// The views the last job offered, as `n` names then labels (not used by the page; for tests).
 #[unsafe(no_mangle)]
 pub extern "C" fn live_views() -> i32 {

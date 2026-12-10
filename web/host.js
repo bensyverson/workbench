@@ -196,6 +196,8 @@ export function makeCore(x) {
       const [p, n] = putBytes(found);
       try { return x.live_kept(status, p, n); } finally { free(p, n); }
     },
+    // what the run has yet to say it keeps, asked at once: the page is being hidden
+    livekeep: () => (typeof x.live_keep === "function" ? x.live_keep() : 0),
     // the editor core's side of the page core's words: a storage answer, a download's outcome, and what the run worker said
     stored: (/** @type {number} */ tag, /** @type {number} */ status, /** @type {Uint8Array} */ found) => {
       const [p, n] = putBytes(found);

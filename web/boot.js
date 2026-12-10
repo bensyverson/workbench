@@ -9,7 +9,7 @@ import { createHost, createStorage, offer, probeDownloads } from "./host.js";
 import { createGpu } from "./gpu.js";
 import { createAudio } from "./audio.js";
 import { relayFromCore, relayFromRun, tellConsole } from "./relay.js";
-import { createKeeper } from "./keep.js";
+import { createKeeper, watchHiding } from "./keep.js";
 import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
 import { createLockOverlay } from "./lock-overlay.js";
@@ -259,6 +259,7 @@ const agent = createAgent({ core: (op, args) => send(op, args), claude: () => /*
 
 /** Where the page keeps the run's `persist` values: the artifact's `db`, else the browser's storage. */
 const kept = createKeeper(globalThis, { say: (text) => say(text) });
+watchHiding(document, window, kept, () => live("livekeep", []));
 
 /** Where the relay sends what one instance said to the other (web/relay.js). */
 const relayTo = {

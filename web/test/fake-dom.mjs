@@ -74,5 +74,7 @@ export function installDocument(byId = {}) {
     /** Fires a key at the document, as a key the page's own elements do not stop. */
     key(e) { const ev = { preventDefault() { ev.prevented = true; }, ...e }; for (const f of this.listeners.keydown || []) f(ev); return ev; },
   };
+  // the tests' `window` is `globalThis`, which lacks what every window has
+  /** @type {any} */ (globalThis).addEventListener ??= () => {};
   return globalThis.document;
 }

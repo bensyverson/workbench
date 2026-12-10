@@ -2,7 +2,7 @@
 
 use super::Live;
 use wb_base::Value;
-use wb_run::{Kept, RunError};
+use wb_run::RunError;
 
 impl Live {
     /// Gives the run what the store holds for its Program, before its first instant.
@@ -11,7 +11,7 @@ impl Live {
     }
 
     /// What the run has to keep.
-    pub fn take_kept(&mut self) -> Option<Kept> {
+    pub fn take_kept(&mut self) -> Option<Value> {
         self.inner.run.take_kept()
     }
 

@@ -6,8 +6,7 @@ use crate::composed::*;
 use bench_check::MemorySources;
 use common::{checked, json, s};
 use wb_run::{
-    EngineKind, Input, InputKind, Kept, Later, Run, RunOptions, STORE_INPUT, Source, WorkbenchRun, replay,
-    replay_workbench,
+    EngineKind, Input, InputKind, Later, Run, RunOptions, STORE_INPUT, Source, WorkbenchRun, replay, replay_workbench,
 };
 
 const COUNTER: &str = r#"
@@ -37,6 +36,17 @@ fn start() -> Run<'static> {
     Run::start(checked(COUNTER), "b", RunOptions::default()).unwrap()
 }
 
+/// A first visit: the store was read and holds nothing.
+fn visited_with(options: RunOptions<'static>) -> Run<'static> {
+    let mut run = Run::start(checked(COUNTER), "b", options).unwrap();
+    run.restore_kept(&json("{}")).unwrap();
+    run
+}
+
+fn visited() -> Run<'static> {
+    visited_with(RunOptions::default())
+}
+
 fn ev(t: i64, add: i64, name: &str) -> Input {
     Input::event(s(t, 1), "ev", json(&format!(r#"{{"add": {add}, "name": "{name}"}}"#)))
 }
@@ -50,12 +60,8 @@ fn send(run: &mut Run, t: i64, add: i64, name: &str) {
     run.run_until(s(t, 1)).unwrap();
 }
 
-fn kept_text(k: Option<Kept>) -> Option<String> {
-    match k {
-        Some(Kept::Values(v)) => Some(wb_base::canonical(&v)),
-        Some(Kept::TooBig(why)) => panic!("too big: {why}"),
-        None => None,
-    }
+fn kept_text(k: Option<wb_base::Value>) -> Option<String> {
+    k.map(|v| wb_base::canonical(&v))
 }
 
 const STORED: &str = r#"{"total": 7, "habits": [{"name": "run", "days": [1, 2]}]}"#;
@@ -74,16 +80,72 @@ fn the_kept_values_replace_inits_before_any_instant_and_are_logged() {
         (log[0].kind, log[0].name.as_str(), log[0].t),
         (InputKind::Value, STORE_INPUT, s(0, 1))
     );
+    // every field the store was consulted for, and the values it held
+    assert_eq!(
+        wb_base::canonical(&log[0].json_value()),
+        r#"{"kept":{"habits":[{"days":[1,2],"name":"run"}],"total":7},"read":["total","habits"]}"#
+    );
     send(&mut run, 1, 1, "");
     assert!(state(&run).contains(r#""total":8"#), "{}", state(&run));
 }
 
 #[test]
-fn nothing_kept_logs_nothing_and_a_program_with_no_persist_takes_nothing() {
+fn a_store_with_nothing_for_the_program_is_logged_as_read() {
+    for empty in ["{}", r#"{"other": 1}"#] {
+        let mut run = start();
+        assert!(run.restore_kept(&json(empty)).unwrap());
+        let log = run.log_from(0);
+        assert_eq!(
+            wb_base::canonical(&log[0].json_value()),
+            r#"{"kept":{},"read":["total","habits"]}"#
+        );
+        assert_eq!(state(&run), r#"{"habits":[],"seen":0,"total":0}"#);
+        assert_eq!(run.take_kept(), None, "init's own values are not written");
+        // a `.demand` Program's first visit keeps what its first input changes
+        send(&mut run, 1, 2, "");
+        assert_eq!(
+            kept_text(run.take_kept()),
+            Some(r#"{"habits":[],"total":2}"#.to_string())
+        );
+    }
+}
+
+#[test]
+fn a_run_whose_log_has_no_read_of_the_store_offers_nothing() {
     let mut run = start();
-    assert!(!run.restore_kept(&json("{}")).unwrap());
-    assert!(!run.restore_kept(&json(r#"{"other": 1}"#)).unwrap());
-    assert!(run.log_from(0).is_empty());
+    send(&mut run, 1, 1, "read");
+    assert_eq!(run.take_kept(), None);
+}
+
+#[test]
+fn only_the_fields_the_log_says_were_read_are_offered() {
+    let mut run = start();
+    run.input(Input::value(
+        s(0, 1),
+        STORE_INPUT,
+        json(r#"{"read": ["total"], "kept": {}}"#),
+    ))
+    .unwrap();
+    send(&mut run, 1, 1, "read");
+    assert_eq!(kept_text(run.take_kept()), Some(r#"{"total":1}"#.to_string()));
+}
+
+#[test]
+fn a_store_entry_of_another_shape_is_refused() {
+    for bad in [
+        r#"{"total": 1}"#,
+        r#"{"read": [1], "kept": {}}"#,
+        r#"{"read": [], "kept": 3}"#,
+        "3",
+    ] {
+        let mut run = start();
+        let e = run.input(Input::value(s(0, 1), STORE_INPUT, json(bad))).unwrap_err();
+        assert_eq!(e.code, "N012", "{bad}: {e:?}");
+    }
+}
+
+#[test]
+fn a_program_with_no_persist_takes_nothing() {
     let ck = checked(
         "record S { n: int = 0 }\npub builder C { x: int = 0 }\npub language C {\n fn init(p: C) -> S { return S() }\n fn step(st: inout S, p: C) { }\n}\npub let c = C()",
     );
@@ -172,7 +234,7 @@ fn a_replay_restores_the_same_on_every_engine() {
 #[test]
 fn what_to_keep_is_offered_once_when_it_changed() {
     let mut run = start();
-    assert_eq!(run.take_kept(), None, "init's own values are not written");
+    assert_eq!(run.take_kept(), None);
     run.restore_kept(&json(STORED)).unwrap();
     assert_eq!(run.take_kept(), None, "what was just read is not written back");
     send(&mut run, 1, 0, "");
@@ -189,7 +251,7 @@ fn what_to_keep_is_offered_once_when_it_changed() {
 
 #[test]
 fn a_scrub_back_writes_nothing_and_playing_forward_again_writes_nothing() {
-    let mut run = start();
+    let mut run = visited();
     send(&mut run, 1, 1, "");
     send(&mut run, 2, 1, "");
     send(&mut run, 3, 1, "");
@@ -213,7 +275,7 @@ fn a_scrub_back_writes_nothing_and_playing_forward_again_writes_nothing() {
 
 #[test]
 fn a_resumed_branch_keeps_its_own_values() {
-    let mut run = start();
+    let mut run = visited();
     send(&mut run, 1, 1, "");
     send(&mut run, 2, 10, "");
     assert!(kept_text(run.take_kept()).unwrap().contains(r#""total":11"#));
@@ -235,7 +297,7 @@ fn a_dropping_rewind_writes_nothing_until_the_branch_steps() {
         checkpoint_every: s(100, 1),
         ..RunOptions::default()
     };
-    let mut run = Run::start(checked(COUNTER), "b", options).unwrap();
+    let mut run = visited_with(options);
     send(&mut run, 1, 1, "");
     send(&mut run, 2, 10, "");
     send(&mut run, 3, 100, "");
@@ -249,28 +311,12 @@ fn a_dropping_rewind_writes_nothing_until_the_branch_steps() {
 
 #[test]
 fn a_trapped_step_keeps_nothing_of_what_it_did() {
-    let mut run = start();
+    let mut run = visited();
     send(&mut run, 1, 1, "");
     assert!(run.take_kept().is_some());
     run.input(ev(2, 500, "")).unwrap();
     assert!(run.run_until(s(2, 1)).is_err());
     assert_eq!(run.take_kept(), None);
-}
-
-#[test]
-fn a_value_past_the_cap_is_said_and_not_written() {
-    let mut run = start();
-    let long = "x".repeat(70_000);
-    send(&mut run, 1, 1, &long);
-    match run.take_kept() {
-        Some(Kept::TooBig(why)) => assert!(why.contains(&bench_check::PERSIST_CAP.to_string()), "{why}"),
-        other => panic!("{other:?}"),
-    }
-    send(&mut run, 2, 1, "");
-    assert!(
-        !matches!(run.take_kept(), Some(Kept::Values(_))),
-        "a value past the cap is never truncated into a write"
-    );
 }
 
 #[test]
@@ -348,10 +394,7 @@ fn a_workbench_keeps_each_parts_values_and_a_wire_carries_the_restored_one() {
     let kept: Vec<(String, String)> = run
         .take_kept()
         .into_iter()
-        .filter_map(|(p, k)| match k {
-            Kept::Values(v) => Some((p, wb_base::canonical(&v))),
-            Kept::TooBig(_) => None,
-        })
+        .map(|(p, v)| (p, wb_base::canonical(&v)))
         .collect();
     assert_eq!(kept, [("a".to_string(), r#"{"level":8,"taps":1}"#.to_string())]);
 
@@ -383,6 +426,8 @@ fn a_workbench_dropping_rewind_writes_nothing_though_its_parts_step_again() {
         ..RunOptions::default()
     };
     let mut run = WorkbenchRun::start(&f.ck, &f.composed, options).unwrap();
+    // a first visit: the store was read and holds nothing for either part
+    assert!(run.restore_kept(&[]).unwrap());
     for t in 1..4 {
         run.input(Input::event(s(t, 1), "a.tap", json(r#"{"n": 1}"#))).unwrap();
         run.run_until(s(t, 1));

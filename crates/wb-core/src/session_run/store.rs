@@ -1,16 +1,18 @@
 //! The store of `persist` values as the run worker holds it (bench/HOST.md `[host.persist]`, `[host.store-places]`). The
 //! page reads and writes the browser; this holds what it read, gives a new run its values before its first instant, and
-//! says what to write: only from the live end, only what changed, and never over a store it could not read.
+//! says what to write: only from the live end, only what changed, only a field the run's log says was read, and never a
+//! document past the cap (`[host.persist-size]`).
 //!
 //! One document per Program: an object by field name, a workbench's by `<part>.<field>`. Its key is the Program's name,
 //! a workbench's the file's name. A field the document holds that the Program no longer keeps stays in it.
 
 use super::{SessionRun, Taken, note};
+use crate::live::Live;
+use bench_check::PERSIST_CAP;
 use std::collections::BTreeMap;
 use wb_abi::{Request, RunJob};
 use wb_base::{Value, canonical};
 use wb_host::{Capability, Place};
-use wb_run::Kept;
 
 /// While a clocked run plays, what changed is asked of it this often at most, in the page's milliseconds: a store is
 /// written when the values settle, never at every step.
@@ -43,6 +45,9 @@ pub(super) struct Keeper {
     out: Vec<Request>,
     /// The page's clock when a playing run was last asked what to keep.
     asked_at: Option<f64>,
+    /// The fields of a document that would have been past the cap, to go with its next write: a part that has stopped
+    /// changing does not offer them again.
+    unwritten: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
 /// An object of objects, as the page hands its store over.
@@ -60,12 +65,21 @@ impl Keeper {
         std::mem::take(&mut self.out)
     }
 
-    /// The document of `program`.
-    pub(super) fn document(&self, program: &str) -> Option<&Value> {
+    /// The document of `program` in a store that was read: empty when it holds none. `None` when it was not read.
+    pub(super) fn document(&self, program: &str) -> Option<Value> {
         match &self.state {
-            State::Ready(docs) => docs.get(if self.flat { FLAT } else { program }),
+            State::Ready(docs) => Some(
+                docs.get(if self.flat { FLAT } else { program })
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default())),
+            ),
             _ => None,
         }
+    }
+
+    /// A new run offers its own values: what an earlier one could not write is gone.
+    pub(super) fn forget_unwritten(&mut self) {
+        self.unwritten.clear();
     }
 
     fn ready(&self) -> bool {
@@ -109,13 +123,30 @@ impl Keeper {
             Some(Value::Object(o)) => o.clone(),
             _ => Default::default(),
         };
-        for (name, value) in fields {
-            doc.insert(name, value);
+        let said = self.unwritten.contains_key(key);
+        let mut waiting = self.unwritten.remove(key).unwrap_or_default();
+        waiting.extend(fields);
+        for (name, value) in &waiting {
+            doc.insert(name.clone(), value.clone());
         }
         let doc = Value::Object(doc);
+        let text = canonical(&doc);
+        let bytes = text.len() as u64;
+        if bytes > PERSIST_CAP {
+            // the store keeps what it has: nothing is truncated into it
+            self.unwritten.insert(key.to_string(), waiting);
+            if !said {
+                self.out.push(Request::KeptRefused {
+                    message: format!(
+                        "the kept values are {bytes} bytes of JSON, past the cap of {PERSIST_CAP}: they are not written"
+                    ),
+                });
+            }
+            return;
+        }
         self.out.push(Request::KeptSave {
             program: program.to_string(),
-            bytes: canonical(&doc).into_bytes(),
+            bytes: text.into_bytes(),
         });
         docs.insert(key.to_string(), doc);
     }
@@ -152,7 +183,7 @@ impl SessionRun {
     /// What a workbench opening from the file `name` starts on.
     pub(super) fn kept_for_start(&self, name: &str) -> Option<Value> {
         (!self.host.denies(Capability::Store))
-            .then(|| self.keeper.document(name).cloned())
+            .then(|| self.keeper.document(name))
             .flatten()
     }
 
@@ -165,7 +196,7 @@ impl SessionRun {
             return;
         };
         if let Some(doc) = self.keeper.document(live.program())
-            && let Err(e) = live.restore_kept(doc)
+            && let Err(e) = live.restore_kept(&doc)
         {
             report.diags.push(note(
                 e.code,
@@ -213,7 +244,7 @@ impl SessionRun {
             }
             self.keeper.asked_at = Some(clock);
         }
-        let (program, kept): (String, Vec<(String, Kept)>) = match (self.live.as_mut(), self.bench.as_mut()) {
+        let (program, kept): (String, Vec<(String, Value)>) = match (self.live.as_mut(), self.bench.as_mut()) {
             (Some(l), _) => (
                 l.program().to_owned(),
                 l.take_kept().into_iter().map(|k| (String::new(), k)).collect(),
@@ -223,18 +254,15 @@ impl SessionRun {
         };
         let mut fields = Vec::new();
         for (part, kept) in kept {
-            match kept {
-                Kept::Values(Value::Object(values)) => {
-                    for (name, v) in values.iter() {
-                        let name = match part.as_str() {
-                            "" => name.clone(),
-                            part => format!("{part}.{name}"),
-                        };
-                        fields.push((name, v.clone()));
-                    }
-                }
-                Kept::Values(_) => {}
-                Kept::TooBig(message) => self.keeper.out.push(Request::KeptRefused { message }),
+            let Value::Object(values) = kept else {
+                continue;
+            };
+            for (name, v) in values.iter() {
+                let name = match part.as_str() {
+                    "" => name.clone(),
+                    part => format!("{part}.{name}"),
+                };
+                fields.push((name, v.clone()));
             }
         }
         if !fields.is_empty() {
@@ -242,15 +270,22 @@ impl SessionRun {
         }
     }
 
-    /// After a recovery's replay: what it stepped is not the person's doing and is not written, and a new worker, which
-    /// no job of the host gate's went through, reads the store for the run it recovered.
-    pub(super) fn after_recovery(&mut self) {
-        let Some(live) = self.live.as_mut() else {
-            return;
-        };
-        live.forget_stepped();
-        if live.keeps_values() && self.host.place() != Place::Headless && !self.host.denies(Capability::Store) {
+    /// A new worker's recovered run, which no job of the host gate's went through, reads the store if it keeps values.
+    pub(super) fn ask_for_recovered(&mut self) {
+        if self.live.as_ref().is_some_and(Live::keeps_values)
+            && self.host.place() != Place::Headless
+            && !self.host.denies(Capability::Store)
+        {
             self.keeper.ask();
         }
+    }
+
+    /// After a recovery's replay: what it stepped is not the person's doing and is not written. An edit in the replayed
+    /// log may be what made the run keep values.
+    pub(super) fn after_recovery(&mut self) {
+        if let Some(live) = self.live.as_mut() {
+            live.forget_stepped();
+        }
+        self.ask_for_recovered();
     }
 }

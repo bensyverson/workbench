@@ -1,7 +1,9 @@
 //! `persist` fields (bench/HOST.md `[host.persist]`, `[host.persist-rewind]`): the host reads what it kept and tells the
 //! run before its first instant (`restore_kept`), and asks what to keep after (`take_kept`). The run does no I/O.
 //!
-//! The kept values enter the log as one value input, [`STORE_INPUT`], at 0, so a replay restores the same. Unlike
+//! What the store was read for enters the log as one value input, [`STORE_INPUT`], at 0: `{"read": [<field>, …],
+//! "kept": {<field>: <value>}}`, every `persist` field looked up and those that held a value. So a replay restores the
+//! same, and a run offers to keep only a field its log says was read: never one it would write over unseen. Unlike
 //! another input it is applied as it is logged, since the state shows it before any instant (a `.demand` Program may have
 //! none), and again after a rewind to the start.
 //!
@@ -11,33 +13,44 @@
 use super::epoch::Epoch;
 use super::*;
 use crate::log::{Input, InputKind};
-use bench_check::PERSIST_CAP;
 use bench_rt::Val;
-use wb_base::{Value, canonical};
+use std::collections::BTreeSet;
+use wb_base::Value;
 
 /// The name the kept values' log entry carries: the capability's own.
 pub const STORE_INPUT: &str = "host.store";
 
-/// What the host is to keep.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Kept {
-    /// The `persist` fields by name, as they now stand.
-    Values(Value),
-    /// They are past the cap and are not to be written (`[host.persist-size]`): why.
-    TooBig(String),
+/// The entry's list of the fields the store was read for.
+const READ: &str = "read";
+/// The entry's object of the values the store held.
+const KEPT: &str = "kept";
+
+/// The log entry's value: the fields the store was read for, and what it held.
+pub(crate) fn store_entry<'n>(read: impl Iterator<Item = &'n str>, kept: Vec<(&str, Value)>) -> Value {
+    Value::object([
+        (READ, Value::Array(read.map(Value::string).collect())),
+        (KEPT, Value::object(kept)),
+    ])
+}
+
+/// The fields an entry says were read, and the values it holds; `None` when it is not an entry's shape.
+fn entry_parts(entry: &Value) -> Option<(Vec<&str>, &Value)> {
+    let Some(Value::Array(read)) = entry.get(READ) else {
+        return None;
+    };
+    let kept = entry.get(KEPT).filter(|k| matches!(k, Value::Object(_)))?;
+    Some((read.iter().map(Value::as_str).collect::<Option<_>>()?, kept))
 }
 
 /// What the run holds of the host's store.
 #[derive(Default)]
 pub(super) struct Keeping {
-    /// The kept values as last read or offered: what the store holds.
+    /// The fields the log says the store was read for: no other is ever offered.
+    read: BTreeSet<String>,
+    /// Those fields as last read or offered.
     held: Option<Value>,
-    /// The store has been read.
-    restored: bool,
     /// A step ran since what to keep was last asked.
     dirty: bool,
-    /// The over-the-cap refusal has been said and the values are still over.
-    said: bool,
 }
 
 /// Whether `input` is the kept values' entry.
@@ -60,6 +73,19 @@ pub(super) fn kept_of(epoch: &Epoch<'_>) -> Option<Value> {
         fields.push((f.name.as_str(), json));
     }
     Some(Value::object(fields))
+}
+
+/// `fields` (an object) without those the store was not read for.
+fn only_read(fields: Value, read: &BTreeSet<String>) -> Option<Value> {
+    let Value::Object(all) = fields else {
+        return None;
+    };
+    let picked: Vec<(&str, Value)> = all
+        .iter()
+        .filter(|(name, _)| read.contains(name.as_str()))
+        .map(|(name, v)| (name.as_str(), v.clone()))
+        .collect();
+    (!picked.is_empty()).then(|| Value::object(picked))
 }
 
 /// Puts the kept `values` into the state `epoch` holds. A value that does not read as its field's type is left out and
@@ -99,21 +125,21 @@ pub(super) fn put_kept(epoch: &mut Epoch<'_>, program: &str, values: &Value) -> 
 }
 
 impl<'a> Run<'a> {
-    /// Tells the run what the host kept for this Program, an object by field name, before its first instant. Only the
-    /// `persist` fields it names are logged and restored; true when any was. A restore after an instant is refused (N021).
+    /// Tells the run what the host's store holds for this Program, an object by field name (empty on a first visit),
+    /// before its first instant. Every `persist` field is logged as read, with the value the store holds restored; true
+    /// when the Program has any. Not to be called when the store could not be read. After an instant it is refused (N021).
     pub fn restore_kept(&mut self, stored: &Value) -> Result<bool, RunError> {
-        let picked: Vec<(&str, Value)> = self
-            .cur
-            .lang
+        if self.cur.lang.kept.is_empty() {
+            return Ok(false);
+        }
+        let lang = &self.cur.lang;
+        let picked: Vec<(&str, Value)> = lang
             .kept
             .iter()
             .filter_map(|f| Some((f.name.as_str(), stored.get(&f.name)?.clone())))
             .collect();
-        if picked.is_empty() {
-            return Ok(false);
-        }
-        let values = Value::object(picked);
-        self.input(Input::value(Seconds::ZERO, STORE_INPUT, values))?;
+        let entry = store_entry(lang.kept.iter().map(|f| f.name.as_str()), picked);
+        self.input(Input::value(Seconds::ZERO, STORE_INPUT, entry))?;
         Ok(true)
     }
 
@@ -122,8 +148,11 @@ impl<'a> Run<'a> {
         if self.cur.lang.kept.is_empty() {
             return Err(self.no_input(input, "value"));
         }
-        if !matches!(&*input.json_value(), Value::Object(_)) {
-            return Err(refuse(N012, "the kept values are an object by field name"));
+        if entry_parts(&input.json_value()).is_none() {
+            return Err(refuse(
+                N012,
+                "the store's entry is `{\"read\": [<field>, …], \"kept\": {<field>: <value>}}`",
+            ));
         }
         if input.t != Seconds::ZERO {
             return Err(refuse(N021, "the kept values enter at the start, at 0"));
@@ -133,7 +162,14 @@ impl<'a> Run<'a> {
 
     /// Puts the logged kept values into the state, before any instant.
     pub(super) fn apply_kept(&mut self, input: &Input) {
-        match put_kept(&mut self.cur, &self.name, &input.json_value()) {
+        let value = input.json_value();
+        let Some((read, kept)) = entry_parts(&value) else {
+            return;
+        };
+        // a rewind to the start applies the entry again, and `held` is what was last offered, not this
+        let first = self.keeping.read.is_empty();
+        self.keeping.read.extend(read.iter().map(|f| f.to_string()));
+        match put_kept(&mut self.cur, &self.name, kept) {
             Ok(dropped) => {
                 for why in dropped {
                     self.note(N027, Seconds::ZERO, why, None);
@@ -147,16 +183,10 @@ impl<'a> Run<'a> {
                 });
             }
         }
-        // a rewind to the start applies the entry again, and the store holds what was last offered, not this
-        if !std::mem::replace(&mut self.keeping.restored, true) {
-            self.keeping.held = kept_of(&self.cur);
+        if first {
+            self.keeping.held = kept_of(&self.cur).and_then(|f| only_read(f, &self.keeping.read));
         }
         self.rebase();
-    }
-
-    /// The state `init` gave holds what an empty store does.
-    pub(super) fn start_keeping(&mut self) {
-        self.keeping.held = kept_of(&self.cur);
     }
 
     /// A step ran: what is kept may have changed.
@@ -174,29 +204,19 @@ impl<'a> Run<'a> {
         self.keeping.dirty = false;
     }
 
-    /// What the host is to keep: the `persist` fields as they stand, when a step has changed them since the store was
-    /// read or last written. `None` while a later history is held (a scrub looks, it does not write), and when nothing
-    /// changed. Past the cap, the refusal is said once.
-    pub fn take_kept(&mut self) -> Option<Kept> {
+    /// What the host is to keep, an object by field name: the `persist` fields the store was read for, as they stand,
+    /// when a step has changed them since the read or the last asking. `None` while a later history is held (a scrub
+    /// looks, it does not write), and when nothing changed. The cap on the document is the writer's to hold.
+    pub fn take_kept(&mut self) -> Option<Value> {
         if !self.keeping.dirty || self.holds_later_history() {
             return None;
         }
         self.keeping.dirty = false;
-        let now = kept_of(&self.cur)?;
+        let now = only_read(kept_of(&self.cur)?, &self.keeping.read)?;
         if self.keeping.held.as_ref() == Some(&now) {
             return None;
         }
-        let bytes = canonical(&now).len() as u64;
-        if bytes > PERSIST_CAP {
-            // the store keeps what it has: nothing is truncated into it
-            return (!std::mem::replace(&mut self.keeping.said, true)).then(|| {
-                Kept::TooBig(format!(
-                    "the kept values are {bytes} bytes of JSON, past the cap of {PERSIST_CAP}: they are not written"
-                ))
-            });
-        }
-        self.keeping.said = false;
         self.keeping.held = Some(now.clone());
-        Some(Kept::Values(now))
+        Some(now)
     }
 }

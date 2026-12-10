@@ -81,22 +81,23 @@ impl<'a> WorkbenchRun<'a> {
         Ok(any)
     }
 
-    /// Tells each part what the host kept for it (`Run::restore_kept`), before the first instant: the parts by name, each
-    /// with an object by field name. Each part's entry is addressed `<part>.host.store`. True when any part took one.
+    /// Tells each part what the host's store holds for it (`Run::restore_kept`), before the first instant: the parts by
+    /// name, each with an object by field name; a part not named has nothing stored. Each entry is addressed
+    /// `<part>.host.store`. True when any part has a `persist` field.
     pub fn restore_kept(&mut self, stored: &[(String, wb_base::Value)]) -> Result<bool, RunError> {
         let mut entries = Vec::new();
         for (part, name) in self.parts.iter().zip(&self.names) {
-            let Some((_, values)) = stored.iter().find(|(n, _)| n == name) else {
+            if part.kept_names().next().is_none() {
                 continue;
-            };
+            }
+            let values = stored.iter().find(|(n, _)| n == name).map(|(_, v)| v);
             let picked: Vec<(&str, wb_base::Value)> = part
                 .kept_names()
-                .filter_map(|f| Some((f, values.get(f)?.clone())))
+                .filter_map(|f| Some((f, values?.get(f)?.clone())))
                 .collect();
-            if !picked.is_empty() {
-                let address = format!("{name}.{}", crate::STORE_INPUT);
-                entries.push(Input::value(Seconds::ZERO, &address, wb_base::Value::object(picked)));
-            }
+            let address = format!("{name}.{}", crate::STORE_INPUT);
+            let entry = crate::run::store_entry(part.kept_names(), picked);
+            entries.push(Input::value(Seconds::ZERO, &address, entry));
         }
         let any = !entries.is_empty();
         for entry in entries {
@@ -106,7 +107,7 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// What the host is to keep, part by part (`Run::take_kept`); nothing while a later history is held.
-    pub fn take_kept(&mut self) -> Vec<(String, crate::Kept)> {
+    pub fn take_kept(&mut self) -> Vec<(String, wb_base::Value)> {
         if self.holds_later_history() {
             return Vec::new();
         }

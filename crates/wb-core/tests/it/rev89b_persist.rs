@@ -1,4 +1,4 @@
-//! Review of `persist` (73b22a77): a text superseded while the store is read, and the red probes of what is filed.
+//! Review of `persist` (73b22a77): a text superseded while the store is read, and what could overwrite stored values.
 
 use wb_abi::schema::job_kind;
 use wb_abi::{Request, RunJob};
@@ -91,8 +91,7 @@ fn a_newer_text_supersedes_the_one_waiting_for_the_store() {
 }
 
 #[test]
-#[ignore = "red probe for zPxHfW"]
-fn red_probe_a_field_marked_persist_by_an_edit_writes_over_the_store() {
+fn a_field_marked_persist_by_an_edit_writes_over_the_store() {
     let mut s = SessionRun::new().with_host(Place::Page, vec![]);
     s.take(&job(1, &plain()), None);
     s.show_frame(0);
@@ -107,8 +106,7 @@ fn red_probe_a_field_marked_persist_by_an_edit_writes_over_the_store() {
 }
 
 #[test]
-#[ignore = "red probe for zPxHfW"]
-fn red_probe_a_recovery_after_an_unreadable_store_writes_over_it() {
+fn a_recovery_after_an_unreadable_store_writes_over_it() {
     let mut s = SessionRun::new().with_host(Place::Artifact, vec![]);
     s.take(&job(1, TICKER), None);
     let mut log = Vec::new();
@@ -132,8 +130,7 @@ fn red_probe_a_recovery_after_an_unreadable_store_writes_over_it() {
 }
 
 #[test]
-#[ignore = "red probe for zPxHfW"]
-fn red_probe_a_recovery_with_no_inputs_never_reads_the_store() {
+fn a_recovery_with_no_inputs_never_reads_the_store() {
     let mut s = SessionRun::new().with_host(Place::Page, vec![]);
     s.take(&job(1, TICKER), None);
     let mut log = Vec::new();

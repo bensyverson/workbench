@@ -177,13 +177,19 @@ fn the_live_end_asks_the_page_to_keep_what_changed_coalesced() {
 #[test]
 fn pausing_keeps_the_last_value_at_once_and_a_scrub_keeps_nothing() {
     let mut s = opened(r#"{}"#);
-    frames(&mut s, 0, 1000, 100);
+    // two steps past the last time the playing run was asked
+    let played = frames(&mut s, 0, 1200, 100);
+    let n = n_of(&s);
+    let (_, behind) = saves(&played).last().cloned().expect("kept while playing");
+    assert_ne!(
+        behind,
+        format!("{{\"n\":{n}}}"),
+        "the playing run is asked only so often"
+    );
     s.pause();
     let paused = s.requests();
-    let n = n_of(&s);
-    if let Some((_, text)) = saves(&paused).last() {
-        assert!(text.contains(&format!("\"n\":{n}")), "{text} against {n}");
-    }
+    let (_, text) = saves(&paused).last().cloned().expect("pausing keeps at once");
+    assert_eq!(text, format!("{{\"n\":{n}}}"));
     // everything the store has is now the paused value
     s.seek(0.3);
     assert!(saves(&s.requests()).is_empty(), "a scrub writes nothing");
@@ -347,6 +353,21 @@ pub ui Day {
 }
 ";
 
+fn pair_files(package: &str) -> Vec<wb_abi::RunFile> {
+    vec![
+        wb_abi::RunFile {
+            pkg: 1,
+            path: "days/day.bench".into(),
+            bytes: package.into(),
+        },
+        wb_abi::RunFile {
+            pkg: 1,
+            path: "days/wb-package.json".into(),
+            bytes: br#"{"name": "days", "modules": ["day.bench"]}"#.to_vec(),
+        },
+    ]
+}
+
 const PAIR: &str = "bench 1
 use workbench { Workbench }
 use days { Day }
@@ -364,18 +385,7 @@ pub let w = Workbench()
 fn a_workbench_keeps_one_document_with_each_parts_fields_under_its_name() {
     let mut s = SessionRun::new().with_host(Place::Page, vec![]);
     let mut j = job(1, PAIR);
-    j.files = vec![
-        wb_abi::RunFile {
-            pkg: 1,
-            path: "days/day.bench".into(),
-            bytes: PAIR_PKG.into(),
-        },
-        wb_abi::RunFile {
-            pkg: 1,
-            path: "days/wb-package.json".into(),
-            bytes: br#"{"name": "days", "modules": ["day.bench"]}"#.to_vec(),
-        },
-    ];
+    j.files = pair_files(PAIR_PKG);
     let a = s.take(&j, None);
     assert!(a.report.diags.is_empty(), "{:?}", a.report.diags);
     let first = s.show_frame(0).requests;
@@ -389,6 +399,177 @@ fn a_workbench_keeps_one_document_with_each_parts_fields_under_its_name() {
     s.show_frame(0);
     assert!(n(&s, "a") >= 10 && n(&s, "a") < 20);
     assert!(n(&s, "c") >= 200, "{}", n(&s, "c"));
+    let r = frames(&mut s, 0, 2000, 100);
+    let (program, last) = saves(&r).last().cloned().expect("kept");
+    assert_eq!(program, "day.bench");
+    assert!(last.contains("\"a.n\":") && last.contains("\"c.n\":"), "{last}");
+}
+
+/// A page session of `text` that was told what the store holds.
+fn visit(text: &str, stored: &str) -> SessionRun {
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    s.take(&job(1, text), None);
+    s.show_frame(0);
+    s.kept_loaded(Some(stored.as_bytes()));
+    s.requests();
+    s.show_frame(0);
+    s
+}
+
+#[test]
+fn a_first_visit_with_an_empty_store_keeps_what_it_steps_to() {
+    // nothing at all, and a store that holds only another Program's document
+    for stored in ["{}", r#"{"other": {"n": 3}}"#] {
+        let mut s = visit(TICKER, stored);
+        let r = frames(&mut s, 0, 1000, 100);
+        let (program, last) = saves(&r).last().cloned().expect("kept");
+        assert_eq!(program, "day");
+        assert!(last.starts_with("{\"n\":"), "{last}");
+        // a visit closed after one step: the playing run has not been asked yet, and the page asks as it hides
+        let mut s = visit(TICKER, stored);
+        assert!(saves(&frames(&mut s, 0, 100, 100)).is_empty());
+        assert_eq!(saves(&s.kept_frame().requests).len(), 1);
+    }
+}
+
+#[test]
+fn a_recovery_of_a_first_visit_goes_on_keeping() {
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    s.take(&job(1, TICKER), None);
+    let mut log = Vec::new();
+    kept_log(&s.show_frame(0).requests, &mut log);
+    s.kept_loaded(Some(br#"{}"#));
+    kept_log(&s.requests(), &mut log);
+    kept_log(&frames(&mut s, 0, 500, 100), &mut log);
+
+    let mut fresh = SessionRun::new().with_host(Place::Page, vec![]);
+    let mut recovery = job(2, TICKER);
+    recovery.kind = job_kind::RECOVER;
+    recovery.log = wb_abi::LogTail {
+        cut_to: 0,
+        entries: log,
+    };
+    fresh.take(&recovery, None);
+    let mut r = fresh.requests();
+    while fresh.has_more() {
+        r.extend(fresh.continue_frame().requests);
+    }
+    r.extend(fresh.requests());
+    assert_eq!(loads(&r), 1, "{r:?}");
+    fresh.kept_loaded(Some(br#"{}"#));
+    let mut r = fresh.requests();
+    r.extend(frames(&mut fresh, 5000, 7000, 100));
+    assert!(!saves(&r).is_empty(), "{r:?}");
+}
+
+#[test]
+fn a_recovery_of_a_log_with_only_its_start_asks_for_the_store() {
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    let mut recovery = job(2, TICKER);
+    recovery.kind = job_kind::RECOVER;
+    s.take(&recovery, None);
+    let mut r = s.requests();
+    r.extend(s.show_frame(0).requests);
+    assert_eq!(loads(&r), 1, "{r:?}");
+    // and it never read the store before its first instant, so it writes nothing over it
+    s.kept_loaded(Some(br#"{"day": {"n": 1000}}"#));
+    let mut r = s.requests();
+    r.extend(frames(&mut s, 0, 2000, 100));
+    assert!(saves(&r).is_empty(), "{r:?}");
+}
+
+/// Parts whose kept text came from the store: each within the cap, the two together past it.
+const PADDED_PKG: &str = "bench 1
+use view { Node, View, el, text }
+
+record State { persist n: int = 0, persist pad: String = \"\" }
+export builder Day { step: int in 1...5 = 1 }
+pub language Day {
+  fn clock(p: Day) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Day) -> State { return State() }
+  fn step(st: inout State, p: Day) {
+    if st.n != 102 { st.n += p.step }
+    if st.n == 12 { st.pad = \"\" }
+  }
+}
+
+pub ui Day {
+  /// Count
+  fn count(st: State, p: Day, v: View) -> Node { return el(.div, .(), [text(\"n {st.n}\")]) }
+}
+";
+
+#[test]
+fn the_cap_holds_the_whole_document_and_what_waited_is_written_when_it_fits() {
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    let mut j = job(1, PAIR);
+    j.files = pair_files(PADDED_PKG);
+    s.take(&j, None);
+    s.show_frame(0);
+    let pad = "x".repeat(40_000);
+    // `a` empties its pad at its twelfth step; `c` stops changing at 102, long before
+    let stored = format!(r#"{{"day.bench": {{"a.n": 0, "a.pad": "{pad}", "c.n": 100, "c.pad": "{pad}"}}}}"#);
+    s.kept_loaded(Some(stored.as_bytes()));
+    let mut r = s.requests();
+    r.extend(s.show_frame(0).requests);
+    r.extend(frames(&mut s, 0, 600, 100));
+    assert!(saves(&r).is_empty(), "two parts past the cap together are not written");
+    assert_eq!(refusals(&r).len(), 1, "said once: {r:?}");
+    assert!(refusals(&r)[0].contains("65536"), "{}", refusals(&r)[0]);
+    let r = frames(&mut s, 700, 3000, 100);
+    let (_, last) = saves(&r).last().cloned().expect("it fits now");
+    assert!(last.contains("\"c.n\":102"), "{}", &last[..200]);
+    assert!(last.contains("\"a.pad\":\"\""));
+}
+
+#[test]
+fn a_document_past_the_cap_with_a_field_the_program_no_longer_keeps_is_not_written() {
+    let stored = format!(r#"{{"left": "{}"}}"#, "x".repeat(65_530));
+    let mut s = SessionRun::new().with_store(wb_base::parse(&stored).unwrap());
+    s.take(&job(1, TICKER), None);
+    s.show_frame(0);
+    let r = frames(&mut s, 0, 2000, 100);
+    assert!(saves(&r).is_empty());
+    assert_eq!(refusals(&r).len(), 1, "{r:?}");
+}
+
+#[test]
+fn an_edit_taken_in_place_goes_on_keeping() {
+    let mut single = visit(TICKER, "{}");
+    frames(&mut single, 0, 600, 100);
+    let a = single.take(&job(2, &TICKER.replace("n {st.n}", "NEW {st.n}")), None);
+    assert_eq!(a.taken, Taken::InPlace);
+    single.requests();
+    assert!(!saves(&frames(&mut single, 700, 2000, 100)).is_empty());
+
+    // a workbench's edited package has its parts built again
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    let mut j = job(1, PAIR);
+    j.files = pair_files(PAIR_PKG);
+    s.take(&j, None);
+    s.show_frame(0);
+    s.kept_loaded(Some(br#"{}"#));
+    s.requests();
+    s.show_frame(0);
+    frames(&mut s, 0, 600, 100);
+    let mut edit = job(2, PAIR);
+    edit.files = pair_files(&PAIR_PKG.replace("st.n += p.step", "st.n += p.step * 2"));
+    assert_eq!(s.take(&edit, None).taken, Taken::InPlace);
+    s.requests();
+    let (_, last) = saves(&frames(&mut s, 700, 3000, 100)).last().cloned().expect("kept");
+    assert!(last.contains("\"a.n\":") && last.contains("\"c.n\":"), "{last}");
+}
+
+#[test]
+fn a_workbenchs_first_visit_keeps_each_parts_fields() {
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    let mut j = job(1, PAIR);
+    j.files = pair_files(PAIR_PKG);
+    s.take(&j, None);
+    s.show_frame(0);
+    s.kept_loaded(Some(br#"{}"#));
+    s.requests();
+    s.show_frame(0);
     let r = frames(&mut s, 0, 2000, 100);
     let (program, last) = saves(&r).last().cloned().expect("kept");
     assert_eq!(program, "day.bench");
