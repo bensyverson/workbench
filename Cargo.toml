@@ -34,7 +34,7 @@ members = [
 [workspace.package]
 edition = "2024"
 license = "MIT"
-version = "0.1.1"
+version = "0.2.0"
 
 [workspace.lints.rust]
 unsafe_code = "deny"  # deny, not forbid: wb-wasm's raw exports may allow it locally, with a reason
