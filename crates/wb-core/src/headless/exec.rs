@@ -18,6 +18,12 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
     let status = run(host, cmd, &mut rows);
     gestures::cancel_gone(host);
     host.flush_kept();
+    // a trap on the way is this command's failure, whatever else it came to
+    let halts = host.run.halts();
+    let new = halts.iter().find(|h| !host.halts_said.contains(h));
+    host.halted = new.is_some();
+    let status = new.map_or(status, |h| Status::error(&h.code, h.message.clone(), h.tip.clone()));
+    host.halts_said = halts;
     if host.frame != frame && cmd.verb != Verb::Audio && !status.failed() {
         super::audio::after_clock_move(host, &mut rows);
     }

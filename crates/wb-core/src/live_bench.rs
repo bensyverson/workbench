@@ -765,6 +765,12 @@ impl LiveBench {
         patches
     }
 
+    /// The parts a trap stopped, by name.
+    pub fn stopped(&self) -> Vec<(String, RunError)> {
+        let stopped = self.inner.run.stopped();
+        stopped.into_iter().map(|(p, e)| (p.to_owned(), e.clone())).collect()
+    }
+
     /// Why the slider `name` was last not written into the text (it still plays into the run), until a write of it lands.
     pub fn slider_refusal(&self, name: &str) -> Option<&str> {
         self.inner.refused.get(name).map(String::as_str)

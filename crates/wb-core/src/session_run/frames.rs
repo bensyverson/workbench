@@ -45,13 +45,14 @@ impl SessionRun {
         f
     }
 
-    /// What the run has to keep and what its steps asked, taken at once (`headless`'s end of a command, which may have
-    /// stepped the run through no frame).
+    /// What the run has to keep, what its steps asked and its slots, taken at once (`headless`'s end of a command, which
+    /// may have stepped the run through no frame).
     pub fn kept_frame(&mut self) -> Frame {
         self.collect_kept(true);
         self.collect_effects();
         let mut requests = self.keeper.take_requests();
         requests.append(&mut self.effects.out);
+        requests.extend(self.take_slots());
         if self.has_answers() {
             requests.push(Request::More);
         }

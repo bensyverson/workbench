@@ -12,6 +12,7 @@ mod debug;
 mod effects;
 mod files;
 mod frames;
+mod halts;
 mod host_gate;
 pub(crate) mod log;
 mod package;
@@ -154,6 +155,10 @@ pub struct SessionRun {
     hooks: Option<CompilerRef<'static>>,
     /// What the page was last told of the run's want of frames and its audio format (`requests`).
     told: frames::Told,
+    /// The stops the editor core was last sent (`halts.rs`).
+    halts_told: Vec<RunDiag>,
+    /// A new run has not had its stops sent: the editor core may have cleared the last one's, however alike.
+    halts_unsent: bool,
     /// What a played control still has to send, each with the display seconds until its time (`book.rs`).
     book_pending: Vec<(f64, Event)>,
     /// The files of a pick or drop the page is handing over (`files.rs`).
@@ -630,6 +635,7 @@ impl SessionRun {
     }
 
     fn replace_bench(&mut self, bench: LiveBench, name: &str) {
+        self.halts_unsent = true;
         self.keeper.forget_unwritten();
         self.effects.forget_run();
         self.live = None;
@@ -646,6 +652,7 @@ impl SessionRun {
     }
 
     fn replace(&mut self, live: Live, name: &str) {
+        self.halts_unsent = true;
         self.keeper.forget_unwritten();
         self.effects.forget_run();
         self.log_text = live.opened_text().to_owned();
@@ -913,14 +920,17 @@ impl SessionRun {
         out
     }
 
-    /// The editor core's slots, when what the run worker holds for them changed: the late findings of the views (WB002) and
-    /// the failed package cases, sent together because a `SLOTS` message writes the slots whole.
+    /// The editor core's slots, when what the run worker holds for them changed: the late findings of the views (WB002),
+    /// the failed package cases and the run's stops, sent together because a `SLOTS` message writes the slots whole.
     pub fn take_slots(&mut self) -> Option<wb_abi::Request> {
         let late = self.live.as_mut().and_then(Live::take_late_findings);
         let tests = self.packages.take_failures();
-        if late.is_none() && tests.is_none() {
+        let halted = self.halts();
+        let unsent = std::mem::take(&mut self.halts_unsent) && !halted.is_empty();
+        if late.is_none() && tests.is_none() && !unsent && halted == self.halts_told {
             return None;
         }
+        self.halts_told.clone_from(&halted);
         let run = late.unwrap_or_else(|| {
             self.live
                 .as_ref()
@@ -928,11 +938,7 @@ impl SessionRun {
                 .unwrap_or_default()
         });
         let tests = tests.unwrap_or_else(|| self.packages.failures().to_vec());
-        let slots = wb_abi::RunSlots {
-            run,
-            tests,
-            ..wb_abi::RunSlots::default()
-        };
+        let slots = wb_abi::RunSlots { run, tests, halted };
         Some(wb_abi::Request::Slots { bytes: slots.encode() })
     }
 

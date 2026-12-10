@@ -75,6 +75,10 @@ pub(crate) struct Host {
     pub(crate) files: Option<FileReader>,
     /// `Save`'s answers and files (`effects.rs`).
     pub(crate) files_out: super::effects::Files,
+    /// The run's stops a command has already failed on (`exec.rs`).
+    pub(crate) halts_said: Vec<wb_abi::RunDiag>,
+    /// Whether the command just run is one that ran into a stop: `diagnostics` is not cascaded by it.
+    pub(crate) halted: bool,
     /// The store of `persist` values as the run last asked it kept; `None` for a headless page given none.
     pub(crate) store: Option<wb_base::Value>,
     /// The `store` rows not yet in a command's block.
@@ -126,6 +130,8 @@ impl Host {
             readings: Default::default(),
             files: None,
             files_out: Default::default(),
+            halts_said: Vec::new(),
+            halted: false,
             store: store.clone(),
             kept_rows: Vec::new(),
         };

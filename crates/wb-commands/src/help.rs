@@ -35,6 +35,8 @@ Not a terminal (a script piped or redirected): every line is read, run by the ba
 `<n> ok, <n> failed, <n> cascaded`. A failed assertion (`expect`, `diagnostics` with an error row; an `expect` refused for its arguments too: an
 unknown subject, a bad comparator value, comparators that conflict) changes nothing, so the next lines run. A failed act (a gesture, `control`, `set`, a line that does not parse) leaves the run in a state the
 script did not mean, so each later act and assertion is reported `cascaded: not run (line <n> failed)`.
+A trap that stops the run fails the command that ran into it (its code, `N015`) and stays listed in `diagnostics`, which
+runs even then.
 A terminal: each line runs when typed and a failure does not end the session.
 --json           one JSON object per command (its canonical line, its rows by kind, its status), then a summary
                  object `{\"ok\", \"failed\", \"cascaded\"}`; the same result the text prints

@@ -406,6 +406,8 @@ impl Page {
     pub fn run_script_on(&mut self, script: &str, surface: Surface) -> Batch {
         let mut batch = Batch::default();
         let mut failed_act: Option<usize> = None;
+        // a stopped run is read in `diagnostics`, so the trap that failed an act does not cascade it
+        let mut by_halt = false;
         for (i, raw) in script.lines().enumerate() {
             let n = i + 1;
             let cmd = match wb_verbs::parse_line(raw, surface) {
@@ -421,7 +423,8 @@ impl Page {
                 }
             };
             let kind = effect(cmd.verb);
-            if let (Some(at), Effect::Act | Effect::Assert) = (failed_act, kind) {
+            let reads_the_stop = by_halt && cmd.verb == Verb::Diagnostics;
+            if let (Some(at), Effect::Act | Effect::Assert, false) = (failed_act, kind, reads_the_stop) {
                 batch.blocks.push(Block {
                     line: Some(n),
                     command: cmd.to_line(),
@@ -431,8 +434,9 @@ impl Page {
                 continue;
             }
             let block = exec::exec(&mut self.host, &cmd, Some(n));
-            if block.status.failed() && kind == Effect::Act {
-                failed_act.get_or_insert(n);
+            if block.status.failed() && kind == Effect::Act && failed_act.is_none() {
+                failed_act = Some(n);
+                by_halt = self.host.halted;
             }
             batch.blocks.push(block);
         }
