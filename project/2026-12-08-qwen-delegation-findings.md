@@ -120,3 +120,15 @@ Same launch and counting, beside one Opus agent building Rust (load average 11 t
 - **It applied the brief's rule to existing code:** two time80 samples skipped the last of 25 keys; it re-strided them to take the first and last, at no cost.
 - **It cut only what the brief allowed** (four FM waits to about three releases, assertions unchanged, a comment each: 1.3 s serial), and measured honestly: the whole-binary change was inside the noise, so it gave single-threaded per-test figures instead.
 - **No massage.** The diff landed as it came.
+
+## Session 85 (2026-12-09)
+
+| Run | Task | Wall | Notes |
+|---|---|---|---|
+| qwen-tap | fill the Homebrew tap's AGENTS.md head (a doc, another repo) | about 1 min | accurate against the tap's scripts and README; committed as it came (43f1601 in bensyverson/tap) |
+| qwen85 | `2tqOnn` (bench-wasmi rt_prim guard) and `Hh095I` (wb-run build_of over data files) | about 40 min (four Sonnet builds ran beside it) | landed in 2830f979 |
+
+- **It overturned the brief with evidence.** The brief's first option for 2tqOnn (a test where the bridge's nested call traps) cannot be built under wasmi: an instrumented sweep and a memory-limit probe never reached the guard, and wasmi runs a re-entrant call on a fresh stack. It took the documented route (an assertion with the reason) and corrected two facts in the brief.
+- **Strict red/green where two of the session's three Sonnet builders were not:** the build_of test failed first and also guards against over-splitting.
+- **One miss, from the base, not the reasoning:** its worktree predated packed Bytes (6963d010), so build_of did not cover the new `data_bytes`; the main thread added it with a red test. Lesson, now in memory: brief Qwen from the current HEAD and name what landed since the leaf was written.
+- Ben (2026-12-09): "Qwen is really impressing me"; and: settle a small design on the main thread first so the leaf goes to Qwen.
