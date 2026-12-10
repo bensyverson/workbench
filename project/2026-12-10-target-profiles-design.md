@@ -57,6 +57,8 @@ The two follow-ons test different halves of the model:
 
 5. **Which ESP32, and how to test it, is Ben's** (a decision leaf): it depends on the hardware on hand and on installing ESP-IDF, a large toolchain. Recommended: an ESP32-C3 profile first (RISC-V, no float unit, so `emulates` is exercised), held to the interpreter under Espressif's QEMU in a prerelease test, a real board for the dogfood; an ESP32-S3 profile second, for displays and PSRAM.
 
+6. **Running out of linear memory is a Bench trap, `memory`, with a site** (Ben, 2026-12-10, leaf `ORX1SS`, option a). It is raised where the allocator's chunk request gets nothing. The engines that run the LIR (its interpreter, wasm, wasmi, C) see the same addresses, so they agree. The tree-walking interpreter (bench-eval) and the IR interpreter have no memory model, so this one trap is excused from "every engine counts alike" for them, and the parity tests carry the exception. Passed over: (b) leave it an internal error that the platform reports with no site; (c) charge every allocation in cells and give cells back on free, so a budget derived from memory is sound (the biggest change, to every engine's meter).
+
 ## Plan
 
 Imported 2026-12-10 under `UMJPBs` (Chapter 2) as stage 5, container `3suVrF`; the detail leaf `GFDgRC` is also blocked on stage 4 (`awoeat`). After import the tracker is the plan.
