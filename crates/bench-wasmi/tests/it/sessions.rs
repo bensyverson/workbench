@@ -173,3 +173,52 @@ fn a_session_on_an_edited_params_literal_opens_on_the_module_made_before() {
         "trap cells step=0 discarded=true refused=true next=true"
     );
 }
+
+/// `[decide.value-write]` on a compiled engine: a `<Name>.Value` written under an untyped name that
+/// carries another type traps `name-type` in the resident session's step, at the same place as
+/// bench-eval, and the session is discarded.
+#[test]
+fn a_value_written_under_a_name_of_another_type_traps_name_type_compiled() {
+    let src = r#"bench 1
+name Col<T in f64, String> shared
+type Cells = [Col<T>: T]
+union Decl { number(c: new Col<f64>), text(c: new Col<String>) }
+record State { row: Cells, n: int }
+pub builder Sheet { column: [Decl min 1] }
+fn declared(d: Decl) -> Col {
+  return match d {
+    .number(c) => c
+    .text(c) => c
+  }
+}
+pub language Sheet {
+  fn init(p: Sheet) -> State {
+    var row: Cells = []
+    for d in p.column {
+      match d {
+        .number(c) => { row[c] = 1.5 }
+        .text(c) => { row[c] = "a" }
+      }
+    }
+    return State(row: row, n: 0)
+  }
+  fn step(st: inout State, p: Sheet, t: Time) {
+    let cols = p.column.map(declared)
+    if st.n > 0 {
+      let v = st.row[cols[1]]
+      if v != none {
+        st.row[cols[0]] = v
+      }
+    }
+    st.n += 1
+  }
+  fn text(st: State, p: Sheet) -> String { return "{st.n}" }
+}
+pub let a = Sheet().number(x).text(label)
+"#;
+    let req = parse(&format!("{{\"src\": {}, \"steps\": 2}}", q(src))).expect("JSON");
+    assert_eq!(
+        answer(&req),
+        "trap name-type step=1 discarded=true refused=true next=true"
+    );
+}

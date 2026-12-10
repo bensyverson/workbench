@@ -1,8 +1,11 @@
 //! `show(x)` natively, as bench-ir's `print` gives it (`interp/prim.rs`): a scalar's own text, and
 //! for a structure (only the `view` package's generic gestures print one) bench-rt's `Val::show`.
-//! A structure is shown by a function per type, written once, that concatenates its parts' texts;
-//! a type that holds itself calls its own function, so a value deeper than the engine's frame
-//! ceiling is not shown. Showing charges no cells.
+//! A structure is shown by a function per type, written once, that writes its parts' texts into one
+//! growing buffer and makes the string once at the end (a copy of the whole text per part would be
+//! quadratic in the parts); a type that holds itself calls its own function, so a value deeper than
+//! the engine's frame ceiling is not shown by that engine (the compiled wasm engines rerun such a
+//! run on the IR interpreter, whose show renders off a stack of pieces, and it does print). Showing
+//! charges no cells.
 //!
 //! The two forms differ for the same value: alone, a string prints as itself and an `f32` as an
 //! `f32`; inside a structure a string and a character are quoted, an `f32` prints as the `f64` it
@@ -44,9 +47,20 @@ enum Place {
 /// (a part's type, and its field of the item's layout when the item is an entry of two).
 type Items = (u32, u32, Rc<Layout>, Vec<(TypeId, Option<usize>)>);
 
-/// A text being built: the string so far, owned (an immortal literal until something is added).
+/// A text being built: one growing buffer holding the parts' bytes so far, and the code point
+/// count a concatenation of the same pieces would have given (`str_cat` sums each piece's count).
+/// `seal` makes the one string. The buffer is a counted block shaped like a string (its byte
+/// length field holds its size less 12, as `dec`'s scratch blocks are), so the string heap's drop
+/// frees it at the size it was made; its bytes sit at 12, and `cap` is its whole size.
 struct Text {
-    acc: LocalId,
+    buf: LocalId,
+    len: LocalId,
+    cap: LocalId,
+    cps: LocalId,
+}
+
+fn op(o: LocalId) -> Operand {
+    Operand::Local(o)
 }
 
 impl Lowerer<'_> {
@@ -76,21 +90,134 @@ impl Lowerer<'_> {
     }
 
     fn text(&mut self, em: &mut Emit, head: &str, at: SrcSpan) -> R<Text> {
+        let t = Text {
+            buf: em.local(I32),
+            len: em.local(I32),
+            cap: em.local(I32),
+            cps: em.local(I32),
+        };
+        // A local starts at zero only at the function's entry, and a text made in a loop runs
+        // again with the last one's leftovers (a freed buffer in `buf`), so each starts over.
+        for l in [t.buf, t.len, t.cap, t.cps] {
+            em.set(l, Op::Move(c(0)));
+        }
         let first = self.lit(head, at)?;
-        let acc = em.local(I32);
-        em.set(acc, Op::Move(first));
-        Ok(Text { acc })
+        self.append(em, &t, first, at)?;
+        Ok(t)
     }
 
-    /// Adds the owned string `piece` (a literal is immortal, so its drop does nothing).
+    /// Adds the owned string `piece` (a literal is immortal, so its drop does nothing): its bytes
+    /// into the buffer, growing it (doubling, never below what is needed plus the header) when
+    /// they do not fit.
     fn append(&mut self, em: &mut Emit, t: &Text, piece: Operand, at: SrcSpan) -> R<()> {
-        let cat = self.str_cat_func();
-        let was = Operand::Local(t.acc);
-        let next = self.call_str(em, cat, vec![was, piece]);
-        self.drop_text(em, was, at)?;
+        let plen = em.tmp(
+            I32,
+            Op::Load {
+                mem: crate::lir::Mem::I32,
+                addr: piece,
+                offset: 4,
+            },
+        );
+        let pcps = em.tmp(
+            I32,
+            Op::Load {
+                mem: crate::lir::Mem::I32,
+                addr: piece,
+                offset: 8,
+            },
+        );
+        let need = em.tmp(I32, Op::Bin(BinKind::Add, I32, op(t.len), plen));
+        let want = em.tmp(I32, Op::Bin(BinKind::Add, I32, need, c(12)));
+        let over = em.tmp(I32, Op::Bin(BinKind::GtU, I32, want, op(t.cap)));
+        em.open();
+        let doubled = em.tmp(I32, Op::Bin(BinKind::Mul, I32, op(t.cap), c(2)));
+        let more = em.tmp(I32, Op::Bin(BinKind::GtU, I32, want, doubled));
+        let newcap = em.tmp(
+            I32,
+            Op::Select {
+                cond: more,
+                a: want,
+                b: doubled,
+            },
+        );
+        let nb = em.local(I32);
+        em.emit(Stmt::Alloc { dst: nb, size: newcap });
+        // The header says the block is `newcap - 12` bytes long, so the string heap's drop frees
+        // it at the size it was made.
+        let hlen = em.tmp(I32, Op::Bin(BinKind::Sub, I32, newcap, c(12)));
+        em.emit(Stmt::Store {
+            mem: crate::lir::Mem::I32,
+            addr: nb.into(),
+            offset: 4,
+            value: hlen,
+        });
+        // The copy is guarded: at the first grow the buffer is still null, and a `Copy` at a null
+        // address is out of bounds even of no bytes.
+        let has = em.tmp(I32, Op::Bin(BinKind::Ne, I32, op(t.len), c(0)));
+        em.open();
+        let to = em.tmp(I32, Op::Bin(BinKind::Add, I32, nb.into(), c(12)));
+        let from = em.tmp(I32, Op::Bin(BinKind::Add, I32, op(t.buf), c(12)));
+        em.emit(Stmt::Copy {
+            dst: to,
+            src: from,
+            len: op(t.len),
+        });
+        let moved = em.close();
+        em.emit(Stmt::If {
+            cond: has,
+            then: moved,
+            els: None,
+        });
+        self.drop_text(em, op(t.buf), at)?;
+        em.set(t.buf, Op::Move(op(nb)));
+        em.set(t.cap, Op::Move(newcap));
+        let then = em.close();
+        em.emit(Stmt::If {
+            cond: over,
+            then,
+            els: None,
+        });
+        let at12 = em.tmp(I32, Op::Bin(BinKind::Add, I32, op(t.buf), c(12)));
+        let to = em.tmp(I32, Op::Bin(BinKind::Add, I32, at12, op(t.len)));
+        let from = em.tmp(I32, Op::Bin(BinKind::Add, I32, piece, c(12)));
+        em.emit(Stmt::Copy {
+            dst: to,
+            src: from,
+            len: plen,
+        });
+        em.set(t.len, Op::Move(need));
+        em.set(t.cps, Op::Bin(BinKind::Add, I32, op(t.cps), pcps));
         self.drop_text(em, piece, at)?;
-        em.set(t.acc, Op::Move(next));
         Ok(())
+    }
+
+    /// The text so far as one owned string: a block of `len + 12` with the pieces' bytes at 12
+    /// and, as `str_cat` would have left them, the summed code point counts.
+    fn seal(&mut self, em: &mut Emit, t: &Text, at: SrcSpan) -> R<Operand> {
+        let size = em.tmp(I32, Op::Bin(BinKind::Add, I32, op(t.len), c(12)));
+        let out = em.local(I32);
+        em.emit(Stmt::Alloc { dst: out, size });
+        em.emit(Stmt::Store {
+            mem: crate::lir::Mem::I32,
+            addr: out.into(),
+            offset: 4,
+            value: op(t.len),
+        });
+        em.emit(Stmt::Store {
+            mem: crate::lir::Mem::I32,
+            addr: out.into(),
+            offset: 8,
+            value: op(t.cps),
+        });
+        let to = em.tmp(I32, Op::Bin(BinKind::Add, I32, out.into(), c(12)));
+        let from = em.tmp(I32, Op::Bin(BinKind::Add, I32, op(t.buf), c(12)));
+        em.emit(Stmt::Copy {
+            dst: to,
+            src: from,
+            len: op(t.len),
+        });
+        self.drop_text(em, op(t.buf), at)?;
+        Ok(Operand::Local(out))
     }
 
     fn append_lit(&mut self, em: &mut Emit, t: &Text, s: &str, at: SrcSpan) -> R<()> {
@@ -211,7 +338,7 @@ impl Lowerer<'_> {
                     let text = self.text(em, "enum", at)?;
                     let n = self.int_piece(em, vals[0], false, false);
                     self.append(em, &text, n, at)?;
-                    Operand::Local(text.acc)
+                    self.seal(em, &text, at)?
                 }
             },
             Ty::Opt(inner) => {
@@ -271,7 +398,7 @@ impl Lowerer<'_> {
         em.emit(Stmt::Dup(s));
         self.append(em, &text, s, at)?;
         self.append_lit(em, &text, q, at)?;
-        Ok(Operand::Local(text.acc))
+        self.seal(em, &text, at)
     }
 
     /// `open`, each part's text inside a structure with `, ` between, then `close`.
@@ -292,7 +419,7 @@ impl Lowerer<'_> {
             self.append(em, &text, piece, at)?;
         }
         self.append_lit(em, &text, close, at)?;
-        Ok(Operand::Local(text.acc))
+        self.seal(em, &text, at)
     }
 
     /// `show$<ty>(slots) -> s`: the text of a structure, written once per type.
@@ -353,7 +480,7 @@ impl Lowerer<'_> {
                     self.append(em, &text, piece, at)?;
                 }
                 self.append_lit(em, &text, ")", at)?;
-                Operand::Local(text.acc)
+                self.seal(em, &text, at)?
             }
             (Ty::Tuple(tys), Shape::Fields(shapes)) => {
                 let parts: Vec<(TypeId, Vals)> = tys.iter().zip(shapes).map(|(t, s)| (*t, part(s))).collect();
@@ -479,7 +606,7 @@ impl Lowerer<'_> {
             body: outer,
         });
         self.append_lit(em, &text, close, at)?;
-        Ok(Operand::Local(text.acc))
+        self.seal(em, &text, at)
     }
 }
 

@@ -86,6 +86,53 @@ test("a trapped step discards the session and traps as bench-eval does; the next
   assert.ok(askSession(core, { src: SRC, steps: 20 }).startsWith("ok "));
 });
 
+// `[decide.value-write]`: a `<Name>.Value` written under an untyped name that carries another type
+// traps `name-type` in the compiled session's step, as bench-eval does, and the session is
+// discarded; a fresh session still runs.
+const NAME_TYPE_SRC = `bench 1
+name Col<T in f64, String> shared
+type Cells = [Col<T>: T]
+union Decl { number(c: new Col<f64>), text(c: new Col<String>) }
+record State { row: Cells, n: int }
+pub builder Sheet { column: [Decl min 1] }
+fn declared(d: Decl) -> Col {
+  return match d {
+    .number(c) => c
+    .text(c) => c
+  }
+}
+pub language Sheet {
+  fn init(p: Sheet) -> State {
+    var row: Cells = []
+    for d in p.column {
+      match d {
+        .number(c) => { row[c] = 1.5 }
+        .text(c) => { row[c] = "a" }
+      }
+    }
+    return State(row: row, n: 0)
+  }
+  fn step(st: inout State, p: Sheet, t: Time) {
+    let cols = p.column.map(declared)
+    if st.n > 0 {
+      let v = st.row[cols[1]]
+      if v != none {
+        st.row[cols[0]] = v
+      }
+    }
+    st.n += 1
+  }
+  fn text(st: State, p: Sheet) -> String { return "{st.n}" }
+}
+pub let a = Sheet().number(x).text(label)
+`;
+
+test("a value written under a name of another type traps name-type compiled", () => {
+  const core = load();
+  const got = askSession(core, { src: NAME_TYPE_SRC, steps: 2 });
+  assert.equal(got, "trap name-type step=1 discarded=true refused=true next=true", got);
+});
+
 test("generated states of every kind hash alike from the module's memory, and read back", () => {
   const core = load();
   const got = askSession(core, { src: SRC, steps: 30, generate: 150 });

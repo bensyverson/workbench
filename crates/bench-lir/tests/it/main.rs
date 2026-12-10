@@ -81,5 +81,6 @@ mod review57d_bench;
 mod review57d_fuzz;
 mod run_block;
 mod session;
+mod show_cost;
 mod unique_loops;
 mod verify_rules;

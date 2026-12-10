@@ -59,6 +59,9 @@ fn show(e: &bench_rt::Execution) -> String {
 }
 
 pub fn case(req: &Value) -> String {
+    if req.get("shown").is_some() {
+        return shown_cases();
+    }
     let (Some(src), Some(entry)) = (
         req.get("src").and_then(Value::as_str),
         req.get("entry").and_then(Value::as_str),
@@ -257,6 +260,81 @@ fn bare(
             Used::Interpreted(why) => format!("interpreted: {why}"),
         };
         format!("ok {used} locals {frame} {}", show(&ran.execution))
+    })
+}
+
+/// The shown structures (bench-lir's `ported_cases::shown_cases`, the structures only the `view`
+/// package's generic gestures print) on the compiled engine, held to the IR interpreter — bench-eval
+/// keeps a structure as it is and does not print it — at the default budget and with each of steps,
+/// depth and cells cut one short. The answer is `ok <n>` or the first `DIFF`.
+#[allow(
+    clippy::duplicate_mod,
+    reason = "wasmi's ported.rs includes the same list at its crate root; the two harnesses each take the module they need"
+)]
+#[path = "../../bench-lir/tests/ported_cases/mod.rs"]
+mod shown_sources;
+
+fn shown_cases() -> String {
+    let budget = Budget {
+        steps: 10_000_000,
+        depth: 372,
+        cells: 10_000_000,
+    };
+    COMPILER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(crate::new_compiler());
+        }
+        let k = slot.as_mut().expect("a compiler");
+        let mut n = 0;
+        for src in shown_sources::shown_cases() {
+            let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
+            if !c.ok() {
+                return format!("DIFF the source does not check: {src:?}");
+            }
+            let ir = match bench_ir::lower(&c, &["main"]) {
+                Ok(p) => p,
+                Err(e) => return format!("DIFF the IR does not lower: {e}"),
+            };
+            let reference = |b: Budget| {
+                bench_ir::interp::Interp::new(&ir)
+                    .expect("the IR builds")
+                    .with_checked(&c)
+                    .execute("main", Vec::new(), b)
+            };
+            let first = reference(budget);
+            let cuts = [
+                budget,
+                Budget {
+                    steps: first.counts.steps.saturating_sub(1),
+                    ..budget
+                },
+                Budget {
+                    depth: first.counts.depth.saturating_sub(1),
+                    ..budget
+                },
+                Budget {
+                    cells: first.counts.cells.saturating_sub(1),
+                    ..budget
+                },
+            ];
+            for (i, b) in cuts.iter().enumerate() {
+                let want = if i == 0 { first.clone_exec() } else { reference(*b) };
+                let mut e = bench_wasm::engine::CompiledEngine {
+                    compiler: &mut *k,
+                    checked: &c,
+                    ir: &ir,
+                    used: None,
+                    params: Vec::new(),
+                };
+                let got = e.execute("main", Vec::new(), *b);
+                if show(&want) != show(&got) {
+                    return format!("DIFF budget {b:?}\n {src}\n want {}\n got  {}", show(&want), show(&got));
+                }
+            }
+            n += 1;
+        }
+        format!("ok {n}")
     })
 }
 

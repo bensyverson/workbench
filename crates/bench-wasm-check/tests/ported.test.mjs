@@ -50,3 +50,13 @@ test("a blob's reads run compiled over the core's platform functions", () => {
     compiled(core, { src: `bench 1\n${body}\n`, entry: "f", args: [], blobs: [text] });
   }
 });
+
+// The shown structures: what only the `view` package's generic gestures print. bench-eval keeps a
+// structure as it is and does not print it, so the case's own comparison holds them to the IR
+// interpreter instead; the list stays in Rust (`ported_cases`) and the Rust side runs it.
+test("the shown structures run compiled on V8 and agree with the interpreter at every cut budget", () => {
+  const core = load();
+  const r = ask(core, { shown: true });
+  assert.match(r, /^ok \d+$/, r);
+  assert.ok(Number(r.split(" ")[1]) > 30, r);
+});

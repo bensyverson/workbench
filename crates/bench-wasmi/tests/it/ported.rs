@@ -3,6 +3,7 @@
 //! of steps, depth and cells cut one short, and gives bench-eval's value or trap and counts.
 
 use crate::common::ask;
+use wb_base::parse;
 
 #[path = "../../../bench-lir/tests/ported_cases/mod.rs"]
 mod ported_cases;
@@ -25,6 +26,18 @@ fn every_ported_primitive_agrees_with_bench_eval_compiled() {
         bad.len(),
         bad.join("\n")
     );
+}
+
+/// bench-lir's shown structures (what only the `view` package's generic gestures print) compiled:
+/// bench-eval keeps a structure as it is and does not print it, so the check's own comparison holds
+/// them to the IR interpreter instead (`"shown": true` in `case.rs`, shared with the cdylib).
+#[test]
+fn every_shown_structure_agrees_with_the_interpreter_compiled() {
+    let req = parse(r#"{ "shown": true }"#).expect("JSON");
+    let got = crate::case::case(&req);
+    assert!(got.starts_with("ok "), "{got}");
+    let n: u32 = got.split(' ').nth(1).expect("a count").parse().expect("a number");
+    assert!(n > 30, "only {n} of the shown cases ran: {got}");
 }
 
 #[test]
