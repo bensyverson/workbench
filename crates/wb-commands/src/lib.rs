@@ -25,6 +25,7 @@ mod gpu_pixel;
 mod gpu_reference;
 mod help;
 mod help_codes;
+mod help_package;
 mod help_pages;
 mod package_hash;
 mod packages;

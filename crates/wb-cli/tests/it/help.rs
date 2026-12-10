@@ -57,6 +57,24 @@ fn a_recipe_and_a_trap_by_word() {
 }
 
 #[test]
+fn a_kit_package_prints_its_signatures_from_its_docs() {
+    let o = wb(&["help", "package", "csv"]);
+    assert_eq!(o.status.code(), Some(0));
+    let text = out(&o);
+    assert!(text.contains("kit package csv"), "{text}");
+    assert!(
+        text.contains("export fn parse(text: String) -> [[String]] fails"),
+        "{text}"
+    );
+    let topics = out(&wb(&["help", "topics"]));
+    assert!(topics.contains("package <name>"), "{topics}");
+    let s = wb(&["help", "package", "tiles"]);
+    assert_eq!(s.status.code(), Some(2));
+    let e = String::from_utf8_lossy(&s.stderr).into_owned();
+    assert!(e.contains("wb help package") && e.contains("csv"), "{e}");
+}
+
+#[test]
 fn an_unknown_word_is_a_usage_error_that_names_the_way_on() {
     let o = wb(&["help", "recipez"]);
     assert_eq!(o.status.code(), Some(2));

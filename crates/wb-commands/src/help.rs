@@ -13,7 +13,7 @@ Commands
   wb bundle     write the single-file page: the core and your Bench files in one HTML file
   wb run        open a workbench with no browser and drive it with commands on stdin (a script, or typed)
   wb package    work with packages: fill a manifest's file hashes
-  wb help       the guide's pages, a recipe, a trap, or what a finding's code means: `wb help topics`
+  wb help       the guide's pages, a recipe, a trap, what a finding's code means or a kit package's signatures: `wb help topics`
 
 Start here
   wb bench check <file.bench>      does it check?
@@ -263,6 +263,9 @@ example
 
 pub(crate) const PACKAGE_PRIMER: &str = "\
 wb package: work with a package folder (`packages/<name>/`, the folder `use <name>` finds).
+
+Kit packages
+  wb help package <name>  a kit package's exported signatures from its `///` docs (csv, date, host, json, png, shade, units, view, workbench)
 
 Write verbs
   wb package hash <dir>     fill wb-package.json's \"files\" with each file's sha256; prints what changed

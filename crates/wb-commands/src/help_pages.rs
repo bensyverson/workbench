@@ -110,7 +110,7 @@ fn topics() -> String {
         out.push_str(&format!("  {topic:width$}  {about}\n"));
     }
     out.push_str(
-        "\n  recipes <key>   one recipe (keys: the list at the top of `wb help recipes`)\n  traps <word>    the traps that mention a word\n  <CODE>          what a finding's code means, its usual cause and its fix (A056, E001, WB007)\n  codes [<letter>]  every code, one row each\n  <verb>          the verb's own help: `wb help check` is `wb check --help`\n",
+        "\n  recipes <key>   one recipe (keys: the list at the top of `wb help recipes`)\n  traps <word>    the traps that mention a word\n  <CODE>          what a finding's code means, its usual cause and its fix (A056, E001, WB007)\n  codes [<letter>]  every code, one row each\n  package <name>  a kit package's exported signatures from its `///` docs (csv, date, host, json, png, shade, units, view, workbench)\n  <verb>          the verb's own help: `wb help check` is `wb check --help`\n",
     );
     out
 }
@@ -188,9 +188,10 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
                 "no trap mentions `{word}`. `wb help traps` prints every trap, each with a title line.\n"
             )),
         },
+        ["package", name] => crate::help_package::run(name),
         [one] => one_word(one, host),
         _ => Output::usage(
-            "`wb help` takes one topic, code or verb (`wb help topics` lists them), or `recipes <key>`, `traps <word>`, `codes <letter>`.\n"
+            "`wb help` takes one topic, code or verb (`wb help topics` lists them), or `recipes <key>`, `traps <word>`, `codes <letter>`, `package <name>`.\n"
                 .to_owned(),
         ),
     }
