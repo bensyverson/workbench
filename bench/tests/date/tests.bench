@@ -1,0 +1,421 @@
+bench 1
+// The `date` package's tests (crates/wb-cli/tests/it/date_package.rs runs each `check*` function on
+// every engine and wants an empty list). Each returns the problems it found, one String each.
+// The known day numbers and dates come from Python's `datetime` (`toordinal` minus 719163), not
+// from this package.
+
+use date { Date, fromDay, toDay, weekday, isLeapYear, daysInMonth, addMonths, iso, parseIso, monthName, weekdayName }
+
+/// A date a check means when it writes one plainly: validated, so the checks below never feed the
+/// package a date it is supposed to refuse.
+fn at(year: int, month: int, day: int) -> Date fails {
+  try toDay(Date(year: year, month: month, day: day))
+  return Date(year: year, month: month, day: day)
+}
+
+// Known days and dates, against Python's datetime.
+
+fn knownBody() -> [String] fails {
+  var bad: [String] = []
+  let epoch = try fromDay(0)
+  if epoch != Date(year: 1970, month: 1, day: 1) {
+    bad.push("day 0 reads {iso(epoch)}, not 1970-01-01")
+  }
+  let eve = try fromDay(-1)
+  if eve != Date(year: 1969, month: 12, day: 31) {
+    bad.push("day -1 reads {iso(eve)}, not 1969-12-31")
+  }
+  let leap = try fromDay(11016)
+  if leap != Date(year: 2000, month: 2, day: 29) {
+    bad.push("day 11016 reads {iso(leap)}, not 2000-02-29")
+  }
+  let today = try fromDay(20796)
+  if today != Date(year: 2026, month: 12, day: 9) {
+    bad.push("day 20796 reads {iso(today)}, not 2026-12-09")
+  }
+  let first = try fromDay(-719162)
+  if first != Date(year: 1, month: 1, day: 1) {
+    bad.push("day -719162 reads {iso(first)}, not 0001-01-01")
+  }
+  let last = try fromDay(2932896)
+  if last != Date(year: 9999, month: 12, day: 31) {
+    bad.push("day 2932896 reads {iso(last)}, not 9999-12-31")
+  }
+  if try toDay(Date(year: 1970, month: 1, day: 1)) != 0 {
+    bad.push("1970-01-01 is not day 0")
+  }
+  if try toDay(Date(year: 2000, month: 2, day: 29)) != 11016 {
+    bad.push("2000-02-29 is not day 11016")
+  }
+  if try toDay(Date(year: 2026, month: 12, day: 9)) != 20796 {
+    bad.push("2026-12-09 is not day 20796")
+  }
+  if try toDay(Date(year: 1, month: 1, day: 1)) != -719162 {
+    bad.push("0001-01-01 is not day -719162")
+  }
+  if try toDay(Date(year: 9999, month: 12, day: 31)) != 2932896 {
+    bad.push("9999-12-31 is not day 2932896")
+  }
+  return bad
+}
+
+pub fn checkKnown() -> [String] {
+  return match knownBody() {
+    .ok(bad) => bad
+    .failed(why) => ["a known day failed where it must not: {why}"]
+  }
+}
+
+// Leap years and month lengths.
+
+fn monthsBody() -> [String] fails {
+  var bad: [String] = []
+  let in2024: [int] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  for (i, want) in in2024.indexed() {
+    let got = try daysInMonth(2024, i + 1)
+    if got != want {
+      bad.push("daysInMonth(2024, {i + 1}) is {got}, not {want}")
+    }
+  }
+  let in2025: [int] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  for (i, want) in in2025.indexed() {
+    let got = try daysInMonth(2025, i + 1)
+    if got != want {
+      bad.push("daysInMonth(2025, {i + 1}) is {got}, not {want}")
+    }
+  }
+  if try daysInMonth(1, 2) != 28 {
+    bad.push("year 1 February is not 28 days")
+  }
+  if try daysInMonth(4, 2) != 29 {
+    bad.push("year 4 February is not 29 days")
+  }
+  if try daysInMonth(100, 2) != 28 {
+    bad.push("year 100 February is not 28 days")
+  }
+  if try daysInMonth(400, 2) != 29 {
+    bad.push("year 400 February is not 29 days")
+  }
+  if try daysInMonth(9999, 12) != 31 {
+    bad.push("year 9999 December is not 31 days")
+  }
+  let leaps: [int: bool] = [4: true, 100: false, 400: true, 1900: false, 1970: false, 1996: true, 2000: true, 2024: true, 2025: false, 2100: false, 9999: false]
+  for (year, want) in leaps {
+    if isLeapYear(year) != want {
+      bad.push("isLeapYear({year}) is not {want}")
+    }
+  }
+  return bad
+}
+
+pub fn checkMonths() -> [String] {
+  return match monthsBody() {
+    .ok(bad) => bad
+    .failed(why) => ["the months checks failed where they must not: {why}"]
+  }
+}
+
+// The ISO weekday, against Python's `isoweekday`: 1 is Monday to 7 Sunday.
+
+fn weekdayBody() -> [String] fails {
+  var bad: [String] = []
+  let cases: [(i64, int)] = [
+    (0, 4),                // 1970-01-01, Thursday
+    (-1, 3),               // 1969-12-31, Wednesday
+    (3, 7),                // 1970-01-04, Sunday
+    (-25567, 1),           // 1900-01-01, Monday
+    (9598, 5),             // 1996-04-12, Friday
+    (10957, 6),            // 2000-01-01, Saturday
+    (11016, 2),            // 2000-02-29, Tuesday
+    (19782, 4),            // 2024-02-29, Thursday
+    (20148, 6),            // 2025-03-01, Saturday
+    (20796, 3),            // 2026-12-09, Wednesday
+    (-719162, 1),          // 0001-01-01, Monday
+    (2932896, 5),          // 9999-12-31, Friday
+  ]
+  for (day, want) in cases {
+    let got = weekday(day)
+    if got != want {
+      bad.push("day {day} is weekday {got}, not {want}")
+    }
+  }
+  if try weekdayName(weekday(20796)) != "Wednesday" {
+    bad.push("2026-12-09 is not named a Wednesday")
+  }
+  if try weekdayName(weekday(-719162)) != "Monday" {
+    bad.push("0001-01-01 is not named a Monday")
+  }
+  return bad
+}
+
+pub fn checkWeekday() -> [String] {
+  return match weekdayBody() {
+    .ok(bad) => bad
+    .failed(why) => ["the weekday checks failed where they must not: {why}"]
+  }
+}
+
+// Adding months, with the day clamped to the new month's last day.
+
+fn addMonthsBody() -> [String] fails {
+  var bad: [String] = []
+  let cases: [(Date, int, Date)] = [
+    (try at(2025, 1, 31), 1, try at(2025, 2, 28)),
+    (try at(2024, 1, 31), 1, try at(2024, 2, 29)),
+    (try at(2025, 3, 31), -1, try at(2025, 2, 28)),
+    (try at(2024, 3, 31), -1, try at(2024, 2, 29)),
+    (try at(2025, 5, 31), 1, try at(2025, 6, 30)),
+    (try at(2025, 1, 30), 1, try at(2025, 2, 28)),
+    (try at(2025, 12, 15), 1, try at(2026, 1, 15)),
+    (try at(2026, 1, 15), -1, try at(2025, 12, 15)),
+    (try at(2026, 2, 28), 12, try at(2027, 2, 28)),
+    (try at(2025, 2, 28), -12, try at(2024, 2, 28)),
+    (try at(1999, 6, 15), 1, try at(1999, 7, 15)),
+    (try at(2025, 10, 31), 3, try at(2026, 1, 31)),
+    (try at(2025, 8, 31), 6, try at(2026, 2, 28)),
+    (try at(2025, 7, 15), 0, try at(2025, 7, 15)),
+  ]
+  for (date, months, want) in cases {
+    match addMonths(date, months) {
+      .ok(got) => {
+        if got != want {
+          bad.push("{iso(date)} plus {months} months is {iso(got)}, not {iso(want)}")
+        }
+      }
+      .failed(why) => bad.push("{iso(date)} plus {months} months failed: {why}")
+    }
+  }
+  match addMonths(try at(1, 1, 1), -1) {
+    .ok(gave) => bad.push("0001-01-01 minus one month gave {iso(gave)}")
+    .failed(_) => {}
+  }
+  match addMonths(try at(9999, 12, 31), 1) {
+    .ok(gave) => bad.push("9999-12-31 plus one month gave {iso(gave)}")
+    .failed(_) => {}
+  }
+  match addMonths(try at(1, 2, 15), -2) {
+    .ok(gave) => bad.push("0001-02-15 minus two months gave {iso(gave)}")
+    .failed(_) => {}
+  }
+  match addMonths(Date(year: 2025, month: 13, day: 1), 1) {
+    .ok(gave) => bad.push("month 13 was added to, giving {iso(gave)}")
+    .failed(_) => {}
+  }
+  match addMonths(Date(year: 2025, month: 2, day: 30), 1) {
+    .ok(gave) => bad.push("February 30 was added to, giving {iso(gave)}")
+    .failed(_) => {}
+  }
+  match addMonths(Date(year: 0, month: 1, day: 1), 1) {
+    .ok(gave) => bad.push("year 0 was added to, giving {iso(gave)}")
+    .failed(_) => {}
+  }
+  return bad
+}
+
+pub fn checkAddMonths() -> [String] {
+  return match addMonthsBody() {
+    .ok(bad) => bad
+    .failed(why) => ["the add-months checks failed where they must not: {why}"]
+  }
+}
+
+// ISO text: `YYYY-MM-DD`, shown and read back.
+
+fn isoBody() -> [String] fails {
+  var bad: [String] = []
+  let shown: [(Date, String)] = [
+    (try at(1, 1, 1), "0001-01-01"),
+    (try at(100, 1, 9), "0100-01-09"),
+    (try at(1970, 1, 1), "1970-01-01"),
+    (try at(2000, 2, 29), "2000-02-29"),
+    (try at(2026, 12, 9), "2026-12-09"),
+    (try at(9999, 12, 31), "9999-12-31"),
+  ]
+  for (date, want) in shown {
+    let got = iso(date)
+    if got != want {
+      bad.push("iso of {iso(date)} is \"{got}\", not \"{want}\"")
+    }
+  }
+  let readBack: [String] = ["0001-01-01", "0100-01-09", "1969-12-31", "1970-01-01", "2000-02-29", "2026-12-09", "9999-12-31"]
+  for text in readBack {
+    let parsed = try parseIso(text)
+    if iso(parsed) != text {
+      bad.push("parseIso of \"{text}\" reads back as {iso(parsed)}")
+    }
+  }
+  let refused: [String] = [
+    "",
+    "1-1-1",
+    "26-12-09",
+    "2026-12-9",
+    "2026-12-091",
+    "0000-01-01",
+    "10000-01-01",
+    "2026-13-01",
+    "2026-00-10",
+    "2026-12-00",
+    "2026-12-32",
+    "2025-02-29",
+    "2026-02-30",
+    "abcd-01-01",
+    "2026-12-0a",
+    "2026 12-09",
+    "2026-12-09 ",
+    " 2026-12-09",
+    "-999-12-09",
+    "2026-12-09\n",
+  ]
+  for text in refused {
+    match parseIso(text) {
+      .ok(gave) => bad.push("parseIso of \"{text}\" read {iso(gave)}")
+      .failed(_) => {}
+    }
+  }
+  return bad
+}
+
+pub fn checkIso() -> [String] {
+  return match isoBody() {
+    .ok(bad) => bad
+    .failed(why) => ["the ISO checks failed where they must not: {why}"]
+  }
+}
+
+// The named forms, in English.
+
+fn namesBody() -> [String] fails {
+  var bad: [String] = []
+  let months: [String] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+  for (i, want) in months.indexed() {
+    let got = try monthName(i + 1)
+    if got != want {
+      bad.push("monthName({i + 1}) is \"{got}\", not \"{want}\"")
+    }
+  }
+  let days: [String] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+  for (i, want) in days.indexed() {
+    let got = try weekdayName(i + 1)
+    if got != want {
+      bad.push("weekdayName({i + 1}) is \"{got}\", not \"{want}\"")
+    }
+  }
+  for month in [0, 13, -1] {
+    match monthName(month) {
+      .ok(got) => bad.push("monthName({month}) read \"{got}\"")
+      .failed(_) => {}
+    }
+  }
+  for w in [0, 8, -7] {
+    match weekdayName(w) {
+      .ok(got) => bad.push("weekdayName({w}) read \"{got}\"")
+      .failed(_) => {}
+    }
+  }
+  return bad
+}
+
+pub fn checkNames() -> [String] {
+  return match namesBody() {
+    .ok(bad) => bad
+    .failed(why) => ["the names checks failed where they must not: {why}"]
+  }
+}
+
+// Refusals: a day number or a date outside year 1 to 9999, or not a real day, is a failure value.
+
+fn refusalsBody() -> [String] fails {
+  var bad: [String] = []
+  let days: [i64] = [2932897, -719163, 1000000000, -1000000000, 9223372036854775807, -9223372036854775808]
+  for day in days {
+    match fromDay(day) {
+      .ok(gave) => bad.push("day {day} read as {iso(gave)}, and must fail")
+      .failed(_) => {}
+    }
+  }
+  let refusedDates: [Date] = [
+    Date(year: 0, month: 1, day: 1),
+    Date(year: 10000, month: 1, day: 1),
+    Date(year: 2025, month: 0, day: 1),
+    Date(year: 2025, month: 13, day: 1),
+    Date(year: 2025, month: 1, day: 0),
+    Date(year: 2025, month: 1, day: 32),
+    Date(year: 2025, month: 2, day: 29),
+    Date(year: 2024, month: 2, day: 30),
+    Date(year: 2025, month: 4, day: 31),
+  ]
+  for date in refusedDates {
+    match toDay(date) {
+      .ok(gave) => bad.push("{iso(date)} read as day {gave}, and must fail")
+      .failed(_) => {}
+    }
+  }
+  for (year, month) in [(0, 1), (10000, 1), (2025, 0), (2025, 13)] {
+    match daysInMonth(year, month) {
+      .ok(gave) => bad.push("daysInMonth({year}, {month}) read {gave}, and must fail")
+      .failed(_) => {}
+    }
+  }
+  return bad
+}
+
+pub fn checkRefusals() -> [String] {
+  return match refusalsBody() {
+    .ok(bad) => bad
+    .failed(why) => ["the refusals checks failed where they must not: {why}"]
+  }
+}
+
+// The criterion: every day from year 1 to 9999 round-trips between day number and date, and
+// consecutive days give consecutive dates. The whole sweep takes a little over 20 M steps
+// (bisected: 20,100,000 traps and 21,000,000 passes on tree, 2026-12-09), past one call's
+// 10,000,000-step budget, so the harness runs it in thousand-year ranges, each about 2.1 M
+// steps (date_package.rs).
+
+fn bounds(yearFrom: int, yearTo: int) -> (i64, i64) fails {
+  let start = try toDay(Date(year: yearFrom, month: 1, day: 1))
+  let end = try toDay(Date(year: yearTo, month: 12, day: 31))
+  return (start, end)
+}
+
+fn oneDay(day: i64, prev: Date?) -> Date fails {
+  let date = try fromDay(day)
+  let back = try toDay(date)
+  if back != day {
+    fail("day {day} reads {iso(date)} but gives back day {back}")
+  }
+  if prev != none {
+    let last = try daysInMonth(prev.year, prev.month)
+    let next = if prev.day < last {
+      Date(year: prev.year, month: prev.month, day: prev.day + 1)
+    } else if prev.month == 12 {
+      Date(year: prev.year + 1, month: 1, day: 1)
+    } else {
+      Date(year: prev.year, month: prev.month + 1, day: 1)
+    }
+    if date != next {
+      fail("day {day} reads {iso(date)}, but after {iso(prev)} comes {iso(next)}")
+    }
+  }
+  return date
+}
+
+pub fn checkRoundtrip(yearFrom: int, yearTo: int) -> [String] {
+  var bad: [String] = []
+  match bounds(yearFrom, yearTo) {
+    .ok(pair) => {
+      let (start, end) = pair
+      var d = start
+      var prev: Date? = none
+      while d <= end {
+        match oneDay(d, prev) {
+          .ok(date) => prev = date
+          .failed(why) => bad.push(why)
+        }
+        d += 1
+      }
+    }
+    .failed(why) => bad.push("the bounds of years {yearFrom} to {yearTo}: {why}")
+  }
+  return bad
+}

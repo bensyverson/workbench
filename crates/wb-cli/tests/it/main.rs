@@ -13,6 +13,7 @@ mod cli;
 mod core_stamp;
 mod csv_package;
 mod data;
+mod date_package;
 mod fix;
 mod format;
 mod gpu;

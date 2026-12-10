@@ -1,0 +1,10 @@
+{
+  "name": "date",
+  "version": "0.1.0",
+  "description": "Calendar math over local day numbers: the date of a day and back, weekdays, month lengths, added months, and ISO text, on the proleptic Gregorian calendar.",
+  "modules": ["date.bench"],
+  "files": {
+    "README.md": "sha256-rt8rOm7vyHWXgv0NNUvjwmiU2uA60ENeCd6PVzt06MM=",
+    "date.bench": "sha256-UKYgXuyUykA7W+T8BAW9aWSgHsiDwTBq5WgDCScqg54="
+  }
+}
