@@ -14,11 +14,31 @@ pub const SEED_VAR: &str = "WB_SEED";
 /// The environment variable that asks for every case: set to `full`.
 pub const SWEEP_VAR: &str = "WB_SWEEP";
 
+/// The seed `WB_SEED` names: a run that asked to replay one and got a fresh seed would look like a failure that does
+/// not reproduce, so an unreadable value is an error.
+fn seed_of(var: Option<&str>) -> Option<u32> {
+    var.map(|s| {
+        s.trim()
+            .parse::<u32>()
+            .unwrap_or_else(|_| panic!("{SEED_VAR}={s:?} is not a whole number from 0 to 4294967295"))
+    })
+}
+
+/// Whether `WB_SWEEP` asks for every case: `full`. Unset, empty or `sampled` is the sample; any other value is an error,
+/// so a release run that mistyped it does not quietly run the sample.
+fn form_of(var: Option<&str>) -> bool {
+    match var {
+        None | Some("" | "sampled") => false,
+        Some("full") => true,
+        Some(other) => panic!("{SWEEP_VAR}={other:?}: expected `full` or `sampled`"),
+    }
+}
+
 /// This process's seed: `WB_SEED` when set, else the clock's. One per process, so one `WB_SEED` replays every test.
 fn process_seed() -> u32 {
     static SEED: OnceLock<u32> = OnceLock::new();
     *SEED.get_or_init(|| {
-        if let Some(n) = std::env::var(SEED_VAR).ok().and_then(|s| s.trim().parse::<u32>().ok()) {
+        if let Some(n) = seed_of(std::env::var(SEED_VAR).ok().as_deref()) {
             return n;
         }
         let t = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos());
@@ -37,7 +57,7 @@ impl Sweep {
     /// The sweep of the test now running, as the environment asks for it.
     pub fn new() -> Sweep {
         let name = std::thread::current().name().unwrap_or("?").to_string();
-        let full = std::env::var(SWEEP_VAR).is_ok_and(|v| v == "full");
+        let full = form_of(std::env::var(SWEEP_VAR).ok().as_deref());
         Sweep {
             seed: process_seed(),
             full,
@@ -90,11 +110,11 @@ impl Sweep {
             .into_iter()
             .chain(extremes.iter().copied().filter(|e| (lo..=hi).contains(e)))
             .collect();
+        out.sort_unstable();
+        out.dedup();
         let room = (hi - lo + 1) as usize;
         let want = (out.len() + sample).min(room);
         let mut r = self.rng(salt ^ lo as u32 ^ (hi as u32).rotate_left(16));
-        out.sort_unstable();
-        out.dedup();
         while out.len() < want {
             let v = r.int(lo, hi);
             if let Err(at) = out.binary_search(&v) {
@@ -162,6 +182,28 @@ mod tests {
             );
             assert!(v.windows(2).all(|w| w[0] < w[1]), "ascending, no repeats");
             assert_eq!(v.len(), 5 + 25, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn an_extreme_that_is_an_end_does_not_enlarge_the_sample() {
+        let v = Sweep::with(1, false).ints(1, 100, &[1, 100, 50, 50], 5);
+        assert_eq!(v.len(), 3 + 5, "{v:?}");
+    }
+
+    #[test]
+    fn the_environment_names_the_form_and_the_seed_or_fails_loudly() {
+        assert!(!form_of(None));
+        assert!(!form_of(Some("")));
+        assert!(!form_of(Some("sampled")));
+        assert!(form_of(Some("full")));
+        assert_eq!(seed_of(None), None);
+        assert_eq!(seed_of(Some(" 42 ")), Some(42));
+        for bad in ["1", "FULL", "ful"] {
+            assert!(std::panic::catch_unwind(|| form_of(Some(bad))).is_err(), "{bad}");
+        }
+        for bad in ["abc", "-1", "4294967296", ""] {
+            assert!(std::panic::catch_unwind(|| seed_of(Some(bad))).is_err(), "{bad:?}");
         }
     }
 

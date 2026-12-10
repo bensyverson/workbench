@@ -18,7 +18,7 @@ It runs three parts at the same time and prints one line each, with each failing
 
 ## Which `#[ignore]` runs
 
-Cargo cannot filter ignored tests by reason, so `scripts/rust-tests/ignored.js` reads each `#[ignore = "<reason>"]` from the sources and passes every test whose reason is not `prerelease` (or `release`) to `--skip`. A red probe landed for a filed finding (`#[ignore = "to file: ..."]`), a measuring tool or a timing probe is never run, with no naming convention to remember: give the ignore a reason that says what it is. `--skip` matches substrings, so the script fails when a skipped name sits inside a prerelease test's name; rename one. A test a macro names (`fn $name`) is not seen, so it is always run.
+Cargo cannot filter ignored tests by reason, so `scripts/rust-tests/ignored.js` reads each `#[ignore = "<reason>"]` from the sources and passes every test whose reason is not `prerelease` (or `release`) to `--skip`. A red probe landed for a filed finding (`#[ignore = "to file: ..."]`), a measuring tool or a timing probe is never run, with no naming convention to remember: give the ignore a reason that says what it is. `--skip` matches substrings, so the script fails when a skipped name sits inside a prerelease test's name; rename one. A test a macro names (`fn $name`) is not seen, so it is always run. The script also fails on an `#[ignore` it cannot place (any other shape than attributes and comments between it and the `fn`), and `--prerelease` fails when fewer tests passed than the sources ignore as `"prerelease"`, so a dropped test is loud. `WB_SWEEP` other than `full` or `sampled`, and an unreadable `WB_SEED`, panic rather than run something else.
 
 ## A sweep: extremes plus a sample
 

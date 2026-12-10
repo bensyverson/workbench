@@ -79,6 +79,17 @@ export function report(outcomes, wall) {
   return { ok, text };
 }
 
+/**
+ * Prints the report and ends the process with the verdict. `process.exit` straight after a write to a pipe cuts the
+ * output at the pipe's buffer (64 KiB), and the failing part's output is what the report is for.
+ * @param {string} text
+ * @param {boolean} ok
+ */
+export function emit(text, ok) {
+  process.exitCode = ok ? 0 : 1;
+  process.stdout.write(text);
+}
+
 /** @param {string[]} argv */
 async function main(argv) {
   const known = new Set(["--release", "--only"]);
@@ -99,8 +110,7 @@ async function main(argv) {
   const started = performance.now();
   const outcomes = await runJobs(chosen.jobs, chosen.env, REPO);
   const { ok, text } = report(outcomes, (performance.now() - started) / 1000);
-  process.stdout.write(text);
-  process.exit(ok ? 0 : 1);
+  emit(text, ok);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

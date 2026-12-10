@@ -8,7 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { dirname, basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { skipsFor } from "./ignored.js";
+import { ignoredPlan } from "./ignored.js";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -145,6 +145,18 @@ export function summary(results, wall, top) {
   return { ok: failed.length === 0 && results.length > 0, text };
 }
 
+/**
+ * The prerelease run's check that no test was dropped: fewer passes than tests the sources ignore as prerelease means
+ * a skip or a filter took one out without a word.
+ * @param {Result[]} results
+ * @param {number} expected
+ * @returns {string} the complaint, or "" when the count holds
+ */
+export function droppedTests(results, expected) {
+  const passed = results.reduce((n, r) => n + r.counts.passed, 0);
+  return passed < expected ? `rust-tests: ${passed} tests passed but ${expected} are ignored as prerelease: a test was dropped\n` : "";
+}
+
 /** @param {string[]} argv */
 async function main(argv) {
   const cut = argv.indexOf("--");
@@ -174,11 +186,17 @@ async function main(argv) {
   }
   const bins = binariesOf(build.stdout);
   const started = performance.now();
-  const extra = own.includes("--prerelease") ? ["--ignored", ...skipsFor(REPO, process.env.WB_SWEEP === "full").flatMap((n) => ["--skip", n])] : [];
+  const prerelease = own.includes("--prerelease") && !args;
+  const plan = prerelease ? ignoredPlan(REPO, process.env.WB_SWEEP === "full") : null;
+  const extra = plan ? ["--ignored", ...plan.skips.flatMap((n) => ["--skip", n])] : [];
   const results = args ? await runAll(bins, { jobs, args }) : await runPhased(bins, jobs, extra);
-  const { ok, text } = summary(results, (performance.now() - started) / 1000, top);
+  const done = summary(results, (performance.now() - started) / 1000, top);
+  const dropped = plan ? droppedTests(results, plan.expected) : "";
+  const text = done.text + dropped;
+  const ok = done.ok && !dropped;
+  // not process.exit: straight after a write to a pipe it cuts the failing output at the pipe's buffer
+  process.exitCode = ok ? 0 : 1;
   process.stdout.write(text);
-  process.exit(ok ? 0 : 1);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

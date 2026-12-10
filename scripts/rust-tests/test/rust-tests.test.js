@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { binariesOf, countsOf, runAll, runPhased, summary } from "../rust-tests.js";
+import { binariesOf, countsOf, droppedTests, runAll, runPhased, summary } from "../rust-tests.js";
 
 /** One cargo `compiler-artifact` message. @param {Record<string, unknown>} over */
 function artifact(over) {
@@ -154,6 +154,14 @@ test("runPhased passes extra arguments (the prerelease run's --ignored and skips
     results.map((r) => r.output.match(/args (.*)\n/)?.[1]),
     ["-q --ignored --skip red_depth --skip timed_", "-q --ignored --skip red_depth timed_"],
   );
+});
+
+test("a prerelease run that passed fewer tests than the sources ignore as prerelease dropped some", () => {
+  const bin = { exe: "x", dir: "/", name: "a b" };
+  const ran = (/** @type {number} */ passed) => [{ bin, code: 0, output: "", counts: { passed, failed: 0, ignored: 0 }, seconds: 1 }];
+  assert.equal(droppedTests(ran(60), 60), "");
+  assert.equal(droppedTests(ran(61), 60), "");
+  assert.match(droppedTests(ran(59), 60), /59 tests passed but 60 are ignored as prerelease/);
 });
 
 test("a run of no binaries is a failure: a gate that ran nothing must not pass", () => {

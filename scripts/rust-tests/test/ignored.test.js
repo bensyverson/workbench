@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ignoredTests, skipsFor } from "../ignored.js";
+import { ignoredPlan, ignoredTests, skipsFor } from "../ignored.js";
 
 const SOURCE = `
 #[test]
@@ -62,4 +62,24 @@ test("the release run also keeps the tests ignored as \"release\"", () => {
   writeFileSync(join(root, "crates", "a", "x.rs"), '#[ignore = "release"]\nfn only_release() {}\n#[ignore = "timing only"]\nfn timing() {}\n');
   assert.deepEqual(skipsFor(root).sort(), ["only_release", "timing"]);
   assert.deepEqual(skipsFor(root, true), ["timing"]);
+});
+
+test("a doc comment or comment between the ignore and the function does not hide the test", () => {
+  const found = ignoredTests('#[test]\n#[ignore = "to file: x"]\n/// Why.\n// and more\nfn red_one() {}\n');
+  assert.deepEqual(found, [{ name: "red_one", reason: "to file: x" }]);
+});
+
+test("ignoredPlan counts the tests the run must pass, so a run that dropped one can be told", () => {
+  const root = mkdtempSync(join(tmpdir(), "ignored-test-"));
+  mkdirSync(join(root, "crates", "a"), { recursive: true });
+  writeFileSync(join(root, "crates", "a", "x.rs"), SOURCE);
+  assert.equal(ignoredPlan(root).expected, 1);
+  assert.deepEqual(ignoredPlan(root).skips.sort(), ["bare", "red_depth", "timing"]);
+});
+
+test("an ignore attribute the reader cannot place is an error, not a test that runs by default", () => {
+  const root = mkdtempSync(join(tmpdir(), "ignored-test-"));
+  mkdirSync(join(root, "crates", "a"), { recursive: true });
+  writeFileSync(join(root, "crates", "a", "x.rs"), '#[ignore = "to file: x"]\nconst _: () = ();\nfn red() {}\n');
+  assert.throws(() => skipsFor(root), /x\.rs.*1 ignore.*0/s);
 });

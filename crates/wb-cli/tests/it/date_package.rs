@@ -68,8 +68,9 @@ const EDGE_YEARS: [i64; 21] = [
     1, 4, 8, 100, 200, 300, 400, 500, 1600, 1700, 1800, 1900, 2000, 2100, 2400, 2800, 4000, 4800, 8000, 9996, 9999,
 ];
 
-/// The years to round-trip: the edges, each with one year either side, and 12 windows of 20 years, the first and last of 1..=9999 and ten at seeded places; under `WB_SWEEP=full`, every year, in thousand-year ranges (one range takes about 2.1 M steps and a call's
-/// budget is 10 M, bench/LANGUAGE.md `[decide.budgets]`).
+/// The years to round-trip: the edges, each with one year either side, and 14 windows of 20 years (the first and last of 1..=9999 and twelve at seeded places); under
+/// `WB_SWEEP=full`, every year, in thousand-year ranges (one range takes about 2.1 M steps and a call's budget is
+/// 10 M, bench/LANGUAGE.md `[decide.budgets]`).
 fn year_ranges(sweep: &Sweep) -> Vec<(i64, i64)> {
     if sweep.full() {
         return (0..10).map(|i| (i * 1000 + 1, ((i + 1) * 1000).min(9999))).collect();

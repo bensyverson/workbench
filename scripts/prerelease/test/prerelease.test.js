@@ -1,6 +1,10 @@
 // The prerelease runner: which parts it runs, what the release tier changes, and that parts run at once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { JOBS, plan, report, runJobs } from "../prerelease.js";
 
 test("the prerelease tier runs all three parts and leaves sweeps sampled, even if the caller asked for full", () => {
@@ -48,4 +52,16 @@ test("report prints a failing part's output and fails the run; a run of no parts
   assert.match(bad.text, /prerelease: FAILED in 3\.0s/);
   assert.equal(report([{ job, code: 0, output: "", seconds: 1 }], 1).ok, true);
   assert.equal(report([], 0).ok, false);
+});
+
+test("emit writes the whole report to a pipe before the process ends, and exits with the verdict", async () => {
+  const mod = new URL("../prerelease.js", import.meta.url).href;
+  const file = join(mkdtempSync(join(tmpdir(), "emit-test-")), "emit.mjs");
+  writeFileSync(file, `import { emit } from ${JSON.stringify(mod)};\nemit("x".repeat(5_000_000) + "\\n", false);\n`);
+  const child = spawn(process.execPath, [file]);
+  let bytes = 0;
+  child.stdout.on("data", (d) => (bytes += d.length));
+  const code = await new Promise((resolve) => child.on("close", resolve));
+  assert.equal(code, 1);
+  assert.equal(bytes, 5_000_001);
 });
