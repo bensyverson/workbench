@@ -1,0 +1,68 @@
+bench 1
+// The Json value and its typed reads: one union covering JSON's six values, and a way to read
+// each kind without writing a six-case `match` every time.
+
+/// One key and its value in an object. An object is a list of these, so keys keep their order and
+/// a duplicate key keeps both fields; the reads take the first.
+export record Field { key: String, value: Json }
+
+/// A JSON value (RFC 8259): null, a bool, a number, a string, an array, or an object whose fields
+/// are in order. Numbers are `f64`, as the kit's JSON holds them; a 64-bit integer travels as a
+/// string of digits ([LANGUAGE.md] [num.wide]), not as a `.number`.
+export union Json {
+  null,
+  bool(b: bool),
+  number(n: f64),
+  string(s: String),
+  array(items: [Json]),
+  object(fields: [Field]),
+}
+
+/// The first field of an object named `key`, as its value; `none` when `v` is not an object or
+/// has no such key.
+export fn field(v: Json, key: String) -> Json? {
+  return match v {
+    .object(fields) => fields.find((f) => f.key == key)?.value
+    _ => none
+  }
+}
+
+/// The item of an array at `i`; `none` when `v` is not an array or `i` is out of range.
+export fn at(v: Json, i: int) -> Json? {
+  return match v {
+    .array(items) => items.get(i)
+    _ => none
+  }
+}
+
+/// `v` as a number; `none` when it is not a number.
+export fn asNumber(v: Json) -> f64? {
+  return match v {
+    .number(n) => n
+    _ => none
+  }
+}
+
+/// `v` as text; `none` when it is not a string.
+export fn asString(v: Json) -> String? {
+  return match v {
+    .string(s) => s
+    _ => none
+  }
+}
+
+/// `v` as a bool; `none` when it is not a bool.
+export fn asBool(v: Json) -> bool? {
+  return match v {
+    .bool(b) => b
+    _ => none
+  }
+}
+
+/// `v` as a list; `none` when it is not an array.
+export fn asList(v: Json) -> [Json]? {
+  return match v {
+    .array(items) => items
+    _ => none
+  }
+}

@@ -1,0 +1,320 @@
+bench 1
+// The parser: JSON text to a Json value (RFC 8259), a failure value naming the 1-based line and
+// column on anything the grammar refuses. A recursive descent over the text's code points.
+
+use "value.bench" { Json, Field }
+
+/// Where the parser has read to: the whole text, the next code point, and the 1-based line and
+/// column of it. A column counts code points; a newline moves to the next line's first column.
+record Cursor { chars: [Char], i: int, line: int, column: int }
+
+fn pos(p: Cursor) -> String {
+  return "line {p.line}, column {p.column}"
+}
+
+fn step(p: inout Cursor) {
+  if p.chars[p.i] == '\n' {
+    p.line += 1
+    p.column = 1
+  } else {
+    p.column += 1
+  }
+  p.i += 1
+}
+
+/// The code point at the cursor, or `none` past the end.
+fn peek(p: Cursor) -> Char? {
+  return p.chars.get(p.i)
+}
+
+fn has(p: Cursor, c: Char) -> bool {
+  return peek(p) == c
+}
+
+fn isDigit(p: Cursor) -> bool {
+  let c = peek(p)
+  return c != none && unwrap(c, (ch) => ch.isDigit, else: false)
+}
+
+/// The RFC 8259 whitespace: space, tab, line feed and carriage return, and nothing else.
+fn skipSpace(p: inout Cursor) {
+  while has(p, ' ') || has(p, '\t') || has(p, '\n') || has(p, '\r') {
+    step(&p)
+  }
+}
+
+/// A [Char] from a code point. A decoded JSON code point is never a surrogate or past U+10FFFF,
+/// so the fallback never runs; it is here only because `Char(<n>)` is an optional.
+fn codePoint(n: int) -> Char {
+  return unwrap(Char(n), (ch) => ch, else: ' ')
+}
+
+fn parseNumber(p: inout Cursor) -> Json fails {
+  let start = p.i
+  if has(p, '-') {
+    step(&p)
+    if !isDigit(p) {
+      fail("{pos(p)}: expected a digit after '-'")
+    }
+  }
+  if has(p, '0') {
+    step(&p)
+    if isDigit(p) {
+      fail("{pos(p)}: a number may not have a leading zero")
+    }
+  } else if isDigit(p) {
+    while isDigit(p) {
+      step(&p)
+    }
+  } else {
+    fail("{pos(p)}: expected a digit")
+  }
+  if has(p, '.') {
+    step(&p)
+    if !isDigit(p) {
+      fail("{pos(p)}: expected a digit after '.'")
+    }
+    while isDigit(p) {
+      step(&p)
+    }
+  }
+  if has(p, 'e') || has(p, 'E') {
+    step(&p)
+    if has(p, '+') || has(p, '-') {
+      step(&p)
+    }
+    if !isDigit(p) {
+      fail("{pos(p)}: expected a digit in the exponent")
+    }
+    while isDigit(p) {
+      step(&p)
+    }
+  }
+  // The grammar above is what `toF64` accepts (minus the leading-zero rule, checked here), so
+  // the read never gives none, and it reads the digits as the nearest f64.
+  let text = String(p.chars.slice(start, p.i))
+  let value = text.toF64()
+  if value == none {
+    fail("{pos(p)}: \"{text}\" is not a number this kit can read")
+  }
+  return .number(n: value)
+}
+
+/// One hexadecimal digit, and the cursor moves past it.
+fn hexDigit(p: inout Cursor) -> int fails {
+  let c = peek(p)
+  if c == none {
+    fail("{pos(p)}: the text ends inside a \\u escape")
+  }
+  let ch = c ?? '0'
+  let n = if ch.isDigit {
+    ch.code - 48
+  } else if ch >= 'a' && ch <= 'f' {
+    ch.code - 87
+  } else if ch >= 'A' && ch <= 'F' {
+    ch.code - 55
+  } else {
+    -1
+  }
+  if n < 0 {
+    fail("{pos(p)}: expected a hexadecimal digit")
+  }
+  step(&p)
+  return n
+}
+
+fn hex4(p: inout Cursor) -> int fails {
+  var n = 0
+  for _ in 0 ..< 4 {
+    n = n * 16 + try hexDigit(&p)
+  }
+  return n
+}
+
+/// A string from its opening quote to its closing one, decoded: every escape, \uXXXX, and
+/// surrogate pairs joined into one code point. A lone surrogate is a failure.
+fn parseString(p: inout Cursor) -> String fails {
+  step(&p) // the opening quote
+  var codes: [int] = []
+  while true {
+    if p.i >= p.chars.count {
+      fail("{pos(p)}: the string is not closed")
+    }
+    if has(p, '"') {
+      step(&p)
+      break
+    }
+    if has(p, '\\') {
+      step(&p)
+      if p.i >= p.chars.count {
+        fail("{pos(p)}: the string is not closed")
+      }
+      let e = p.chars[p.i]
+      step(&p)
+      if e == '"' {
+        codes.push(34)
+      } else if e == '\\' {
+        codes.push(92)
+      } else if e == '/' {
+        codes.push(47)
+      } else if e == 'b' {
+        codes.push(8)
+      } else if e == 'f' {
+        codes.push(12)
+      } else if e == 'n' {
+        codes.push(10)
+      } else if e == 'r' {
+        codes.push(13)
+      } else if e == 't' {
+        codes.push(9)
+      } else if e == 'u' {
+        let hi = try hex4(&p)
+        if hi >= 0xd800 && hi <= 0xdbff {
+          // A high surrogate must be followed by \u of a low one.
+          if !has(p, '\\') {
+            fail("{pos(p)}: a lone surrogate")
+          }
+          step(&p)
+          if p.i >= p.chars.count {
+            fail("{pos(p)}: the string is not closed")
+          }
+          if !has(p, 'u') {
+            fail("{pos(p)}: a lone surrogate")
+          }
+          step(&p)
+          let lo = try hex4(&p)
+          if lo >= 0xdc00 && lo <= 0xdfff {
+            codes.push(0x10000 + (hi - 0xd800) * 0x400 + (lo - 0xdc00))
+          } else {
+            fail("{pos(p)}: a lone surrogate")
+          }
+        } else if hi >= 0xdc00 && hi <= 0xdfff {
+          fail("{pos(p)}: a lone surrogate")
+        } else {
+          codes.push(hi)
+        }
+      } else {
+        fail("{pos(p)}: unknown escape \"\\{e}\"")
+      }
+    } else if p.chars[p.i].code < 32 {
+      fail("{pos(p)}: a control character in a string must be escaped")
+    } else {
+      codes.push(p.chars[p.i].code)
+      step(&p)
+    }
+  }
+  return String(codes.map(codePoint))
+}
+
+fn parseArray(p: inout Cursor) -> Json fails {
+  step(&p) // '['
+  var items: [Json] = []
+  skipSpace(&p)
+  if has(p, ']') {
+    step(&p)
+    return .array(items: [])
+  }
+  while true {
+    skipSpace(&p)
+    items.push(try parseValue(&p))
+    skipSpace(&p)
+    if has(p, ',') {
+      step(&p)
+    } else if has(p, ']') {
+      step(&p)
+      break
+    } else {
+      fail("{pos(p)}: expected ',' or ']'")
+    }
+  }
+  return .array(items: items)
+}
+
+fn parseObject(p: inout Cursor) -> Json fails {
+  step(&p) // '{'
+  var fields: [Field] = []
+  skipSpace(&p)
+  if has(p, '}') {
+    step(&p)
+    return .object(fields: [])
+  }
+  while true {
+    skipSpace(&p)
+    if !has(p, '"') {
+      fail("{pos(p)}: an object's key must be a string in double quotes")
+    }
+    let key = try parseString(&p)
+    skipSpace(&p)
+    if !has(p, ':') {
+      fail("{pos(p)}: expected ':' after the key")
+    }
+    step(&p)
+    let value = try parseValue(&p)
+    fields.push(Field(key: key, value: value))
+    skipSpace(&p)
+    if has(p, ',') {
+      step(&p)
+    } else if has(p, '}') {
+      step(&p)
+      break
+    } else {
+      fail("{pos(p)}: expected ',' or '\}'")
+    }
+  }
+  return .object(fields: fields)
+}
+
+/// The literal `true`, `false` or `null`; anything else is a failure naming the word.
+fn expectWord(p: inout Cursor, word: String) fails {
+  for ch in word.chars {
+    if !has(p, ch) {
+      fail("{pos(p)}: expected '{word}'")
+    }
+    step(&p)
+  }
+}
+
+fn parseValue(p: inout Cursor) -> Json fails {
+  skipSpace(&p)
+  if p.i >= p.chars.count {
+    fail("{pos(p)}: expected a value, but the text ends")
+  }
+  let c = p.chars[p.i]
+  if c == '{' {
+    return try parseObject(&p)
+  }
+  if c == '[' {
+    return try parseArray(&p)
+  }
+  if c == '"' {
+    return .string(s: try parseString(&p))
+  }
+  if c == '-' || c.isDigit {
+    return try parseNumber(&p)
+  }
+  if c == 't' {
+    try expectWord(&p, "true")
+    return .bool(b: true)
+  }
+  if c == 'f' {
+    try expectWord(&p, "false")
+    return .bool(b: false)
+  }
+  if c == 'n' {
+    try expectWord(&p, "null")
+    return .null
+  }
+  fail("{pos(p)}: unexpected '{c}'")
+}
+
+/// JSON text (RFC 8259) as a Json value. A failure is a String naming the 1-based line and column
+/// of what is wrong; text left after the value is a failure too.
+export fn parse(text: String) -> Json fails {
+  var p = Cursor(chars: text.chars, i: 0, line: 1, column: 1)
+  let value = try parseValue(&p)
+  skipSpace(&p)
+  if p.i < p.chars.count {
+    fail("{pos(p)}: trailing text after the value")
+  }
+  return value
+}

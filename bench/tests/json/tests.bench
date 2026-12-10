@@ -1,0 +1,442 @@
+bench 1
+// The `json` package's tests (crates/wb-cli/tests/it/json_package.rs runs each `check*` function on
+// every engine and wants an empty list). Each returns the problems it found, one String each.
+//
+// The refusals follow RFC 8259's grammar and JSONTestSuite's n_ categories; every refusal check
+// also checks a value that must still parse, so the suite cannot pass by refusing everything.
+
+use json { Json, Field, parse, print, pretty, field, at, asNumber, asString, asBool, asList }
+
+fn note(bad: inout [String], problem: String) {
+  if problem != "" {
+    bad.push(problem)
+  }
+}
+
+/// A `Char` from a code point. Decoded JSON code points are never surrogates or past U+10FFFF, so
+/// the fallback never runs; it is here only because `Char(<n>)` is an optional.
+fn ch(n: int) -> Char {
+  return unwrap(Char(n), (c) => c, else: ' ')
+}
+
+// Scalars
+
+fn nullCase(text: String) -> String {
+  return match parse(text) {
+    .ok(v) => if v is .null { "" } else { "{text}: not null" }
+    .failed(why) => "{text}: {why}"
+  }
+}
+
+fn boolCase(text: String, want: bool) -> String {
+  return match parse(text) {
+    .ok(v) => if asBool(v) == want { "" } else { "{text}: not {want}" }
+    .failed(why) => "{text}: {why}"
+  }
+}
+
+fn numberCase(text: String, want: f64) -> String {
+  return match parse(text) {
+    .ok(v) => if asNumber(v) == want { "" } else { "{text}: not the number {want}" }
+    .failed(why) => "{text}: {why}"
+  }
+}
+
+pub fn checkScalars() -> [String] {
+  var bad: [String] = []
+  note(&bad, nullCase("null"))
+  note(&bad, nullCase("  null  "))
+  note(&bad, nullCase("\tnull\r\n"))
+  note(&bad, boolCase("true", true))
+  note(&bad, boolCase("false", false))
+  note(&bad, boolCase(" true ", true))
+  // Every number form the grammar allows: 0, [1-9][0-9]*, a fraction, an exponent, each case.
+  note(&bad, numberCase("0", 0))
+  note(&bad, numberCase("-0", 0))
+  note(&bad, numberCase("123", 123))
+  note(&bad, numberCase("-456", -456))
+  note(&bad, numberCase("0.5", 0.5))
+  note(&bad, numberCase("-0.125", -0.125))
+  note(&bad, numberCase("3.14159", 3.14159))
+  note(&bad, numberCase("1e3", 1000))
+  note(&bad, numberCase("1E3", 1000))
+  note(&bad, numberCase("1e+3", 1000))
+  note(&bad, numberCase("1e-3", 0.001))
+  note(&bad, numberCase("1.5e2", 150))
+  note(&bad, numberCase("-2.5E-2", -0.025))
+  // Each of these is the nearest f64, and 0.1 checks the rounding of a fraction that has none.
+  note(&bad, numberCase("0.1", 0.1))
+  note(&bad, numberCase("1e308", 1e308))
+  note(&bad, numberCase("1e309", inf)) // past the largest f64 the nearest is infinity
+  note(&bad, numberCase("-1e309", -inf))
+  note(&bad, numberCase("5e-324", 5e-324)) // down to the smallest subnormal
+  note(&bad, numberCase("1e-324", 0)) // below it, the nearest f64 is zero
+  return bad
+}
+
+// Strings
+
+fn stringCase(text: String, want: String) -> String {
+  return match parse(text) {
+    .ok(v) => if asString(v) == want { "" } else { "{text}: not the string {want}" }
+    .failed(why) => "{text}: {why}"
+  }
+}
+
+pub fn checkStrings() -> [String] {
+  var bad: [String] = []
+  // Plain text passes through, and so does any code point but the escaped few.
+  note(&bad, stringCase("\"\"", ""))
+  note(&bad, stringCase("\"hello\"", "hello"))
+  note(&bad, stringCase("\"café ✓\"", "café ✓"))
+  // Every escape the grammar allows.
+  note(&bad, stringCase("\"a\\\"b\"", "a\"b")) // \"
+  note(&bad, stringCase("\"a\\\\b\"", "a\\b")) // \\
+  note(&bad, stringCase("\"a\\/b\"", "a/b")) // \/
+  note(&bad, stringCase("\"\\u0041\\u00e9\\u00E9\"", "Aéé")) // \uXXXX, either case for the letters
+  // A surrogate pair is one code point.
+  note(&bad, stringCase("\"\\ud834\\udd1e\"", "𝄞"))
+  note(&bad, stringCase("\"\\ud800\\udc00\"", String([ch(65536)]))) // U+10000, the first pair
+  // \b and \f have no Bench literal, so the decoded code points are checked directly.
+  match parse("\"\\b\\f\\n\\r\\t\\u0000\"") {
+    .ok(v) => {
+      let codes = (asString(v) ?? "").chars.map((c) => c.code)
+      if codes != [8, 12, 10, 13, 9, 0] {
+        bad.push("the named escapes did not decode to the code points 8, 12, 10, 13, 9 and 0")
+      }
+    }
+    .failed(why) => bad.push("the named escapes: {why}")
+  }
+  return bad
+}
+
+// Structure
+
+fn structure(text: String, want: Json) -> String {
+  return match parse(text) {
+    .ok(v) => if v == want { "" } else { "{text}: parsed to a different value" }
+    .failed(why) => "{text}: {why}"
+  }
+}
+
+pub fn checkStructure() -> [String] {
+  var bad: [String] = []
+  note(&bad, structure("[]", .array(items: [])))
+  note(&bad, structure("\{\}", .object(fields: [])))
+  note(&bad, structure("[1,2,3]", .array(items: [.number(n: 1), .number(n: 2), .number(n: 3)])))
+  // The four whitespace characters, anywhere between tokens.
+  note(&bad, structure("  [ 1 ,\t2 ]\r\n", .array(items: [.number(n: 1), .number(n: 2)])))
+  note(&bad, structure("\{\"a\" : 1\}", .object(fields: [Field(key: "a", value: .number(n: 1))])))
+  // Keys keep their order, and a duplicate key keeps both fields.
+  note(&bad, structure("\{\"b\":1,\"a\":2\}", .object(fields: [Field(key: "b", value: .number(n: 1)), Field(key: "a", value: .number(n: 2))])))
+  note(&bad, structure("\{\"a\":1,\"a\":2\}", .object(fields: [Field(key: "a", value: .number(n: 1)), Field(key: "a", value: .number(n: 2))])))
+  // Nesting, every case at once.
+  note(&bad, structure("[[[1]]]", .array(items: [.array(items: [.array(items: [.number(n: 1)])])])))
+  note(&bad, structure("\{\"a\":[true,false,null],\"b\":\{\},\"c\":[]\}", .object(fields: [
+    Field(key: "a", value: .array(items: [.bool(b: true), .bool(b: false), .null])),
+    Field(key: "b", value: .object(fields: [])),
+    Field(key: "c", value: .array(items: [])),
+  ])))
+  return bad
+}
+
+// Refusals
+
+/// "" when `text` fails to parse with `want` in its message; the problem when it parses, or says
+/// something else.
+fn refusal(want: String, text: String) -> String {
+  return match parse(text) {
+    .ok(_) => "{text}: parsed without failing"
+    .failed(why) => if why.contains(want) { "" } else { "{text}: failed with \"{why}\", not \"{want}\"" }
+  }
+}
+
+pub fn checkRefusals() -> [String] {
+  var bad: [String] = []
+  // Nothing, or only whitespace.
+  note(&bad, refusal("expected a value", ""))
+  note(&bad, refusal("expected a value", "   \t \r\n "))
+  // Characters that never start a JSON value, and words that are close to the three literals.
+  note(&bad, refusal("unexpected '+'", "+1"))
+  note(&bad, refusal("unexpected '.'", ".5"))
+  note(&bad, refusal("unexpected 'N'", "NaN"))
+  note(&bad, refusal("unexpected 'I'", "Infinity"))
+  note(&bad, refusal("unexpected 'x'", "x"))
+  note(&bad, refusal("expected 'true'", "tru"))
+  note(&bad, refusal("expected 'false'", "flase"))
+  note(&bad, refusal("expected 'null'", "nul"))
+  // Numbers: no leading zeros, no leading +, a digit after every sign, point and e.
+  note(&bad, refusal("leading zero", "01"))
+  note(&bad, refusal("leading zero", "-01"))
+  note(&bad, refusal("leading zero", "00"))
+  note(&bad, refusal("expected a digit after '-'", "-"))
+  note(&bad, refusal("expected a digit after '-'", "-a"))
+  note(&bad, refusal("expected a digit after '.'", "1."))
+  note(&bad, refusal("expected a digit after '.'", "1.a"))
+  note(&bad, refusal("expected a digit in the exponent", "1e"))
+  note(&bad, refusal("expected a digit in the exponent", "1e+"))
+  note(&bad, refusal("expected a digit in the exponent", "1E-x"))
+  // Arrays and objects.
+  note(&bad, refusal("unexpected ','", "[,]"))
+  note(&bad, refusal("unexpected ']", "[1,]")) // no trailing comma
+  note(&bad, refusal("expected ',' or ']'", "[1 2]"))
+  note(&bad, refusal("key must be a string", "\{1:2\}"))
+  note(&bad, refusal("key must be a string", "\{a:1\}"))
+  note(&bad, refusal("key must be a string", "\{'a':1\}"))
+  note(&bad, refusal("key must be a string", "\{,\}"))
+  note(&bad, refusal("expected ':'", "\{\"a\" 1\}"))
+  note(&bad, refusal("unexpected '\}'", "\{\"a\":\}"))
+  note(&bad, refusal("expected ',' or '\}'", "\{\"a\":1 \"b\":2\}"))
+  // Strings: closed, no raw control characters, only the escapes the grammar allows.
+  note(&bad, refusal("not closed", "\"abc"))
+  note(&bad, refusal("not closed", "\"abc\\"))
+  note(&bad, refusal("control character", "\"a\nb\""))
+  note(&bad, refusal("control character", "\"a\tb\""))
+  note(&bad, refusal("unknown escape", "\"\\q\""))
+  note(&bad, refusal("lone surrogate", "\"\\ud800\""))
+  note(&bad, refusal("lone surrogate", "\"\\udc00\""))
+  note(&bad, refusal("lone surrogate", "\"\\ud800\\u0041\"")) // the pair's second escape is not low
+  note(&bad, refusal("lone surrogate", "\"\\ud800x\"")) // no second escape at all
+  note(&bad, refusal("hexadecimal digit", "\"\\u00x0\""))
+  note(&bad, refusal("ends inside", "\"\\u00"))
+  // Trailing text after the value.
+  note(&bad, refusal("trailing text", "1 2"))
+  note(&bad, refusal("trailing text", "\{\}\{\}"))
+  note(&bad, refusal("trailing text", "nullx"))
+  note(&bad, refusal("trailing text", "[]]"))
+  note(&bad, refusal("trailing text", "0x1"))
+  // And what must still parse, next to every refusal above.
+  note(&bad, structure("12", .number(n: 12)))
+  note(&bad, structure("[[]]", .array(items: [.array(items: [])])))
+  note(&bad, structure("\{\"\":\"\"\}", .object(fields: [Field(key: "", value: .string(s: ""))])))
+  note(&bad, stringCase("\"\\ud834\\udd1e\\t\\u0041\"", "𝄞\tA"))
+  return bad
+}
+
+// Positions: a malformed input's failure gives the 1-based line and column.
+
+pub fn checkPositions() -> [String] {
+  var bad: [String] = []
+  note(&bad, refusal("line 1, column 1", ""))
+  note(&bad, refusal("line 1, column 4", "[1,]"))
+  note(&bad, refusal("line 3, column 6", "[\n  1,\n  tru\n]")) // at the character that is not 'e'
+  note(&bad, refusal("line 2, column 9", "\{\"a\": 1,\n  \"b\": nl\n\}"))
+  // A column counts code points, not bytes or UTF-16 units.
+  note(&bad, refusal("line 1, column 13", "\{\"café x\": nl\}"))
+  // A raw newline inside a string fails where it sits.
+  note(&bad, refusal("line 2, column 3", "[\n\"a\nb\"\n]"))
+  return bad
+}
+
+// Printing
+
+fn printed(label: String, v: Json, expected: String) -> String {
+  let got = print(v)
+  return if got == expected { "" } else { "{label}: printed {got}, not {expected}" }
+}
+
+pub fn checkPrint() -> [String] {
+  var bad: [String] = []
+  note(&bad, printed("null", .null, "null"))
+  note(&bad, printed("true", .bool(b: true), "true"))
+  note(&bad, printed("false", .bool(b: false), "false"))
+  // A whole f64 prints without a fraction.
+  note(&bad, printed("whole number", .number(n: 3), "3"))
+  note(&bad, printed("negative whole", .number(n: -2), "-2"))
+  note(&bad, printed("zero", .number(n: 0), "0"))
+  note(&bad, printed("fraction", .number(n: 1.5), "1.5"))
+  note(&bad, printed("fraction 2", .number(n: -0.125), "-0.125"))
+  // The shortest decimal that reads back: exponent form past the bounds.
+  note(&bad, printed("big", .number(n: 1e21), "1e+21"))
+  // JSON text holds no infinity or NaN: they print as null, as JSON.stringify does, so the text always parses.
+  note(&bad, printed("infinity", .number(n: inf), "null"))
+  note(&bad, printed("minus infinity", .number(n: -inf), "null"))
+  note(&bad, printed("nan", .number(n: nan), "null"))
+  note(&bad, printed("small", .number(n: 1e-7), "1e-7"))
+  note(&bad, printed("empty array", .array(items: []), "[]"))
+  note(&bad, printed("empty object", .object(fields: []), "\{\}"))
+  note(&bad, printed("array", .array(items: [.number(n: 1), .null, .bool(b: false)]), "[1,null,false]"))
+  note(&bad, printed("object", .object(fields: [Field(key: "a", value: .number(n: 1)), Field(key: "b", value: .string(s: "x y"))]), "\{\"a\":1,\"b\":\"x y\"\}"))
+  // A string escapes the quote, the backslash, \n \t \r, \b and \f by name, and every other
+  // control character as \u00XX. Everything else, café and 𝄞 included, stays as it is.
+  note(&bad, printed("quote", .string(s: "a\"b"), "\"a\\\"b\""))
+  note(&bad, printed("backslash", .string(s: "a\\b"), "\"a\\\\b\""))
+  note(&bad, printed("named controls", .string(s: "\n\t\r"), "\"\\n\\t\\r\""))
+  note(&bad, printed("other controls", .string(s: String([ch(8), ch(12), ch(0), ch(31)])), "\"\\b\\f\\u0000\\u001f\""))
+  note(&bad, printed("unicode", .string(s: "héllo 𝄞"), "\"héllo 𝄞\""))
+  return bad
+}
+
+// Pretty printing
+
+fn prettyWant(label: String, text: String, indent: int, expected: String) -> String {
+  match parse(text) {
+    .ok(v) => {
+      let got = pretty(v, indent)
+      return if got == expected { "" } else { "{label}: pretty printed {got}, not {expected}" }
+    }
+    .failed(why) => { return "{label}: {why}" }
+  }
+  return ""
+}
+
+pub fn checkPretty() -> [String] {
+  var bad: [String] = []
+  note(&bad, prettyWant("array", "[1,2]", 2, "[\n  1,\n  2\n]"))
+  note(&bad, prettyWant("object", "\{\"a\":1,\"b\":[true,null]\}", 2, "\{\n  \"a\": 1,\n  \"b\": [\n    true,\n    null\n  ]\n\}"))
+  // An empty array or object stays on its line; a scalar prints as it does compact.
+  note(&bad, prettyWant("empty array", "[]", 2, "[]"))
+  note(&bad, prettyWant("empty object", "\{\}", 4, "\{\}"))
+  note(&bad, prettyWant("scalar", "1.5", 2, "1.5"))
+  note(&bad, prettyWant("indent 0", "[1,\{\}]", 0, "[\n1,\n\{\}\n]"))
+  note(&bad, prettyWant("duplicates kept", "\{\"a\":1,\"a\":2\}", 2, "\{\n  \"a\": 1,\n  \"a\": 2\n\}"))
+  return bad
+}
+
+// Round trips
+
+/// parse(print(v)) gives v back, printing the parsed text again gives the same text, and
+/// parse(pretty(v, indent)) gives v back at every indent.
+fn roundTrip(label: String, v: Json) -> String {
+  let text = print(v)
+  match parse(text) {
+    .ok(back) => {
+      if back != v {
+        return "{label}: parse(print(v)) differs: {text}"
+      }
+      if print(back) != text {
+        return "{label}: printing twice differs"
+      }
+      for indent in [0, 1, 2, 4] {
+        let shown = pretty(v, indent)
+        match parse(shown) {
+          .ok(back) => {
+            if back != v {
+              return "{label}: parse(pretty(v, {indent})) differs: {shown}"
+            }
+          }
+          .failed(why) => { return "{label}: pretty did not parse: {why}" }
+        }
+      }
+      return ""
+    }
+    .failed(why) => { return "{label}: parse(print(v)) failed: {why}" }
+  }
+  return ""
+}
+
+pub fn checkRoundTrip() -> [String] {
+  var bad: [String] = []
+  let values: [Json] = [
+    .null,
+    .bool(b: true),
+    .bool(b: false),
+    .number(n: 0),
+    .number(n: 3),
+    .number(n: -0.0),
+    .number(n: 1.5),
+    .number(n: -0.125),
+    .number(n: 0.1),
+    .number(n: 1e21),
+    .number(n: 1e-7),
+    .number(n: 1e308),
+    .number(n: 5e-324),
+    .string(s: ""),
+    .string(s: "hello"),
+    .string(s: "a\"b\\c\nd\te"),
+    .string(s: String([ch(0), ch(8), ch(12), ch(31)])),
+    .string(s: "café ✓ 𝄞"),
+    .array(items: []),
+    .array(items: [.number(n: 1), .array(items: []), .object(fields: [])]),
+    .object(fields: [Field(key: "b", value: .number(n: 1)), Field(key: "a", value: .array(items: [.bool(b: true)]))]),
+    .object(fields: [Field(key: "a", value: .number(n: 1)), Field(key: "a", value: .number(n: 2))]),
+  ]
+  for v in values {
+    note(&bad, roundTrip("built", v))
+  }
+  // And values that came from text, escapes and whitespace included.
+  for text in ["\{\"a\":[1,2,\{\"b\":null\}]\}", "\"\\u0041\\u00e9\"", "  [1 , 2]  ", "\"\\ud834\\udd1e\""] {
+    match parse(text) {
+      .ok(v) => note(&bad, roundTrip(text, v))
+      .failed(why) => bad.push("{text}: {why}")
+    }
+  }
+  return bad
+}
+
+// Typed reads
+
+fn wantJson(got: Json?, expected: Json, label: String) -> String {
+  return if got == expected { "" } else { "{label}: got a different value" }
+}
+
+fn wantNone(got: Json?, label: String) -> String {
+  return if got == none { "" } else { "{label}: not none" }
+}
+
+pub fn checkTypedReads() -> [String] {
+  var bad: [String] = []
+  let doc: Json = .object(fields: [
+    Field(key: "name", value: .string(s: "kit")),
+    Field(key: "age", value: .number(n: 7)),
+    Field(key: "tags", value: .array(items: [.string(s: "a"), .string(s: "b")])),
+    Field(key: "ok", value: .bool(b: true)),
+    Field(key: "nothing", value: .null),
+  ])
+  // field: the first field with the key, none when the key is absent or the value is no object.
+  note(&bad, wantJson(field(doc, "name"), .string(s: "kit"), "field name"))
+  note(&bad, wantJson(field(doc, "age"), .number(n: 7), "field age"))
+  note(&bad, wantNone(field(doc, "missing"), "field missing"))
+  note(&bad, wantNone(field(.array(items: []), "x"), "field of an array"))
+  note(&bad, wantNone(field(.number(n: 1), "x"), "field of a number"))
+  let dup: Json = .object(fields: [Field(key: "a", value: .number(n: 1)), Field(key: "a", value: .number(n: 2))])
+  note(&bad, wantJson(field(dup, "a"), .number(n: 1), "field takes the first of duplicates"))
+  // at: the item, none past the ends or on anything else.
+  let list: Json = .array(items: [.number(n: 10), .number(n: 20)])
+  note(&bad, wantJson(at(list, 0), .number(n: 10), "at 0"))
+  note(&bad, wantJson(at(list, 1), .number(n: 20), "at 1"))
+  note(&bad, wantNone(at(list, 2), "at past the end"))
+  note(&bad, wantNone(at(list, -1), "at a negative index"))
+  note(&bad, wantNone(at(doc, 0), "at of an object"))
+  note(&bad, wantNone(at(.string(s: "x"), 0), "at of a string"))
+  // The typed reads: a value of the right case, or none.
+  if asNumber(.number(n: 2.5)) != 2.5 {
+    bad.push("asNumber of a number")
+  }
+  if asNumber(.string(s: "2.5")) != none {
+    bad.push("asNumber of a string")
+  }
+  if asNumber(.null) != none {
+    bad.push("asNumber of null")
+  }
+  if asString(.string(s: "x")) != "x" {
+    bad.push("asString of a string")
+  }
+  if asString(.number(n: 1)) != none {
+    bad.push("asString of a number")
+  }
+  if asBool(.bool(b: true)) != true {
+    bad.push("asBool of true")
+  }
+  if asBool(.bool(b: false)) != false {
+    bad.push("asBool of false")
+  }
+  if asBool(.number(n: 1)) != none {
+    bad.push("asBool of a number")
+  }
+  if asList(list) == none {
+    bad.push("asList of an array is none")
+  } else {
+    if items(list).count != 2 {
+      bad.push("asList lost the items")
+    }
+  }
+  if asList(doc) != none {
+    bad.push("asList of an object")
+  }
+  return bad
+}
+
+fn items(v: Json) -> [Json] {
+  return asList(v) ?? []
+}

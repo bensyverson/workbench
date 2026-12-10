@@ -1,0 +1,138 @@
+bench 1
+// Printing a Json value: compact (`print`) and indented (`pretty`), each a String that parses
+// back to the same value. Strings escape the quote, the backslash, \b \f \n \r \t by name and
+// every other control character as \u00XX; everything else, café and 𝄞 included, stays as it is.
+
+use "value.bench" { Json }
+
+/// One digit of `n` (0 to 15) as a lower-case hexadecimal character.
+fn hex2(n: int) -> String {
+  let hi = unwrap(Char(if n / 16 < 10 { 48 + n / 16 } else { 87 + n / 16 }), (c) => c, else: '0')
+  let lo = unwrap(Char(if n % 16 < 10 { 48 + n % 16 } else { 87 + n % 16 }), (c) => c, else: '0')
+  return "{hi}{lo}"
+}
+
+/// `s` in double quotes, with the escapes above.
+fn writeQuoted(s: String, out: inout String) {
+  out += "\""
+  for ch in s.chars {
+    let code = ch.code
+    if ch == '"' {
+      out += "\\\""
+    } else if ch == '\\' {
+      out += "\\\\"
+    } else if code == 8 {
+      out += "\\b"
+    } else if code == 9 {
+      out += "\\t"
+    } else if code == 10 {
+      out += "\\n"
+    } else if code == 12 {
+      out += "\\f"
+    } else if code == 13 {
+      out += "\\r"
+    } else if code < 32 {
+      out += "\\u00"
+      out += hex2(code)
+    } else {
+      out += "{ch}"
+    }
+  }
+  out += "\""
+}
+
+/// `v` in one line, no spaces. A whole f64 prints without a fraction, because `{<x>}` prints the
+/// shortest decimal that reads back as the same number.
+fn writeValue(v: Json, out: inout String) {
+  match v {
+    .null => out += "null"
+    .bool(b) => out += if b { "true" } else { "false" }
+    .number(n) => out += if n.isFinite { "{n}" } else { "null" }
+    .string(s) => writeQuoted(s, &out)
+    .array(items) => {
+      out += "["
+      for (k, item) in items.indexed() {
+        if k > 0 {
+          out += ","
+        }
+        writeValue(item, &out)
+      }
+      out += "]"
+    }
+    .object(fields) => {
+      out += "\{"
+      for (k, f) in fields.indexed() {
+        if k > 0 {
+          out += ","
+        }
+        writeQuoted(f.key, &out)
+        out += ":"
+        writeValue(f.value, &out)
+      }
+      out += "\}"
+    }
+  }
+}
+
+fn pad(indent: int, depth: int) -> String {
+  return " ".repeat(indent * depth)
+}
+
+/// `v` broken over lines, one indent level of `indent` spaces per depth. An empty array or object
+/// stays on its line; a scalar prints as it does compact.
+fn writePretty(v: Json, out: inout String, depth: int, indent: int) {
+  match v {
+    .array(items) => {
+      if items.count == 0 {
+        out += "[]"
+        return
+      }
+      out += "[\n"
+      for (k, item) in items.indexed() {
+        if k > 0 {
+          out += ",\n"
+        }
+        out += pad(indent, depth + 1)
+        writePretty(item, &out, depth + 1, indent)
+      }
+      out += "\n"
+      out += pad(indent, depth)
+      out += "]"
+    }
+    .object(fields) => {
+      if fields.count == 0 {
+        out += "\{\}"
+        return
+      }
+      out += "\{\n"
+      for (k, f) in fields.indexed() {
+        if k > 0 {
+          out += ",\n"
+        }
+        out += pad(indent, depth + 1)
+        writeQuoted(f.key, &out)
+        out += ": "
+        writePretty(f.value, &out, depth + 1, indent)
+      }
+      out += "\n"
+      out += pad(indent, depth)
+      out += "\}"
+    }
+    _ => writeValue(v, &out)
+  }
+}
+
+/// `v` as compact JSON text: one line, no spaces.
+export fn print(value: Json) -> String {
+  var out = ""
+  writeValue(value, &out)
+  return out
+}
+
+/// `v` as JSON text broken over lines, one indent level of `indent` spaces. An infinite or NaN
+/// number prints as `null`, as JSON.stringify does: JSON text cannot hold one.
+export fn pretty(value: Json, indent: int) -> String {
+  var out = ""
+  writePretty(value, &out, 0, indent)
+  return out
+}

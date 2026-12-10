@@ -10010,3 +10010,7 @@
 {"v":1,"rep":"OddpJO","seq":10010,"ts":1796907948705,"actor":"qcsv87","type":"done","task":"l5vkBM","data":{"note":"Landed e6f7c5de: every check empty on tree, IR, LIR and wasm; 1 MB parses in 1,964,000 steps.","cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":10011,"ts":1796907948706,"actor":"qcsv87","type":"unblocked","task":"TLEmW5","data":{"blocked_id":"TLEmW5","blocker_id":"l5vkBM","reason":"blocker_done"}}
 {"v":1,"rep":"OddpJO","seq":10012,"ts":1796908150873,"actor":"qdate87","type":"released","task":"ZRbJQp","data":{"was_claimed_by":"qdate87","was_expires_at":1796917449}}
+{"v":1,"rep":"OddpJO","seq":10013,"ts":1796908296832,"actor":"qjson87","type":"released","task":"EXS398","data":{"was_claimed_by":"qjson87","was_expires_at":1796917463}}
+{"v":1,"rep":"OddpJO","seq":10014,"ts":1796908401404,"actor":"qdate87","type":"criterion_state","task":"ZRbJQp","data":{"label":"The package round-trips every day from year 1 to 9999 between day number and date, a test on the tree and compiled engines","state":"passed","prior":"pending","short_id":"utb"}}
+{"v":1,"rep":"OddpJO","seq":10015,"ts":1796908401425,"actor":"qdate87","type":"done","task":"ZRbJQp","data":{"note":"Landed 15a7bb2d: the full sweep is prerelease; a far-day overflow guard added at integration.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":10016,"ts":1796908401426,"actor":"qdate87","type":"unblocked","task":"TLEmW5","data":{"blocked_id":"TLEmW5","blocker_id":"ZRbJQp","reason":"blocker_done"}}

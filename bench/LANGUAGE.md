@@ -148,7 +148,7 @@ fn <name>(<p>: inout <T>, <q>: <U>) -> <R> { <p>.<field> = … }
 | `slice(<a>: int, <b>: int = <count>)` | the code points from `<a>` up to, not including, `<b>` (to the end when `<b>` is left off); each bound is held to 0 ... `count` and `<b>` below `<a>` gives `""` (so a negative bound is 0, not counted from the end as in JavaScript) |
 | `indexOf(<sub>: String)` | `int?`, in code points |
 | `repeat(<n>: int)` | the string `<n>` times |
-| `String(<chars>: [Char])` | a string from code points |
+| `String(<cs>)`, `<cs>` a `[Char]` (no label) | a string from code points |
 
 ## Absence
 
