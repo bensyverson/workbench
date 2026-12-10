@@ -1,0 +1,42 @@
+bench 1
+// check.sh's known-bad sample: each marked line breaks one rule of HOST.md, and check.sh must
+// report every one and exit 1. Not for the legs to read; see the README.
+use host { File, Blob, WallTime, Save, localDay }
+use view { Node, View, el, text, drop }
+
+pub builder Sample { label: String = "sample" }
+
+file missing: Bytes = "no-such-file.bin"                    // HD10: no such file
+
+record Tap { on: bool = true }
+
+record Kept { persist count: int = 0 }                       // HD01: persist outside the state
+
+record State {
+  persist last: File? = none,                                // HD02: a persisted Blob
+  persist out shown: String = "",                            // HD03: persist and out together
+  day: i64 = 0,
+  blob: Blob = Blob(size: 0, hash: ""),                      // HD09: code makes a Blob
+  count: int = 0,
+}
+
+pub language Sample {
+  fn init(p: Sample) -> State { return State() }
+
+  // HD04: two WallTimes; HD07: a Save with no Saved input; HD05: `files` takes no File
+  fn step(st: inout State, p: Sample, files: [String max 4], w: WallTime, w2: WallTime, saves: inout [Save max 4], other: [Tap max 1]) {
+    st.day = localDay(w)
+    st.count = st.day + 1                                    // wb (A007): an i64 into an int
+  }
+}
+
+pub ui Sample {
+  control files = .file(accept: [".csv"])
+  control other = .record
+
+  fn preview(st: State, p: Sample, v: View) -> Node {
+    return el(.div, .(drop: drop(other)), [text("{st.count}")])   // HD06: drop names no .file Control
+  }
+}
+
+pub let sample = Sample()

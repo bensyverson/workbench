@@ -86,6 +86,8 @@ The place's answer is checked three times: `wb check --place <place>` at authori
 | Network fetch | **refuse**: `connect-src` allows only the frame's origin ([probe findings](2026-12-08-claude-ai-probe-findings.md)) | provide, CORS permitting, to the origins the entry lists | simulate: a fixture table of responses; `--live net` for the real thing | provide: the OS's HTTP client |
 | Regex and Unicode (oracle) | provide: the browser's | provide | provide: the OS's ICU where present, else refuse *(unverified per OS)* | the same |
 
+> **Corrected 2026-12-09 by the artifact probe** ([findings](2026-12-09-artifact-host-probe-findings.md)). Claude.ai artifact column: file in is probed, provided in Safari and Chromium (a file input and drop). Store is `db` per person, probed: about 300 ms a round trip, a document refused somewhere between 137 KB and 956 KB of JSON. MIDI out and the microphone are **refused**, no longer unverified: Chromium's frame policy disables `midi`, `microphone` and `camera`, Safari has no Web MIDI anywhere, and no declarable capability grants them. MIDI in (row "Sound out, MIDI in, gamepad") is refused in an artifact for the same reason, so its "provide (built)" holds only outside the frame and in Chromium.
+
 Headless is always the simulation unless a script opts a capability into the real provider (`--live files`, `--live net`, `--live date`), which is also how `wb run` becomes "this tool, interpreted".
 
 ### How the artifact host maps in

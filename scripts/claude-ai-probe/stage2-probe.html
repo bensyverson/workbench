@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage 2 host probe</title>
+<meta name="claude:search" content="A test bench page that checks what a sandboxed page can do: pick and drop files, save per-person data, reach MIDI and the microphone, offer a download, and read files in an installed desktop app. Each test is a row with a button and a result, and the results can be copied or saved.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<style>
+/* VOICE: a lab bench sheet, clinical and plain.
+   IDEA: a test record card: one row per check, its button, its verdict.
+   PICTURE: the table of checks itself, verdicts colored as they land.
+   COLOUR and TYPE: white ground, ink black, one green for pass, one red for fail; IBM Plex Sans.
+   LAYOUT: one column, max 900px, the results copy bar on top. */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbfa,#141515);--ink:light-dark(#18191a,#e9e9e6);--mute:light-dark(#62656a,#9a9da2);--line:light-dark(#dcdcd8,#2d2f31);--ok:light-dark(#1d7a46,#5fd08f);--bad:light-dark(#b3261e,#ff8a80);--warn:light-dark(#8a5a00,#f2c14e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+main{max-width:900px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px)}
+h1{font-size:34px;line-height:1.05;margin:0 0 6px;text-wrap:balance}
+p.lede{color:var(--mute);margin:0 0 20px;max-width:65ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 18px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:light-dark(#fff,#1e2022);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:4px 18px;padding:14px 0;border-top:1px solid var(--line)}
+.row h2{font-size:16px;margin:0;font-weight:600}
+.row .how{color:var(--mute);font-size:14px}
+.row .act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+.out{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--mute)}
+#drop.over{border-color:var(--ok);color:var(--ok)}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<h1>Stage 2 host probe</h1>
+<p class="lede">Each row checks one thing a Bench program's host would need from this page. Press each button once, in order. Results save themselves when the database is available; Copy results works everywhere.</p>
+<div class="bar">
+  <button class="primary" id="copy">Copy results</button>
+  <button id="save">Save results to db</button>
+  <span id="saved" class="out"></span>
+</div>
+
+<section id="rows">
+  <div class="row"><div><h2>Environment</h2><div class="how">Runs on load</div></div><div><div class="out" id="o-env">…</div></div></div>
+
+  <div class="row"><div><h2>File input</h2><div class="how">Pick any file, ideally one over 10 MB</div></div>
+    <div><div class="act"><input type="file" id="pick"></div><div class="out" id="o-file"></div></div></div>
+
+  <div class="row"><div><h2>Drop</h2><div class="how">Drag a file from Finder onto the box</div></div>
+    <div><div id="drop">Drop a file here</div><div class="out" id="o-drop"></div></div></div>
+
+  <div class="row"><div><h2>db per person</h2><div class="how">10 round trips at three sizes</div></div>
+    <div><div class="act"><button id="b-db">Run db test</button></div><div class="out" id="o-db"></div></div></div>
+
+  <div class="row"><div><h2>Web MIDI</h2><div class="how">Asks for MIDI access</div></div>
+    <div><div class="act"><button id="b-midi">Request MIDI</button></div><div class="out" id="o-midi"></div></div></div>
+
+  <div class="row"><div><h2>Microphone</h2><div class="how">getUserMedia, audio only</div></div>
+    <div><div class="act"><button id="b-mic">Request microphone</button></div><div class="out" id="o-mic"></div></div></div>
+
+  <div class="row"><div><h2>File out</h2><div class="how">The downloads capability saves a small file</div></div>
+    <div><div class="act"><button id="b-dl">Save a file</button></div><div class="out" id="o-dl"></div></div></div>
+
+  <div class="row"><div><h2>Desktop files</h2><div class="how">In the installed app only: reads your home folder's listing</div></div>
+    <div><div class="act"><button id="b-desk">Check desktop</button><button id="b-inst" hidden>Install as app</button></div><div class="out" id="o-desk"></div></div></div>
+</section>
+</main>
+<script>
+{
+const R = {probe: "stage2", version: 1, at: new Date().toString()};
+const $ = id => document.getElementById(id);
+const show = (id, obj, cls) => { const el = $(id); el.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2); el.className = "out " + (cls || ""); };
+const err = e => (e && (e.name ? e.name + ": " : "") + (e.message || String(e))) || String(e);
+const ms = t0 => Math.round((performance.now() - t0) * 10) / 10;
+const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+const browser = () => { const u = navigator.userAgent; return /Edg\//.test(u) ? "edge" : /Chrome\//.test(u) ? "chrome" : /Safari\//.test(u) ? "safari" : /Firefox\//.test(u) ? "firefox" : "other"; };
+
+async function hashHead(buf) {
+  try { const d = await crypto.subtle.digest("SHA-256", buf); return [...new Uint8Array(d)].slice(0, 6).map(b => b.toString(16).padStart(2, "0")).join(""); }
+  catch (e) { return "digest failed: " + err(e); }
+}
+
+// Environment
+(async () => {
+  const env = {
+    browser: browser(), ua: navigator.userAgent,
+    crossOriginIsolated: self.crossOriginIsolated === true,
+    sharedArrayBuffer: typeof SharedArrayBuffer !== "undefined",
+    showOpenFilePicker: typeof window.showOpenFilePicker === "function",
+    showSaveFilePicker: typeof window.showSaveFilePicker === "function",
+    requestMIDIAccess: typeof navigator.requestMIDIAccess === "function",
+    getUserMedia: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+    permissionsPolicy: (() => { try { const p = document.featurePolicy || document.permissionsPolicy; return p ? {midi: p.allowsFeature("midi"), microphone: p.allowsFeature("microphone"), camera: p.allowsFeature("camera")} : "no featurePolicy API"; } catch (e) { return err(e); } })(),
+  };
+  try { localStorage.setItem("probe", "1"); env.localStorage = localStorage.getItem("probe") === "1"; } catch (e) { env.localStorage = err(e); }
+  try { env.indexedDB = await new Promise(res => { const r = indexedDB.open("probe"); r.onsuccess = () => { r.result.close(); res(true); }; r.onerror = () => res(err(r.error)); }); } catch (e) { env.indexedDB = err(e); }
+  try { const d = await navigator.storage.getDirectory(); env.opfs = !!d; } catch (e) { env.opfs = err(e); }
+  try { const q = await navigator.storage.estimate(); env.storageQuotaMB = Math.round(q.quota / 1e6); } catch (e) { env.storageQuotaMB = err(e); }
+  env.claudeUse = typeof window.claude?.use === "function";
+  R.env = env; show("o-env", env);
+})();
+
+// File input and drop share one reader.
+async function readFile(f, via) {
+  const out = {via, name: f.name, type: f.type, size: f.size, lastModified: f.lastModified};
+  try {
+    let t0 = performance.now(); const buf = await f.arrayBuffer(); out.arrayBufferMs = ms(t0); out.bytesRead = buf.byteLength;
+    t0 = performance.now(); out.sha256Head = await hashHead(buf); out.sha256Ms = ms(t0);
+    t0 = performance.now(); const part = await f.slice(0, 1024).text(); out.sliceTextMs = ms(t0); out.sliceTextLen = part.length;
+  } catch (e) { out.error = err(e); }
+  return out;
+}
+$("pick").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) { R.file = {cancelled: true}; show("o-file", "nothing picked", "warn"); return; }
+  const r = await readFile(f, "input"); R.file = r; show("o-file", r, r.error ? "bad" : "ok");
+});
+const drop = $("drop");
+for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", async e => {
+  e.preventDefault(); drop.classList.remove("over");
+  const items = e.dataTransfer ? [...e.dataTransfer.files] : [];
+  if (!items.length) { R.drop = {error: "drop carried no files", types: e.dataTransfer ? [...e.dataTransfer.types] : []}; show("o-drop", R.drop, "bad"); return; }
+  const r = await readFile(items[0], "drop"); r.count = items.length; R.drop = r; show("o-drop", r, r.error ? "bad" : "ok");
+});
+// A drop that misses the box must not navigate the frame away.
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => { if (!drop.contains(e.target)) { e.preventDefault(); R.dropOutside = "prevented"; } });
+
+// db: a persist-shaped value, per person, at three sizes.
+function persistValue(bytes) {
+  // Shaped like a Bench persist field: numbers, nested records, a list, and a Bytes payload as base64.
+  const raw = new Uint8Array(bytes); for (let i = 0; i < raw.length; i++) raw[i] = (i * 31 + 7) & 255;
+  let b64 = ""; const chunk = 0x8000; for (let i = 0; i < raw.length; i += chunk) b64 += String.fromCharCode(...raw.subarray(i, i + chunk));
+  return {schema: 1, count: 42, ratio: 0.1 + 0.2, big: 9007199254740993n.toString(), nested: {a: [1, 2, 3], b: {c: "text"}}, bytes: btoa(b64)};
+}
+$("b-db").addEventListener("click", async () => {
+  show("o-db", "waiting for db…");
+  const out = {};
+  try {
+    const t0 = performance.now();
+    const db = await claude.use("db"); const user = await claude.use("user");
+    out.useMs = ms(t0);
+    if (!db) { R.db = {available: false}; show("o-db", "db unavailable (signed out, not declared, or not served here)", "bad"); return; }
+    const id = await user.id(); out.userIdLen = String(id).length;
+    const col = db.collection("data/users/" + id);
+    for (const size of [1024, 100 * 1024, 700 * 1024]) {
+      const v = persistValue(size), set = [], get = [], round = [];
+      let ok = true, detail;
+      for (let i = 0; i < 10; i++) {
+        const doc = col.doc("probe-" + size);
+        let t = performance.now();
+        try { await doc.set({...v, i}); } catch (e) { ok = false; detail = "set: " + err(e); break; }
+        set.push(ms(t)); t = performance.now();
+        const snap = await doc.get(); get.push(ms(t));
+        const d = snap.exists ? snap.data() : null;
+        if (!d || d.i !== i || d.bytes !== v.bytes || d.ratio !== v.ratio || d.big !== v.big) { ok = false; detail = "read back differs at " + i + ": " + JSON.stringify(d && {i: d.i, ratio: d.ratio, big: d.big, bytesLen: d.bytes && d.bytes.length, fromCache: snap.metadata && snap.metadata.fromCache}); break; }
+        round.push(set[set.length - 1] + get[get.length - 1]);
+      }
+      out["size" + size] = {ok, detail, jsonBytes: JSON.stringify(v).length, setMedianMs: set.length ? median(set) : null, getMedianMs: get.length ? median(get) : null, roundMedianMs: round.length ? median(round) : null, roundMaxMs: round.length ? Math.max(...round) : null};
+      show("o-db", out);
+    }
+    // A value written in one visit and read in the next is the persist case: leave one doc and report what the last visit left.
+    const mark = col.doc("probe-visit");
+    const prev = await mark.get(); out.previousVisit = prev.exists ? prev.data() : null;
+    await mark.set({at: new Date().toString(), browser: browser()});
+    // onSnapshot latency: time from set to the listener seeing it.
+    const live = col.doc("probe-live"); const token = Math.random().toString(36).slice(2);
+    out.snapshotMs = await new Promise(res => {
+      let t; const timer = setTimeout(() => { un(); res("no snapshot in 10 s"); }, 10000);
+      const un = live.onSnapshot(s => { const d = s.exists ? s.data() : null; if (d && d.token === token) { clearTimeout(timer); un(); res(ms(t)); } }, e => { clearTimeout(timer); res("error: " + err(e)); });
+      t = performance.now(); live.set({token}).catch(e => res("set error: " + err(e)));
+    });
+  } catch (e) { out.error = err(e); }
+  R.db = out; show("o-db", out, out.error ? "bad" : "ok");
+});
+
+// Web MIDI
+$("b-midi").addEventListener("click", async () => {
+  if (typeof navigator.requestMIDIAccess !== "function") { R.midi = {api: false}; show("o-midi", "no requestMIDIAccess in this browser", "bad"); return; }
+  const t0 = performance.now();
+  try {
+    const a = await navigator.requestMIDIAccess({sysex: false});
+    R.midi = {granted: true, ms: ms(t0), inputs: a.inputs.size, outputs: a.outputs.size, outputNames: [...a.outputs.values()].map(o => o.name)};
+    show("o-midi", R.midi, "ok");
+  } catch (e) { R.midi = {granted: false, ms: ms(t0), error: err(e)}; show("o-midi", R.midi, "bad"); }
+});
+
+// Microphone
+$("b-mic").addEventListener("click", async () => {
+  const t0 = performance.now();
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({audio: true});
+    R.mic = {granted: true, ms: ms(t0), tracks: s.getAudioTracks().map(t => t.label)}; s.getTracks().forEach(t => t.stop());
+    show("o-mic", R.mic, "ok");
+  } catch (e) { R.mic = {granted: false, ms: ms(t0), error: err(e)}; show("o-mic", R.mic, "bad"); }
+});
+
+// File out
+$("b-dl").addEventListener("click", async () => {
+  try {
+    const dl = await claude.use("downloads");
+    if (!dl) { R.downloads = {available: false}; show("o-dl", "downloads unavailable here", "bad"); return; }
+    const t0 = performance.now();
+    const res = await dl.save({filename: "probe-output.txt", data: "Stage 2 probe file out, " + new Date().toString() + "\n"});
+    R.downloads = {available: true, ms: ms(t0), result: res === undefined ? "resolved" : res}; show("o-dl", R.downloads, "ok");
+  } catch (e) { R.downloads = {available: true, error: err(e)}; show("o-dl", R.downloads, "bad"); }
+});
+
+// Desktop
+$("b-desk").addEventListener("click", async () => {
+  const out = {};
+  try {
+    const desk = await claude.use("desktop");
+    out.namespace = desk === null ? null : Object.keys(desk);
+    out.fs = !!(desk && desk.fs);
+    if (desk && desk.install) { try { out.installState = await desk.install.state(); } catch (e) { out.installState = err(e); } }
+    if (desk && !desk.fs && out.installState === "available") { $("b-inst").hidden = false; }
+    if (desk && desk.fs) {
+      try { out.permissions = await desk.permissions.state(); } catch (e) { out.permissions = err(e); }
+      try { out.platform = await desk.os.platform(); } catch (e) { out.platform = err(e); }
+      const t0 = performance.now();
+      try { const list = await desk.fs.readdir("~/"); out.readdirMs = ms(t0); out.homeEntries = list.length; } catch (e) { out.readdir = err(e); }
+      try { const t1 = performance.now(); const p = "~/.wb-stage2-probe.txt"; await desk.fs.writeFile(p, "probe " + Date.now(), "utf8"); const back = await desk.fs.readFile(p, "utf8"); out.writeReadMs = ms(t1); out.writeReadOk = back.startsWith("probe "); await desk.shell.trashItem(p).catch(e => { out.trash = err(e); }); } catch (e) { out.writeRead = err(e); }
+    }
+  } catch (e) { out.error = err(e); }
+  R.desktop = out; show("o-desk", out, out.fs ? "ok" : "warn");
+});
+$("b-inst").addEventListener("click", async () => {
+  try { const desk = await claude.use("desktop"); const r = await desk.install.request(); R.desktopInstall = r; show("o-desk", {install: r}); } catch (e) { show("o-desk", "install: " + err(e), "bad"); }
+});
+
+// Results out
+$("copy").addEventListener("click", async () => {
+  const text = JSON.stringify(R, null, 2);
+  try { await navigator.clipboard.writeText(text); $("saved").textContent = "copied"; }
+  catch (e) { $("saved").textContent = "copy refused (" + err(e) + "); select the text below"; const pre = document.createElement("pre"); pre.className = "out"; pre.textContent = text; document.querySelector("main").appendChild(pre); }
+});
+$("save").addEventListener("click", async () => {
+  try {
+    const db = await claude.use("db");
+    if (!db) { $("saved").textContent = "db unavailable: use Copy results"; return; }
+    const name = browser() + "-" + Date.now();
+    await db.collection("results").doc(name).set({json: JSON.stringify(R)});
+    $("saved").textContent = "saved as results/" + name;
+  } catch (e) { $("saved").textContent = "save failed: " + err(e); }
+});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+bench 1
+// Stand-ins, in today's Bench, for what the host draft adds outside the `host` package: the
+// `Bytes` accessors and `Bytes(count:)` (core) and the `image` node (`view`). check.sh's
+// desugaring imports the ones a Program uses; nothing here runs. `i64` is `f64` and `u64` is
+// `u32` here, as desugar.mjs writes them. Not for the legs to read: HOST.md is their page.
+use view { Node, Attrs, text }
+
+pub fn bytesCount(n: int) -> Bytes { return Bytes([]) }
+
+pub fn u16le(b: Bytes, at: int) -> u16 { return 0 }
+pub fn u16be(b: Bytes, at: int) -> u16 { return 0 }
+pub fn i16le(b: Bytes, at: int) -> i16 { return 0 }
+pub fn i16be(b: Bytes, at: int) -> i16 { return 0 }
+pub fn u32le(b: Bytes, at: int) -> u32 { return 0 }
+pub fn u32be(b: Bytes, at: int) -> u32 { return 0 }
+pub fn i32le(b: Bytes, at: int) -> int { return 0 }
+pub fn i32be(b: Bytes, at: int) -> int { return 0 }
+pub fn i64le(b: Bytes, at: int) -> f64 { return 0.0 }
+pub fn i64be(b: Bytes, at: int) -> f64 { return 0.0 }
+pub fn u64le(b: Bytes, at: int) -> u32 { return 0 }
+pub fn u64be(b: Bytes, at: int) -> u32 { return 0 }
+pub fn f32le(b: Bytes, at: int) -> f32 { return 0.0 }
+pub fn f32be(b: Bytes, at: int) -> f32 { return 0.0 }
+pub fn f64le(b: Bytes, at: int) -> f64 { return 0.0 }
+pub fn f64be(b: Bytes, at: int) -> f64 { return 0.0 }
+
+pub fn setU16le(b: inout Bytes, at: int, v: u16) { b[at] = 0 }
+pub fn setU16be(b: inout Bytes, at: int, v: u16) { b[at] = 0 }
+pub fn setI16le(b: inout Bytes, at: int, v: i16) { b[at] = 0 }
+pub fn setI16be(b: inout Bytes, at: int, v: i16) { b[at] = 0 }
+pub fn setU32le(b: inout Bytes, at: int, v: u32) { b[at] = 0 }
+pub fn setU32be(b: inout Bytes, at: int, v: u32) { b[at] = 0 }
+pub fn setI32le(b: inout Bytes, at: int, v: int) { b[at] = 0 }
+pub fn setI32be(b: inout Bytes, at: int, v: int) { b[at] = 0 }
+pub fn setI64le(b: inout Bytes, at: int, v: f64) { b[at] = 0 }
+pub fn setI64be(b: inout Bytes, at: int, v: f64) { b[at] = 0 }
+pub fn setU64le(b: inout Bytes, at: int, v: u32) { b[at] = 0 }
+pub fn setU64be(b: inout Bytes, at: int, v: u32) { b[at] = 0 }
+pub fn setF32le(b: inout Bytes, at: int, v: f32) { b[at] = 0 }
+pub fn setF32be(b: inout Bytes, at: int, v: f32) { b[at] = 0 }
+pub fn setF64le(b: inout Bytes, at: int, v: f64) { b[at] = 0 }
+pub fn setF64be(b: inout Bytes, at: int, v: f64) { b[at] = 0 }
+
+/// `<b>.fill(<v>, <from>, <to>)`: bytes `<from>` up to `<to>` set to `<v>`.
+pub fn fill(b: inout Bytes, v: u8, from: int, to: int) { b[from] = v }
+/// `<b>.setBytes(<at>, <src>)`: `<src>` written over the bytes from `<at>`.
+pub fn setBytes(b: inout Bytes, at: int, src: Bytes) { b[at] = 0 }
+
+/// `image(<width>, <height>, <rgba>, .(<attrs>))`: a picture of pixels ([host.image-node]).
+pub fn image(width: int, height: int, rgba: Bytes, attrs: Attrs) -> Node { return text("") }

@@ -21,3 +21,7 @@ The same page is also published from Claude Code's artifacts server (https://cla
 - **fetch .wasm from jsDelivr**: the core can go as a 1.7 MB brotli `.wasm` instead.
 - **blob worker rows**: the page's worker starts from a blob URL, and what it may load from inside.
 - **CSP violations**: each blocked request with the full policy text, so the policy itself is on record.
+
+## The stage 2 probe (`stage2-probe.html`, leaf `GEXjGl`)
+
+What Chapter 2's stage 2 needs from the artifact host: file input and drop, a per-person `db` round trip (a persist-shaped value at 1 KB, 100 KB and 700 KB, ten trips each, plus `onSnapshot` latency and what the last visit left), Web MIDI, `getUserMedia`, the `downloads` capability (file out) and the `desktop` capability's files. Published from Claude Code's artifacts server at https://claude.ai/artifact/UJZxsykmY1qxDTtjQNc7Sc, declaring `db`, `user`, `downloads` and `desktop` (manifest: `full-access`). Open it in Safari and in Chrome, press each row's button, then Save results to db: each run lands in the artifact's `results` collection, which the main thread reads with `db_list`. For the desktop row, install it as an app from the Claude desktop app and press Check desktop there too. Open it again the next day to see `previousVisit`.

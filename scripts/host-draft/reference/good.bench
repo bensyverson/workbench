@@ -1,0 +1,97 @@
+bench 1
+// check.sh's known-good sample: every draft feature once, used as the draft says. Not for the
+// legs to read (it would color their Programs); see the README.
+use host { File, WallTime, Save, Saved, Decode, Decoded, Encode, Encoded, localDay, window, asText, lower }
+use view { Node, View, el, text, image, pick, drop }
+
+pub builder Sample { label: String = "sample" }
+
+file header: Bytes = "header.bin"
+
+record Seen { day: i64 = 0, count: int = 0 }
+
+record State {
+  persist seen: Seen = Seen(),
+  persist names: [String] = [],
+  last: String = "",
+  line: String = "",
+  head: Bytes = Bytes(count: 8),
+  pixels: Bytes = Bytes(count: 16),
+  width: int = 2,
+  height: int = 2,
+  note: String = "",
+  magic: u32 = 0,
+  size: i64 = 0,
+}
+
+pub language Sample {
+  fn init(p: Sample) -> State {
+    var st = State()
+    st.magic = header.u32le(4)
+    return st
+  }
+
+  fn step(st: inout State, p: Sample, files: [File max 4], w: WallTime, saves: inout [Save max 4], saved: [Saved max 4], asks: inout [Decode max 4], decoded: [Decoded max 4], encodes: inout [Encode max 2], encoded: [Encoded max 2]) {
+    let today = localDay(w)
+    if st.seen.day != today {
+      st.seen = Seen(day: today, count: 0)
+    }
+    for f in files {
+      st.last = f.name
+      st.names.push(f.name)
+      st.seen.count += 1
+      st.size = f.blob.size
+      let body = f.blob.asText() ?? ""
+      st.line = lower(body.split("\n").first ?? "")
+      st.head = f.blob.window(0, 8)
+      st.head.setU16le(0, 7)
+      if f.media.startsWith("image/") {
+        asks.push(Decode(blob: f.blob, fit: 256))
+      }
+      saves.push(Save(name: "{f.name}.txt", media: "text/plain", bytes: body.utf8))
+    }
+    for d in decoded {
+      match d {
+        .done(picture) => {
+          st.pixels = picture.rgba
+          st.width = picture.width
+          st.height = picture.height
+          encodes.push(Encode(picture: picture))
+        }
+        .refused(why) => st.note = "refused: {why}"
+        .failed(why) => st.note = why
+      }
+    }
+    for e in encoded {
+      match e {
+        .done(bytes) => saves.push(Save(name: "{st.last}.png", media: "image/png", bytes: bytes))
+        .refused, .failed => st.note = "not encoded"
+      }
+    }
+    for s in saved {
+      if s is .failed {
+        st.note = "a save failed"
+      }
+    }
+  }
+
+  fn text(st: State, p: Sample) -> String {
+    return "{st.last}: {st.line} ({st.seen.count} today)"
+  }
+}
+
+pub ui Sample {
+  /// Open a file
+  control files = .file(accept: ["text/plain", ".csv", "image/*"], max: 10000000, multiple: true)
+
+  /// Preview
+  fn preview(st: State, p: Sample, v: View) -> Node {
+    return el(.div, .(drop: drop(files)), [
+      el(.button, .(on: pick(files)), [text("Open")]),
+      image(st.width, st.height, st.pixels, .(width: 64.0, height: 64.0)),
+      text(st.note),
+    ])
+  }
+}
+
+pub let sample = Sample()

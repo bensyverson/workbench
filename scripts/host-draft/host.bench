@@ -1,0 +1,147 @@
+bench 1
+// The kit's `host` package: a DRAFT for the Chapter 2 paper dogfood. Nothing here is built.
+// It is what a Program reaches outside itself: a file a person gives it, the wall clock, and
+// requests the host performs for it (save a file, decode or encode a picture), plus two text
+// calls. The rules are in HOST.md, cited here as [host.<rule>].
+//
+// Built in, as `view` is: `use host { <name>, … }` needs no folder.
+// **A Program declares nothing** ([host.by-use]): the kit finds each capability from what the
+// Program uses (a type below in `step`'s parameters, a `.file` Control, a call), and
+// `wb check` prints the set. Four more pieces live outside this package, because they belong
+// to the core or to `view`: `persist` state fields, `i64` and `u64`, the `Bytes` accessors, and
+// the `.file` Control, the `pick` and `drop` gestures and the `image` node. HOST.md lists them.
+//
+// A body marked `// host` is the host's: the text here is only a stand-in, so the file checks.
+
+// ---------------------------------------------------------------------------------------------
+// Content the host holds ([host.blob])
+
+/// Bytes the host holds and never changes: a file a person gave the Program, a decoded picture.
+/// Opaque: code never makes one (`Blob(…)` is refused, HD09); it arrives inside a host record.
+/// It copies for free, compares by content (`==` compares `hash`), and may sit in the state,
+/// a record, a port or a map key. A state that holds one hashes its 32-byte digest, never its
+/// bytes, so a large file adds almost nothing to a state's hash. `size` is in bytes; `hash`
+/// is the sha256 of the bytes, as 64 hex digits. It prints as `blob <first 6 digits> (<size> bytes)`.
+export record Blob { size: i64, hash: String }
+
+/// The whole content as `Bytes` ([host.blob-read]). A pure read, never logged: the content is
+/// fixed by its hash. Charges one memory cell per 16 bytes made, as any `Bytes` does.
+export fn asBytes(b: Blob) -> Bytes { return Bytes([]) } // host
+
+/// `<count>` bytes from byte `<from>`: fewer at the end of the content, none past it
+/// ([host.blob-read]). For reading a large file a piece at a time.
+export fn window(b: Blob, from: i64, count: int) -> Bytes { return Bytes([]) } // host
+
+/// The content as text, read as UTF-8 (a leading byte-order mark is dropped); `none` when it is
+/// not valid UTF-8 ([host.blob-read]).
+export fn asText(b: Blob) -> String? { return none } // host
+
+// ---------------------------------------------------------------------------------------------
+// A file a person gives the Program ([host.file])
+
+/// A file a person picked or dropped: the record a `.file` Control plays into its Event input,
+/// `<input>: [File max <n>]` ([host.file]). `name` is the file's name without its folder;
+/// `media` its media type as the place reports it (`""` when the place does not know).
+export record File { name: String, media: String, blob: Blob }
+
+// ---------------------------------------------------------------------------------------------
+// The wall clock ([host.date])
+
+/// The wall clock and the person's time zone, as they stand when this step runs ([host.date]).
+/// Found by type: a parameter `<w>: WallTime` of `step` (at most one, never `inout`), as
+/// `t: Time` is. `epochMs` is milliseconds since 1970-01-01T00:00:00Z; `offsetMinutes` is the
+/// zone's offset from UTC now, east positive (`-300` five hours behind UTC). Read it only in
+/// `step`; keep what a view needs in the state.
+export record WallTime { epochMs: i64, offsetMinutes: int }
+
+/// The wall clock in the person's zone, as milliseconds from 1970-01-01T00:00 local time.
+export fn localMs(w: WallTime) -> i64 {
+  return w.epochMs + i64(w.offsetMinutes) * 60000
+}
+
+/// The local calendar day, as whole days since 1970-01-01 in the person's zone: it changes at
+/// local midnight. Two moments of one local day give the same number.
+export fn localDay(w: WallTime) -> i64 {
+  let ms = localMs(w)
+  let day = ms / 86400000
+  if ms < 0 && day * 86400000 != ms {
+    return day - 1
+  }
+  return day
+}
+
+// ---------------------------------------------------------------------------------------------
+// Requests and their outcomes ([host.effect])
+//
+// A request is a record a step pushes on an event output, `<asks>: inout [<Request> max <n>]`.
+// The host performs it after the instant commits, never on replay ([host.effect-when]). Its
+// outcome comes back on an event input of the request's outcome union,
+// `<answers>: [<Outcome> max <m>]`, at a later instant, and **carries the request**, so a
+// Program matches an answer to its question by comparing records ([host.outcome]). Every
+// outcome union has `.done`, `.refused` and `.failed`: a failure outside the Program is a
+// value it handles, never a trap.
+
+/// Why the host did not perform a request ([host.refused]).
+export enum Refusal {
+  /// This place does not offer the capability (or a run was told `deny cap=<name>`).
+  notOffered,
+  /// The person said no when asked.
+  declined,
+  /// The request or its result is past a limit of this place.
+  tooLarge,
+}
+
+/// Save a file to the person: their downloads in a browser, the run's `--out` folder headless
+/// ([host.save]). `name` is the file's name with its extension (no `/` or `\`); `media` its
+/// media type.
+export record Save { name: String, media: String, bytes: Bytes }
+
+/// What became of a `Save`.
+export union Saved {
+  done(request: Save),
+  refused(request: Save, why: Refusal),
+  failed(request: Save, why: String),
+}
+
+/// A picture as rows of pixels, top row first, four bytes a pixel (red, green, blue, alpha;
+/// alpha not premultiplied): `rgba.count` is `width * height * 4` ([host.picture]).
+export record Picture { width: int, height: int, rgba: Bytes }
+
+/// Decode the picture in a blob, in any format the place reads (PNG everywhere; JPEG, GIF and
+/// WebP where the place has them) ([host.decode]). `fit` above 0 scales it down, keeping its
+/// shape, until its longer side is at most `fit` pixels; 0 keeps its size.
+export record Decode { blob: Blob, fit: int = 0 }
+
+/// What became of a `Decode`. `.failed` when the bytes are no picture the place reads.
+export union Decoded {
+  done(request: Decode, picture: Picture),
+  refused(request: Decode, why: Refusal),
+  failed(request: Decode, why: String),
+}
+
+/// The file formats `Encode` writes.
+export enum PictureFormat { png, jpeg }
+
+/// Encode a picture as a file's bytes ([host.decode]). `quality` is read for `.jpeg` alone.
+export record Encode { picture: Picture, format: PictureFormat = .png, quality: int in 1...100 = 90 }
+
+/// What became of an `Encode`. `bytes` is the file's content, ready for a `Save`.
+export union Encoded {
+  done(request: Encode, bytes: Bytes),
+  refused(request: Encode, why: Refusal),
+  failed(request: Encode, why: String),
+}
+
+// ---------------------------------------------------------------------------------------------
+// Calls: host functions whose results are logged ([host.call])
+//
+// A call runs at once, mid-step, as any function does. Its result is logged, so a replay reads
+// the log and never asks the host again. (Text calls are stage 5; these two are on paper so the
+// call kind is.)
+
+/// The text in lower case, by Unicode's full case mapping, the same for every language
+/// ([host.call]).
+export fn lower(s: String) -> String { return s } // host
+
+/// The text in upper case, by Unicode's full case mapping (`"ß"` gives `"SS"`) ([host.call]).
+export fn upper(s: String) -> String { return s } // host
