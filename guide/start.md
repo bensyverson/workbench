@@ -4,7 +4,7 @@ A workbench is a page where a person writes short Programs in a small language a
 
     First:  write the Program a person would type, then copy guide/skeleton/
     Learn:  this page, then guide/topics/recipes.md and guide/topics/traps.md
-    Help:   `wb help topics`, `wb <verb> --help`, the topic pages (the last list)
+    Help:   `wb help topics`, `wb <verb> --help`, the topic pages below
 
 ## Write the Program first
 
@@ -32,7 +32,7 @@ Keep every word a person would change in the Program, even one that changes whil
   <workbench>.bench              only to compose packages (guide/topics/composing.md)
 ```
 
-**Copy `guide/skeleton/` to start** (a checked package, a Program, an input log) and rename every name to your domain's. Edit package files freely: a stale hash is only a K006 warning, and `wb package hash packages/<package>` clears it. One file also works, every declaration `pub` (`export` is A054), but the editor then shows the machinery: prefer the package.
+**Copy `guide/skeleton/` to start** and rename every name to your domain's. Edit package files freely: a stale hash is only a K006 warning, and `wb package hash packages/<package>` clears it. One file also works, every declaration `pub` (`export` is A054), but the editor then shows the machinery: prefer the package.
 
 ```bench-shape
 export builder <B> {
@@ -96,14 +96,14 @@ pub fn demo(xs: [f64]) -> String {
 - `int` is 32 bits and traps on overflow: `*%`, `+%` wrap, as a hash needs.
 - `for i in 0 ..< <n>`: `...` only bounds a ranged type (E006). A line cannot start with an operator (E008): end the line before with it.
 - `<xs>.get(<i>)` is optional, opened by `?? <fallback>`; `<xs>[<i>]` traps out of range.
-- More: the JavaScript table, `reference/LANGUAGE.md` `[js.table]`.
+- More: `reference/LANGUAGE.md` `[js.table]`.
 
 ## The loop
 
 1. `wb bench check <program>.bench` until `ok`. Fix the first finding first; `wb help <code>` explains a code and its fix.
 2. `wb bench play <program>.bench <log>.json` shows `init` and each step; with no log, `--program <name>` (and `--until <seconds>` on a clock).
 3. `wb preview <program>.bench` lays out the views with no browser.
-4. `wb bundle <program>.bench --out <page>.html` (`wb` holds the core), then open it.
+4. `wb bundle <program>.bench --out <page>.html`, then open it.
 
 ## Topic pages
 
@@ -116,7 +116,8 @@ pub fn demo(xs: [f64]) -> String {
     several packages or parts in one page              guide/topics/composing.md
     proof it works: logs, samples, presets             guide/topics/testing.md
     a Quick Start or book that teaches the page        guide/topics/book.md
-    a catalog, data files, a button that saves a file  guide/topics/data-files.md
+    a person's file, today, memory, saving, CSV, JSON  guide/topics/host.md
+    a catalog or data files the package ships          guide/topics/data-files.md
     a goal with a short recipe                         guide/topics/recipes.md
     code that checks but misbehaves                    guide/topics/traps.md
 

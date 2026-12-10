@@ -51,7 +51,7 @@ For a source a person edits in the page (a grammar, a table they paste), keep it
 
 ## Save a file
 
-An action is a button the page draws in its Run pane; it returns a file (`reference/VIEWS.md` "Actions"):
+For a button in your own view, or to learn whether the file was saved, see `guide/topics/host.md`. An action is a button the page draws in its Run pane; it returns a file (`reference/VIEWS.md` "Actions"):
 
 ```bench
 bench 1

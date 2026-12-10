@@ -6,7 +6,9 @@ Two arms run the same tasks and models: **arm A** (the default) gives the leg th
 
 **Arm E** (end to end from the published release; leaf Fi5QTz in `job`) tests what A and B skip, the fetch: the leg folder starts empty (no `wb/`, no `bin/`, no pin), the prompt is the request plus `LEG-NOTE-e.md` (work here, deliver `page.html`, write `REPORT.md`; no path or URL beyond the request's `bensyverson/wb`), and the leg must find the repo, run its `install.sh` and read what that installs. The network reaches GitHub's hosts only (`github.com`, `api.github.com`, `raw.githubusercontent.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`); `run.sh` exports `WB_INSTALL_DIR=<leg>/.wb-bin` and puts it first on `PATH`, so `scripts/release-wb/install.sh` (which honors it) writes inside the leg and never into `~/.local/bin`, and `wb` resolves after the install. Nothing is pinned: after the run, `<leg>.run/installed.txt` holds `<leg>/.wb-bin/wb --version` or `none`.
 
-Three tasks, each a plain request with no syntax and no hint, chosen so no founding example is the floor: `drums` (music; a pad held and a step sequencer), `epidemic` (data; sliders and plots), `pendulum` (physics; a drag, the frame clock, a trail).
+The first three tasks, each a plain request with no syntax and no hint, chosen so no founding example is the floor: `drums` (music; a pad held and a step sequencer), `epidemic` (data; sliders and plots), `pendulum` (physics; a drag, the frame clock, a trail).
+
+Four more tasks are the stage 2 host dogfood (leaf `TLEmW5`; the same requests as [host-dogfood](../host-dogfood/README.md)'s paper tasks, cut to this trial's size): `csv` (non-game; the person's file), `habit` (non-game; today's date, kept values), `photo` (non-game; a picked PNG, a saved result), `chip8` (game; a picked ROM).
 
 ## Files
 

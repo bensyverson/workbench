@@ -15,6 +15,7 @@ Find the key for your goal, then read only that recipe. Most point at checked co
     text      A text box the run reads on every keystroke
     tick      Something that moves on a clock: a physics toy, a simulation
     save      A button that saves a file (a CSV, a JSON export)
+    open      A person's own file, today's date, values kept between visits
     mistake   Report a Program's own mistake at its place
     presets   Several starting Programs a person can open
     log       Prove the run works from a script of inputs
@@ -146,6 +147,10 @@ See it: `wb bench play <program>.bench <log>.json --until 1 --last` with a `flip
 ## button, release, trail
 
 `guide/topics/simulation.md`: each a checked block. `release` is a `drag:` record into `step`: a grip on the same handle would edit the Program, not the state. The pendulum there leaves a fading trail.
+
+## open
+
+`guide/topics/host.md`: a `.file` Control, `persist`, `WallTime`, each with checked code and the `wb run` verbs.
 
 ## save, catalog
 

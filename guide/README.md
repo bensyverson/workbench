@@ -37,6 +37,8 @@ After `places/shell.md` gained its `wb run` section (leaf o6ByIY, 2026-12-08) th
 
 After the book leaf (`ypfWEI`, 2026-12-08) `topics/book.md` is new (a help page too) and the first read is 8,091 by the same proxy: `places/shell.md` gained `within=`, `shot`, the book clause in "Done when" and the `artifact declaration:` line, and gave back clauses in itself and in `start.md` (the "A finding's code" section folded into the loop; the rule-id grep line, which SETUP.md says too). `testing.md`, `drawing.md` and `artifact.md` took the rest of the leaf `gvdXS9` and `8vGG9N` text, since only the largest topic page counts in the first read.
 
+With `topics/host.md` (leaf `jvniew`, 2026-12-10), by the test's estimate: `topics/host.md` about 2,900 (over its 2,500 target: the shipped tree has no package READMEs, so it carries the `csv`, `json`, `png` and `date` API), `start.md` 2,918, `topics/views-and-controls.md` 2,905 (still the largest), and the first read 8,097. Not measured by the API counter.
+
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
 Measure with `node scripts/count-tokens/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

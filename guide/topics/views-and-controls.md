@@ -62,8 +62,9 @@ control <input> = .number(shows: (st) => st.<field of type T>)
     .pick                      a name from a data file (data-files.md)
     .triggers(…), .buttons(…)  notes, held buttons (audio.md)         count, first, keys, midi
     .record()                  any record a view's click or drag sends; not drawn in the form
+    .file(…)                   a person's own file (host.md)         accept, multiple
 
-All: `[control.kinds]`. A wrong kind is A086. Keys are `.keyA`, `.digit1`, `.arrowUp`, `.space`. The page draws all but `.record` in its `.controls` form.
+All: `[control.kinds]`. A wrong kind is A086. Keys are `.keyA`, `.digit1`, `.arrowUp`, `.space`. The page draws them in its `.controls` form.
 
 ## Gestures
 
