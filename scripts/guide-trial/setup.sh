@@ -76,6 +76,7 @@ fi
 run="$(run_dir "$leg")"
 mkdir -p "$run"
 trial_arm > "$run/arm.txt"
+if is_headless "$task"; then echo headless > "$run/deliverable.txt"; fi
 [ "$(trial_arm)" = e ] || cp "$pin/pinned.txt" "$run/pinned.txt"
 
 # A Claude leg's settings live in the run folder, never the leg's: Claude Code's OS sandbox confines every

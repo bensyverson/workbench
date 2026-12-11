@@ -27,14 +27,21 @@ check_arm() {
 # The folder holding one run's legs: $WB_TRIAL_DIR, else $HOME/wb-trials/<date>-<arm>, so arms stay apart.
 trial_dir() { echo "${WB_TRIAL_DIR:-$HOME/wb-trials/${WB_TRIAL_DATE:-$(date +%F)}-$(trial_arm)}"; }
 
-# The arm's LEG-NOTE: the fixed paragraph after the request.
-leg_note() { case "$(trial_arm)" in b) echo "$trial_here/LEG-NOTE-b.md" ;; e) echo "$trial_here/LEG-NOTE-e.md" ;; *) echo "$trial_here/LEG-NOTE.md" ;; esac; }
+# A headless task (an empty tasks/<task>.headless beside the request) delivers no page.
+is_headless() { [ -f "$trial_here/tasks/$1.headless" ]; }
+
+# The arm's LEG-NOTE: the fixed paragraph after the request. A headless task has one of its own.
+leg_note() { # leg_note <task>
+  if is_headless "${1:-}"; then echo "$trial_here/LEG-NOTE-headless.md"; return; fi
+  case "$(trial_arm)" in b) echo "$trial_here/LEG-NOTE-b.md" ;; e) echo "$trial_here/LEG-NOTE-e.md" ;; *) echo "$trial_here/LEG-NOTE.md" ;; esac
+}
 
 # A leg's folder: $LEG_DIR when set, else <trial dir>/<task>-<model>.
 leg_dir() { if [ -n "${LEG_DIR:-}" ]; then echo "$LEG_DIR"; else echo "$(trial_dir)/$1-$2"; fi; }
 
 check_task() {
-  [ -f "$trial_here/tasks/$1.md" ] || { echo "unknown task $1: one of $(cd "$trial_here/tasks" && ls | sed 's/\.md$//' | tr '\n' ' ')"; return 2; }
+  [ -f "$trial_here/tasks/$1.md" ] || { echo "unknown task $1: one of $(cd "$trial_here/tasks" && ls ./*.md | sed 's/^\.\///; s/\.md$//' | tr '\n' ' ')"; return 2; }
+  if is_headless "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a headless task: arm a only"; return 2; fi
 }
 
 check_model() {

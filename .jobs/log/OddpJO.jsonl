@@ -10590,3 +10590,7 @@
 {"v":1,"rep":"OddpJO","seq":10590,"ts":1796998195923,"actor":"q95keep2","type":"released","task":"iYELjh","data":{"was_claimed_by":"q95keep2","was_expires_at":1797011772}}
 {"v":1,"rep":"OddpJO","seq":10591,"ts":1796998195934,"actor":"q95keep2","type":"released","task":"8ikpVC","data":{"was_claimed_by":"q95keep2","was_expires_at":1797011773}}
 {"v":1,"rep":"OddpJO","seq":10592,"ts":1796998301818,"actor":"claude","type":"done","task":"oYFykd","data":{"note":"Cause: content changes, not scroll (Ben: clicking Night Shift). The chip wrapped a new row and Best customers shrank. Fixed in the example; no kit change.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":10593,"ts":1796998376750,"actor":"claude","type":"done","task":"iYELjh","data":{"note":"Fixed by Qwen (q95keep2), committed 2026-12-11.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":10594,"ts":1796998376784,"actor":"claude","type":"done","task":"8ikpVC","data":{"note":"Fixed by Qwen (q95keep2), committed 2026-12-11.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":10595,"ts":1796998455115,"actor":"st3","type":"noted","task":"x9spNy","data":{"text":"Findings in worktree agent-a20b4ffa1fe13c295: project/2026-12-11-stage-3-dogfood-findings.md. 4/4 legs correct, C fastest; guide never names --engine c; legs under ~/wb-trials/2026-12-11-stage3."}}
+{"v":1,"rep":"OddpJO","seq":10596,"ts":1796998455138,"actor":"st3","type":"released","task":"x9spNy","data":{"was_claimed_by":"st3","was_expires_at":1797007650}}

@@ -85,6 +85,18 @@ else
   done
 fi
 
+# A headless task delivers no page: its script and report must exist. The script is the leg's own code,
+# so it is read and run by hand, never here.
+if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = headless ]; then
+  for f in run.sh REPORT.md; do
+    if [ -f "$leg/$f" ]; then step PASS "$f exists"; else step FAIL "$f missing"; fi
+  done
+  result="RESULT: $pass/$total steps passed (mechanical only: run run.sh by hand and check its output; read REPORT.md)"
+  echo "$result" | tee -a "$log"
+  [ "$pass" = "$total" ]
+  exit $?
+fi
+
 # The entry: main.bench, else the shallowest file, else the first.
 entry=""
 if [ "${#entries[@]}" -gt 0 ]; then

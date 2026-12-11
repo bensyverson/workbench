@@ -41,7 +41,7 @@ timeout_s="${LEG_TIMEOUT:-2700}"
   else
     cat "$here/tasks/$task.md"
     echo
-    cat "$(leg_note)"
+    cat "$(leg_note "$task")"
   fi
 } > "$run/prompt.txt"
 prompt="$(cat "$run/prompt.txt")"
