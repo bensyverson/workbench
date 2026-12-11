@@ -7,7 +7,7 @@
 use crate::composed;
 use composed::*;
 use wb_base::Value;
-use wb_run::{EngineKind, Input, Run, RunOptions, WorkbenchRecord, WorkbenchRun, replay_workbench};
+use wb_run::{EngineKind, Input, Later, Run, RunOptions, WorkbenchRecord, WorkbenchRun, replay_workbench};
 
 fn start<'a>(f: &'a Fixture) -> WorkbenchRun<'a> {
     WorkbenchRun::start(&f.ck, &f.composed, RunOptions::default()).unwrap_or_else(|e| panic!("{e:?}"))
@@ -383,6 +383,112 @@ fn a_param_wire_sets_the_slider_between_instants() {
             .code,
         "N011"
     );
+}
+
+// ---- a wire's deliveries across a rewind ----
+
+/// The relay parts of `a_rewind_makes_a_wire_deliver_its_records_once` played from the start to 10 s
+/// with a poke each second, then rewound to `to` and run on: what the record and the consumer's
+/// records end as, or `""` when the rewound run ends as it must.
+fn wire_rewind(lets: &str, wire: &str, to: wb_run::Seconds, later: Later) -> String {
+    let f = relay(lets, &["a", "b"], wire);
+    let run = |pokes: &[i64], rewind: bool| {
+        let mut run = start(&f);
+        for k in pokes {
+            run.input(Input::event(s(*k, 1), "a.poke", json(r#"{"n": 1}"#)))
+                .expect("logged");
+        }
+        run.run_until(s(10, 1));
+        if rewind {
+            run.rewind(to, later);
+            run.run_until(s(10, 1));
+        }
+        let got = run
+            .state_json("b")
+            .expect("a state")
+            .get("got")
+            .cloned()
+            .unwrap_or(Value::Null);
+        (run.record(), got)
+    };
+    // What it must end as: a keeping rewind replays the same log, so the run ends as it did; a
+    // dropping one loses the inputs stamped after `to`, so it ends as a run that never had them.
+    let (want_record, want_got) = match later {
+        Later::Keep => run(&(1..8).collect::<Vec<_>>(), true),
+        Later::Drop => run(&(1..8).filter(|k| s(*k, 1) <= to).collect::<Vec<_>>(), false),
+    };
+    let (record, got) = run(&(1..8).collect::<Vec<_>>(), true);
+    let mut out = Vec::new();
+    if record != want_record {
+        let at = want_record
+            .instants
+            .iter()
+            .zip(record.instants.iter())
+            .position(|(x, y)| x != y)
+            .map_or_else(
+                || format!("{} instants", want_record.instants.len()),
+                |i| format!("instants[{i}] at {}", want_record.instants[i].t.text()),
+            );
+        out.push(format!("the record differs at {at}"));
+    }
+    if got != want_got {
+        out.push(format!(
+            "b's records ended {}, not {}",
+            wb_base::canonical(&got),
+            wb_base::canonical(&want_got)
+        ));
+    }
+    out.join("; ")
+}
+
+/// A composed run rewound to any time runs on to the same record, whatever the wire's overflow
+/// policy: a record handed to a consumer must not stand in its log behind the instant it was taken,
+/// or the part's own rewind keeps it and the composed run delivers it a second time (leaf `rSJfiP`).
+#[test]
+fn a_rewind_makes_a_wire_deliver_its_records_once() {
+    let ticky =
+        "let a = Relay().gain(gain).rate(0.25).burst(3).tag(left)\nlet b = Relay().gain(gain).rate(0.7).tag(left)";
+    let calm = "let a = Relay().gain(gain).rate(1.0).burst(1)\nlet b = Relay().gain(gain).rate(0.3)";
+    let renames = ".rename(a.out.made.n, b.in.notes.k)\n  .set(b.in.notes.label, \"o\")";
+    let cases = [
+        (
+            ticky,
+            format!("  .wire(from: a.out.made, to: b.in.notes, overflow: .keepLast)\n  {renames}"),
+            "keepLast",
+        ),
+        (
+            ticky,
+            format!("  .wire(from: a.out.made, to: b.in.notes, overflow: .keepFirst)\n  {renames}"),
+            "keepFirst",
+        ),
+        (calm, format!("  .wire(from: a.out.made, to: b.in.notes)\n  {renames}"), "no policy"),
+        // A value wire shows no difference: what waits is the last value, so the record arriving twice
+        // reads the same. It is here as what must keep working.
+        (
+            "let a = Relay().gain(gain).rate(0.25)\nlet b = Relay().gain(gain).rate(0.7)",
+            "  .wire(from: a.out.count, to: b.in.note)\n  .rename(a.out.count.n, b.in.note.k)\n  .set(b.in.note.label, \"v\")"
+                .to_string(),
+            "a value wire",
+        ),
+        (
+            "let a = Relay().gain(gain).rate(0.25)\nlet b = Relay().gain(gain)",
+            "  .wire(from: a.out.count, to: b.in.note)\n  .rename(a.out.count.n, b.in.note.k)\n  .set(b.in.note.label, \"v\")"
+                .to_string(),
+            "a value wire into a demand part",
+        ),
+    ];
+    for (lets, wire, name) in cases {
+        for to in [s(1, 1), s(7, 5), s(5, 2), s(14, 5), s(13, 2), s(9, 1), s(7, 1)] {
+            for later in [Later::Keep, Later::Drop] {
+                assert_eq!(
+                    wire_rewind(lets, &wire, to, later),
+                    "",
+                    "the `{name}` wire, rewound to {}",
+                    to.text()
+                );
+            }
+        }
+    }
 }
 
 // ---- the clock ----

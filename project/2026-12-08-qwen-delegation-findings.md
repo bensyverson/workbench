@@ -179,6 +179,17 @@ With findings named and a fix sketched, q91mem3 (78k / 63k) fixed both red first
 
 One quiet stretch that looked like a stall was its own exhaustive search at full CPU: `pi` puts no timeout on its shell.
 
+## Session 93 (2026-12-10): diagnosis, with and without a method
+
+A bug with no known cause (`rSJfiP`, a composed run diverging after a rewind), given twice: the standard brief, and the same brief plus a five-step method (shrink; find the first differing value; list the state a rewind restores; predict, probe, record; sweep a fine grid). One run each, so a hint, not a measurement. Tokens as above.
+
+| Run | Tools (errored) | Tokens in / out | Fix |
+|---|---|---|---|
+| plain | 153 (1) | 138k / 80k | removes the resurrected records after each rewind, about 40 lines. Broader test; found that the overflow policy the report named was incidental |
+| method | 95 (4) | 95k / 57k | stamps a delivery when the part takes it, 6 lines, at the source. Kept the report's framing (overflow) |
+
+Both found the same cause and corrected the same three errors in the brief; both fixes pass the other's test and a 1/20 s sweep that fails 480 ways without them. Landed: the method run's fix with the plain run's test. `3ZXSi8` (a settled design plus platform facts given in the brief) landed unchanged, and it noticed that two of the facts collide.
+
 ## The Qwen brief
 
 The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, DO NOT BUILD, the report's tail), plus the wasm setup commands and the gate from `project/README.md`'s Traps, plus these lines. Brief from the current HEAD and name what landed since the leaf was written.
@@ -196,6 +207,12 @@ The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, 
 - A number or "never", "only", "flat" in a doc or comment needs a probe behind it, or cut it.
 - Bound every test program with a time limit or a sample; your shell sets none.
 - A test of a limit must go past the limit and assert what is left.
+
+**When the cause of a bug is unknown, add:**
+
+- Shrink the reproduction until removing anything makes it pass, including each condition the report names.
+- Find the first differing value before theorizing; list the state involved; state a prediction a probe can falsify and record the result before changing code.
+- After the fix, sweep the inputs on a fine grid.
 
 **When the leaf leaves the design open, add:**
 

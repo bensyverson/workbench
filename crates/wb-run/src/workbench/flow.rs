@@ -135,14 +135,20 @@ impl<'a> WorkbenchRun<'a> {
             if dropped {
                 continue;
             }
-            let t_in = d.input.t;
+            // The part logs what it takes at the instant it takes it, not at the delivery's stamp:
+            // a record the producer sent at an instant a composed checkpoint stands at, handed over
+            // only at a later instant, would otherwise sit in the part's log at or before the
+            // checkpoint, and a rewind would replay it into the part while the checkpoint still
+            // holds it as waiting, delivering it twice.
+            let mut d = d;
+            d.input.t = t;
             if let Err(e) = self.parts[i].input(d.input) {
                 let wire = d
                     .wire
                     .map_or_else(|| "a param wire".to_string(), |w| format!("`{}`", plan.wires[w].text));
                 self.notes.push(Note {
                     code: e.code,
-                    t: t_in,
+                    t,
                     message: format!(
                         "{wire}: part `{}` refused what it carried: {}",
                         self.names[i], e.message
