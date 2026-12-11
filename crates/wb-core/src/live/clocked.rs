@@ -201,7 +201,11 @@ impl Live {
     /// flight. A demand run at rest wants none.
     pub fn wants_frames(&self) -> bool {
         let i = &*self.inner;
-        i.desk.is_dragging() || i.previewing || i.player.gestures_open() || (i.clocked() && i.plays())
+        i.desk.is_dragging()
+            || i.drags.is_held()
+            || i.previewing
+            || i.player.gestures_open()
+            || (i.clocked() && i.plays())
     }
 
     /// The run's T, in seconds.

@@ -1,0 +1,160 @@
+//! `wb run`'s `drag` on a record drag (`drag: drag(<control>, <record>)`, `[drag.record]`, leaf nXI40k): the records
+//! reach `step` as the page's pointer sends them, in a single Program and in a workbench file, and the guide's own
+//! pendulum swings from where its bob is let go.
+
+use wb_core::headless::{Page, batch_text};
+use wb_core::texts::{Doc, Open, PackageDoc};
+
+const GUIDE: &str = include_str!("../../../../guide/topics/simulation.md");
+
+/// The package of the guide's pendulum block, which a Program file uses.
+fn guide_pendulum() -> String {
+    GUIDE
+        .split("```bench\n")
+        .skip(1)
+        .map(|b| b.split("\n```").next().unwrap_or(""))
+        .find(|b| b.contains("builder Pendulum"))
+        .expect("the guide's pendulum")
+        .to_owned()
+}
+
+fn package(label: &str, text: &str, entry: &str) -> Open {
+    Open {
+        book: Vec::new(),
+        program: Some(("main.bench".into(), entry.into())),
+        packages: vec![PackageDoc {
+            label: label.into(),
+            files: vec![Doc {
+                path: format!("{label}.bench"),
+                bytes: text.as_bytes().to_vec(),
+            }],
+        }],
+    }
+}
+
+fn run(open: Open, script: &str) {
+    let mut page = Page::open(open);
+    let b = page.run_script(script);
+    assert!(!b.failed(), "{}", batch_text(&b));
+}
+
+#[test]
+fn the_guides_pendulum_swings_from_where_its_bob_is_let_go() {
+    let entry = "bench 1\nuse pendulum { Pendulum }\npub let swinging = Pendulum()\n";
+    // the bob starts near angle 0.5; dragged out level with the pivot it is let go at about a quarter turn
+    run(
+        package("pendulum", &guide_pendulum(), entry),
+        "drag el=swing/1/0/0 to=1,0 steps=3\n\
+         wait for=0.05\n\
+         expect state=held value=false\n\
+         expect state=angle above=1.4 below=1.6\n",
+    );
+}
+
+const PAD: &str = r#"bench 1
+use view { Node, View, Extent, DragPhase, el, text, drag, over, send }
+
+frame sky: 2
+enum Col { todo, done }
+
+record Aim { who: int in 0...9, to: point2 @ sky = vec2(0.0, 0.0), phase: DragPhase = .preview }
+record Move { card: int in 0...9, column: Col? }
+record State { got: [String max 32] = [], moved: [String max 8] = [] }
+
+export builder Pad { size: f64 in 0.2...2 = 1.0 }
+
+pub language Pad {
+  fn clock(p: Pad) -> Clock { return .demand }
+  fn init(p: Pad) -> State { return State() }
+  fn step(st: inout State, p: Pad, aim: [Aim max 8], shift: [Move max 8]) {
+    for a in aim {
+      if st.got.count < 32 {
+        st.got.push("{a.who} {a.to.x:.2} {a.to.y:.2} {a.phase}")
+      }
+    }
+    for m in shift {
+      if st.moved.count < 8 && m.column == Col.done {
+        st.moved.push("{m.card} done")
+      }
+    }
+  }
+  fn text(st: State, p: Pad) -> String { return st.got.join(";") }
+}
+
+pub ui Pad {
+  frame sky(st: State, p: Pad) -> Extent {
+    return Extent(min: vec2(-2.0, -2.0), max: vec2(2.0, 2.0), y: .up)
+  }
+
+  /// Pad
+  fn board(st: State, p: Pad, v: View) -> Node @ sky {
+    return el(.svg, .(), [
+      el(.rect, .(x: -2.0, y: -2.0, width: 1.0, height: 1.0, fill: .ink(of: .accent), drag: drag(aim, Aim(who: 1))), []),
+      el(.circle, .(at: vec2(1.0, 0.0), r: 14.0, on: send(aim, Aim(who: 2)), drag: drag(aim, Aim(who: 3))), []),
+      el(.rect, .(x: 0.0, y: 1.0, width: 1.0, height: 1.0, fill: .ink(of: .ink), over: over(Col.done)), []),
+      el(.rect, .(x: -2.0, y: 1.0, width: 1.0, height: 1.0, fill: .ink(of: .accent), drag: drag(shift, Move(card: 4))), []),
+    ])
+  }
+
+  control aim = .record()
+  control shift = .record()
+
+  preview rest() -> (State, Pad) {
+    return (State(), Pad())
+  }
+}
+"#;
+
+fn pad() -> Open {
+    package("pad", PAD, "bench 1\nuse pad { Pad }\npub let pad = Pad()\n")
+}
+
+#[test]
+fn a_drag_previews_at_each_move_and_commits_at_the_release_from_the_start_point() {
+    run(
+        pad(),
+        "drag el=board/1/0/0 by=0.5,0.2\n\
+         expect text=pad has=\"3 1.50 0.20 preview;3 1.50 0.20 commit\"\n\
+         expect text=pad lacks=\"2 \"\n",
+    );
+}
+
+#[test]
+fn a_press_with_no_move_on_a_sender_that_drags_sends_the_click_alone() {
+    run(
+        pad(),
+        "press el=board/1/0/0\n\
+         expect text=pad has=\"2 1.00 0.00 preview\"\n\
+         expect text=pad lacks=\"3 \"\n",
+    );
+}
+
+#[test]
+fn a_shape_in_the_frame_drags_to_the_pointer() {
+    run(
+        pad(),
+        "drag el=board/0/0/0 to=-1,-1 steps=2\n\
+         expect text=pad has=\"1 -1.00 -1.00 commit\"\n",
+    );
+}
+
+#[test]
+fn a_drag_let_go_over_a_target_names_it() {
+    // the card rect (board/0/0/2) goes onto the column rect: its record's `column` is what the target's `over` gives
+    run(
+        pad(),
+        "drag el=board/0/0/2 to=0.5,1.5\n\
+         expect state=moved[0] has=\"4 done\"\n",
+    );
+}
+
+#[test]
+fn a_record_drag_in_a_workbench_files_part_reaches_its_step() {
+    let entry = "bench 1\nuse workbench { Workbench }\nuse pad { Pad }\nlet first = Pad()\npub let w = Workbench()\n  \
+                 .part(first)\n  .show(first.view.board)\n";
+    run(
+        package("pad", PAD, entry),
+        "drag el=first.board/1/0/0 by=0.5,0.2\n\
+         expect text=first has=\"3 1.50 0.20 preview;3 1.50 0.20 commit\"\n",
+    );
+}

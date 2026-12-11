@@ -331,7 +331,7 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     (Verb::Release, "With no element, lets go of every held pointer."),
     (
         Verb::Drag,
-        "Down, one move a frame along the points, up: a Grip commits on the up.",
+        "Down, one move a frame along the points, up: a Grip commits on the up, and a record drag (`drag:`) sends its preview at each move and its commit at the up. A drop target (`over:`) is found where it paints a shape; an HTML box has no position here.",
     ),
     (
         Verb::Key,

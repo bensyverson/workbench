@@ -15,6 +15,7 @@ pub mod devices;
 pub mod diff;
 pub mod dom;
 pub mod drag;
+pub mod drag_desk;
 pub mod drag_schema;
 pub mod dragger;
 pub mod events;

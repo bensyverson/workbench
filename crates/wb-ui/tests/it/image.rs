@@ -267,3 +267,43 @@ fn a_framed_view_whose_root_is_an_image_says_so() {
         l.findings
     );
 }
+
+/// The frame layer's markup of a framed view whose root holds `kids`, in a 0..8 by 0..6 frame.
+fn framed(kids: Vec<Node>, y_up: bool) -> String {
+    let extent = wb_ui::node::Extent {
+        min: [0.0, 0.0],
+        max: [8.0, 6.0],
+        y_up,
+        fit: Default::default(),
+    };
+    let mut rig = Rig::new();
+    let n = Node::el("svg", vec![], kids);
+    let r = rig.view.render(&n, Some(&extent), &Options::default()).expect("fits");
+    rig.page.apply(&r.patches);
+    let root = rig.page.children(HOST)[0];
+    rig.page.markup(rig.page.children(root)[0])
+}
+
+#[test]
+fn an_image_in_a_framed_view_is_a_foreign_object_at_the_frames_origin_in_frame_units() {
+    let px = gradient(4, 3, 0);
+    let m = framed(vec![image(4, 3, &px)], false);
+    assert!(
+        m.contains(r#"<foreignObject height="3" width="4" x="0" y="0"><canvas"#),
+        "{m}"
+    );
+}
+
+#[test]
+fn an_image_in_a_frame_whose_y_runs_up_stands_upright_on_the_origin() {
+    // the geometry is flipped, so the image is flipped back and spans y 0..3: its top row is the greatest y
+    let px = gradient(4, 3, 0);
+    let flipped = r#"<foreignObject height="3" transform="scale(1 -1)" width="4" x="0" y="-3"><canvas"#;
+    let m = framed(vec![image(4, 3, &px)], true);
+    assert!(m.contains(flipped), "{m}");
+    // and inside a group, whose own transform places it, and between shapes, which keep their order
+    let grouped = Node::el("g", vec![], vec![image(4, 3, &px)]);
+    let m = framed(vec![Node::el("rect", vec![], vec![]), grouped], true);
+    let (rect, at) = (m.find("<rect").expect(&m), m.find(flipped).expect(&m));
+    assert!(rect < at, "{m}");
+}

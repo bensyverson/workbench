@@ -14,6 +14,7 @@ mod panel_play;
 mod pending_commit;
 mod places;
 mod query;
+mod record_drag;
 mod version;
 pub use places::{Place, layer_box, layer_px};
 pub use query::PaneShows;
@@ -42,6 +43,7 @@ use wb_run::{
     CompilerRef, Composed, Driver, EngineKind, HashEvery, Pacing, RunError, RunOptions, Source, StateFate, Taken,
     WorkbenchRun,
 };
+use wb_ui::drag_desk::DragDesk;
 use wb_ui::grip_desk::GripDesk;
 use wb_ui::grips::Basis;
 use wb_ui::measure::Measurer;
@@ -235,6 +237,9 @@ struct Inner<'a> {
     /// began (its edit is described against it), the edit it made (once, for the editor core) and how many rebuilds the
     /// Grip host made.
     desk: GripDesk,
+    /// The views' record drags, and the layer the one held is in.
+    drags: DragDesk,
+    drags_layer: (usize, usize),
     drag_layer: Option<(usize, usize)>,
     /// The text and package files a Grip's drag began on.
     drag_base: Basis,
@@ -814,14 +819,15 @@ impl LiveBench {
         let i = &mut *self.inner;
         // a drag's preview is at most one rebuild a frame
         i.flush_drag();
+        let mut out = i.flush_record_drag();
         if i.run.audio_format().is_some() {
             // the device paces a run with sound: a display frame only draws where it has got to
             let t = i.run.t();
             if t != i.audio_drawn {
                 i.audio_drawn = t;
-                return i.redraw();
+                out.extend(i.redraw());
             }
-            return Vec::new();
+            return out;
         }
         let err = if wall > 0.0 {
             i.driver.frame(&mut i.run, wall).err()
@@ -829,13 +835,14 @@ impl LiveBench {
             None
         };
         i.settle(err);
-        i.redraw()
+        out.extend(i.redraw());
+        out
     }
 
     /// Whether the page should send display frames: a run on the display's clock, some part of it clocked (a tick or
     /// frames), that plays. A workbench of demand parts (`.clock(.none)`, or none clocked) takes none.
     pub fn wants_frames(&self) -> bool {
-        self.inner.desk.is_dragging() || self.paces()
+        self.inner.desk.is_dragging() || self.inner.drags.is_held() || self.paces()
     }
 
     /// Whether T follows the page's clock: a run on the display's clock, some part of it clocked, that plays.
@@ -1145,6 +1152,8 @@ impl<'a> Inner<'a> {
             owned,
             cache,
             desk: GripDesk::new(),
+            drags: DragDesk::new(),
+            drags_layer: (0, 0),
             drag_layer: None,
             drag_base: Basis::default(),
             rebuilds: 0,

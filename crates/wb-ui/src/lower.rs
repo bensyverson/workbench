@@ -147,6 +147,36 @@ impl<'a> Lowering<'a> {
     /// cannot draw (`image::judge`) is a canvas of no size, and its finding says why. In an `.svg` it is a `foreignObject`
     /// of the image's size, in that svg's units.
     fn image(&mut self, i: &crate::node::Image) -> DomNode {
+        if self.in_svg {
+            return self.svg_image(i, false);
+        }
+        self.canvas_of(i).0
+    }
+
+    /// An image in an `.svg`: a `foreignObject` of its size in the svg's units, at their origin. Where `y_up`, the units
+    /// are a frame's geometry that the kit has flipped, so the object is flipped back to stand upright on the origin,
+    /// its top row at `y` = its height (`[image.node]`).
+    pub(crate) fn svg_image(&mut self, i: &crate::node::Image, y_up: bool) -> DomNode {
+        let (canvas, w, h) = self.canvas_of(i);
+        let mut o = DomNode::element("foreignObject", true);
+        let y = if y_up { format!("-{h}") } else { "0".into() };
+        for (k, v) in [
+            ("x", "0".to_owned()),
+            ("y", y),
+            ("width", w.to_string()),
+            ("height", h.to_string()),
+        ] {
+            o.attrs.insert(k.into(), v);
+        }
+        if y_up {
+            o.attrs.insert("transform".into(), "scale(1 -1)".into());
+        }
+        o.kids = vec![canvas];
+        o
+    }
+
+    /// An image's canvas and its size in pixels.
+    fn canvas_of(&mut self, i: &crate::node::Image) -> (DomNode, u32, u32) {
         self.next_src += 1;
         let pixels = crate::image::judge(i).ok().flatten();
         let (w, h) = pixels.as_ref().map_or((0, 0), |p| (p.width, p.height));
@@ -159,15 +189,7 @@ impl<'a> Lowering<'a> {
             "display:block;image-rendering:pixelated;max-width:100%;height:auto".into(),
         );
         canvas.pixels = pixels;
-        if !self.in_svg {
-            return canvas;
-        }
-        let mut o = DomNode::element("foreignObject", true);
-        for (k, v) in [("x", 0), ("y", 0), ("width", w), ("height", h)] {
-            o.attrs.insert(k.into(), v.to_string());
-        }
-        o.kids = vec![canvas];
-        o
+        (canvas, w, h)
     }
 
     /// A surface in a view with no frame: its rectangle is CSS pixels, y down, in an `.svg` (a `foreignObject`) and its

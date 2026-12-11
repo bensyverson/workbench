@@ -175,6 +175,11 @@ impl Ctx<'_, '_> {
                 self.lift_surface(s);
                 continue;
             }
+            if let Node::Image(i) = k {
+                // part of the geometry: it keeps its place in the drawing order, where a surface is lifted above it
+                out.push(self.lw.svg_image(i, self.extent.y_up));
+                continue;
+            }
             let Node::El(e) = k else {
                 out.push(self.lw.node(k));
                 continue;

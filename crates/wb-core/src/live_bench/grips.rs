@@ -198,6 +198,7 @@ impl<'a> Inner<'a> {
 
     /// Takes back the preview of a drag in flight, through the log, before the text it is described against goes.
     pub(super) fn cancel_drag(&mut self) {
+        self.cancel_record_drag();
         let mut p = parts!(self);
         let mut host = p.host();
         self.desk.cancel(&mut host);
@@ -262,6 +263,12 @@ impl<'a> Inner<'a> {
             .or_else(|| self.desk.is_dragging().then_some(self.drag_layer).flatten())?;
         if self.layers[at.0][at.1].is_panel() {
             return Some(self.panel_event(at, ev));
+        }
+        if ev.kind == event::ACTIVATE && self.drags.swallows() {
+            return Some(Vec::new());
+        }
+        if let Some(patches) = self.record_drag_event(at, ev) {
+            return Some(patches);
         }
         // a hold's press, slide, release or lost pointer plays the part's Control; a pointer that holds one is this layer's
         // whatever node its release names

@@ -48,7 +48,7 @@ pub(super) struct Cover {
 }
 
 impl Cover {
-    fn holds(&self, p: [f64; 2]) -> bool {
+    pub(super) fn holds(&self, p: [f64; 2]) -> bool {
         let q = apply_point(self.inverse, p);
         if !self.round {
             return contains(&self.local, q);

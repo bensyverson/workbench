@@ -50,9 +50,11 @@ use wb_base::Severity;
 use wb_commands::{RenderCheck, part_findings, text_hash};
 use wb_panel::DEFAULT_CELL;
 use wb_run::{CompilerRef, Driver, EngineKind, HashEvery, Pacing, Run, RunOptions, Source, language_of};
+use wb_ui::control_input::Routed;
 use wb_ui::controls::{Control, Field, Kind};
 use wb_ui::controls_hold::Held;
 use wb_ui::controls_view::{controls_view_noted, options_of, value_of};
+use wb_ui::drag_desk::DragDesk;
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{GripDesk, Outcome, grip_at};
 use wb_ui::grip_target::read_move;
@@ -231,6 +233,9 @@ struct Inner<'a> {
     /// The box of the view in `view`, made in its pane's host.
     host_node: u32,
     desk: GripDesk,
+    /// The views' record drags, and the view (by index) the one held is in.
+    drags: DragDesk,
+    drags_view: usize,
     /// The page's viewport at the pointer-up being handled (`Live::event_seen`), used once.
     seen: Option<Seen>,
     /// The text in force when the drag in flight began: what its edit is described against.
@@ -770,6 +775,8 @@ impl<'a> Inner<'a> {
             gpu: Vec::new(),
             host_node: 0,
             desk: GripDesk::new(),
+            drags: DragDesk::new(),
+            drags_view: 0,
             seen: None,
             drag_base: String::new(),
             rebuilds: 0,
@@ -1183,6 +1190,12 @@ impl<'a> Inner<'a> {
         if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {
             return self.play_event(ev);
         }
+        if ev.kind == event::ACTIVATE && self.drags.swallows() {
+            return Reply::default();
+        }
+        if let Some(reply) = self.record_drag_event(ev) {
+            return reply;
+        }
         // a hold's press, slide, release or lost pointer (`[gesture.hold]`); a pointer that holds one is this view's whatever node
         // its release names
         if matches!(
@@ -1242,6 +1255,29 @@ impl<'a> Inner<'a> {
             _ => {}
         }
         reply.wake = self.desk.is_dragging();
+        reply
+    }
+
+    /// A pointer event of a record drag in the shown view (`[drag.record]`); `None` for any other.
+    fn record_drag_event(&mut self, ev: &Event) -> Option<Reply> {
+        // the frame is read at the press, which the drag then keeps
+        let extent = (ev.kind == event::POINTER_DOWN).then(|| self.extent()).flatten();
+        let viewport = self.seen.as_ref().map(viewport_of);
+        let ck = self.cache.checked();
+        let routed = self.drags.pointer(&ck, &self.view, ev, extent, viewport.as_ref())?;
+        if ev.kind == event::POINTER_DOWN {
+            self.drags_view = self.chosen;
+        }
+        Some(self.play_drag(routed))
+    }
+
+    fn play_drag(&mut self, routed: Vec<Routed>) -> Reply {
+        let mut reply = if routed.is_empty() {
+            Reply::default()
+        } else {
+            self.play_routed(routed, wb_ui::hold_marks::Source::Pointer(PAGE_POINTER))
+        };
+        reply.wake |= self.drags.is_held();
         reply
     }
 
@@ -1318,6 +1354,13 @@ impl<'a> Inner<'a> {
         };
         let flushed = self.desk.flush(&mut host);
         let mut reply = Reply::default();
+        if self.drags.is_held() {
+            let keep = self.chosen;
+            self.select(self.drags_view);
+            let routed = self.drags.flush(&self.cache.checked(), &self.view);
+            self.select(keep);
+            reply = self.play_drag(routed);
+        }
         if self.previewing {
             self.flush_controls(&mut reply);
         }
@@ -1325,7 +1368,7 @@ impl<'a> Inner<'a> {
             self.settle_devices(&mut reply);
         }
         if matches!(flushed, Flushed::Previewed) {
-            reply.patches = self.render_all(self.chosen);
+            reply.patches.extend(self.render_all(self.chosen));
         }
         // not an assignment: an open device gesture (`settle_devices`) keeps the frames going too
         reply.wake |= self.desk.is_dragging();

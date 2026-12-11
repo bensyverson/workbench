@@ -47,6 +47,7 @@ mod headless_names_run;
 mod headless_page;
 mod headless_panel_text;
 mod headless_record_control;
+mod headless_record_drag;
 mod headless_save;
 mod headless_shot;
 mod headless_shot_image;
@@ -95,6 +96,7 @@ mod live_panel;
 mod live_panel_findings;
 mod live_param_wire;
 mod live_params;
+mod live_record_drag;
 mod live_redraw;
 mod live_review;
 #[path = "../live_script/mod.rs"]

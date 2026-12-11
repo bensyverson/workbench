@@ -7,9 +7,10 @@
 //!
 //! A headless page has no layout, so a view's box is a fixed size (`BOX_WIDTH` wide, in the frame's proportions for a
 //! framed view, `UNFRAMED_HEIGHT` high otherwise). What is under a point is the nearest element that takes a gesture, landed
-//! within `HIT_RADIUS` pixels. A pointer's `under` list (what a record drag reads to find its target) is left empty.
+//! within `HIT_RADIUS` pixels. A pointer's `under` list (what a record drag reads to find its target) holds the painted
+//! shapes at the point, the one drawn last first; an HTML box has no position here, so it is in none.
 
-use super::addressing::Target;
+use super::addressing::{Takes, Target, views};
 use super::codes::{KEY_UNBOUND, NOTHING_HEARS};
 use super::exec::seconds;
 use super::host::Host;
@@ -37,6 +38,8 @@ struct Held {
     /// The element, for `release el=`.
     path: String,
     moved: bool,
+    /// Whether the element drags a record, whose events say what is under the pointer.
+    drags: bool,
     /// Where a click goes when the pointer is let go without a move.
     click: Option<u32>,
     up: Option<u32>,
@@ -56,6 +59,36 @@ fn pointer_event(kind: u32, node: u32, target: u32, pointer: u32, at: [f64; 2], 
         value: String::new(),
         under: Vec::new(),
     }
+}
+
+/// The ids of what is painted at `at` (a point of the box `captor`'s layer reports in), the one drawn last first, as the
+/// page's `elementsFromPoint` lists them: each layer of the pane, the top layer first.
+fn under_at(host: &Host, captor: u32, at: [f64; 2], size: [f64; 2]) -> Vec<u32> {
+    let views = views(host);
+    let Some(from) = views.iter().find(|v| v.entries.iter().any(|e| e.id == captor)) else {
+        return Vec::new();
+    };
+    let local = from
+        .extent
+        .as_ref()
+        .and_then(|e| wb_ui::events::frame_point(at, size, e))
+        .unwrap_or(at);
+    let px = from.to_pane(local);
+    let mut out = Vec::new();
+    for v in views.iter().rev().filter(|v| v.pane == from.pane) {
+        let p = v.local(px);
+        out.extend(v.entries.iter().rev().filter(|e| e.paints(p)).map(|e| e.id));
+    }
+    out
+}
+
+/// A pointer's event on the held element, with what is under it for a record drag.
+fn held_event(host: &Host, kind: u32, node: u32, h: &Held) -> Event {
+    let mut ev = pointer_event(kind, node, h.target, h.pointer, h.at, h.size);
+    if h.drags {
+        ev.under = under_at(host, h.captor, h.at, h.size);
+    }
+    ev
 }
 
 /// Sends an event through the core's routing and carries what it asks.
@@ -157,6 +190,7 @@ fn down(host: &mut Host, t: &Target) -> Result<u32, Status> {
         size,
         path: t.entry.path.clone(),
         moved: false,
+        drags: t.entry.takes == Takes::Drag,
         click: hears(event::ACTIVATE),
         up: if captures { Some(node) } else { hears(event::POINTER_UP) },
     });
@@ -170,10 +204,8 @@ fn up(host: &mut Host, pointer: u32) {
     };
     let h = host.gestures.held.remove(i);
     if let Some(node) = h.up {
-        send(
-            host,
-            &pointer_event(event::POINTER_UP, node, h.target, h.pointer, h.at, h.size),
-        );
+        let ev = held_event(host, event::POINTER_UP, node, &h);
+        send(host, &ev);
     }
     if !h.moved
         && let Some(node) = h.click
@@ -206,12 +238,13 @@ pub(crate) fn cancel_gone(host: &mut Host) {
 }
 
 fn moved_to(host: &mut Host, pointer: u32, at: [f64; 2]) {
-    let Some(h) = host.gestures.held.iter_mut().find(|h| h.pointer == pointer) else {
+    let Some(i) = host.gestures.held.iter().position(|h| h.pointer == pointer) else {
         return;
     };
-    h.at = at;
-    h.moved = true;
-    let ev = pointer_event(event::POINTER_MOVE, h.captor, h.target, h.pointer, at, h.size);
+    host.gestures.held[i].at = at;
+    host.gestures.held[i].moved = true;
+    let h = &host.gestures.held[i];
+    let ev = held_event(host, event::POINTER_MOVE, h.captor, h);
     send(host, &ev);
     frame(host);
 }

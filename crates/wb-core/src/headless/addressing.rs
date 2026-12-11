@@ -99,6 +99,11 @@ pub(super) struct View {
 }
 
 impl Entry {
+    /// Whether it is painted at `p`: a filled shape that holds it, or a shape of an element that takes a gesture.
+    pub(super) fn paints(&self, p: [f64; 2]) -> bool {
+        self.cover.is_some_and(|c| c.holds(p)) || (self.takes != Takes::Nothing && self.holds(p))
+    }
+
     /// Whether a pointer at `p` is on a shape of it.
     pub(super) fn holds(&self, p: [f64; 2]) -> bool {
         self.regions.iter().any(|b| hit::contains(b, p))

@@ -171,8 +171,9 @@ impl Inner<'_> {
     /// A view change: the Controls' previews are dropped, the text they put in force taken back through the log, so no
     /// stale preview is applied under the next view and no commit is described against it.
     pub(super) fn drop_previews(&mut self) {
-        // a button still held goes up first: the view that would have heard its release is going
-        for r in self.held.release_all(&self.controls) {
+        // a button still held goes up first, and a record drag is cancelled: the view that would have heard the release is going
+        let let_go = self.held.release_all(&self.controls);
+        for r in let_go.into_iter().chain(self.drags.cancel()) {
             if let Routed::Control { control, record, phase } = r {
                 let _ = self
                     .player
