@@ -73,7 +73,7 @@ impl Live {
         self.inner.run.observe_wall_behind(reading, behind_ms)
     }
 
-    /// The T the run shows: the target of a forward seek still owed, else where it stands.
+    /// The T a seek shows: the target of a seek still owed, else where it stands.
     pub fn t_shown(&self) -> Seconds {
         self.inner.seeking.unwrap_or(self.inner.run.t())
     }
@@ -94,9 +94,10 @@ impl Live {
             .collect()
     }
 
-    /// Moves the run to T = `to` (not past the later history's end) and draws the moment: back with the later history kept,
-    /// or forward through it. A drag in flight, and the previews no write has taken, are taken out first, through the log,
-    /// at the moment they leave. A run with no timeline stays.
+    /// Moves the run to T = `to` (not past the later history's end) and draws the moment: back with the later history
+    /// kept, or forward through it. A drag in flight, and the previews no write has taken, are taken out first, through
+    /// the log, at the moment they leave. A run with no timeline stays. Both ways the replay it makes is owed and run
+    /// a slice at a time (`seek_slice`, a display frame, or this call until the run stands at `to`).
     pub fn seek(&mut self, to: Seconds) -> Vec<Patch> {
         let mut out = self.seek_to(to);
         while self.seeking() {
@@ -105,10 +106,11 @@ impl Live {
         out
     }
 
-    /// Begins a move to T = `to`: a move back is made now (the nearest checkpoint, then a short replay) and drawn; a move
-    /// forward replays through history, which costs as long as the distance, so it is only owed (`seeking`) and
-    /// `seek_slice` makes it a piece at a time. The timeline and the status line say the target from now on. A new
-    /// target replaces one still owed.
+    /// Begins a move to T = `to`: either way the replay it costs is only owed (`seeking`) and `seek_slice` makes it a
+    /// piece at a time, so no single call replays a long stretch. A move back restores the nearest checkpoint at or
+    /// before the target now, and replays from it to the target as a move forward replays through the later history;
+    /// a move forward replays from where the run stands. The timeline and the status line say the target from now on,
+    /// and the moment is drawn once the run stands there. A new target replaces one still owed.
     pub fn seek_to(&mut self, to: Seconds) -> Vec<Patch> {
         let i = &mut *self.inner;
         if !i.has_timeline() {
@@ -131,20 +133,36 @@ impl Live {
             // A rewind is free, so nothing happens here at all (leaf DjvI1J).
             return Vec::new();
         }
-        // a trap on the way is the run's stop, which `stopped` reads
-        let _ = i.run.rewind(to, Later::Keep);
+        // The checkpoints are thinned to a byte budget (wb-run's `CHECKPOINT_BUDGET`), so the stretch
+        // a rewind replays can run long -- a 16 MB state replays over a minute -- and the page kills a
+        // run worker that goes silent for ten seconds: no one call may replay it all. The nearest
+        // checkpoint at or before the target is restored now, and the replay from it to the target is
+        // owed, as a move forward's is.
+        let from = i
+            .run
+            .checkpoints()
+            .iter()
+            .rev()
+            .find_map(|at| match at {
+                Some(t) if *t <= to => Some(*t),
+                None => Some(Seconds::ZERO),
+                _ => None,
+            })
+            .unwrap_or(Seconds::ZERO);
+        // a trap on the restore is the run's stop, which `stopped` reads, as one on the replay is
+        let _ = i.run.rewind(from, Later::Keep);
         // a scrub plays nothing (`[audio.transport]`)
         i.run.take_audio();
-        let keep = i.chosen;
-        i.render_all(keep)
+        i.seeking = Some(to);
+        Vec::new()
     }
 
-    /// Whether a forward seek has replay still owed.
+    /// Whether a seek has replay still owed.
     pub fn seeking(&self) -> bool {
         self.inner.seeking.is_some()
     }
 
-    /// Replays at most `span` of T toward the target of a forward seek; the patches that draw the moment, once the run
+    /// Replays at most `span` of T toward the target of a seek; the patches that draw the moment, once the run
     /// stands there (a run that stops on the way stands where it stopped).
     pub fn seek_slice(&mut self, span: Seconds) -> Vec<Patch> {
         self.advance_seek(Some(span))

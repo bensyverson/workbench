@@ -13,7 +13,7 @@ use bench_check::{Checked, DeclInfo, TyId, TyKind};
 use bench_eval::{Budget, Rec, RunError as EvalError};
 use bench_rt::Val;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 mod audio;
@@ -33,7 +33,7 @@ mod redo;
 mod seal;
 #[cfg(test)]
 mod tests;
-mod timeline;
+pub(crate) mod timeline;
 mod wall;
 pub use audio::{AudioBlock, AudioFormat};
 pub use debug::{HookCall, HookName};
@@ -47,6 +47,7 @@ pub(crate) use kept::store_entry;
 pub use rebuild::Note;
 pub(crate) use rebuild::SharedCheck;
 use redo::Redo;
+pub(crate) use timeline::CHECKPOINT_BUDGET;
 pub use timeline::Later;
 use timeline::{Checkpoint, History};
 pub use wall::{WALL_INPUT, WallReading};
@@ -280,7 +281,23 @@ pub struct Run<'a> {
     trial: RefCell<Option<rebuild::Trial<'a>>>,
     checkpoint_every: Seconds,
     /// The first at the start; then one at an instant at least `checkpoint_every` after the last.
+    /// They decimate to `checkpoint_budget` bytes: the kept ones stand at least one spacing of
+    /// play apart over the whole run (a leaf `kYkKWX`).
     checkpoints: Vec<Checkpoint>,
+    /// The byte budget the checkpoints' states are held to (a leaf `kYkKWX`): when what they hold
+    /// between them passes it, they decimate to the smallest spacing of play the budget allows
+    /// (the start's and the newest always stay), and a rewind then replays at most about one
+    /// spacing.
+    checkpoint_budget: usize,
+    /// What the checkpoints hold between them: each checkpoint's bytes are what it adds to the
+    /// states before it (the [`state_bytes_in`](timeline::state_bytes_in) walk against
+    /// [`seen`](Self::seen)), so this sum is that count. Taken over what stays when the
+    /// checkpoints decimate or a rewind drops some.
+    budget_sum: usize,
+    /// The nodes the counted states hold, by address: what the marginals are walked against. It
+    /// holds only nodes the kept checkpoints hold alive, so no address is reused under it; it is
+    /// rebuilt from what stays when the checkpoints decimate or a rewind drops some.
+    seen: HashSet<usize>,
     /// The later history a keeping rewind holds out of the log.
     later: History,
     /// What the host's store holds of the `persist` fields (`kept.rs`).
@@ -400,13 +417,30 @@ impl<'a> Run<'a> {
             trial: RefCell::new(None),
             checkpoint_every: options.checkpoint_every,
             checkpoints: Vec::new(),
+            checkpoint_budget: timeline::CHECKPOINT_BUDGET,
+            budget_sum: 0,
+            seen: HashSet::new(),
             later: History::default(),
             keeping: Keeping::default(),
             effects: Default::default(),
         };
-        run.checkpoints.push(run.snapshot(None));
+        let first = run.snapshot(None);
+        run.budget_sum = first.bytes;
+        run.checkpoints.push(first);
         run.rebase();
         run
+    }
+
+    /// The byte budget this run's checkpoints are held to; a composed run divides the workbench's
+    /// budget between its parts and itself (leaf `kYkKWX`).
+    pub(crate) fn set_checkpoint_budget(&mut self, bytes: usize) {
+        self.checkpoint_budget = bytes;
+    }
+
+    /// The byte budget this run's checkpoints are held to.
+    #[cfg(test)]
+    pub(crate) fn checkpoint_budget(&self) -> usize {
+        self.checkpoint_budget
     }
 
     pub fn clock(&self) -> Clock {

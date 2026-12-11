@@ -134,7 +134,8 @@ impl SessionRun {
     /// a kept run's patched where the edit changed them.
     pub fn show_frame(&mut self, index: usize) -> Frame {
         let mut f = patches_frame(self.show(index));
-        if let Some(l) = self.live_mut() {
+        // a seek replaying is not this call's to finish: it only takes the views' requests
+        if let Some(l) = self.live.as_mut() {
             f.requests.extend(l.devices());
             f.requests.extend(l.take_gpu());
         }
@@ -180,7 +181,8 @@ impl SessionRun {
             f.commit_moves = self.moves();
         }
         f.patches.extend(self.pane_patches());
-        if let Some(l) = self.live_mut() {
+        // the views' requests only: the frame's one seek slice was `frame` above, and the rest replays as slices
+        if let Some(l) = self.live.as_mut() {
             f.requests.extend(l.take_request());
             f.requests.extend(l.take_gpu());
         }
@@ -307,7 +309,8 @@ impl SessionRun {
     /// Gives the live views the page's answer to a GPU request: a program that did not build becomes a finding, which goes
     /// to the editor core's findings list as a `SLOTS` request.
     pub fn gpu_answered_frame(&mut self, answer: &GpuAnswer) -> Frame {
-        if let Some(live) = self.live_mut() {
+        // the page's answer is booked, not a call that replays: a seek still owed stays owed
+        if let Some(live) = self.live.as_mut() {
             live.gpu_answered(answer);
         }
         Frame {

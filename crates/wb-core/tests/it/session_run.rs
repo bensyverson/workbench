@@ -805,7 +805,8 @@ fn a_forward_seek_answers_at_once_with_the_target_shown_and_replays_in_slices() 
     play(&mut s, 60);
     let end = t(&s);
     s.seek(0.4);
-    assert!(!s.has_more(), "a seek back is cheap and made at once");
+    assert!(s.has_more(), "a seek back replays from its checkpoint in slices too");
+    finish(&mut s);
     let back = t(&s);
     let drawn = s.seek(end);
     assert!(s.has_more(), "the replay forward is owed, in slices");
@@ -856,7 +857,11 @@ fn a_seek_while_one_is_owed_goes_to_the_new_target() {
     assert!((t(&s) - 1.0).abs() < 1e-6, "{}", t(&s));
     s.seek(end);
     s.seek(0.3);
-    assert!(!s.has_more(), "a seek back drops the forward one");
+    assert!(
+        s.has_more(),
+        "a seek back replays in slices too, replacing the forward one still owed"
+    );
+    finish(&mut s);
     assert!((t(&s) - 0.3).abs() < 1e-6);
 }
 

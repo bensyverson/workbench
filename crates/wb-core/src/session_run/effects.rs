@@ -204,12 +204,57 @@ impl SessionRun {
         patches.extend(self.deliver_answers());
         patches.extend(self.pane_patches());
         let mut f = patches_frame(patches);
-        if let Some(l) = self.live_mut() {
+        // the views' requests only: an answer waits while a seek replays, it is not this frame's to replay
+        if let Some(l) = self.live.as_mut() {
             f.requests.extend(l.take_request());
             f.requests.extend(l.take_gpu());
         }
         f.requests.extend(self.bench_request());
         f.requests.extend(self.requests());
         f
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wb_abi::RunJob;
+
+    /// `effects_frame` only collects the views' requests; it must not finish a seek it finds owed, which would
+    /// replay the whole rest in that one call (as `tests/it/sliced_seek.rs` holds for the page's public calls).
+    #[test]
+    fn effects_frame_does_not_finish_an_owed_seek() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/headless_counter.bench"))
+            .expect("the counter fixture");
+        let mut s = SessionRun::new();
+        let job = RunJob {
+            job: 1,
+            name: "counter.bench".into(),
+            text,
+            step: 1,
+            base_step: 0,
+            ..RunJob::default()
+        };
+        s.take(&job, None);
+        for ms in (0..=2000).step_by(100) {
+            s.display_frame(f64::from(ms));
+            while s.has_more() {
+                s.continue_frame();
+            }
+        }
+        s.seek(0.75);
+        assert!(s.has_more(), "the replay is owed before the call");
+        s.effects_frame();
+        let live = s.live().expect("a run");
+        assert!(
+            live.seeking(),
+            "effects_frame books requests, it does not replay the rest"
+        );
+        assert!(live.t_exact() < wb_run::Seconds::from_f64(0.75).unwrap());
+        let target = wb_run::Seconds::from_f64(0.75).unwrap();
+        while s.has_more() {
+            s.continue_frame();
+        }
+        assert_eq!(s.live().unwrap().t_exact(), target);
     }
 }

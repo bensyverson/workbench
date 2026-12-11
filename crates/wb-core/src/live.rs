@@ -250,7 +250,7 @@ struct Inner<'a> {
     /// Audio out: the underruns the page's device has counted, and the T the views were last drawn at.
     audio_underruns: u64,
     audio_drawn: wb_run::Seconds,
-    /// The T a forward seek is replaying toward, in slices (`seek_slice`).
+    /// The T a seek is replaying toward, in slices (`seek_slice`).
     seeking: Option<wb_run::Seconds>,
     /// What each view (by index) was last drawn on, which a draw on the same skips: see [`DrawnOn`]. `None` until it is
     /// drawn, and again when its box is started afresh (`enter`).

@@ -17,6 +17,9 @@ use crate::seconds::Seconds;
 use std::rc::Rc;
 use wb_base::Value;
 
+#[cfg(test)]
+mod tests;
+
 /// The composed run just after an instant (or at the start, `at` none).
 pub(super) struct Checkpoint {
     at: Option<Seconds>,
@@ -30,6 +33,54 @@ pub(super) struct Checkpoint {
     notes: usize,
     stops: Vec<Option<RunError>>,
     last_instant: Option<Seconds>,
+    /// What the checkpoint holds, in bytes (a [`checkpoint_bytes`] estimate): what the budget
+    /// counts. The wires' values are the heavy part: a value wire's `last_sent` is deep-cloned.
+    pub(super) bytes: usize,
+}
+
+/// What a composed checkpoint holds, in bytes: an estimate of the deep data it clones, all the way
+/// down (a leaf `kYkKWX`). Not exact — a `Vec`'s growth slack is counted, a plan's text is not —
+/// but the budget is an estimate by design.
+fn checkpoint_bytes(pending: &[Vec<Delivery>], last_sent: &[Option<Value>]) -> usize {
+    /// What one vector node costs beside its content.
+    const NODE: usize = 64;
+    /// A `Map` or object entry's slot beside its value's.
+    const ENTRY: usize = 24;
+    /// What a value holds, counted all the way down: an explicit stack, because a wire can carry
+    /// a value nested arbitrarily deep.
+    fn value(v: &Value) -> usize {
+        let mut total = 0usize;
+        let mut stack = vec![v];
+        while let Some(v) = stack.pop() {
+            match v {
+                Value::Array(xs) => {
+                    total += xs.capacity() * std::mem::size_of::<Value>() + NODE;
+                    stack.extend(xs.iter());
+                }
+                Value::Object(m) => {
+                    total += m.len() * (std::mem::size_of::<Value>() + ENTRY) + NODE;
+                    stack.extend(m.values());
+                }
+                Value::String(s) => total += s.len() + NODE,
+                _ => total += std::mem::size_of::<Value>(),
+            }
+        }
+        total
+    }
+    fn payload(p: &crate::log::Payload) -> usize {
+        match p {
+            crate::log::Payload::Value(v) => value(v),
+            // a rebuild's text is shared with the log that logged it, not cloned here
+            crate::log::Payload::Text(_) => NODE,
+        }
+    }
+    pending
+        .iter()
+        .flatten()
+        .map(|d| payload(&d.input.payload))
+        .sum::<usize>()
+        + last_sent.iter().flatten().map(value).sum::<usize>()
+        + NODE * (pending.len() + 1)
 }
 
 impl Checkpoint {
@@ -70,6 +121,7 @@ impl<'a> WorkbenchRun<'a> {
             notes: self.notes.len(),
             stops: self.stops.clone(),
             last_instant: self.last_instant,
+            bytes: checkpoint_bytes(&self.pending, &self.last_sent),
         }
     }
 
@@ -81,12 +133,36 @@ impl<'a> WorkbenchRun<'a> {
         }
         let due = match self.checkpoints.last().and_then(|c| c.at) {
             None => true,
-            Some(last) => last.plus(self.checkpoint_every).is_none_or(|next| next <= t),
+            // an interval past what `Seconds` can add is due nowhere, not at every instant
+            Some(last) => matches!(last.plus(self.checkpoint_every), Some(next) if next <= t),
         };
         if due {
             let cp = self.snapshot(Some(t));
+            self.budget_sum += cp.bytes;
             self.checkpoints.push(cp);
+            self.thin_checkpoints();
         }
+    }
+
+    /// Holds the composed run's own checkpoints to its share of the workbench's budget: when what
+    /// they hold passes it, they decimate (the start's and the newest always stay) and the plans
+    /// no checkpoint stands on go with them. The parts' own checkpoints thin under theirs; the
+    /// input log is never touched, so a rewind replays from what stays and lands on the state it
+    /// would have (leaf `kYkKWX`).
+    fn thin_checkpoints(&mut self) {
+        if self.budget_sum <= self.checkpoint_budget {
+            return;
+        }
+        self.budget_sum = crate::run::timeline::decimate_checkpoints(
+            &mut self.checkpoints,
+            self.checkpoint_budget,
+            self.budget_sum,
+            |c| c.at,
+            // a composed checkpoint's estimate is its whole share (the wires' values are cloned
+            // into it), so the kept list's size is their sum
+            |list| list.iter().map(|c| c.bytes).sum(),
+        );
+        self.prune_plans();
     }
 
     /// The instant each checkpoint stands at, in order; `None` for the one at the start.
@@ -187,6 +263,8 @@ impl<'a> WorkbenchRun<'a> {
     /// deliveries, and the records and notes it had made.
     fn restore(&mut self, i: usize) {
         self.checkpoints.truncate(i + 1);
+        // the checkpoints after the one restored are gone: the budget counts what stays
+        self.budget_sum = self.checkpoints.iter().map(|c| c.bytes).sum();
         let cp = &self.checkpoints[i];
         for part in &mut self.parts {
             match cp.at {

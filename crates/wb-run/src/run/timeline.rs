@@ -1,12 +1,187 @@
 //! The timeline (the retired JS run module's README, "Checkpoints" and "The later history"): checkpoints of the
 //! run between instants, a rewind to an instant from the nearest one, and the later history a
-//! keeping rewind holds out of the log and plays again as the run moves forward.
+//! keeping rewind holds out of the log and plays again as the run moves forward. Checkpoints hold a
+//! copy of the whole state each, so what they hold between them is kept to a byte budget
+//! (`CHECKPOINT_BUDGET`): when the checkpoints' states pass it they decimate, spread over the whole
+//! run, the start's and the newest always staying (leaf `kYkKWX`: cap the checkpoints by size, keep
+//! the input log; a rewind replays from the nearest checkpoint that stays).
 
 use super::{Logged, Run, RunError};
 use crate::codes::N004;
 use crate::seconds::Seconds;
 use bench_rt::Val;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::rc::Rc;
+
+/// The byte budget the checkpoints' states are held to (leaf `kYkKWX`).
+/// 64 MiB: a run whose state is 1 MB keeps a few dozen checkpoints spread over its whole run, a
+/// run whose state is small keeps as many as its play makes. Nodes the checkpoints share (a
+/// `Bytes` a step never writes) count once between them: each checkpoint's bytes are what it adds
+/// to the states before it, so their sum is exactly the count between them, and the count is
+/// taken over what stays when checkpoints decimate or a rewind drops some. A rewind past a
+/// thinned-out instant replays from the nearest checkpoint that stays — the spread bounds how far
+/// back that is, for a run whose checkpoints cost about the same; the input log is never thinned,
+/// so the run it lands on is the one it would have been. The estimate is not exact: a lambda's
+/// captures are not seen, and a `Vec`'s growth slack is not counted.
+/// *Passed over*: skipping a checkpoint when the state did not change (a `Bytes` written one byte
+/// is a new state); chunked or copy-on-write `Bytes`.
+pub(crate) const CHECKPOINT_BUDGET: usize = 64 << 20;
+
+/// What one node of a state costs beside its content: the allocation and the `Rc` header, rounded
+/// up, and a `Map` or `Set` entry's slot beside its value's.
+const NODE: usize = 64;
+const ENTRY: usize = 24;
+
+/// A state's size in bytes for the checkpoint budget: an estimate, walked with an explicit stack
+/// (a program can build a chain of values millions deep, `[guarantee.runs]`) and counting each
+/// node once however many ways it is reached (a doubling DAG is linear here, as hashing is).
+/// The snapshots take marginals ([`state_bytes_in`] against the run's seen set), so this whole
+/// state's measure is the tests' to check sizes with.
+#[cfg(test)]
+pub(super) fn state_bytes(root: &Val) -> usize {
+    let mut seen: HashSet<usize> = HashSet::new();
+    state_bytes_in(root, &mut seen)
+}
+
+/// [`state_bytes`], counting the nodes `seen` has already: what the checkpoints hold between them
+/// (a node two states share is charged once, to the first state walked over it).
+fn state_bytes_in(root: &Val, seen: &mut HashSet<usize>) -> usize {
+    let mut total = 0usize;
+    // Each frame is a value and whether its children are already on the stack: pushed again after
+    // them, so a node's size lands after everything below it (the order does not matter here, only
+    // that each node is sized once).
+    let mut stack: Vec<(&Val, bool)> = vec![(root, false)];
+    while let Some((v, done)) = stack.pop() {
+        // the seen test runs only on the way down: a node's sizing frame must still land
+        if done {
+            total += node_bytes(v);
+            continue;
+        }
+        if let Some(id) = node_ptr(v)
+            && !seen.insert(id)
+        {
+            continue;
+        }
+        stack.push((v, true));
+        match v {
+            Val::List(xs) | Val::Tuple(xs) => stack.extend(xs.iter().map(|x| (x, false))),
+            Val::Record(r) | Val::Case(r) | Val::Param(_, r) => stack.extend(r.fields.iter().map(|x| (x, false))),
+            Val::Map(m) => stack.extend(m.iter().flat_map(|(k, v)| [(&k.0, false), (v, false)])),
+            Val::Set(s) => stack.extend(s.keys().map(|k| (&k.0, false))),
+            // A lambda's captures are bench-eval's to see; they are sized as the node itself.
+            _ => {}
+        }
+    }
+    total
+}
+
+/// The address of what a composite value shares, or `None` for one that shares nothing.
+fn node_ptr(v: &Val) -> Option<usize> {
+    Some(match v {
+        Val::Str(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Bytes(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::List(x) | Val::Tuple(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Map(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Set(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Record(x) | Val::Case(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Param(_, x) => Rc::as_ptr(x) as *const () as usize,
+        _ => return None,
+    })
+}
+
+/// One node's size in bytes: its content plus what holding it costs. A container charges its node
+/// alone — its elements charge themselves as values on the walk (a list's scalars charged twice
+/// over-counted them, leaf `kYkKWX`).
+fn node_bytes(v: &Val) -> usize {
+    match v {
+        Val::Bytes(b) => b.len() + NODE,
+        Val::Str(s) => s.len() + NODE,
+        Val::List(_) | Val::Tuple(_) | Val::Record(_) | Val::Case(_) | Val::Param(_, _) => NODE,
+        Val::Map(m) => m.len() * ENTRY + NODE,
+        Val::Set(s) => s.len() * ENTRY + NODE,
+        Val::Vec(..) | Val::VecF(..) => 32 + NODE,
+        Val::Func(_) => NODE,
+        _ => std::mem::size_of::<Val>(),
+    }
+}
+
+/// What a list of checkpoints holds between them: every node counted once however many of their
+/// states reach it, so a `Bytes` a step never writes is charged to the first checkpoint that holds
+/// it. Returns the set of nodes counted too, so the marginals that follow are walked against what
+/// stays and not against states freed since.
+fn held_bytes(cps: &[Checkpoint]) -> (usize, HashSet<usize>) {
+    let mut seen: HashSet<usize> = HashSet::new();
+    let bytes = cps.iter().map(|c| state_bytes_in(&c.state, &mut seen)).sum();
+    (bytes, seen)
+}
+
+fn union_bytes(cps: &[Checkpoint]) -> usize {
+    held_bytes(cps).0
+}
+
+/// Keeps checkpoints from the start on, at least `num/den` seconds of play apart, the first and
+/// the last always kept: a decimation that spreads them over the run's whole span at close to the
+/// smallest spacing the budget allows. The gap is compared by cross-multiplication, in `i128`, so
+/// no rational is made.
+pub(crate) fn spread_checkpoints<T>(
+    cps: &mut Vec<T>,
+    at: impl Fn(&T) -> Option<Seconds>,
+    num: i128,
+    den: i128,
+) -> Vec<T> {
+    let mut kept: Vec<T> = Vec::with_capacity(cps.len() / 2 + 2);
+    let (mut prev, mut has_prev) = (Seconds::ZERO, false);
+    let last = cps.len() - 1;
+    for (p, c) in std::mem::take(cps).into_iter().enumerate() {
+        let t = at(&c).unwrap_or(Seconds::ZERO);
+        let (tn, td) = t.parts();
+        let (pn, pd) = prev.parts();
+        let apart = !has_prev || (tn * pd - pn * td) * den >= num * td * pd;
+        if apart || p == last {
+            kept.push(c);
+            prev = t;
+            has_prev = true;
+        }
+    }
+    kept
+}
+
+/// Holds a list of checkpoints (a run's, or a composed run's) to a byte budget: while the estimate
+/// `sum` of what they hold passes it, the checkpoints decimate to the smallest spacing of play the
+/// budget allows — the first and the last always stay — and returns what the kept checkpoints hold
+/// (`held`, measured over the kept list as a whole). A run's checkpoints carry marginals walked
+/// against the states before them, which no longer add up to the count between them once middles
+/// drop, so a run measures with the union; a composition's estimates are already whole.
+/// The input log is never the run's or the composition's to thin, so whatever decimation takes
+/// away, a rewind replays at most about one spacing from what stays and lands on the state it
+/// would have. Used by both timelines (leaf `kYkKWX`).
+pub(crate) fn decimate_checkpoints<T>(
+    cps: &mut Vec<T>,
+    budget: usize,
+    sum: usize,
+    at: impl Fn(&T) -> Option<Seconds>,
+    held: impl Fn(&[T]) -> usize,
+) -> usize {
+    let mut sum = sum;
+    // The checkpoints' average size says how many the budget holds (at least the first and the
+    // last); the smallest spacing that leaves that many over the run's span is sought, and
+    // doubled while what it keeps still passes the budget (the sizes' spread is an estimate).
+    let avg = (sum / cps.len().max(1)).max(1);
+    let room = (budget / avg).max(2);
+    let span = cps.last().and_then(&at).unwrap_or(Seconds::ZERO);
+    let (sn, sd) = span.parts();
+    let (mut num, den) = (sn, sd * i128::from(room as u64));
+    while cps.len() > 2 {
+        let kept = spread_checkpoints(cps, &at, num, den);
+        sum = held(&kept);
+        *cps = kept;
+        if sum <= budget || cps.len() <= 2 {
+            break;
+        }
+        num *= 2;
+    }
+    sum
+}
 
 /// Puts the positions `order` in the order of their instants, equal instants by position (what a stable sort by instant
 /// gives). One sort for every list, taking the instants through `&dyn`: a stable `sort_by_key` per list type was about
@@ -55,6 +230,9 @@ pub(super) struct Checkpoint {
     carry_at: Option<Seconds>,
     hashes: usize,
     emitted: usize,
+    /// What this checkpoint adds to the states before it, in bytes (a [`state_bytes_in`] walk
+    /// against the nodes earlier checkpoints held): the marginals sum to the count between them.
+    pub(super) bytes: usize,
 }
 
 /// The later history: held inputs in stamp order (log order within a stamp) and the T it lasts to.
@@ -77,7 +255,11 @@ impl History {
 }
 
 impl<'a> Run<'a> {
-    pub(super) fn snapshot(&self, at: Option<Seconds>) -> Checkpoint {
+    pub(super) fn snapshot(&mut self, at: Option<Seconds>) -> Checkpoint {
+        // one read of the state: the checkpoint holds it, and the budget sizes what it adds to
+        // the states before it (nodes earlier checkpoints already counted are not charged again)
+        let state = self.state();
+        let bytes = state_bytes_in(&state, &mut self.seen);
         Checkpoint {
             at,
             epoch: self.cur.id,
@@ -89,7 +271,7 @@ impl<'a> Run<'a> {
             slowdown: self.slowdown.clone(),
             slow_note: self.slowdown.note_index().and_then(|i| self.notes.get(i).cloned()),
             // A state is never lost between instants: a faulted step restores it at once.
-            state: self.state(),
+            state,
             rng: self.rng,
             queues: self.queues.clone(),
             values: self.values.clone(),
@@ -109,6 +291,7 @@ impl<'a> Run<'a> {
             carry_at: self.carry_at,
             hashes: self.hashes.len(),
             emitted: self.emitted.len(),
+            bytes,
         }
     }
 
@@ -119,7 +302,8 @@ impl<'a> Run<'a> {
         }
         let due = match self.checkpoints.last().and_then(|c| c.at) {
             None => true,
-            Some(last) => last.plus(self.checkpoint_every).is_none_or(|next| next <= t),
+            // an interval past what `Seconds` can add is due nowhere, not at every instant
+            Some(last) => matches!(last.plus(self.checkpoint_every), Some(next) if next <= t),
         };
         if due {
             // A checkpoint is where a state hash is kept when the run does not hash every step.
@@ -127,9 +311,37 @@ impl<'a> Run<'a> {
                 self.seal_or_stop(t)?;
             }
             let cp = self.snapshot(Some(t));
+            self.budget_sum += cp.bytes;
             self.checkpoints.push(cp);
+            self.thin_checkpoints();
         }
         Ok(())
+    }
+
+    /// Holds the checkpoints' states to the byte budget: their bytes are marginals, so their sum
+    /// is the count between them and passing the budget needs no walk. Then the checkpoints
+    /// decimate — of the run's whole span, the kept ones stand at least one spacing of play apart
+    /// (the start's and the newest always), the smallest spacing the budget allows, so they
+    /// spread over the whole run however the run is chunked. The input log is never touched, so a
+    /// rewind to a thinned-out instant replays at most about one spacing from what stays and
+    /// lands on the state it would have. Parked builds no checkpoint stands on go with them: a
+    /// rebuild between checkpoints is made again as the replay passes it.
+    fn thin_checkpoints(&mut self) {
+        // budget_sum is the marginals' sum: the count between the checkpoints, no walk needed here
+        if self.budget_sum <= self.checkpoint_budget {
+            return;
+        }
+        self.budget_sum = decimate_checkpoints(
+            &mut self.checkpoints,
+            self.checkpoint_budget,
+            self.budget_sum,
+            |c| c.at,
+            union_bytes,
+        );
+        // the decimated ones freed their states: the marginals that follow are walked against
+        // what stays, so the budget still counts what the checkpoints hold between them
+        self.seen = held_bytes(&self.checkpoints).1;
+        self.prune_parked();
     }
 
     /// Drops the parked builds no checkpoint stands on: a rewind lands on a checkpoint, so only
@@ -140,6 +352,11 @@ impl<'a> Run<'a> {
 
     fn restore(&mut self, i: usize) -> Result<(), RunError> {
         self.checkpoints.truncate(i + 1);
+        // the checkpoints after the one restored are gone, their states freed with them: the
+        // count between what stays is taken again, and the marginals that follow against it
+        let (bytes, seen) = held_bytes(&self.checkpoints);
+        self.seen = seen;
+        self.budget_sum = bytes;
         self.switch_to(self.checkpoints[i].epoch);
         self.prune_parked();
         let cp = &self.checkpoints[i];

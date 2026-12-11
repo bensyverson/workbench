@@ -42,7 +42,7 @@ use wb_run::{CompilerRef, Seconds};
 /// timed: the core has no clock, and a counted slice keeps tests exact.
 pub const SLICE: usize = 64;
 
-/// How much of T one slice of a forward seek replays, in seconds.
+/// How much of T one slice of a seek's replay replays, in seconds.
 pub const SEEK_SPAN: f64 = 0.25;
 
 /// The run worker's code for a settled text that started a new run: the timeline restarted.
@@ -732,12 +732,12 @@ impl SessionRun {
         self.replaying() || self.seeking() || self.packages.pending() || self.has_answers()
     }
 
-    /// Whether a forward seek has replay still owed.
+    /// Whether a seek has replay still owed.
     fn seeking(&self) -> bool {
         self.live.as_ref().is_some_and(Live::seeking)
     }
 
-    /// Replays what a forward seek still owes, at once: work that reads or changes the run's state cannot wait for the
+    /// Replays what a seek still owes, at once: work that reads or changes the run's state cannot wait for the
     /// slices. The patches it drew wait in `pending`.
     fn finish_seek(&mut self) {
         while self.seeking() {
@@ -864,7 +864,9 @@ impl SessionRun {
         (!entries.is_empty() || cut).then_some(LogTail { cut_to, entries })
     }
 
-    /// The live views, if the session has a run.
+    /// The live views, if the session has a run: for a call that reads or changes the run's state, which replays a
+    /// seek still owed first. A call that only takes requests or books the page's numbers uses `self.live.as_mut()`
+    /// directly, so no request call replays a seek's rest in one call.
     pub fn live_mut(&mut self) -> Option<&mut Live> {
         self.finish_seek();
         self.live.as_mut()
@@ -987,7 +989,7 @@ impl SessionRun {
     /// clock that went back, only sets it).
     pub fn frame(&mut self, wall_ms: f64) -> Reply {
         if self.seeking() {
-            // a forward seek still owed is replayed a slice at a time, display frames as well as `continue_work`: a frame
+            // a seek still owed is replayed a slice at a time, display frames as well as `continue_work`: a frame
             // that replayed it all in one call would be the long call the slices avoid. The wall time passes unspent.
             self.last_wall = Some(wall_ms);
             let mut patches = self.take_pending();
@@ -1030,17 +1032,21 @@ impl SessionRun {
     }
 
     /// The device asks for `blocks` blocks (`web/audio.js`, when its ring runs low): the run makes the next ones on its
-    /// grid. None when paused, stopped, or with no sound.
+    /// grid. None when paused, stopped, or with no sound, and none while a seek replays: the pull is not a call that
+    /// reads or changes the run's state, so it gives nothing rather than replay the seek's rest in one call.
     pub fn pull_audio(&mut self, blocks: usize) -> Vec<crate::live::AudioBlock> {
+        if self.seeking() {
+            return Vec::new();
+        }
         if self.live.is_some() {
-            return self.live_mut().map(|l| l.pull_audio(blocks)).unwrap_or_default();
+            return self.live.as_mut().map(|l| l.pull_audio(blocks)).unwrap_or_default();
         }
         self.bench.as_mut().map(|b| b.pull_audio(blocks)).unwrap_or_default()
     }
 
-    /// The page's count of underruns so far (`[audio.underrun]`).
+    /// The page's count of underruns so far (`[audio.underrun]`): the page's number, booked, not a call that replays.
     pub fn set_audio_underruns(&mut self, total: u64) {
-        if let Some(l) = self.live_mut() {
+        if let Some(l) = self.live.as_mut() {
             l.set_audio_underruns(total);
         }
         if let Some(b) = &mut self.bench {
@@ -1096,8 +1102,10 @@ impl SessionRun {
     }
 
     /// Moves the run to T = `t` seconds (not past the later history's end): back, with the later history kept, or forward
-    /// through it. Every write asked for before it is stale from now on, and the editor core is told where the run is
-    /// (`take_step`). The patches that draw the moment; none for a run with no timeline.
+    /// through it; either way the replay is owed and run in slices (`has_more`, `continue_work`, a display frame), so no
+    /// one call replays a long stretch. Every write asked for before it is stale from now on, and the editor core is
+    /// told where the run is (`take_step`). The patches that draw the moment, once the run stands there; none for a run
+    /// with no timeline.
     pub fn seek(&mut self, t: f64) -> Vec<Patch> {
         if self.timeline().is_none() {
             return Vec::new();

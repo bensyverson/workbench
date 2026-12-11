@@ -82,6 +82,11 @@ impl Seconds {
         self.n as f64 / self.d as f64
     }
 
+    /// The fraction's parts as `i128`, for a crate-internal exact comparison (timeline's decimation).
+    pub(crate) fn parts(self) -> (i128, i128) {
+        (i128::from(self.n), i128::from(self.d))
+    }
+
     pub fn is_zero(self) -> bool {
         self.n == 0
     }

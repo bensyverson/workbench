@@ -108,7 +108,13 @@ pub struct WorkbenchRun<'a> {
     /// The logged frames' stamps, sorted.
     frames: Vec<Seconds>,
     jumps: u64,
+    /// The run's own checkpoints, and each part's: the workbench's one byte budget
+    /// (`CHECKPOINT_BUDGET`) divided between them, so what the whole workbench holds stays
+    /// under it (a leaf `kYkKWX`).
     checkpoints: Vec<Checkpoint>,
+    checkpoint_budget: usize,
+    /// The checkpoints' states' sizes added up, the estimate the budget is checked against.
+    budget_sum: usize,
     later: History,
     /// Per part: what the wires deliver to it, in the order sent.
     pending: Vec<Vec<Delivery>>,
@@ -244,6 +250,8 @@ impl<'a> WorkbenchRun<'a> {
             _ => Pacing::Nominal,
         };
         let names: Vec<String> = composed.parts.iter().map(|p| p.name.clone()).collect();
+        // one budget for the whole workbench: the parts and the run itself each get an equal share
+        let share = crate::run::CHECKPOINT_BUDGET / (names.len() + 1);
         let mut parts = Vec::new();
         for name in &names {
             let opts = RunOptions {
@@ -256,6 +264,7 @@ impl<'a> WorkbenchRun<'a> {
                 ..e
             })?;
             run.wake_at_zero();
+            run.set_checkpoint_budget(share);
             parts.push(run);
         }
         let plan = Rc::new(Plan::build(composed, None, &names, None)?);
@@ -283,6 +292,8 @@ impl<'a> WorkbenchRun<'a> {
             frames: Vec::new(),
             jumps: 0,
             checkpoints: Vec::new(),
+            checkpoint_budget: share,
+            budget_sum: 0,
             later: History::default(),
             pending: (0..n).map(|_| Vec::new()).collect(),
             emitted_seen: vec![0; n],
@@ -302,7 +313,9 @@ impl<'a> WorkbenchRun<'a> {
                 run.send_value(w, Seconds::ZERO);
             }
         }
-        run.checkpoints.push(run.snapshot(None));
+        let first = run.snapshot(None);
+        run.budget_sum = first.bytes;
+        run.checkpoints.push(first);
         Ok(run)
     }
 
