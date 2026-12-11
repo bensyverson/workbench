@@ -936,3 +936,25 @@ fn two_line_comments_for_one_line_end_keep_one_line_each() {
     assert_eq!(comment_lines(&out), ["// a", "// b"], "{out}");
     assert_eq!(fmt(&out), out);
 }
+
+// A chain finds its own tokens by position, never by walking the file from its start: four times
+// the chains take about four times as long, not sixteen (review of f9889691).
+#[test]
+fn timed_a_file_of_many_chains_formats_in_linear_time() {
+    let time = |n: usize| {
+        let mut src = String::from("bench 1\n\n");
+        for i in 0..n {
+            src.push_str(&format!("let p{i} = Face().a(1).b(2).c(3)\n"));
+        }
+        let t = std::time::Instant::now();
+        let out = fmt(&src);
+        assert!(out.ends_with(&format!("let p{} = Face().a(1).b(2).c(3)\n", n - 1)));
+        t.elapsed().as_secs_f64()
+    };
+    let small = time(8_000);
+    let large = time(32_000);
+    assert!(
+        large < small * 9.0 + 0.2,
+        "8,000 chains took {small:.2}s, 32,000 took {large:.2}s: quadratic"
+    );
+}

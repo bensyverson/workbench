@@ -143,10 +143,8 @@ impl Fmt<'_> {
         let head_end = ast[head].span.end;
         let mut seps: Vec<usize> = Vec::new();
         let mut depth = 0usize;
-        for t in self.tokens {
-            if t.start < ast[head].span.start {
-                continue;
-            }
+        let first = self.tokens.partition_point(|t| t.start < ast[head].span.start);
+        for t in &self.tokens[first..] {
             if t.end > ast[id].span.end {
                 break;
             }
