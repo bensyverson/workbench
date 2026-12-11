@@ -270,3 +270,24 @@ fn a_drop_on_a_part_whose_control_is_hidden_plays_into_no_other_part() {
     let state = s.bench().expect("a workbench").part_state_json("b").expect("a part");
     assert_eq!(wb_base::canonical(&state), r#"{"bytes":"0","files":0}"#);
 }
+
+/// The person's story end to end on a single Program: pick a file, then edit the text; the file is
+/// gone from the state although the form still names it. The cause is the run's demand re-init (the
+/// deviation of 2026-12-07, `TLXWIk`): [the finding](../../../../project/2026-12-10-demand-file-lost-on-edit.md).
+/// A red probe filed for the finding, so it is ignored: it fails at HEAD by design.
+#[test]
+#[ignore = "red probe filed for a finding: an edit drops the picked file while the form names it"]
+fn a_picked_file_survives_an_edit_of_the_text() {
+    let mut s = open();
+    let node = target(&s, false);
+    assert_eq!(s.give_files(node, "csv", vec![given("sales.csv", b"a\nb\n")]).1, None);
+    assert_eq!(state(&s, "name"), "sales.csv");
+    let edited = SHEET.replace("x: int = 0", "x: int = 1");
+    s.live_mut().expect("a run").retext(&edited).expect("the edit lands");
+    assert_eq!(
+        state(&s, "name"),
+        "sales.csv",
+        "the edit kept the picked file in the state"
+    );
+    assert!(form_markup(&s).contains("sales.csv"), "the form still names it");
+}

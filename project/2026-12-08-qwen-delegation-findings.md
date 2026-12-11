@@ -190,6 +190,8 @@ A bug with no known cause (`rSJfiP`, a composed run diverging after a rewind), g
 
 Both found the same cause and corrected the same three errors in the brief; both fixes pass the other's test and a 1/20 s sweep that fails 480 ways without them. Landed: the method run's fix with the plain run's test. `3ZXSi8` (a settled design plus platform facts given in the brief) landed unchanged, and it noticed that two of the facts collide.
 
+A second pair, on a "bug" (`LOhQVB`) that was in fact a recorded deviation awaiting Ben's ruling: the method run found the record, changed no behavior, filed red probes and the options; the plain run overturned it, editing an example and the decisions doc. The brief had not named the record.
+
 ## The Qwen brief
 
 The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, DO NOT BUILD, the report's tail), plus the wasm setup commands and the gate from `project/README.md`'s Traps, plus these lines. Brief from the current HEAD and name what landed since the leaf was written.
@@ -200,6 +202,7 @@ The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, 
 - Extend an existing helper before adding one. Check an API's callers before changing it, and stop if there are none.
 - A refusal or error you remove is a behavior change: report it as one, not as a cleanup.
 - If an audit or probe shows the problem can't happen, change nothing and say so.
+- Before changing a behavior, search project/ and the crate's README for it; if a record says it is on purpose or awaits a ruling, change nothing and report.
 - Before you report a premise wrong or a limit real, say how your probe could have shown the opposite.
 - When you find a dependent the brief didn't name, deal with it or stop and report; don't mark it stale.
 - After fixing a bug, search for the same pattern elsewhere; fix each or list it.

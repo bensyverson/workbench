@@ -4,7 +4,7 @@
 use crate::common;
 use bench_rt::blob;
 use common::{checked, json, s};
-use wb_run::{EngineKind, Input, Run, RunOptions, RunRecord, replay};
+use wb_run::{EngineKind, Input, Run, RunOptions, RunRecord, Source, replay};
 
 const SUM: &str = "
 use host { File, asBytes, window, asText }
@@ -189,4 +189,41 @@ fn the_hash_the_page_core_is_held_to_is_every_engines_hash() {
         let last = record.hashes.last().and_then(|h| h.hash).expect("a final hash");
         assert_eq!(wb_run::hex(&last), want, "{engine:?}");
     }
+}
+
+/// A picked file is gone from the state after an edit on a `.demand` clock, while the same edit keeps
+/// it on a tick clock: `Fresh::keep_state_of` (`src/run/epoch.rs`) runs `init` on every demand
+/// rebuild, and a consumed File record is not re-applied, so the new state is `init`'s alone. This is
+/// the recorded deviation of 2026-12-07 (delivery decisions, `TLXWIk`), pending confirmation; the
+/// finding and the options: [project/2026-12-10-demand-file-lost-on-edit](../../../../project/2026-12-10-demand-file-lost-on-edit.md).
+/// A red probe filed for the finding, so it is ignored: it fails at HEAD by design.
+#[test]
+#[ignore = "red probe filed for a finding: a demand rebuild drops the picked file"]
+fn a_picked_file_survives_an_edit_on_a_demand_clock() {
+    let _held = held();
+    let provider = Box::leak(Box::new(bench_check::MemorySources::new()));
+    let src = Source::new(
+        provider,
+        "main.bench",
+        Box::leak(format!("bench 1{SUM}").into_boxed_str()),
+    );
+    let mut run = Run::start_source(&src, "b", RunOptions::default()).expect("starts");
+    let f = file_json("notes.txt", b"hello");
+    run.input(Input::event(s(1, 4), "files", json(&f))).expect("logged");
+    run.run_until(s(1, 4)).expect("runs");
+    assert_eq!(
+        run.state_json().get("name"),
+        Some(&wb_base::Value::String("notes.txt".into())),
+        "the pick reached the state"
+    );
+    run.rebuild_now(&format!(
+        "bench 1{}",
+        SUM.replace("speed: int in 1...5 = 1", "speed: int in 1...5 = 2")
+    ))
+    .expect("takes it");
+    assert_eq!(
+        run.state_json().get("name"),
+        Some(&wb_base::Value::String("notes.txt".into())),
+        "the edit kept the picked file"
+    );
 }

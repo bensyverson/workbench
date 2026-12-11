@@ -1,0 +1,62 @@
+# A `.demand` Program loses a picked file on an edit
+
+Reported by a reviewer, 2026-12-10 (leaf q93abB): on a Program (or a workbench part) whose clock is
+`.demand`, a person picks a file, then edits the program's text. The file is gone from the state,
+although the form still shows its name. Confirmed for a single Program and a workbench alike.
+
+## What happens, and why
+
+The cause is one line, and it is not an accident: `Fresh::keep_state_of`
+(`crates/wb-run/src/run/epoch.rs`) returns `StateFate::Init` whenever either build's clock is
+`.demand`, so a demand Program's edit always runs `init`, and a consumed event record — a picked
+file — is not re-applied: `install` (`crates/wb-run/src/run/rebuild.rs`) carries only *waiting*
+records and held values, params and `persist` fields across a rebuild. The re-init is the recorded
+deviation of 2026-12-07 in [the delivery decisions](2026-11-23-delivery-decisions.md) (session 62,
+`TLXWIk`), filed as "one deviation for Ben to confirm", and documented in
+[wb-run's README](../crates/wb-run/README.md) ("A demand Program always runs `init` on an edit").
+The decision and the deviation both stand; the reported behavior is theirs, at HEAD.
+
+A probe, `q93abB`, measured the variants (2026-12-10, debug build, `cargo test`):
+
+- demand + a File event input: the file's effect is gone from the state after the edit;
+- tick + the same Program: the edit keeps it (state kept, type hash equal);
+- demand + a *value* input: the value survives (carried by name; the run steps once at the stamp,
+  leaf `zkfuhr`) — so the loss is specific to consumed **event** inputs;
+- the form: `Live`'s `shown` map keeps the Control's last file name across a retext, so the form
+  names a file the state no longer holds (the browser's own file input does the same on a page).
+
+The loss is general, not file-specific: any consumed event input of a demand Program leaves the
+state on an edit. The file picker is just the case where a person gave the input and can see it gone.
+
+## Why this is not fixed in the leaf
+
+Every fix changes behavior the repo has recorded on purpose, and the recorded un-park is a feature
+the leaf was told not to build:
+
+1. **Demand keeps its state** (the one line the decision names). Measured with the branch disabled:
+   2 wb-run tests and 12 wb-core tests fail — every Grip-drag preview test (Lens Bench's `init`
+   traces its rays, so a kept state draws nothing new), the camera workbench's "runs `init` on an
+   edit", session commits and package-edit reruns. Moving Lens's trace into `step` does not repair
+   it: a kept demand state makes no step at the edit's stamp (the README passes "a step at every
+   rebuild on a demand clock" over), so the drag still would not redraw. This is the pending
+   decision; only Ben can overturn it.
+2. **Re-apply the logged inputs to the rebuilt demand build** — "its state is what `init` and its
+   inputs made of the build", taken literally. That is option C of the 2026-12-07 ruling, passed
+   over for cost, and a faithful version re-fires the program's effects on every edit (a step that
+   emits or requests re-emits and re-requests), which no mechanism here suppresses.
+3. **The choice explicit per language** — the deviation's own un-park ("if a demand Program ever
+   accumulates what an edit must keep"; a picked file is exactly that). A language feature:
+   Bench syntax, the checker, wb-run and the docs. A new feature, out of the leaf's scope.
+
+The two red probes are filed as ignored tests:
+`wb-run` `tests/it/host_file.rs::a_picked_file_survives_an_edit_on_a_demand_clock` (the cause,
+isolated) and `wb-core` `tests/it/file_in.rs::a_picked_file_survives_an_edit_of_the_text` (the
+person's story, both symptoms). Each fails when its `#[ignore]` comes off.
+
+## Recommendation
+
+Take option 3 to Ben: the trigger the README named has arrived, and only it satisfies both recorded
+facts (a picked file survives; Lens Bench's edit-shows). Option 1 is one line plus a Lens Bench
+redesign and 14 test updates, if Ben wants demand to mean "accumulates" everywhere. Whichever
+lands, the form's stale name is a symptom, not a cause: it lies only while the state drops the
+file.
