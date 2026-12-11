@@ -8,7 +8,7 @@ use crate::build_key::Build;
 use crate::codes::*;
 use crate::engine::{EngineKind, EngineUse, Hooks, hooks_for};
 use crate::ports::{Language, language_of};
-use bench_check::{Checked, DeclRef, TyId};
+use bench_check::{Checked, DeclInfo, DeclRef, TyId};
 use bench_eval::{Budget, BuildError, CheckedRef, HeldProgram, Program};
 use bench_rt::{Rec, Val};
 use std::rc::Rc;
@@ -93,8 +93,9 @@ impl Fresh<'_> {
     /// writes alike, and checks that the hash survived.
     ///
     /// A field holding a name `program` no longer declares reads nothing, and a read by a name never
-    /// fails (`[name.read]`), so it takes the value `init` gives and the rest keep the old state's;
-    /// the fields that took `init`'s value come back as notes (one per field, N027 for the caller).
+    /// fails (`[name.read]`), so it takes the value `init` gives and the rest keep the old state's; the
+    /// fields that took `init`'s value come back as notes (N027 for the caller). A list or a map that
+    /// only lost entries keeps the rest, and says so ([`carried`](super::kept::carried) notes it).
     pub(super) fn keep_state_of(&mut self, old: &Epoch<'_>, program: &str) -> (StateFate, Vec<String>) {
         if old.clock == Clock::Demand || self.epoch.clock == Clock::Demand {
             return (StateFate::Init, Vec::new());
@@ -112,7 +113,7 @@ impl Fresh<'_> {
             // no limit: these bytes are a live state's, which the limit against forged lengths would drop
             let carried =
                 bench_rt::binary::decode_within(&self.epoch.ck, self.epoch.state_ty, &bytes, u64::MAX).ok()?;
-            let (stale, why) = super::kept::stale_fields(&self.epoch, &carried, program)?;
+            let stale = super::kept::stale_fields(&self.epoch, &carried, program)?;
             wrote = true;
             if stale.is_empty() {
                 return (self.epoch.engine.set_state(carried) && self.epoch.engine.hash().ok()? == was).then_some(was);
@@ -131,19 +132,35 @@ impl Fresh<'_> {
                 fields: init.fields.clone(),
             };
             for (i, v) in old_rec.fields.iter().enumerate() {
-                if !stale.contains(&i)
-                    && let Some(slot) = mixed.fields.get_mut(i)
-                {
-                    *slot = v.clone();
+                let Some(slot) = mixed.fields.get_mut(i) else { continue };
+                match stale.iter().find(|(j, _)| *j == i) {
+                    // A list or a map that only lost entries keeps the rest, in order.
+                    Some((_, super::kept::FieldFate::Trimmed(kept))) => *slot = kept.clone(),
+                    // The value as a whole no longer reads: it takes what `init` gave.
+                    Some((_, super::kept::FieldFate::Reset)) => {}
+                    None => *slot = v.clone(),
                 }
             }
             mixed.refresh(&self.epoch.ck);
             if !self.epoch.engine.set_state(Val::Record(Rc::new(mixed))) {
                 return None;
             }
-            let hash = self.epoch.engine.hash().ok()?;
-            notes.extend(why);
-            Some(hash)
+            // Every field that took `init`'s value or lost entries says so, one note each (N027 for the caller).
+            if let Some(DeclInfo::Record { fields }) = self.epoch.ck.decl(init.decl) {
+                for (i, fate) in &stale {
+                    if let Some(f) = fields.get(*i) {
+                        notes.push(match fate {
+                            super::kept::FieldFate::Reset => {
+                                format!("`{}` is not kept: its value no longer reads", f.name)
+                            }
+                            super::kept::FieldFate::Trimmed(_) => {
+                                format!("`{}` loses the entries that hold a name no longer declared", f.name)
+                            }
+                        });
+                    }
+                }
+            }
+            self.epoch.engine.hash().ok()
         })();
         if let Some(hash) = kept {
             self.hash = hash;

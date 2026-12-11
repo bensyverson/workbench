@@ -360,8 +360,8 @@ fn named(engine: EngineKind, name: &str) -> Run<'static> {
     run.input(Input::event(s(1, 4), "evs", json(r#"{"go": true}"#)))
         .expect("logged");
     run.run_until(s(1, 2)).expect("runs");
-    run.rebuild_now(&NAMED.replace(".col(a, 7)", &format!(".col({name}, 9)")))
-        .expect("takes it");
+    let edited = NAMED.replace(".col(a, 7)", &format!(".col({name}, 9)"));
+    run.rebuild_now(&edited).expect("takes it");
     run
 }
 
@@ -382,6 +382,7 @@ fn a_kept_name_the_edit_no_longer_declares_takes_inits_value_on_every_engine() {
 
 #[test]
 fn a_kept_name_still_declared_is_carried() {
+    // The same edit, keeping the name: `sel` and `picked` are carried as they were.
     let run = named(EngineKind::Tree, "a");
     assert_eq!(get(&run, "sel"), r#""a""#);
     assert_eq!(get(&run, "picked"), r#"["a"]"#);
@@ -412,4 +413,231 @@ fn a_state_kept_whole_holds_no_name_the_edit_removed() {
         run.run_until(s(1, 1)).expect("no engine stops on a read by name");
         replays(&run, &ticking, engine);
     }
+}
+
+/// The bench program the entry rules are tested on: one state field per shape a kept value can hold, on
+/// `CLOCK` so the same program serves a `.demand` and a clocked edit alike (`[host.keep]`). `Col` is a name
+/// kind (`name Col`), so a state holds names, not records.
+const KEPT: &str = r#"bench 1
+name Col
+record Ev { go: bool = true }
+record State {
+  keep cols: [Col] = [],
+  keep tags: Set<Col> = Set([]),
+  keep m: [Col: int] = [Col: int](),
+  keep byval: [int: Col] = [int: Col](),
+  keep nest: [[Col]] = [],
+  keep sel: Col? = none,
+  keep count: int = 0,
+}
+pub builder K { col: [Col: int] }
+pub language K {
+  fn clock(p: K) -> Clock { return CLOCK }
+  fn init(p: K) -> State { return State() }
+  fn step(st: inout State, p: K, evs: [Ev max 1], t: Time) {
+    for e in evs {
+      if e.go {
+        for (k, v) in p.col {
+          st.cols.push(k)
+          st.tags.insert(k)
+          st.m[k] = v
+          st.byval[v] = k
+          st.nest.push([k])
+          st.sel = k
+          st.count += 1
+        }
+      }
+    }
+  }
+}
+pub let k = K()
+  .col(a, 7)
+  .col(bb, 9)
+"#;
+
+/// A run on `engine` of `KEPT` on `clock`, with `a` and `bb` picked into the state.
+fn kept_run(engine: EngineKind, clock: &str) -> Run<'static> {
+    let entry = KEPT.replace("CLOCK", clock);
+    let mut run = Run::start_source(&source(&entry), "k", options(engine)).expect("starts");
+    run.input(Input::event(s(1, 4), "evs", json(r#"{"go": true}"#)))
+        .expect("logged");
+    run.run_until(s(3, 4)).expect("runs");
+    run
+}
+
+/// The same run after an edit that renames the name `a` to `c`: the state's `"a"` no longer reads, and
+/// `"bb"` still does.
+fn kept_edited(engine: EngineKind, clock: &str) -> Run<'static> {
+    let entry = KEPT.replace("CLOCK", clock).replace(".col(a, 7)", ".col(c, 7)");
+    let mut run = kept_run(engine, clock);
+    run.rebuild_now(&entry).expect("takes it");
+    run
+}
+
+#[test]
+fn a_kept_list_and_set_lose_only_the_entry_holding_a_name_the_edit_removed() {
+    // The edit renames `a` to `c`, so the state's `"a"` no longer reads (a read by a name never fails,
+    // `[name.read]`) and `"bb"` still does. Each shape keeps what still reads and drops the rest: the
+    // owner's ruling (leaf `bp0D5e`).
+    for engine in ENGINES {
+        let run = kept_edited(engine, ".demand");
+        assert_eq!(get(&run, "cols"), r#"["bb"]"#, "{engine:?}: a list keeps the rest");
+        assert_eq!(get(&run, "tags"), r#"["bb"]"#, "{engine:?}: a set keeps the rest");
+        assert_eq!(get(&run, "m"), r#"[["bb",9]]"#, "{engine:?}: a map keeps the rest");
+        assert_eq!(
+            get(&run, "byval"),
+            r#"[[9,"bb"]]"#,
+            "{engine:?}: a map valued by a name keeps the rest"
+        );
+        assert_eq!(get(&run, "nest"), "[]", "{engine:?}: a name held deeper takes init's");
+        assert_eq!(
+            get(&run, "sel"),
+            r#""bb""#,
+            "{engine:?}: a single value that still reads is carried"
+        );
+        assert_eq!(get(&run, "count"), "2", "{engine:?}: the rest of the state is kept");
+        // The run says which fields lost entries, one note each.
+        assert!(
+            run.notes().iter().filter(|n| n.message.contains("no longer")).count() >= 3,
+            "{engine:?}: the run says which fields lost entries"
+        );
+        // The trimmed state replays the same on every engine.
+        replays(&run, &KEPT.replace("CLOCK", ".demand"), engine);
+    }
+}
+
+#[test]
+fn a_kept_entry_holding_a_name_still_declared_is_carried() {
+    // The same shape edited with a name it still declares: every entry's name still reads, so nothing is
+    // dropped and the state is the old one, on every engine.
+    for engine in ENGINES {
+        let mut run = kept_run(engine, ".demand");
+        run.rebuild_now(&KEPT.replace("CLOCK", ".demand").replace(".col(a, 7)", ".col(a, 8)"))
+            .expect("takes it");
+        assert_eq!(get(&run, "cols"), r#"["a","bb"]"#, "{engine:?}: nothing is dropped");
+        assert_eq!(
+            get(&run, "m"),
+            r#"[["a",7],["bb",9]]"#,
+            "{engine:?}: nothing is dropped"
+        );
+        assert_eq!(get(&run, "nest"), r#"[["a"],["bb"]]"#, "{engine:?}: nothing is dropped");
+        assert_eq!(
+            get(&run, "byval"),
+            r#"[[7,"a"],[9,"bb"]]"#,
+            "{engine:?}: nothing is dropped"
+        );
+        assert_eq!(get(&run, "count"), "2", "{engine:?}");
+        replays(&run, &KEPT.replace("CLOCK", ".demand"), engine);
+    }
+}
+
+/// A kept map whose values are the ones JSON treats specially — a non-finite float, an `i64` past
+/// 53 bits, `Bytes`, a `Blob` — and a `-0.0` that canonical JSON keeps as `-0`: an edit that
+/// removes one name drops only that entry, and every entry that stays is the original value,
+/// untouched (the review finding on leaf `bp0D5e`).
+const TRICKY: &str = r#"bench 1
+use host { File, Blob }
+name Col
+record Ev { go: bool = true }
+record State {
+  keep m: [Col: f64] = [Col: f64](),
+  keep big: [Col: i64] = [Col: i64](),
+  keep bs: [Col: Bytes] = [Col: Bytes](),
+  keep bl: [Col: Blob] = [Col: Blob](),
+  keep count: int = 0,
+}
+pub builder K { fl: [Col: f64], bg: [Col: i64] }
+pub language K {
+  fn clock(p: K) -> Clock { return .demand }
+  fn init(p: K) -> State { return State() }
+  fn step(st: inout State, p: K, evs: [Ev max 1], files: [File max 2]) {
+    for e in evs {
+      if e.go {
+        for (k, v) in p.fl {
+          st.m[k] = v
+          st.bs[k] = Bytes(count: 3)
+          st.bl[k] = files[0].blob
+          st.count += 1
+        }
+        for (k, v) in p.bg {
+          st.big[k] = v
+        }
+      }
+    }
+  }
+}
+pub let k = K()
+  .fl(a, nan)
+  .fl(bb, -0.0)
+  .fl(cc, inf)
+  .bg(d, 1)
+  .bg(e, 9223372036854775807)
+"#;
+
+#[test]
+fn a_kept_map_of_json_tricky_values_keeps_every_entry_that_stays_untouched() {
+    let entry = TRICKY;
+    let edited = entry
+        .replace(".fl(a, nan)", ".fl(c, nan)")
+        .replace(".bg(d, 1)", ".bg(f, 1)");
+    let f = file_json("notes.txt", b"a\nb");
+    let sha = wb_base::sha256_hex(b"a\nb");
+    let blob = format!(r#"{{"hash":"{sha}","size":"3"}}"#);
+    let mut states = Vec::new();
+    for engine in ENGINES {
+        let mut run = Run::start_source(&source(entry), "k", options(engine)).expect("starts");
+        assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
+        run.input(Input::event(s(1, 4), "files", json(&f))).expect("logged");
+        run.input(Input::event(s(1, 4), "evs", json(r#"{"go": true}"#)))
+            .expect("logged");
+        run.run_until(s(1, 2)).expect("runs");
+        // The tricky values are in the state, each as the kit's JSON spells it.
+        assert_eq!(get(&run, "m"), r#"[["a","nan"],["bb",-0],["cc","inf"]]"#, "{engine:?}");
+        assert_eq!(
+            get(&run, "big"),
+            r#"[["d","1"],["e","9223372036854775807"]]"#,
+            "{engine:?}"
+        );
+        assert_eq!(
+            get(&run, "bs"),
+            r#"[["a",[0,0,0]],["bb",[0,0,0]],["cc",[0,0,0]]]"#,
+            "{engine:?}"
+        );
+        assert_eq!(
+            get(&run, "bl"),
+            format!(r#"[["a",{blob}],["bb",{blob}],["cc",{blob}]]"#),
+            "{engine:?}"
+        );
+        assert_eq!(get(&run, "count"), "3", "{engine:?}");
+        // The edit removes the name `a`: only the entries under it go.
+        run.rebuild_now(&edited).expect("takes it");
+        assert_eq!(
+            get(&run, "m"),
+            r#"[["bb",-0],["cc","inf"]]"#,
+            "{engine:?}: a `-0.0` survives as `-0` and an `inf` as itself"
+        );
+        assert_eq!(
+            get(&run, "big"),
+            r#"[["e","9223372036854775807"]]"#,
+            "{engine:?}: an `i64` past 53 bits survives as digits"
+        );
+        assert_eq!(
+            get(&run, "bs"),
+            r#"[["bb",[0,0,0]],["cc",[0,0,0]]]"#,
+            "{engine:?}: `Bytes` survive"
+        );
+        assert_eq!(
+            get(&run, "bl"),
+            format!(r#"[["bb",{blob}],["cc",{blob}]]"#),
+            "{engine:?}: a `Blob` survives"
+        );
+        assert_eq!(get(&run, "count"), "3", "{engine:?}");
+        assert!(
+            run.notes().iter().filter(|n| n.message.contains("no longer")).count() >= 4,
+            "{engine:?}: each field that lost an entry is noted"
+        );
+        replays(&run, entry, engine);
+        states.push(state(&run));
+    }
+    assert!(states.windows(2).all(|w| w[0] == w[1]), "{states:?}");
 }

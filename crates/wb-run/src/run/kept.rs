@@ -13,10 +13,11 @@
 use super::epoch::Epoch;
 use super::*;
 use crate::log::{Input, InputKind};
-use bench_check::{Checked, DeclInfo, TyId, TyKind};
-use bench_rt::{Val, binary};
+use bench_check::{Checked, DeclInfo, DeclRef, TyId, TyKind};
+use bench_rt::{Key, Val, binary};
 use std::collections::BTreeSet;
-use wb_base::Value;
+use std::rc::Rc;
+use wb_base::{OrderedMap, Value};
 
 /// The name the kept values' log entry carries: the capability's own.
 pub const STORE_INPUT: &str = "host.store";
@@ -115,7 +116,8 @@ pub(super) fn put_kept(epoch: &mut Epoch<'_>, program: &str, values: &Value) -> 
 /// alike. A field with no such counterpart is left as `init` made it. The old field need not have been marked.
 ///
 /// So is one whose value holds a name `program` no longer declares, since a read by a name never fails
-/// (`[name.read]`); the second list says so, a message each.
+/// (`[name.read]`): a list, a set or a map loses only the entries that hold such a name and keeps the rest
+/// in order, and anything else takes what `init` gave. The second list says so, a message each.
 pub(super) fn carried(old: &Epoch<'_>, next: &Epoch<'_>, program: &str) -> (Vec<(usize, Val)>, Vec<String>) {
     let mut dropped = Vec::new();
     if next.lang.keep.is_empty() {
@@ -141,23 +143,28 @@ pub(super) fn carried(old: &Epoch<'_>, next: &Epoch<'_>, program: &str) -> (Vec<
             let bytes = binary::encode(&old.ck, was, &r.field(&old.ck, at)).ok()?;
             // no cap: these bytes are a live state's, which a decoder's limit against forged lengths would drop
             let value = binary::decode_within(&next.ck, f.ty, &bytes, u64::MAX).ok()?;
-            if holds_name(&next.ck, f.ty, &mut Vec::new()) {
-                // the names are judged as a host's are: through JSON, against what `program` declares
-                let read = bench_eval::json::val_to_json(&next.ck, f.ty, &value)
-                    .and_then(|json| next.json_to_val(program, f.ty, &json));
-                if let Err(why) = read {
+            let read = read_away(next, f.ty, &value, program, &mut Vec::new());
+            match read {
+                Read::Kept => Some((f.index, value)),
+                Read::Dropped(why) => {
                     dropped.push(format!("`{}` is not kept: its value no longer reads ({why})", f.name));
-                    return None;
+                    None
+                }
+                Read::Trimmed(value) => {
+                    dropped.push(format!(
+                        "`{}` loses the entries that hold a name no longer declared",
+                        f.name
+                    ));
+                    Some((f.index, value))
                 }
             }
-            Some((f.index, value))
         })
         .collect();
     (puts, dropped)
 }
 
 /// Whether a value of `ty` can hold a name. `seen` ends the walk of a type that holds itself.
-pub(super) fn holds_name(ck: &Checked, ty: TyId, seen: &mut Vec<TyId>) -> bool {
+fn holds_name(ck: &Checked, ty: TyId, seen: &mut Vec<TyId>) -> bool {
     if seen.contains(&ty) {
         return false;
     }
@@ -180,11 +187,154 @@ pub(super) fn holds_name(ck: &Checked, ty: TyId, seen: &mut Vec<TyId>) -> bool {
     parts.into_iter().any(|t| holds_name(ck, t, seen))
 }
 
-/// The fields of a state kept whole across an edit (`[host.keep]`) that no longer read: a field whose value holds a
-/// name `program` no longer declares reads nothing, and a read by a name never fails (`[name.read]`), so such a field
-/// takes the value `init` gives and the run says so — one note per field, in the second list. `None` when `carried`
-/// is not a record.
-pub(super) fn stale_fields(epoch: &Epoch<'_>, carried: &Val, program: &str) -> Option<(Vec<usize>, Vec<String>)> {
+/// How a value that can hold a name read against the edited Program ([`read_away`]).
+enum Read {
+    /// Every entry reads.
+    Kept,
+    /// The value as a whole no longer reads, with why: it takes the value `init` gives.
+    Dropped(String),
+    /// A list or a map lost some entries and keeps the rest, in order: the value it keeps, made of
+    /// the original entries, each one untouched.
+    Trimmed(Val),
+}
+
+/// Whether `program` declared `text` as a name of the kind `kind` at build time (`[name.kind]`).
+fn declares(epoch: &Epoch<'_>, program: &str, kind: DeclRef, text: &str) -> bool {
+    epoch.program.with(|p| p.declares_name(program, kind, text))
+}
+
+/// Whether the name a `NameKind` or `TypedName` value of `ty` holds reads against `program`. A value that is
+/// not a name string is not one of these, and reads as its own type says.
+fn name_reads(epoch: &Epoch<'_>, ty: TyId, v: &Val, program: &str) -> bool {
+    let kind = match epoch.ck.types.kind(ty) {
+        TyKind::NameKind(d) | TyKind::TypedName(d, _) => *d,
+        _ => return true,
+    };
+    match v {
+        Val::Str(text) => declares(epoch, program, kind, text),
+        _ => true,
+    }
+}
+
+/// Reads a value that can hold a name against the edited Program, and says what survives of it.
+///
+/// - **A list** (`[Col]`) and a `Set<Col>` drop the entries whose name the Program no longer declares and
+///   keep the rest, in order.
+/// - **A map** (`[Col: T]`, and a map keyed or valued by a name) drops an entry whose key or value holds
+///   such a name and keeps the rest, in order.
+/// - **Anything else** takes the value `init` gives: a single name or optional, a tuple, a record or a union
+///   case, a list or map whose entries hold the name deeper (a name inside a record inside a list), and a
+///   value with no JSON form.
+///
+/// `seen` holds the types the walk is inside; one that holds itself is judged as a whole, as its cycle is.
+fn read_away(epoch: &Epoch<'_>, ty: TyId, v: &Val, program: &str, seen: &mut Vec<TyId>) -> Read {
+    if !holds_name(&epoch.ck, ty, &mut Vec::new()) {
+        return Read::Kept;
+    }
+    if seen.contains(&ty) {
+        return whole_read(epoch, ty, v, program);
+    }
+    seen.push(ty);
+    let r = entries_of(epoch, ty, v, program);
+    seen.pop();
+    r
+}
+
+/// The entries of a list, set or map whose elements can hold a name at any depth.
+///
+/// A list or a set drops the entries whose name `program` no longer declares; a map drops an entry
+/// whose key or value is such a name. Each entry that stays is the original value, untouched: only
+/// the name halves are read, never a JSON form of the entry. A half whose type holds a name deeper
+/// than the half itself cannot be judged entry by entry, and decides the value as a whole, as now.
+fn entries_of(epoch: &Epoch<'_>, ty: TyId, v: &Val, program: &str) -> Read {
+    let (key_ty, val_ty) = match epoch.ck.types.kind(ty) {
+        TyKind::List { elem, .. } | TyKind::Set(elem) => (*elem, None),
+        TyKind::Map(k, val, _) => (*k, Some(*val)),
+        _ => return whole_read(epoch, ty, v, program),
+    };
+    let is_name = |t: TyId| matches!(epoch.ck.types.kind(t), TyKind::NameKind(_) | TyKind::TypedName(..));
+    // An entry is judged by its name halves alone when neither half's type holds a name deeper than
+    // the half itself; a half that does decides the whole value, as JSON reads it.
+    let shallow = |t: TyId| is_name(t) || !holds_name(&epoch.ck, t, &mut Vec::new());
+    if !(shallow(key_ty) && val_ty.is_none_or(shallow)) {
+        return whole_read(epoch, ty, v, program);
+    }
+    // The entry stays when its key and its value read: a name, judged by its text; anything else the
+    // state holds it as, and it is the original entry that stays.
+    match v {
+        Val::List(xs) => {
+            let mut kept: Vec<Val> = Vec::with_capacity(xs.len());
+            for x in xs.iter() {
+                if name_reads(epoch, key_ty, x, program) {
+                    kept.push(x.clone());
+                }
+            }
+            if kept.len() == xs.len() {
+                Read::Kept
+            } else {
+                Read::Trimmed(Val::list(kept))
+            }
+        }
+        Val::Set(s) => {
+            let mut out: OrderedMap<Key, ()> = OrderedMap::new();
+            let mut kept = 0;
+            for (k, _) in s.iter() {
+                if name_reads(epoch, key_ty, &k.0, program) {
+                    out.insert(k.clone(), ());
+                    kept += 1;
+                }
+            }
+            if kept == s.len() {
+                Read::Kept
+            } else {
+                Read::Trimmed(Val::Set(Rc::new(out)))
+            }
+        }
+        Val::Map(m) => {
+            let mut out: OrderedMap<Key, Val> = OrderedMap::new();
+            let mut kept = 0;
+            for (k, val) in m.iter() {
+                let reads = name_reads(epoch, key_ty, &k.0, program)
+                    && val_ty.is_none_or(|t| name_reads(epoch, t, val, program));
+                if reads {
+                    out.insert(k.clone(), val.clone());
+                    kept += 1;
+                }
+            }
+            if kept == m.len() {
+                Read::Kept
+            } else {
+                Read::Trimmed(Val::Map(Rc::new(out)))
+            }
+        }
+        // A shape no run made: the whole value, as JSON reads it.
+        _ => whole_read(epoch, ty, v, program),
+    }
+}
+
+/// The value as a whole: kept when every name in it still reads, else the reason it takes what `init` gives.
+fn whole_read(epoch: &Epoch<'_>, ty: TyId, v: &Val, program: &str) -> Read {
+    match bench_eval::json::val_to_json(&epoch.ck, ty, v).and_then(|json| epoch.json_to_val(program, ty, &json)) {
+        Ok(_) => Read::Kept,
+        Err(e) => Read::Dropped(e),
+    }
+}
+
+/// What survives of a field of a state kept whole across an edit (`[host.keep]`) whose value can hold a
+/// name ([`stale_fields`]).
+pub(super) enum FieldFate {
+    /// The value as a whole no longer reads, and a read by a name never fails (`[name.read]`): the field
+    /// takes the value `init` gives.
+    Reset,
+    /// A list or a map lost entries and keeps the rest, in order: the value it keeps.
+    Trimmed(Val),
+}
+
+/// The fields of a state kept whole across an edit (`[host.keep]`) whose value holds a name `program`
+/// no longer declares, and what each takes: [`FieldFate::Reset`] when the whole value no longer reads,
+/// [`FieldFate::Trimmed`] when a list or a map only lost entries. A field that reads whole is not in the
+/// list. `None` when `carried` is not a record.
+pub(super) fn stale_fields(epoch: &Epoch<'_>, carried: &Val, program: &str) -> Option<Vec<(usize, FieldFate)>> {
     let Val::Record(r) = carried else {
         return None;
     };
@@ -192,21 +342,18 @@ pub(super) fn stale_fields(epoch: &Epoch<'_>, carried: &Val, program: &str) -> O
         return None;
     };
     let mut stale = Vec::new();
-    let mut notes = Vec::new();
     for (i, f) in fields.iter().enumerate() {
         let v = r.fields.get(i)?;
         if !holds_name(&epoch.ck, f.ty, &mut Vec::new()) {
             continue;
         }
-        // the names are judged as a host's are: through JSON, against what `program` declares
-        let read =
-            bench_eval::json::val_to_json(&epoch.ck, f.ty, v).and_then(|json| epoch.json_to_val(program, f.ty, &json));
-        if let Err(why) = read {
-            stale.push(i);
-            notes.push(format!("`{}` is not kept: its value no longer reads ({why})", f.name));
+        match read_away(epoch, f.ty, v, program, &mut Vec::new()) {
+            Read::Dropped(_) => stale.push((i, FieldFate::Reset)),
+            Read::Trimmed(value) => stale.push((i, FieldFate::Trimmed(value))),
+            Read::Kept => {}
         }
     }
-    Some((stale, notes))
+    Some(stale)
 }
 
 /// Writes each value of `puts` into its field of the state `epoch` holds, and reads its `out` paths again. `Err` when

@@ -505,7 +505,8 @@ impl<'a> Run<'a> {
     ///
     /// With `keep` (an edit taken in place) the old state goes into the new build when the state
     /// record's type is the same, and init's state is dropped; else `init`'s state stands. A field
-    /// holding a name the edited Program no longer declares takes init's value, and is noted (N027).
+    /// holding a name the edited Program no longer declares loses only what no longer reads — a list,
+    /// set or map keeps the rest in order, anything else takes init's — and is noted (N027).
     /// The mark in `rebuild_inits` is the hash of the state left in force, so a replay that chooses
     /// otherwise diverges.
     ///
