@@ -1,0 +1,20 @@
+bench 1
+
+use grotesk { Face }
+
+// Refused: a face says every one of its numbers; this one leaves out the stem.
+pub let noparam = Face()
+  .xHeight(500.0)
+  .capHeight(700.0)
+  .ascender(750.0)
+  .descender(-200.0)
+  .contrast(0.12)
+  .roundness(0.7)
+  .width(1.0)
+  .slant(0.0)
+  .overshoot(12.0)
+  .serif(0.0)
+  .bearing(50.0)
+  .tracking(0.0)
+  .aStorey(.double)
+  .gStorey(.single)

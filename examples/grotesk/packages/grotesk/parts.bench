@@ -1,0 +1,136 @@
+bench 1
+
+// The parts a glyph is drawn from. Each takes the face's dimensions and returns contours, so a recipe is a sum of
+// parts and holds no number that a face-level setting could own.
+
+use "geometry.bench" { Pt, path, lineTo, arcTo, closed, rect, diag }
+
+/// Every face-level number, worked out once from the Program and handed to every glyph recipe: one number moves every
+/// glyph that reads it.
+export record Dims {
+  /// x-height, cap height, ascender, descender (negative).
+  x: f64,
+  cap: f64,
+  asc: f64,
+  desc: f64,
+  /// The stem, the horizontal stroke, and the diagonal stroke's width.
+  s: f64,
+  t: f64,
+  wd: f64,
+  /// Overshoot, width factor, handle ratio of a quarter curve (0.5523 is a circle), serif length factor.
+  o: f64,
+  w: f64,
+  h: f64,
+  serif: f64,
+  /// Side bearing and tracking.
+  sb: f64,
+  track: f64,
+  /// The two-storey a and g.
+  a2: bool,
+  g2: bool,
+  /// The tangent of the slant.
+  slope: f64,
+}
+
+/// A drawing before it is slanted and spaced: `l` and `r` scale the side bearings (round sides sit closer to their
+/// neighbors than straight ones). A glyph with no contours takes `adv`.
+export record Shape { c: [[Pt]], l: f64 = 1.0, r: f64 = 1.0, adv: f64 = 0.0 }
+
+/// Which ends of a stem carry a slab.
+export enum Ends { bare, footed, headed, both }
+
+/// A vertical stem with its left edge at `x`.
+pub fn vs(f: Dims, x: f64, y0: f64, y1: f64, ends: Ends) -> [[Pt]] {
+  var out = [rect(x, y0, x + f.s, y1)]
+  let e = f.serif * f.s * 1.2
+  if e > 1.0 {
+    if ends == .footed || ends == .both { out.push(rect(x - e, y0, x + f.s + e, y0 + f.t)) }
+    if ends == .headed || ends == .both { out.push(rect(x - e, y1 - f.t, x + f.s + e, y1)) }
+  }
+  return out
+}
+
+/// A slab foot under a stem whose left edge is at `x` (nothing in a face without serifs).
+pub fn foot(f: Dims, x: f64) -> [[Pt]] {
+  let e = f.serif * f.s * 1.2
+  return if e > 1.0 { [rect(x - e, 0.0, x + f.s + e, f.t)] } else { [] }
+}
+
+/// A horizontal bar whose top edge is at `y`.
+pub fn barTop(f: Dims, x0: f64, x1: f64, y: f64) -> [[Pt]] {
+  return [rect(x0, y - f.t, x1, y)]
+}
+
+/// A horizontal bar standing on `y`.
+pub fn barBottom(f: Dims, x0: f64, x1: f64, y: f64) -> [[Pt]] {
+  return [rect(x0, y, x1, y + f.t)]
+}
+
+/// A horizontal bar centered on `y`.
+pub fn barMid(f: Dims, x0: f64, x1: f64, y: f64) -> [[Pt]] {
+  return [rect(x0, y - f.t / 2.0, x1, y + f.t / 2.0)]
+}
+
+/// An elliptic ring: stems at the sides, thin strokes top and bottom. The outline, then its counter.
+pub fn ring(f: Dims, cx: f64, cy: f64, rx: f64, ry: f64) -> [[Pt]] {
+  let irx = max(rx - f.s, 2.0)
+  let iry = max(ry - f.t, 2.0)
+  return [
+    closed(path(cx + rx, cy).arcTo(cx, cy, rx, ry, 0.0, 2.0 * pi, f.h)),
+    closed(path(cx + irx, cy).arcTo(cx, cy, irx, iry, 0.0, -2.0 * pi, f.h)),
+  ]
+}
+
+/// The ring filling the box x0 to x1, y0 to y1.
+pub fn oval(f: Dims, x0: f64, x1: f64, y0: f64, y1: f64) -> [[Pt]] {
+  return ring(f, (x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0) / 2.0, (y1 - y0) / 2.0)
+}
+
+/// A stroke along an ellipse from angle `a0` to `a1` (radians); it ends square to the curve.
+pub fn band(f: Dims, cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64) -> [Pt] {
+  let irx = max(rx - f.s, 2.0)
+  let iry = max(ry - f.t, 2.0)
+  if a1 > a0 {
+    let outer = path(cx + rx * cos(a0), cy + ry * sin(a0)).arcTo(cx, cy, rx, ry, a0, a1, f.h)
+    return closed(outer.lineTo(cx + irx * cos(a1), cy + iry * sin(a1)).arcTo(cx, cy, irx, iry, a1, a0, f.h))
+  }
+  let inner = path(cx + irx * cos(a0), cy + iry * sin(a0)).arcTo(cx, cy, irx, iry, a0, a1, f.h)
+  return closed(inner.lineTo(cx + rx * cos(a1), cy + ry * sin(a1)).arcTo(cx, cy, rx, ry, a1, a0, f.h))
+}
+
+/// One stroke along an ellipse, as a list of contours.
+pub fn arcBand(f: Dims, cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64) -> [[Pt]] {
+  return [band(f, cx, cy, rx, ry, a0, a1)]
+}
+
+/// A shoulder from a stem at `x0` over to a leg at `x1`, down to the baseline.
+pub fn shoulder(f: Dims, x0: f64, x1: f64) -> [[Pt]] {
+  let spring = f.x * 0.55
+  return [
+    band(f, (x0 + x1) / 2.0, spring, (x1 - x0) / 2.0, f.x + f.o - spring, pi, 0.0),
+    rect(x1 - f.s, 0.0, x1, spring),
+  ]
+}
+
+/// A diagonal stroke between two center points; `k` widens a shallow one so it keeps the weight of a steep one.
+pub fn dg(f: Dims, xa: f64, ya: f64, xb: f64, yb: f64, k: f64) -> [[Pt]] {
+  return [diag(xa, ya, xb, yb, f.wd * k)]
+}
+
+/// The bowl of a D, B, P or R: bars along the top and bottom, a half ring on the right.
+pub fn halfBowl(f: Dims, x0: f64, x1: f64, y0: f64, y1: f64) -> [[Pt]] {
+  let ry = (y1 - y0) / 2.0
+  let rx = min((x1 - x0) * 0.62, ry * 1.1)
+  let cx = x1 - rx
+  return barBottom(f, x0, cx, y0) + barTop(f, x0, cx, y1) + arcBand(f, cx, (y0 + y1) / 2.0, rx, ry, pi / 2.0, -pi / 2.0)
+}
+
+/// The two bowls of an S (and the 3), the spine's center line at `mid`: the upper and lower centers and heights.
+export record Spine { upper: f64, upperHeight: f64, lower: f64, lowerHeight: f64 }
+
+pub fn spine(f: Dims, top: f64, mid: f64) -> Spine {
+  let m = mid - f.t / 2.0
+  let ryU = (top + f.o - m) / 2.0
+  let ryL = (m + f.t + f.o) / 2.0
+  return Spine(upper: m + ryU, upperHeight: ryU, lower: -f.o + ryL, lowerHeight: ryL)
+}

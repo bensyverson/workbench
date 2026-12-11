@@ -1,0 +1,162 @@
+bench 1
+
+// Outline primitives. A contour is a closed list of points, y up, as a .glyphs file lists them: a point's `s` is the
+// segment that ends on it (a curve is preceded by two off-curve points), and the first point's is the segment that
+// closes the contour. Every solid contour runs counter-clockwise and every counter clockwise, so overlapping solids add
+// under the nonzero rule instead of cancelling.
+
+export enum Seg { line, off, curve }
+
+export record Pt { x: f64, y: f64, s: Seg = .line }
+
+/// The handle ratio of a quarter circle drawn as one cubic.
+let QUARTER: f64 = 0.5523
+
+/// A contour under construction, starting on the curve at (x, y).
+pub fn path(x: f64, y: f64) -> [Pt] {
+  return [Pt(x: x, y: y)]
+}
+
+pub fn lineTo(p: [Pt], x: f64, y: f64) -> [Pt] {
+  return p + [Pt(x: x, y: y)]
+}
+
+/// An elliptic arc about (cx, cy) from angle `a0` to `a1` (radians, either way round); `h` is the handle ratio of a
+/// quarter: 0.5523 is a circle, more is squarer.
+pub fn arcTo(p: [Pt], cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64, h: f64) -> [Pt] {
+  var out = p
+  let pieces = max(1, int(ceil(abs(a1 - a0) / (pi / 2.0) - 0.000000001)))
+  let step = (a1 - a0) / f64(pieces)
+  let k = (4.0 / 3.0) * tan(step / 4.0) * (h / QUARTER)
+  for i in 0 ..< pieces {
+    let t0 = a0 + f64(i) * step
+    let t1 = t0 + step
+    let x0 = cx + rx * cos(t0)
+    let y0 = cy + ry * sin(t0)
+    let x1 = cx + rx * cos(t1)
+    let y1 = cy + ry * sin(t1)
+    out.push(Pt(x: x0 - k * rx * sin(t0), y: y0 + k * ry * cos(t0), s: .off))
+    out.push(Pt(x: x1 + k * rx * sin(t1), y: y1 - k * ry * cos(t1), s: .off))
+    out.push(Pt(x: x1, y: y1, s: .curve))
+  }
+  return out
+}
+
+/// Closes a contour: a curve that ends where the contour began becomes its first point's segment.
+pub fn closed(p: [Pt]) -> [Pt] {
+  var out = p
+  let last = out[out.count - 1]
+  if last.s == .curve && abs(last.x - out[0].x) < 0.000001 && abs(last.y - out[0].y) < 0.000001 {
+    out.truncate(out.count - 1)
+    out[0].s = .curve
+  }
+  return out
+}
+
+fn signedArea(p: [Pt]) -> f64 {
+  var a = 0.0
+  for i in 0 ..< p.count {
+    let u = p[i]
+    let v = p[(i + 1) % p.count]
+    a += u.x * v.y - v.x * u.y
+  }
+  return a
+}
+
+/// A polygon from points, made counter-clockwise whatever order they came in.
+pub fn poly(corners: [vec2]) -> [Pt] {
+  let p = corners.map((c) => Pt(x: c.x, y: c.y))
+  return if signedArea(p) < 0.0 { p.reversed() } else { p }
+}
+
+pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> [Pt] {
+  return poly([vec2(x0, y0), vec2(x1, y0), vec2(x1, y1), vec2(x0, y1)])
+}
+
+/// A stroke between two center points, with flat horizontal ends of width `wd`.
+pub fn diag(xa: f64, ya: f64, xb: f64, yb: f64, wd: f64) -> [Pt] {
+  return poly([vec2(xa - wd / 2.0, ya), vec2(xa + wd / 2.0, ya), vec2(xb + wd / 2.0, yb), vec2(xb - wd / 2.0, yb)])
+}
+
+/// Slides every contour by (dx, 0).
+pub fn shifted(cs: [[Pt]], dx: f64) -> [[Pt]] {
+  return cs.map((c) => c.map((p) => Pt(x: p.x + dx, y: p.y, s: p.s)))
+}
+
+/// The oblique: x moves by y times the tangent of the angle, about the baseline.
+pub fn sheared(cs: [[Pt]], slope: f64) -> [[Pt]] {
+  return cs.map((c) => c.map((p) => Pt(x: p.x + p.y * slope, y: p.y, s: p.s)))
+}
+
+/// Turns every contour half way round the point (cx, cy): a 6 becomes a 9.
+pub fn halfTurn(cs: [[Pt]], cx: f64, cy: f64) -> [[Pt]] {
+  return cs.map((c) => c.map((p) => Pt(x: 2.0 * cx - p.x, y: 2.0 * cy - p.y, s: p.s)))
+}
+
+export record Box { x0: f64, y0: f64, x1: f64, y1: f64 }
+
+/// The box of the drawn outline, curves sampled (their control points alone would overstate it).
+pub fn bounds(cs: [[Pt]]) -> Box {
+  var x0 = 1000000000.0
+  var y0 = 1000000000.0
+  var x1 = -1000000000.0
+  var y1 = -1000000000.0
+  for c in cs {
+    let n = c.count
+    for (i, p) in c.indexed() {
+      if p.s == .off { continue }
+      x0 = min(x0, p.x)
+      x1 = max(x1, p.x)
+      y0 = min(y0, p.y)
+      y1 = max(y1, p.y)
+      if p.s != .curve { continue }
+      let a = c[(i + n - 3) % n]
+      let b = c[(i + n - 2) % n]
+      let d = c[(i + n - 1) % n]
+      for k in 1 ..< 8 {
+        let u = f64(k) / 8.0
+        let v = 1.0 - u
+        let x = v * v * v * a.x + 3.0 * v * v * u * b.x + 3.0 * v * u * u * d.x + u * u * u * p.x
+        let y = v * v * v * a.y + 3.0 * v * v * u * b.y + 3.0 * v * u * u * d.y + u * u * u * p.y
+        x0 = min(x0, x)
+        x1 = max(x1, x)
+        y0 = min(y0, y)
+        y1 = max(y1, y)
+      }
+    }
+  }
+  if x0 > x1 { return Box(x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0) }
+  return Box(x0: x0, y0: y0, x1: x1, y1: y1)
+}
+
+/// A number to one decimal place, as it is written in path data and in a font file.
+pub fn tenth(v: f64) -> f64 {
+  return roundHalfUp(v * 10.0) / 10.0
+}
+
+fn pair(p: Pt) -> String {
+  return "{tenth(p.x)} {tenth(p.y)}"
+}
+
+/// SVG path data (y up, the glyph's own units) for a list of contours.
+pub fn pathData(cs: [[Pt]]) -> String {
+  var d = ""
+  for c in cs {
+    d += "M{pair(c[0])}"
+    var off: [Pt] = []
+    for i in 1 ..< c.count {
+      let p = c[i]
+      match p.s {
+        .off => off.push(p)
+        .curve => {
+          d += "C{pair(off[0])} {pair(off[1])} {pair(p)}"
+          off = []
+        }
+        .line => { d += "L{pair(p)}" }
+      }
+    }
+    if c[0].s == .curve { d += "C{pair(off[0])} {pair(off[1])} {pair(c[0])}" }
+    d += "Z"
+  }
+  return d
+}

@@ -29,6 +29,7 @@ mod fm_synth;
 mod form_pane;
 mod frame_cost;
 mod gpu_findings;
+mod grotesk;
 mod headless_audio;
 mod headless_audio_bounds;
 mod headless_audio_review;

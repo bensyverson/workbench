@@ -1,0 +1,322 @@
+bench 1
+
+// The language: a face is its numbers, its kerning pairs, any glyphs the Program draws itself, and the text to set.
+// The run is one set-up of the whole face from the Program (every edit runs it again).
+
+use "geometry.bench" { Pt }
+use "parts.bench" { Dims, Shape, vs, barMid, oval, shoulder }
+use "others.bench" { notdef }
+use "build.bench" { Drawn, Outline, Placed, nameOf, finish, recipe, textOf, glyphIndex, setText }
+
+/// A drawing of a and of g: one bowl, or two.
+export enum Storey { single, double }
+
+/// A height a custom glyph's parts are placed against.
+export enum Height { descender, baseline, xMid, xHeight, capMid, capHeight, ascender }
+
+/// A kerning pair: two characters and the units added between them.
+export record Kern { pair: String, value: int in -300...300 }
+
+/// A stem from one height to another, its left edge at `x`.
+export record Stem { x: f64 in -400...1400, from: Height, to: Height }
+/// A bar centered on a height.
+export record Bar { x0: f64 in -400...1400, x1: f64 in -400...1400, at: Height }
+/// A round form filling the box from one height to another.
+export record Ring { x0: f64 in -400...1400, x1: f64 in -400...1400, from: Height, to: Height }
+/// A shoulder over from a stem at x0 to a leg at x1, down to the baseline.
+export record Arch { x0: f64 in -400...1400, x1: f64 in -400...1400 }
+
+/// A glyph the Program draws, added to the face or replacing one of its characters.
+export builder Glyph {
+  /// The code point it draws.
+  code: int in 32...1114111,
+  /// Its name in the .glyphs file.
+  named: String = "",
+  stem: [Stem max 16],
+  bar: [Bar max 16],
+  ring: [Ring max 8],
+  arch: [Arch max 8],
+}
+
+export builder Face {
+  /// The height of n, o and u.
+  xHeight: f64 in 300...700,
+  capHeight: f64 in 450...900,
+  /// The height of b, d, h and l.
+  ascender: f64 in 450...950,
+  /// How far g, p and y drop below the baseline (negative).
+  descender: f64 in -400...-50,
+  /// The thick stroke.
+  stem: f64 in 24...200,
+  /// How much thinner the horizontal strokes are than the stems.
+  contrast: f64 in 0...0.7,
+  /// 1 draws circles, 0 draws rounded squares.
+  roundness: f64 in 0...1,
+  /// Narrows or widens every glyph without thickening a stem.
+  width: f64 in 0.6...1.7,
+  /// Degrees of oblique.
+  slant: f64 in 0...20,
+  /// How far round forms rise above and sink below the guides.
+  overshoot: f64 in 0...40,
+  /// Slab feet and heads on the main stems; 0 is none.
+  serif: f64 in 0...1,
+  /// The space on each side of every glyph, from its drawn width.
+  bearing: f64 in 10...160,
+  /// Space added between every pair.
+  tracking: f64 in -60...120,
+  aStorey: Storey,
+  gStorey: Storey,
+  /// The text the page sets in the face.
+  sample: String = "",
+  kern: [Kern max 128],
+  glyph: [Glyph max 16],
+}
+
+/// What the face covers, in the order a font lists it.
+let CHARSET: String = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,-:!'"
+
+pub fn dimensions(p: Face) -> Dims {
+  let s = p.stem
+  return Dims(
+    x: p.xHeight,
+    cap: p.capHeight,
+    asc: p.ascender,
+    desc: p.descender,
+    s: s,
+    t: max(s * (1.0 - p.contrast), 6.0),
+    wd: s * (1.0 - 0.35 * p.contrast),
+    o: p.overshoot,
+    w: p.width,
+    h: 0.9 - 0.35 * p.roundness,
+    serif: p.serif,
+    sb: p.bearing,
+    track: p.tracking,
+    a2: p.aStorey == .double,
+    g2: p.gStorey == .double,
+    slope: tan(p.slant * pi / 180.0),
+  )
+}
+
+fn heightOf(f: Dims, h: Height) -> f64 {
+  return match h {
+    .descender => f.desc
+    .baseline => 0.0
+    .xMid => f.x / 2.0
+    .xHeight => f.x
+    .capMid => f.cap / 2.0
+    .capHeight => f.cap
+    .ascender => f.asc
+  }
+}
+
+fn custom(f: Dims, g: Glyph) -> Shape {
+  var c: [[Pt]] = []
+  for s in g.stem { c = c + vs(f, s.x * f.w, heightOf(f, s.from), heightOf(f, s.to), .bare) }
+  for b in g.bar { c = c + barMid(f, b.x0 * f.w, b.x1 * f.w, heightOf(f, b.at)) }
+  for r in g.ring { c = c + oval(f, r.x0 * f.w, r.x1 * f.w, heightOf(f, r.from), heightOf(f, r.to)) }
+  for a in g.arch { c = c + shoulder(f, a.x0 * f.w, a.x1 * f.w) }
+  return Shape(c: c)
+}
+
+/// Every glyph of the face, .notdef first. A Program's glyph for a covered character takes that character's place.
+pub fn outlines(p: Face) -> [Outline] {
+  let f = dimensions(p)
+  var out = [finish(f, "", ".notdef", 0, notdef(f))]
+  var at: [String: int] = []
+  for c in CHARSET.chars {
+    let ch = "{c}"
+    let s = recipe(ch, f)
+    if s != none {
+      at[ch] = out.count
+      out.push(finish(f, ch, nameOf(ch), c.code, s))
+    }
+  }
+  for g in p.glyph {
+    let ch = textOf(g.code)
+    let name = if g.named == "" { nameOf(ch) } else { g.named }
+    let made = finish(f, ch, name, g.code, custom(f, g))
+    let i = at[ch] ?? -1
+    if i >= 0 {
+      out[i] = made
+    } else {
+      at[ch] = out.count
+      out.push(made)
+    }
+  }
+  return out
+}
+
+/// The box the typed text is fitted into, in font units: its width, and the height the lines' baselines may take.
+pub let TEXT_W: f64 = 5700.0
+pub let TEXT_H: f64 = 2400.0
+/// The widest line of the specimen.
+pub let SPEC_W: f64 = 13000.0
+
+/// The distance from one baseline to the next.
+fn kernMap(p: Face) -> [String: f64] {
+  var m: [String: f64] = []
+  for k in p.kern { m[k.pair] = f64(k.value) }
+  return m
+}
+
+pub fn leading(p: Face) -> f64 {
+  return (max(p.ascender, p.capHeight) - p.descender) * 1.15
+}
+
+/// What the views read: the glyphs, the typed text and the specimen set in them, and what the face lacks.
+export record State {
+  glyphs: [Drawn],
+  text: [Placed],
+  /// The scale the typed text is drawn at, and how many lines it takes.
+  fit: f64,
+  lines: int,
+  /// The first line's width, unscaled.
+  firstWidth: f64,
+  spec: [Placed],
+  specFit: f64,
+  specLines: int,
+  /// The typed characters the face has no glyph for, each once.
+  missing: String,
+}
+
+fn specimenLines(p: Face) -> [String] {
+  var extra = ""
+  for g in p.glyph { extra = extra + textOf(g.code) }
+  return [
+    "ABCDEFGHIJKLMNOPQRSTU",
+    "VWXYZ 0123456789 .,:!-' {extra}",
+    "abcdefghijklmnopqrstuvwxyz",
+    "Sphinx of black quartz,",
+    "judge my vow.",
+  ]
+}
+
+pub fn setUp(p: Face) -> State {
+  let glyphs = outlines(p).map((o) => o.glyph)
+  let at = glyphIndex(glyphs)
+  let kerns = kernMap(p)
+  let pitch = leading(p)
+
+  var fit = 1.0
+  var set = setText(p.sample, glyphs, at, kerns, p.tracking, TEXT_W / fit)
+  while fit > 0.07 && (f64(set.lines) * pitch * fit > TEXT_H || set.widest * fit > TEXT_W || set.cut && fit > 0.3) {
+    fit *= 0.92
+    set = setText(p.sample, glyphs, at, kerns, p.tracking, TEXT_W / fit)
+  }
+  var firstWidth = 0.0
+  for it in set.items {
+    if it.line == 0 { firstWidth = it.x + glyphs[it.g].adv }
+  }
+
+  var spec: [Placed] = []
+  var widest = 1.0
+  let rows = specimenLines(p)
+  for (row, line) in rows.indexed() {
+    let one = setText(line, glyphs, at, kerns, p.tracking, 1000000.0)
+    widest = max(widest, one.widest)
+    for it in one.items { spec.push(it.with(line: row)) }
+  }
+
+  var missing = ""
+  for c in p.sample.chars {
+    let ch = "{c}"
+    if at[ch] == none && !missing.contains(ch) { missing = missing + ch }
+  }
+  return State(
+    glyphs: glyphs,
+    text: set.items,
+    fit: fit,
+    lines: set.lines,
+    firstWidth: firstWidth,
+    spec: spec,
+    specFit: min(1.0, SPEC_W / widest),
+    specLines: rows.count,
+    missing: missing,
+  )
+}
+
+/// What a Program can get wrong, beyond what the types refuse.
+union Problem {
+  xHeightAboveCap(at: Site, xHeight: f64, capHeight: f64),
+  ascenderBelowXHeight(at: Site, ascender: f64, xHeight: f64),
+  badKernPair(at: Site, pair: String),
+  repeatedKernPair(at: Site, pair: String),
+  ascenderBelowCap(at: Site, ascender: f64, capHeight: f64),
+  closedCounters(at: Site, stem: f64, width: f64),
+}
+
+pub language Face {
+  fn check(p: Face) -> [Problem] {
+    var found: [Problem] = []
+    if p.xHeight >= p.capHeight {
+      found.push(.xHeightAboveCap(at: site(p.xHeight), xHeight: p.xHeight, capHeight: p.capHeight))
+    }
+    if p.ascender < p.xHeight {
+      found.push(.ascenderBelowXHeight(at: site(p.ascender), ascender: p.ascender, xHeight: p.xHeight))
+    } else if p.ascender < p.capHeight {
+      found.push(.ascenderBelowCap(at: site(p.ascender), ascender: p.ascender, capHeight: p.capHeight))
+    }
+    var seen: [String: bool] = []
+    for (i, k) in p.kern.indexed() {
+      if k.pair.chars.count != 2 {
+        found.push(.badKernPair(at: site(p.kern[i].pair), pair: k.pair))
+      } else if seen[k.pair] != none {
+        found.push(.repeatedKernPair(at: site(p.kern[i].pair), pair: k.pair))
+      }
+      seen[k.pair] = true
+    }
+    if p.stem * 2.4 > 440.0 * p.width { found.push(.closedCounters(at: site(p.stem), stem: p.stem, width: p.width)) }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .xHeightAboveCap(at, xHeight, capHeight) => Report(
+        message: "x-height {xHeight} is not below cap height {capHeight}",
+        tip: "lower .xHeight or raise .capHeight: capitals stand taller than lowercase",
+        at: at,
+      )
+      .ascenderBelowXHeight(at, ascender, xHeight) => Report(
+        message: "the ascender {ascender} is below the x-height {xHeight}",
+        tip: "raise .ascender above .xHeight",
+        at: at,
+      )
+      .badKernPair(at, pair) => Report(
+        message: "the kerning pair \"{pair}\" is not two characters",
+        tip: "write pair: \"AV\", the left character then the right",
+        at: at,
+      )
+      .repeatedKernPair(at, pair) => Report(
+        level: .warning,
+        message: "the kerning pair \"{pair}\" is set twice",
+        tip: "the last one wins; delete the other",
+        at: at,
+      )
+      .ascenderBelowCap(at, ascender, capHeight) => Report(
+        level: .warning,
+        message: "the ascender {ascender} is below the cap height {capHeight}",
+        tip: "an ascender usually stands at or above the cap height",
+        at: at,
+      )
+      .closedCounters(at, stem, width) => Report(
+        level: .warning,
+        message: "a stem of {stem} at width {width} closes the counters of n, o and u",
+        tip: "lower .stem or raise .width",
+        at: at,
+      )
+    }
+  }
+
+  fn clock(p: Face) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Face) -> State {
+    return setUp(p)
+  }
+
+  fn text(st: State, p: Face) -> String {
+    let lack = if st.missing == "" { "" } else { ", lacks {st.missing}" }
+    return "{p.name}: {st.glyphs.count} glyphs, text of {st.text.count} in {st.lines} lines{lack}"
+  }
+}

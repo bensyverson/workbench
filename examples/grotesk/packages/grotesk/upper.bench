@@ -1,0 +1,288 @@
+bench 1
+
+// Capital recipes (see lower.bench). Heights come from the cap height; widths scale with the width factor.
+
+use "geometry.bench" { Pt }
+use "parts.bench" { Dims, Shape, vs, barTop, barBottom, barMid, oval, arcBand, dg, halfBowl, spine }
+
+fn shape(c: [[Pt]], l: f64, r: f64) -> Shape {
+  return Shape(c: c, l: l, r: r)
+}
+
+pub fn upper(ch: String, f: Dims) -> Shape? {
+  return match ch {
+    "A" => upperA(f)
+    "B" => upperB(f)
+    "C" => shape(arcBand(f, 310.0 * f.w, f.cap / 2.0, 310.0 * f.w, f.cap / 2.0 + f.o, pi * 0.25, pi * 1.75), 0.7, 0.9)
+    "D" => shape(vs(f, 0.0, 0.0, f.cap, .both) + halfBowl(f, 0.0, 570.0 * f.w, 0.0, f.cap), 1.0, 0.7)
+    "E" => upperE(f)
+    "F" => shape(
+      vs(f, 0.0, 0.0, f.cap, .both) + barTop(f, 0.0, 440.0 * f.w, f.cap) + barMid(
+        f,
+        0.0,
+        440.0 * f.w * 0.88,
+        f.cap * 0.5,
+      ),
+      1.0,
+      0.4,
+    )
+    "G" => upperG(f)
+    "H" => upperH(f)
+    "I" => shape(vs(f, 0.0, 0.0, f.cap, .both), 1.0, 1.0)
+    "J" => upperJ(f)
+    "K" => upperK(f)
+    "L" => shape(vs(f, 0.0, 0.0, f.cap, .both) + barBottom(f, 0.0, 420.0 * f.w, 0.0), 1.0, 0.4)
+    "M" => upperM(f)
+    "N" => upperN(f)
+    "O" => shape(oval(f, 0.0, 640.0 * f.w, -f.o, f.cap + f.o), 0.7, 0.7)
+    "P" => shape(vs(f, 0.0, 0.0, f.cap, .both) + halfBowl(f, 0.0, 510.0 * f.w, f.cap * 0.42, f.cap), 1.0, 0.6)
+    "Q" => shape(
+      oval(f, 0.0, 640.0 * f.w, -f.o, f.cap + f.o) + dg(
+        f,
+        640.0 * f.w * 0.62,
+        f.cap * 0.14,
+        640.0 * f.w * 0.9,
+        -f.cap * 0.08,
+        1.0,
+      ),
+      0.7,
+      0.7,
+    )
+    "R" => upperR(f)
+    "S" => upperS(f)
+    "T" => shape(barTop(f, 0.0, 560.0 * f.w, f.cap) + vs(f, 280.0 * f.w - f.s / 2.0, 0.0, f.cap, .footed), 0.3, 0.3)
+    "U" => upperU(f)
+    "V" => shape(
+      dg(f, f.wd / 2.0, f.cap, 310.0 * f.w, 0.0, 1.0) + dg(f, 620.0 * f.w - f.wd / 2.0, f.cap, 310.0 * f.w, 0.0, 1.0),
+      0.2,
+      0.2,
+    )
+    "W" => upperW(f)
+    "X" => shape(
+      dg(f, f.wd / 2.0, f.cap, 620.0 * f.w - f.wd / 2.0, 0.0, 1.0) + dg(
+        f,
+        620.0 * f.w - f.wd / 2.0,
+        f.cap,
+        f.wd / 2.0,
+        0.0,
+        1.0,
+      ),
+      0.2,
+      0.2,
+    )
+    "Y" => upperY(f)
+    "Z" => upperZ(f)
+    _ => none
+  }
+}
+
+fn upperA(f: Dims) -> Shape {
+  let w = 640.0 * f.w
+  let by = f.cap * 0.28
+  let xl = f.wd / 2.0 + (w / 2.0 - f.wd / 2.0) * by / f.cap
+  return shape(
+    dg(f, f.wd / 2.0, 0.0, w / 2.0, f.cap, 1.0) + dg(f, w - f.wd / 2.0, 0.0, w / 2.0, f.cap, 1.0) + barMid(
+      f,
+      xl,
+      w - xl,
+      by,
+    ),
+    0.2,
+    0.2,
+  )
+}
+
+fn upperB(f: Dims) -> Shape {
+  let w = 520.0 * f.w
+  let y = f.cap * 0.52
+  return shape(
+    vs(f, 0.0, 0.0, f.cap, .both) + halfBowl(f, 0.0, w, 0.0, y) + halfBowl(f, 0.0, w * 0.94, y - f.t, f.cap),
+    1.0,
+    0.8,
+  )
+}
+
+fn upperE(f: Dims) -> Shape {
+  let w = 470.0 * f.w
+  return shape(
+    vs(f, 0.0, 0.0, f.cap, .both) + barTop(f, 0.0, w, f.cap) + barBottom(f, 0.0, w, 0.0) + barMid(
+      f,
+      0.0,
+      w * 0.88,
+      f.cap * 0.5,
+    ),
+    1.0,
+    0.5,
+  )
+}
+
+fn upperG(f: Dims) -> Shape {
+  let rx = 320.0 * f.w
+  let cy = f.cap / 2.0
+  return shape(arcBand(f, rx, cy, rx, cy + f.o, pi * 0.27, pi * 2.0) + barTop(f, rx * 0.95, 2.0 * rx, cy), 0.7, 1.0)
+}
+
+fn upperH(f: Dims) -> Shape {
+  let w = 560.0 * f.w
+  return shape(
+    vs(f, 0.0, 0.0, f.cap, .both) + vs(f, w - f.s, 0.0, f.cap, .both) + barMid(f, 0.0, w, f.cap * 0.52),
+    1.0,
+    1.0,
+  )
+}
+
+fn upperJ(f: Dims) -> Shape {
+  let w = 420.0 * f.w
+  let radius = max(w / 2.0, f.s + 30.0)
+  let cy = radius - f.o
+  return shape(
+    vs(f, w - f.s, cy, f.cap, .headed) + arcBand(f, w - radius, cy, radius, radius, 0.0, -pi * 0.88),
+    0.6,
+    1.0,
+  )
+}
+
+fn upperK(f: Dims) -> Shape {
+  let w = 560.0 * f.w
+  let jx = f.s + f.wd * 0.4
+  let jy = f.cap * 0.42
+  return shape(
+    vs(f, 0.0, 0.0, f.cap, .both) + dg(f, w - f.wd / 2.0, f.cap, jx, jy, 1.0) + dg(
+      f,
+      w - f.wd / 2.0 + 8.0,
+      0.0,
+      jx,
+      jy,
+      1.2,
+    ),
+    1.0,
+    0.4,
+  )
+}
+
+fn upperM(f: Dims) -> Shape {
+  let w = 760.0 * f.w
+  return shape(
+    vs(f, 0.0, 0.0, f.cap, .both) + vs(f, w - f.s, 0.0, f.cap, .both) + dg(
+      f,
+      f.wd / 2.0,
+      f.cap,
+      w / 2.0,
+      0.0,
+      1.0,
+    ) + dg(f, w - f.wd / 2.0, f.cap, w / 2.0, 0.0, 1.0),
+    1.0,
+    1.0,
+  )
+}
+
+fn upperN(f: Dims) -> Shape {
+  let w = 580.0 * f.w
+  return shape(
+    vs(f, 0.0, 0.0, f.cap, .both) + vs(f, w - f.s, 0.0, f.cap, .both) + dg(
+      f,
+      f.wd / 2.0,
+      f.cap,
+      w - f.wd / 2.0,
+      0.0,
+      1.0,
+    ),
+    1.0,
+    1.0,
+  )
+}
+
+fn upperR(f: Dims) -> Shape {
+  let w = 540.0 * f.w
+  let bw = 510.0 * f.w
+  return shape(
+    vs(f, 0.0, 0.0, f.cap, .both) + halfBowl(f, 0.0, bw, f.cap * 0.42, f.cap) + dg(
+      f,
+      bw * 0.52,
+      f.cap * 0.46,
+      w - f.wd / 2.0,
+      0.0,
+      1.0,
+    ),
+    1.0,
+    0.6,
+  )
+}
+
+fn upperS(f: Dims) -> Shape {
+  let rx = 290.0 * f.w
+  let p = spine(f, f.cap, f.cap * 0.5)
+  return shape(
+    arcBand(f, rx, p.upper, rx, p.upperHeight, pi * 0.14, pi * 1.5) + arcBand(
+      f,
+      rx,
+      p.lower,
+      rx,
+      p.lowerHeight,
+      pi * 0.5,
+      -pi * 0.86,
+    ),
+    0.8,
+    0.8,
+  )
+}
+
+fn upperU(f: Dims) -> Shape {
+  let w = 560.0 * f.w
+  let ry = min(w / 2.0, f.cap * 0.45)
+  let cy = ry - f.o
+  return shape(
+    vs(f, 0.0, cy, f.cap, .headed) + vs(f, w - f.s, cy, f.cap, .headed) + arcBand(
+      f,
+      w / 2.0,
+      cy,
+      w / 2.0,
+      ry,
+      pi,
+      pi * 2.0,
+    ),
+    1.0,
+    1.0,
+  )
+}
+
+fn upperW(f: Dims) -> Shape {
+  let w = 900.0 * f.w
+  return shape(
+    dg(f, f.wd / 2.0, f.cap, w * 0.25, 0.0, 1.0) + dg(f, w / 2.0, f.cap, w * 0.25, 0.0, 1.0) + dg(
+      f,
+      w / 2.0,
+      f.cap,
+      w * 0.75,
+      0.0,
+      1.0,
+    ) + dg(f, w - f.wd / 2.0, f.cap, w * 0.75, 0.0, 1.0),
+    0.2,
+    0.2,
+  )
+}
+
+fn upperY(f: Dims) -> Shape {
+  let w = 620.0 * f.w
+  let jy = f.cap * 0.45
+  return shape(
+    dg(f, f.wd / 2.0, f.cap, w / 2.0, jy, 1.0) + dg(f, w - f.wd / 2.0, f.cap, w / 2.0, jy, 1.0) + vs(
+      f,
+      w / 2.0 - f.s / 2.0,
+      0.0,
+      jy + f.t,
+      .footed,
+    ),
+    0.2,
+    0.2,
+  )
+}
+
+fn upperZ(f: Dims) -> Shape {
+  let w = 540.0 * f.w
+  return shape(
+    barTop(f, 0.0, w, f.cap) + barBottom(f, 0.0, w, 0.0) + dg(f, w - f.wd / 2.0, f.cap - f.t, f.wd / 2.0, f.t, 1.0),
+    0.6,
+    0.6,
+  )
+}

@@ -1,0 +1,81 @@
+{
+  "name": "grotesk",
+  "version": "1.0.0",
+  "description": "A parametric grotesque sans: fifteen face-level numbers draw 70 glyphs, with kerning, a specimen and a .glyphs export.",
+  "modules": [
+    "geometry.bench",
+    "parts.bench",
+    "lower.bench",
+    "upper.bench",
+    "others.bench",
+    "build.bench",
+    "export.bench",
+    "grotesk.bench",
+    "ui.bench"
+  ],
+  "examples": [
+    "examples/light.bench",
+    "examples/bold.bench",
+    "examples/black.bench",
+    "examples/condensed.bench",
+    "examples/wide.bench",
+    "examples/italic.bench",
+    "examples/slab.bench",
+    "examples/geometric.bench",
+    "examples/high-contrast.bench",
+    "examples/squircle.bench"
+  ],
+  "refusals": [
+    {
+      "module": "refusals/xheight.bench",
+      "code": "xHeightAboveCap"
+    },
+    {
+      "module": "refusals/ascender.bench",
+      "code": "ascenderBelowXHeight"
+    },
+    {
+      "module": "refusals/descender.bench",
+      "code": "A009"
+    },
+    {
+      "module": "refusals/badkern.bench",
+      "code": "badKernPair"
+    },
+    {
+      "module": "refusals/noparam.bench",
+      "code": "A064"
+    },
+    {
+      "module": "refusals/nocode.bench",
+      "code": "A064"
+    }
+  ],
+  "files": {
+    "build.bench": "sha256-rX/Ui8M8dLwocD0yIin6mvRq4K+3QLaImnTM6ZashUQ=",
+    "examples/black.bench": "sha256-DaM5lSTv4RL2lpbCKvgXVy0AixpjKxeUZGVPX6M6zCk=",
+    "examples/bold.bench": "sha256-QcvcwMAl+yNcNLSlMbdOeUSx5eHGXZGK++WRzZ6nyrU=",
+    "examples/condensed.bench": "sha256-hzmmTtnpqkf7kupAt8qI56BfKQXd+QL6XIVtTAT+Iz4=",
+    "examples/geometric.bench": "sha256-p+cFPwrMgHbzN+sA7pKjvw6VMLMdPiguAz57sZAc3k4=",
+    "examples/high-contrast.bench": "sha256-17svu0FdFt2jZzgw0bZNdzVtTu9QEi/RtSzWNFS7Vew=",
+    "examples/italic.bench": "sha256-mSMzYVlHvicTNIypaEcYd2t6x+HF569y4u8i4mzSLDc=",
+    "examples/light.bench": "sha256-p3KAQsCI7K6SvCSHVctWCf5X2bYckyJnqxYv2/Yxb60=",
+    "examples/slab.bench": "sha256-bvdP3j2xzNfdEoIAWDOPaIThYrTQ7qtu0tAeCMiKgNg=",
+    "examples/squircle.bench": "sha256-+uAtZxrY5soX0ppaRTPbOscJIF+CflS/mtPii5mzlEY=",
+    "examples/wide.bench": "sha256-JbDDm+G1mHmUqSrQfZ+59Tqt1IomKs739WHuzw0+s8E=",
+    "export.bench": "sha256-36BEG3m+wgmKvJyRmseIOJSszRdt/oSqc7Ifwf4ibpA=",
+    "geometry.bench": "sha256-lWVgE0+FG0Nc2vuRcr6mxA+mTeo/Ca/t4VZDN60zs1M=",
+    "grotesk.bench": "sha256-G30Y3hnKhcg3r9GMI1gVpdyIJ5lZC4032K9of8mwOzY=",
+    "lower.bench": "sha256-yOOk/THTeYt3tkUqvf2y6D4D313qnC3Pi0FIWUi7V0s=",
+    "others.bench": "sha256-QRTE/Bz1sXbURXHiFb2VFUlYtlv6QFxFC0Leu7N2p3s=",
+    "parts.bench": "sha256-byEDh5eCFE6awERiIAA8qzk0cD+cyDbdXiDz/216DfE=",
+    "refusals/ascender.bench": "sha256-0D1AKvybiUlC0akNrbekXp/n6tPgJ+n2vzLC2gL4Y/E=",
+    "refusals/badkern.bench": "sha256-H5wmxnViYJVbLKk2sPV6Md52llwVH78CSmSvti9mRGY=",
+    "refusals/descender.bench": "sha256-lU/JOOTZSHfX/9JDQZTMQB0Wg4reu1nLN8G8L/qWdE0=",
+    "refusals/nocode.bench": "sha256-p65v8IzQHTro6xpYLmuDea8RxgwvpZsBagRWhWs1uho=",
+    "refusals/noparam.bench": "sha256-6OWL7Ore37LUsqd+e4y9rS+x8rOZ8DVo6xHrw7WkSjI=",
+    "refusals/xheight.bench": "sha256-hGids7rN6Ns4RXhdVNDLbA1dM+TiiDECkbRx5qz7pRs=",
+    "ui.bench": "sha256-h8MWj7/Q3cZ23S6/mFkswWilKWbaR/Q+9WQNizfPQxs=",
+    "upper.bench": "sha256-RehnmKzzn+M8y7RqUeNMDBWTWU723qDa2PTvtIUbUoY="
+  }
+}

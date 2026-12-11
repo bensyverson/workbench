@@ -1,0 +1,254 @@
+bench 1
+
+// Lowercase recipes. Widths scale with the face's width factor; heights come from its dimensions.
+
+use "geometry.bench" { Pt, rect }
+use "parts.bench" { Dims, Shape, vs, foot, barTop, barMid, oval, arcBand, shoulder, dg, ring }
+
+fn shape(c: [[Pt]], l: f64, r: f64) -> Shape {
+  return Shape(c: c, l: l, r: r)
+}
+
+fn dot(f: Dims, x: f64) -> [[Pt]] {
+  return [rect(x, f.x + f.s * 0.45, x + f.s, f.x + f.s * 1.45)]
+}
+
+/// The round letters share one bowl: o's width, the x-height plus overshoot above and below.
+fn bowl(f: Dims, x0: f64, x1: f64) -> [[Pt]] {
+  return oval(f, x0, x1, -f.o, f.x + f.o)
+}
+
+pub fn lower(ch: String, f: Dims) -> Shape? {
+  return match ch {
+    "a" => lowerA(f)
+    "b" => shape(vs(f, 0.0, 0.0, f.asc, .both) + bowl(f, 0.0, 440.0 * f.w), 1.0, 0.8)
+    "c" => shape(arcBand(f, 220.0 * f.w, f.x / 2.0, 220.0 * f.w, f.x / 2.0 + f.o, pi * 0.28, pi * 1.72), 0.8, 0.9)
+    "d" => shape(bowl(f, 0.0, 440.0 * f.w) + vs(f, 440.0 * f.w - f.s, 0.0, f.asc, .both), 0.8, 1.0)
+    "e" => lowerE(f)
+    "f" => lowerF(f)
+    "g" => lowerG(f)
+    "h" => shape(vs(f, 0.0, 0.0, f.asc, .both) + shoulder(f, 0.0, 410.0 * f.w) + foot(f, 410.0 * f.w - f.s), 1.0, 1.0)
+    "i" => shape(vs(f, 0.0, 0.0, f.x, .both) + dot(f, 0.0), 1.0, 1.0)
+    "j" => lowerJ(f)
+    "k" => lowerK(f)
+    "l" => shape(vs(f, 0.0, 0.0, f.asc, .both), 1.0, 1.0)
+    "m" => lowerM(f)
+    "n" => shape(vs(f, 0.0, 0.0, f.x, .both) + shoulder(f, 0.0, 410.0 * f.w) + foot(f, 410.0 * f.w - f.s), 1.0, 1.0)
+    "o" => shape(bowl(f, 0.0, 440.0 * f.w), 0.8, 0.8)
+    "p" => shape(vs(f, 0.0, f.desc, f.x, .both) + bowl(f, 0.0, 440.0 * f.w), 1.0, 0.8)
+    "q" => shape(bowl(f, 0.0, 440.0 * f.w) + vs(f, 440.0 * f.w - f.s, f.desc, f.x, .both), 0.8, 1.0)
+    "r" => lowerR(f)
+    "s" => lowerS(f)
+    "t" => lowerT(f)
+    "u" => lowerU(f)
+    "v" => lowerV(f)
+    "w" => lowerW(f)
+    "x" => lowerX(f)
+    "y" => lowerY(f)
+    "z" => lowerZ(f)
+    _ => none
+  }
+}
+
+fn lowerA(f: Dims) -> Shape {
+  let w = 420.0 * f.w
+  if !f.a2 { return shape(bowl(f, 0.0, w) + vs(f, w - f.s, 0.0, f.x, .footed), 0.8, 1.0) }
+  let cy = f.x * 0.7
+  return shape(
+    arcBand(f, w / 2.0, cy, w / 2.0, f.x + f.o - cy, pi * 0.87, 0.0) + oval(f, w * 0.04, w, -f.o, f.x * 0.54) + vs(
+      f,
+      w - f.s,
+      0.0,
+      cy,
+      .footed,
+    ),
+    0.9,
+    1.0,
+  )
+}
+
+fn lowerE(f: Dims) -> Shape {
+  let rx = 225.0 * f.w
+  return shape(
+    arcBand(f, rx, f.x / 2.0, rx, f.x / 2.0 + f.o, 0.0, pi * 1.72) + barMid(f, 0.0, 2.0 * rx, f.x / 2.0),
+    0.8,
+    0.9,
+  )
+}
+
+fn lowerF(f: Dims) -> Shape {
+  let rx = 150.0 * f.w
+  let ry = 140.0
+  return shape(
+    vs(f, 0.0, 0.0, f.asc - ry, .footed) + arcBand(f, rx, f.asc - ry, rx, ry, pi, pi * 0.2) + barTop(
+      f,
+      -70.0 * f.w,
+      f.s + 160.0 * f.w,
+      f.x,
+    ),
+    0.7,
+    0.5,
+  )
+}
+
+fn lowerG(f: Dims) -> Shape {
+  let w = 440.0 * f.w
+  if !f.g2 {
+    let yh = f.desc * 0.35
+    return shape(
+      bowl(f, 0.0, w) + vs(f, w - f.s, yh, f.x, .bare) + arcBand(f, w / 2.0, yh, w / 2.0, yh - f.desc, 0.0, -pi * 0.86),
+      0.8,
+      1.0,
+    )
+  }
+  return shape(
+    oval(f, 0.0, w * 0.95, f.x * 0.3, f.x + f.o) + oval(f, w * 0.04, w * 0.9, f.desc, f.x * 0.12) + vs(
+      f,
+      w * 0.95 - f.s,
+      f.x * 0.1,
+      f.x * 0.5,
+      .bare,
+    ),
+    0.8,
+    0.9,
+  )
+}
+
+fn lowerJ(f: Dims) -> Shape {
+  let radius = max(min(150.0, -f.desc * 0.6), f.s + 30.0)
+  let cy = f.desc + radius
+  let cx = 0.9 * radius
+  let xs = cx + radius - f.s
+  return shape(vs(f, xs, cy, f.x, .headed) + dot(f, xs) + arcBand(f, cx, cy, radius, radius, 0.0, -pi * 0.85), 0.5, 1.0)
+}
+
+fn lowerK(f: Dims) -> Shape {
+  let w = 400.0 * f.w
+  let jx = f.s + f.wd * 0.4
+  return shape(
+    vs(f, 0.0, 0.0, f.asc, .both) + dg(f, w - f.wd / 2.0, f.x, jx, f.x * 0.36, 1.0) + dg(
+      f,
+      w - f.wd / 2.0 + 6.0,
+      0.0,
+      jx,
+      f.x * 0.36,
+      1.2,
+    ),
+    1.0,
+    0.6,
+  )
+}
+
+fn lowerM(f: Dims) -> Shape {
+  let w = 400.0 * f.w
+  return shape(
+    vs(f, 0.0, 0.0, f.x, .both) + shoulder(f, 0.0, w) + shoulder(f, w - f.s, 2.0 * w - f.s) + foot(f, w - f.s) + foot(
+      f,
+      2.0 * w - 2.0 * f.s,
+    ),
+    1.0,
+    1.0,
+  )
+}
+
+fn lowerR(f: Dims) -> Shape {
+  let w = 340.0 * f.w
+  let spring = f.x * 0.55
+  return shape(
+    vs(f, 0.0, 0.0, f.x, .both) + arcBand(f, w / 2.0, spring, w / 2.0, f.x + f.o - spring, pi, pi * 0.36),
+    1.0,
+    0.4,
+  )
+}
+
+fn lowerS(f: Dims) -> Shape {
+  let rx = 210.0 * f.w
+  let m = f.x / 2.0 - f.t / 2.0
+  let ryU = (f.x + f.o - m) / 2.0
+  let ryL = (m + f.t + f.o) / 2.0
+  return shape(
+    arcBand(f, rx, m + ryU, rx, ryU, pi * 0.14, pi * 1.5) + arcBand(f, rx, -f.o + ryL, rx, ryL, pi * 0.5, -pi * 0.86),
+    0.8,
+    0.8,
+  )
+}
+
+fn lowerT(f: Dims) -> Shape {
+  let top = f.x + (f.asc - f.x) * 0.6
+  let radius = 150.0
+  let rx = 150.0 * f.w
+  return shape(
+    vs(f, 0.0, radius * 0.9 - f.o, top, .headed) + arcBand(f, rx, radius - f.o, rx, radius, pi, pi * 1.78) + barTop(
+      f,
+      -70.0 * f.w,
+      f.s + 190.0 * f.w,
+      f.x,
+    ),
+    0.6,
+    0.5,
+  )
+}
+
+fn lowerU(f: Dims) -> Shape {
+  let w = 410.0 * f.w
+  let cy = f.x * 0.45
+  return shape(
+    vs(f, 0.0, cy, f.x, .headed) + vs(f, w - f.s, 0.0, f.x, .both) + arcBand(
+      f,
+      w / 2.0,
+      cy,
+      w / 2.0,
+      cy + f.o,
+      pi,
+      pi * 2.0,
+    ),
+    1.0,
+    1.0,
+  )
+}
+
+fn lowerV(f: Dims) -> Shape {
+  let w = 440.0 * f.w
+  return shape(dg(f, f.wd / 2.0, f.x, w / 2.0, 0.0, 1.0) + dg(f, w - f.wd / 2.0, f.x, w / 2.0, 0.0, 1.0), 0.3, 0.3)
+}
+
+fn lowerW(f: Dims) -> Shape {
+  let w = 680.0 * f.w
+  return shape(
+    dg(f, f.wd / 2.0, f.x, w * 0.25, 0.0, 1.0) + dg(f, w / 2.0, f.x, w * 0.25, 0.0, 1.0) + dg(
+      f,
+      w / 2.0,
+      f.x,
+      w * 0.75,
+      0.0,
+      1.0,
+    ) + dg(f, w - f.wd / 2.0, f.x, w * 0.75, 0.0, 1.0),
+    0.3,
+    0.3,
+  )
+}
+
+fn lowerX(f: Dims) -> Shape {
+  let w = 440.0 * f.w
+  return shape(
+    dg(f, f.wd / 2.0, f.x, w - f.wd / 2.0, 0.0, 1.0) + dg(f, w - f.wd / 2.0, f.x, f.wd / 2.0, 0.0, 1.0),
+    0.3,
+    0.3,
+  )
+}
+
+fn lowerY(f: Dims) -> Shape {
+  let w = 440.0 * f.w
+  let tail = w * 0.3
+  let xr = w - f.wd / 2.0 + (tail - (w - f.wd / 2.0)) * f.x / (f.x - f.desc)
+  return shape(dg(f, w - f.wd / 2.0, f.x, tail, f.desc, 1.0) + dg(f, f.wd / 2.0, f.x, xr, 0.0, 1.0), 0.3, 0.3)
+}
+
+fn lowerZ(f: Dims) -> Shape {
+  let w = 400.0 * f.w
+  return shape(
+    barTop(f, 0.0, w, f.x) + barTop(f, 0.0, w, f.t) + dg(f, w - f.wd / 2.0, f.x - f.t, f.wd / 2.0, f.t, 1.0),
+    0.6,
+    0.6,
+  )
+}

@@ -1,0 +1,91 @@
+bench 1
+
+// The two files a face is saved as: a Glyphs 2 style .glyphs file (one master, closed paths, kerning by glyph name),
+// and the specimen as SVG.
+
+use "geometry.bench" { Pt, tenth }
+use "build.bench" { Outline }
+use "grotesk.bench" { Face, State, outlines, leading, SPEC_W }
+
+fn quoted(t: String) -> String {
+  var plain = t != ""
+  for c in t.chars {
+    let ok = c.isDigit || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
+    plain = plain && ok
+  }
+  return if plain { t } else { "\"" + t.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" }
+}
+
+fn segment(p: Pt) -> String {
+  return match p.s {
+    .line => "LINE"
+    .off => "OFFCURVE"
+    .curve => "CURVE"
+  }
+}
+
+fn glyphBlock(o: Outline) -> String {
+  let g = o.glyph
+  var out = "\{\nglyphname = {quoted(g.name)};\nlayers = (\n\{\nlayerId = m01;\npaths = (\n"
+  for (i, c) in o.c.indexed() {
+    out += "\{\nclosed = 1;\nnodes = (\n"
+    for (k, n) in c.indexed() {
+      let comma = if k < c.count - 1 { "," } else { "" }
+      out += "\"{tenth(n.x)} {tenth(n.y)} {segment(n)}\"{comma}\n"
+    }
+    let comma = if i < o.c.count - 1 { "," } else { "" }
+    out += ");\n\}{comma}\n"
+  }
+  out += ");\nwidth = {tenth(g.adv)};\n\}\n);\n"
+  if g.ch != "" { out += "unicode = {g.code:04X};\n" }
+  return out + "\},\n"
+}
+
+fn kerningBlock(p: Face, all: [Outline]) -> String {
+  var names: [String: String] = []
+  for o in all {
+    if o.glyph.ch != "" { names[o.glyph.ch] = o.glyph.name }
+  }
+  var byLeft: [String: String] = []
+  var lefts: [String] = []
+  for k in p.kern {
+    let chars = k.pair.chars
+    if chars.count != 2 { continue }
+    let left = names["{chars[0]}"]
+    let right = names["{chars[1]}"]
+    if left == none || right == none { continue }
+    if byLeft[left] == none {
+      lefts.push(left)
+      byLeft[left] = ""
+    }
+    byLeft[left] = (byLeft[left] ?? "") + "{quoted(right)} = {k.value};\n"
+  }
+  var out = "kerning = \{\nm01 = \{\n"
+  for left in lefts { out += "{quoted(left)} = \{\n" + (byLeft[left] ?? "") + "\};\n" }
+  return out + "\};\n\};\n"
+}
+
+pub fn glyphsFile(p: Face) -> String {
+  let all = outlines(p)
+  var out = "\{\n.appVersion = \"1361\";\n.formatVersion = 2;\nfamilyName = {quoted(p.name)};\n"
+  out += "fontMaster = (\n\{\nascender = {tenth(p.ascender)};\ncapHeight = {tenth(p.capHeight)};\ndescender = {tenth(p.descender)};\n"
+  out += "id = m01;\nname = \"Regular\";\nxHeight = {tenth(p.xHeight)};\n\}\n);\nglyphs = (\n"
+  for o in all { out += glyphBlock(o) }
+  out += ");\n" + kerningBlock(p, all)
+  return out + "unitsPerEm = 1000;\nversionMajor = 1;\nversionMinor = 0;\n\}\n"
+}
+
+pub fn specimenSvg(st: State, p: Face) -> String {
+  let f = st.specFit
+  let pitch = leading(p)
+  let w = tenth(SPEC_W + 400.0)
+  let h = tenth(f64(st.specLines) * pitch * f + 400.0)
+  var out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{tenth(w / 10.0)}\" height=\"{tenth(h / 10.0)}\">\n"
+  out += "<rect width=\"{w}\" height=\"{h}\" fill=\"#fbfaf6\"/>\n<g fill=\"#1d1d1b\">\n"
+  for it in st.spec {
+    let x = tenth(200.0 + it.x * f)
+    let y = tenth(200.0 + (f64(it.line) * pitch + max(p.ascender, p.capHeight)) * f)
+    out += "<path d=\"{st.glyphs[it.g].d}\" transform=\"translate({x} {y}) scale({f} {-f})\"/>\n"
+  }
+  return out + "</g>\n</svg>\n"
+}

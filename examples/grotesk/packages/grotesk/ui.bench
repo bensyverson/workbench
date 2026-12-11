@@ -1,0 +1,455 @@
+bench 1
+
+// What a person sees and plays: the typed text in the face with its guides and handles, the specimen, the sliders,
+// the kerning pairs and the metrics table, and the two files to save. The views decide nothing: the run has already
+// drawn and placed every glyph, and these put them on the page.
+
+use view {
+  Node,
+  Box,
+  View,
+  Extent,
+  Gives,
+  Gesture,
+  Color,
+  hex,
+  el,
+  text,
+  grip,
+  bind,
+  col,
+  table,
+  gridRow,
+  label,
+  slider,
+  heading,
+}
+use "build.bench" { Drawn, Placed }
+use "grotesk.bench" { Face, State, dimensions, setUp, leading, SPEC_W }
+use "export.bench" { glyphsFile, specimenSvg }
+
+frame fu: unit
+
+/// Font units across the typed text: x along the first baseline, y up from it.
+frame word: 2 in fu
+
+/// Font units across the specimen: y up from the first line's baseline.
+frame specimen: 2 in fu
+
+let PAPER: Color = Color.rgb(r: 0.98, g: 0.98, b: 0.965)
+let INK: Color = Color.rgb(r: 0.114, g: 0.114, b: 0.106)
+let MISSING: Color = Color.rgb(r: 0.76, g: 0.21, b: 0.17)
+let GUIDE: Color = Color.rgb(r: 0.42, g: 0.52, b: 0.66)
+let HANDLE: Color = Color.rgb(r: 0.85, g: 0.28, b: 0.06)
+
+/// The typed text's box: where guides begin and handles sit.
+let LEFT: f64 = -450.0
+let RIGHT: f64 = 5600.0
+let EDGE: f64 = 6150.0
+
+/// The text view's frame: as tall as half its width, which is the shape the page gives a drawing.
+let WIDE_LEFT: f64 = -600.0
+let WIDE: f64 = 6900.0
+let TALL: f64 = 3450.0
+
+/// A glyph with its origin at (x, y), scaled by `f`.
+fn glyphNode(g: Drawn, x: f64, y: f64, f: f64, ink: Color) -> Node {
+  return el(.path, .(d: g.d, fill: ink, transform: [.translate(x: x, y: y), .scale(x: f, y: f)]), [])
+}
+
+/// One handle: a dot to drag, and its name beside it.
+fn handle(x: f64, y: f64, name: String, move: Gesture, left: bool) -> [Node] {
+  return [
+    el(.circle, .(at: vec2(x, y), r: 6.0, fill: HANDLE, stroke: PAPER, strokeWidth: 1.5, on: move), []),
+    el(
+      .text,
+      .(
+        at: vec2(x, y),
+        dx: if left { -10.0 } else { 10.0 },
+        dy: 4.0,
+        fontSize: 11.0,
+        fill: HANDLE,
+        anchor: if left { .end } else { .start },
+      ),
+      [text(name)],
+    ),
+  ]
+}
+
+/// The first line's glyphs whose character is one of `among`, in order.
+fn onFirstLine(st: State, among: String) -> [Placed] {
+  return st.text.filter((it) => it.line == 0 && st.glyphs[it.g].ch != "" && among.contains(st.glyphs[it.g].ch))
+}
+
+/// One handle per face-level number, each beside what it drives and on a letter of its own where the text allows.
+/// A number with no letter to sit on has its handle on the left.
+fn handles(st: State, p: Face) -> [Node] {
+  let d = dimensions(p)
+  let f = st.fit
+  let tx = d.slope
+  var out: [Node] = []
+  out = out + handle(
+    RIGHT - 600.0,
+    p.xHeight * f,
+    "x-height",
+    grip(.length(to: p.xHeight, axis: vec2(0.0, f), step: 1.0)),
+    false,
+  )
+  out = out + handle(
+    RIGHT,
+    p.capHeight * f,
+    "cap height",
+    grip(.length(to: p.capHeight, axis: vec2(0.0, f), step: 1.0)),
+    false,
+  )
+  out = out + handle(
+    RIGHT - 1200.0,
+    p.ascender * f,
+    "ascender",
+    grip(.length(to: p.ascender, axis: vec2(0.0, f), step: 1.0)),
+    false,
+  )
+  out = out + handle(
+    RIGHT - 600.0,
+    p.descender * f,
+    "descender",
+    grip(.length(to: p.descender, axis: vec2(0.0, f), step: 1.0)),
+    false,
+  )
+  out = out + handle(
+    (LEFT + 900.0 + d.asc * tx) * f,
+    d.asc * f,
+    "slant",
+    grip(.length(to: p.slant, axis: vec2(40.0, 0.0), step: 0.5)),
+    false,
+  )
+
+  let stemmed = onFirstLine(st, "bdhiklmnpruBDEFHIKLMNPRU")
+  if stemmed.count > 0 {
+    let one = stemmed[0]
+    let x = one.x + st.glyphs[one.g].lsb + d.serif * d.s * 1.2 + d.s + d.x * 0.3 * tx
+    out = out + handle(x * f, d.x * 0.3 * f, "stem", grip(.length(to: p.stem, axis: vec2(f, 0.0), step: 1.0)), false)
+    let two = stemmed[min(1, stemmed.count - 1)]
+    let foot = two.x + st.glyphs[two.g].lsb + tx * d.t * 0.5
+    out = out + handle(foot * f, 0.0, "serif", grip(.length(to: p.serif, axis: vec2(-900.0, 0.0), step: 0.01)), true)
+  } else {
+    out = out + handle(LEFT, d.x * 0.3 * f, "stem", grip(.length(to: p.stem, axis: vec2(f, 0.0), step: 1.0)), false)
+    out = out + handle(LEFT, -250.0, "serif", grip(.length(to: p.serif, axis: vec2(-900.0, 0.0), step: 0.01)), false)
+  }
+
+  let rounds = onFirstLine(st, "oOcCeGQ0")
+  var roundness = vec2(LEFT, 950.0)
+  var overshoot = vec2(LEFT, -450.0)
+  if rounds.count > 0 {
+    let it = rounds[rounds.count / 2]
+    let g = st.glyphs[it.g]
+    let lowercase = g.ch == "o" || g.ch == "c" || g.ch == "e"
+    let height = (if lowercase { d.x } else { d.cap }) + d.o
+    let middle = it.x + (g.lsb + g.right) / 2.0
+    roundness = vec2((middle + height * tx) * f, height * f)
+    overshoot = vec2((middle - d.o * tx) * f, -d.o * f)
+  }
+  out = out + handle(
+    roundness.x,
+    roundness.y,
+    "roundness",
+    grip(.length(to: p.roundness, axis: vec2(700.0, 0.0), step: 0.01)),
+    false,
+  )
+  out = out + handle(
+    overshoot.x,
+    overshoot.y,
+    "overshoot",
+    grip(.length(to: p.overshoot, axis: vec2(0.0, -12.0), step: 0.5)),
+    false,
+  )
+
+  let barred = onFirstLine(st, "TEFZHe")
+  var contrast = vec2(LEFT, -650.0)
+  if barred.count > 0 {
+    let it = barred[barred.count - 1]
+    let g = st.glyphs[it.g]
+    let height = if g.ch == "e" {
+      d.x / 2.0 - d.t / 2.0
+    } else if g.ch == "H" {
+      d.cap * 0.52 - d.t / 2.0
+    } else {
+      d.cap - d.t
+    }
+    contrast = vec2((it.x + g.adv * 0.6 + height * tx) * f, height * f)
+  }
+  out = out + handle(
+    contrast.x,
+    contrast.y,
+    "contrast",
+    grip(.length(to: p.contrast, axis: vec2(0.0, 900.0), step: 0.01)),
+    false,
+  )
+
+  let line = st.text.filter((it) => it.line == 0)
+  if line.count > 0 {
+    let it = line[line.count * 2 / 3]
+    let g = st.glyphs[it.g]
+    let unit = max((g.right - g.lsb) / d.w, 300.0)
+    out = out + handle(
+      (it.x + g.right + d.x * 0.7 * tx) * f,
+      d.x * 0.7 * f,
+      "width",
+      grip(.length(to: p.width, axis: vec2(unit * f, 0.0), step: 0.01)),
+      false,
+    )
+  }
+  if line.count > 1 {
+    let it = line[line.count / 3]
+    out = out + handle(
+      (it.x + d.x * 0.85 * tx) * f,
+      d.x * 0.85 * f,
+      "bearing",
+      grip(.length(to: p.bearing, axis: vec2(6.0 * f, 0.0), step: 1.0)),
+      true,
+    )
+  }
+  out = out + handle(
+    (st.firstWidth + 150.0) * f,
+    120.0 * f,
+    "tracking",
+    grip(.length(to: p.tracking, axis: vec2(f64(max(line.count, 1)) * f, 0.0), step: 1.0)),
+    false,
+  )
+  return out
+}
+
+/// The bottom of the text view's frame, which centers the lines in it. It moves only with the number of lines, so
+/// a drag does not slide the picture under the pointer.
+fn wordBottom(st: State, p: Face) -> f64 {
+  let middle = 350.0 * st.fit - f64(max(st.lines, 1) - 1) * leading(p) * st.fit / 2.0
+  return middle - TALL / 2.0
+}
+
+/// The characters, with a space between them, for a caption.
+fn spaced(s: String) -> String {
+  return s.chars.map((c) => "{c}").join(" ")
+}
+
+/// What the face covers, in two lines.
+fn coverage(p: Face) -> (String, String) {
+  var own = ""
+  for g in p.glyph { own = own + unwrap(Char(g.code), (c) => " {c}", else: "") }
+  let added = if own == "" { "" } else { ", plus this Program's{own}" }
+  return (
+    "This face draws A to Z, a to z, 0 to 9, space . , - : ! '{added}.",
+    "No accents, no ? ; ( ) & or other symbols: those are drawn as red boxes.",
+  )
+}
+
+pub ui Face {
+  page = .row(items: [
+    (4, .editor),
+    (10, .column(items: [(1, .pane(view: word)), (1, .pane(view: specimen))])),
+    (5, .tabs(items: [.controls, .pane(view: kerning), .pane(view: metrics)])),
+  ])
+
+  /// Text
+  /// The text set in the face. A character the face lacks is drawn as a red box.
+  control sample = .text(max: 120, to: (p) => p.sample)
+  /// x-height
+  control xHeight = .number(to: (p) => p.xHeight, step: 1.0)
+  /// Cap height
+  control capHeight = .number(to: (p) => p.capHeight, step: 1.0)
+  /// Ascender
+  control ascender = .number(to: (p) => p.ascender, step: 1.0)
+  /// Descender
+  control descender = .number(to: (p) => p.descender, step: 1.0)
+  /// Stem weight
+  control stem = .number(to: (p) => p.stem, step: 1.0)
+  /// Contrast
+  control contrast = .number(to: (p) => p.contrast, step: 0.01)
+  /// Roundness
+  control roundness = .number(to: (p) => p.roundness, step: 0.01)
+  /// Width
+  control width = .number(to: (p) => p.width, step: 0.01)
+  /// Slant
+  control slant = .number(to: (p) => p.slant, step: 0.5, unit: "deg")
+  /// Overshoot
+  control overshoot = .number(to: (p) => p.overshoot, step: 0.5)
+  /// Serifs
+  control serif = .number(to: (p) => p.serif, step: 0.01)
+  /// Side bearing
+  control bearing = .number(to: (p) => p.bearing, step: 1.0)
+  /// Tracking
+  control tracking = .number(to: (p) => p.tracking, step: 1.0)
+  /// Letter a
+  control aStorey = .choice(to: (p) => p.aStorey)
+  /// Letter g
+  control gStorey = .choice(to: (p) => p.gStorey)
+
+  frame word(st: State, p: Face) -> Extent {
+    let low = wordBottom(st, p)
+    return Extent(min: vec2(WIDE_LEFT, low), max: vec2(WIDE_LEFT + WIDE, low + TALL), y: .up)
+  }
+
+  frame specimen(st: State, p: Face) -> Extent {
+    let pitch = leading(p) * st.specFit
+    return Extent(
+      min: vec2(-200.0, -f64(st.specLines - 1) * pitch - 1100.0),
+      max: vec2(SPEC_W + 200.0, max(p.ascender, p.capHeight) * st.specFit + 150.0),
+      y: .up,
+    )
+  }
+
+  /// Text
+  /// The typed text in the face. Drag a dot to change the number it names; the Program is rewritten on release.
+  fn word(st: State, p: Face, v: View) -> Node @ word {
+    let f = st.fit
+    let pitch = leading(p)
+    var kids: [Node] = [el(.rect, .(x: WIDE_LEFT, y: wordBottom(st, p), width: WIDE, height: TALL, fill: PAPER), [])]
+    let guides = [
+      ("baseline", 0.0),
+      ("x-height", p.xHeight),
+      ("cap height", p.capHeight),
+      ("ascender", p.ascender),
+      ("descender", p.descender),
+    ]
+    for (name, value) in guides {
+      let y = value * f
+      let line = if name == "baseline" {
+        el(.line, .(x1: LEFT, y1: y, x2: EDGE, y2: y, stroke: GUIDE, strokeWidth: 1.0), [])
+      } else {
+        el(.line, .(x1: LEFT, y1: y, x2: EDGE, y2: y, stroke: GUIDE, strokeWidth: 1.0, dash: [5.0, 4.0]), [])
+      }
+      kids.push(line)
+      // The cap height and the ascender are often a few units apart, so only the ascender's name stands above its line.
+      let dy = if name == "ascender" { -3.0 } else { 10.0 }
+      kids.push(el(.text, .(at: vec2(LEFT, y), dy: dy, fontSize: 10.0, fill: GUIDE), [text(name)]))
+    }
+    for row in 1 ..< st.lines {
+      let y = -f64(row) * pitch * f
+      kids.push(el(.line, .(x1: LEFT, y1: y, x2: EDGE, y2: y, stroke: GUIDE, strokeWidth: 1.0, opacity: 0.5), []))
+    }
+    for it in st.text {
+      let ink = if it.missing { MISSING } else { INK }
+      kids.push(glyphNode(st.glyphs[it.g], it.x * f, -f64(it.line) * pitch * f, f, ink))
+    }
+    if st.missing != "" {
+      kids.push(el(
+        .text,
+        .(at: vec2(LEFT, wordBottom(st, p) + 200.0), fontSize: 12.0, fill: MISSING, weight: .bold),
+        [text("Not in this face, drawn as red boxes: {spaced(st.missing)}")],
+      ))
+    }
+    kids = kids + handles(st, p)
+    return el(.svg, .(), kids)
+  }
+
+  /// Specimen
+  /// The whole character set and a pangram, from the same numbers as the typed text.
+  fn specimen(st: State, p: Face, v: View) -> Node @ specimen {
+    let f = st.specFit
+    let pitch = leading(p) * f
+    let bottom = -f64(st.specLines - 1) * pitch - 1100.0
+    let high = max(p.ascender, p.capHeight) * f + 150.0
+    var kids: [Node] = [
+      el(.rect, .(x: -200.0, y: bottom, width: SPEC_W + 400.0, height: high - bottom, fill: PAPER), []),
+    ]
+    for row in 0 ..< st.specLines {
+      let y = -f64(row) * pitch
+      kids.push(el(
+        .line,
+        .(x1: -200.0, y1: y, x2: SPEC_W + 200.0, y2: y, stroke: GUIDE, strokeWidth: 1.0, opacity: 0.35),
+        [],
+      ))
+    }
+    for it in st.spec {
+      let ink = if it.missing { MISSING } else { INK }
+      kids.push(glyphNode(st.glyphs[it.g], it.x * f, -f64(it.line) * pitch, f, ink))
+    }
+    let own = coverage(p)
+    kids.push(el(.text, .(at: vec2(0.0, bottom), dy: -18.0, fontSize: 11.0, fill: GUIDE), [text(own.0)]))
+    kids.push(el(.text, .(at: vec2(0.0, bottom), dy: -5.0, fontSize: 11.0, fill: GUIDE), [text(own.1)]))
+    return el(.svg, .(), kids)
+  }
+
+  /// Kerning
+  /// Units added between each pair, wherever the pair is set. Each is a `.kern` in the Program.
+  fn kerning(st: State, p: Face, v: View) -> Box {
+    let rows = p.kern.indexed().map(
+      (e) => gridRow(
+        .(),
+        [
+          label(e.1.pair, .(bold: true)),
+          slider(.(on: bind(p.kern[e.0].value))),
+          label("{e.1.value}", .(textAlign: .right)),
+        ],
+      ),
+    )
+    return col(
+      .(gap: 6.0, pad: 8.0, scroll: true, height: .fill(weight: 1.0)),
+      [
+        table(
+          [("pair", .px(n: 40.0)), ("units added", .fill(weight: 1.0)), ("", .px(n: 40.0))],
+          rows,
+          "no kerning pairs",
+        ),
+      ],
+    )
+  }
+
+  /// Metrics
+  /// One row per glyph: its advance, side bearings, bottom and top, contours and points.
+  fn metrics(st: State, p: Face, v: View) -> Box {
+    let rows = st.glyphs.map(
+      (g) => gridRow(
+        .(),
+        [
+          label(g.name, .()),
+          label("{g.adv:.0}", .(textAlign: .right)),
+          label("{g.lsb:.0}", .(textAlign: .right)),
+          label("{g.rsb:.0}", .(textAlign: .right)),
+          label("{g.bottom:.0}", .(textAlign: .right)),
+          label("{g.top:.0}", .(textAlign: .right)),
+          label("{g.contours}", .(textAlign: .right)),
+          label("{g.nodes}", .(textAlign: .right)),
+        ],
+      ),
+    )
+    return col(
+      .(gap: 4.0, pad: 8.0, scroll: true, height: .fill(weight: 1.0)),
+      [
+        heading("{st.glyphs.count} glyphs", "units per em 1000"),
+        table(
+          [
+            ("name", .fill(weight: 1.0)),
+            ("adv", .px(n: 28.0)),
+            ("lsb", .px(n: 24.0)),
+            ("rsb", .px(n: 24.0)),
+            ("bot", .px(n: 30.0)),
+            ("top", .px(n: 28.0)),
+            ("ct", .px(n: 14.0)),
+            ("pts", .px(n: 22.0)),
+          ],
+          rows,
+          "no glyphs",
+        ),
+      ],
+    )
+  }
+
+  /// Export .glyphs
+  action glyphs(st: State, p: Face) -> Gives {
+    return .text(name: "{p.name}.glyphs", type: "text/plain", text: glyphsFile(p))
+  }
+
+  /// Export specimen .svg
+  action specimenFile(st: State, p: Face) -> Gives {
+    return .text(name: "{p.name}-specimen.svg", type: "image/svg+xml", text: specimenSvg(st, p))
+  }
+
+  preview regular() -> (State, Face) {
+    let p = Face().xHeight(500.0).capHeight(700.0).ascender(750.0).descender(-200.0).stem(84.0).contrast(
+      0.12,
+    ).roundness(0.7).width(1.0).slant(0.0).overshoot(12.0).serif(0.0).bearing(50.0).tracking(0.0).aStorey(
+      .double,
+    ).gStorey(.single).sample("Hamburgefonstiv").kern(pair: "AV", value: -70)
+    return (setUp(p), p)
+  }
+}

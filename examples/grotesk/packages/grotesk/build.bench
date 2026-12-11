@@ -1,0 +1,164 @@
+bench 1
+
+// Making a drawing into a glyph, and setting text in glyphs. Nothing here reads the Program, only a face's dimensions.
+
+use "geometry.bench" { Pt, Box, shifted, sheared, bounds, pathData }
+use "parts.bench" { Dims, Shape }
+use "lower.bench" { lower }
+use "upper.bench" { upper }
+use "others.bench" { other }
+
+/// One glyph as drawn: its place in the face, its metrics and its outline as path data.
+export record Drawn {
+  /// The character, "" for .notdef.
+  ch: String,
+  name: String,
+  code: int,
+  adv: f64,
+  lsb: f64,
+  rsb: f64,
+  /// The right edge of the drawing, the bottom and the top.
+  right: f64,
+  bottom: f64,
+  top: f64,
+  contours: int,
+  nodes: int,
+  d: String,
+}
+
+/// A glyph with the points its path data was written from.
+export record Outline { glyph: Drawn, c: [[Pt]] }
+
+pub fn nameOf(ch: String) -> String {
+  return match ch {
+    " " => "space"
+    "." => "period"
+    "," => "comma"
+    "-" => "hyphen"
+    ":" => "colon"
+    "!" => "exclam"
+    "'" => "quotesingle"
+    "0" => "zero"
+    "1" => "one"
+    "2" => "two"
+    "3" => "three"
+    "4" => "four"
+    "5" => "five"
+    "6" => "six"
+    "7" => "seven"
+    "8" => "eight"
+    "9" => "nine"
+    _ => ch
+  }
+}
+
+/// A drawing made into a glyph: slanted, then moved so its side bearings are the face's.
+pub fn finish(f: Dims, ch: String, name: String, code: int, s: Shape) -> Outline {
+  var c = s.c
+  if f.slope != 0.0 { c = sheared(c, f.slope) }
+  var adv = s.adv
+  var lsb = 0.0
+  var rsb = 0.0
+  var b = Box(x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0)
+  var nodes = 0
+  if c.count > 0 {
+    b = bounds(c)
+    lsb = f.sb * s.l
+    rsb = f.sb * s.r
+    c = shifted(c, lsb - b.x0)
+    adv = b.x1 - b.x0 + lsb + rsb
+  }
+  for contour in c { nodes += contour.count }
+  let drawn = Drawn(
+    ch: ch,
+    name: name,
+    code: code,
+    adv: adv,
+    lsb: lsb,
+    rsb: rsb,
+    right: lsb + (b.x1 - b.x0),
+    bottom: b.y0,
+    top: b.y1,
+    contours: c.count,
+    nodes: nodes,
+    d: pathData(c),
+  )
+  return Outline(glyph: drawn, c: c)
+}
+
+pub fn recipe(ch: String, f: Dims) -> Shape? {
+  return upper(ch, f) ?? lower(ch, f) ?? other(ch, f)
+}
+
+pub fn textOf(code: int) -> String {
+  return unwrap(Char(code), (c) => "{c}", else: "")
+}
+
+/// One placed glyph of a setting: which glyph, where its origin is along its line, and which line.
+export record Placed { g: int, x: f64, line: int, missing: bool }
+
+/// A set text: its glyphs, its lines, the widest line, and whether a word had to be cut.
+export record Setting { items: [Placed], lines: int, widest: f64, cut: bool }
+
+pub fn glyphIndex(glyphs: [Drawn]) -> [String: int] {
+  var at: [String: int] = []
+  for (i, g) in glyphs.indexed() {
+    if i > 0 { at[g.ch] = i }
+  }
+  return at
+}
+
+/// Sets `text` in lines no wider than `limit`, breaking at spaces, with kerning and tracking. A character the face
+/// lacks is set as .notdef (glyph 0).
+pub fn setText(
+  text: String,
+  glyphs: [Drawn],
+  at: [String: int],
+  kerns: [String: f64],
+  track: f64,
+  limit: f64,
+) -> Setting {
+  let chars = text.chars.map((c) => "{c}")
+  let n = chars.count
+  var items: [Placed] = []
+  var line = 0
+  var widest = 0.0
+  var cut = false
+  var start = 0
+  while start < n {
+    var x = 0.0
+    var stop = n
+    var next = n
+    var space = -1
+    var i = start
+    while i < n {
+      let g = at[chars[i]] ?? 0
+      if i > start { x += kerns[chars[i - 1] + chars[i]] ?? 0.0 }
+      if i > start && chars[i] != " " && x + glyphs[g].adv > limit {
+        if space >= 0 {
+          stop = space
+          next = space + 1
+        } else {
+          stop = i
+          next = i
+          cut = true
+        }
+        break
+      }
+      if chars[i] == " " { space = i }
+      x += glyphs[g].adv + track
+      i += 1
+    }
+    var pen = 0.0
+    for k in start ..< stop {
+      let g = at[chars[k]] ?? 0
+      if k > start { pen += kerns[chars[k - 1] + chars[k]] ?? 0.0 }
+      items.push(Placed(g: g, x: pen, line: line, missing: at[chars[k]] == none))
+      pen += glyphs[g].adv + track
+    }
+    widest = max(widest, pen - track)
+    line += 1
+    start = next
+  }
+  return Setting(items: items, lines: line, widest: widest, cut: cut)
+}
