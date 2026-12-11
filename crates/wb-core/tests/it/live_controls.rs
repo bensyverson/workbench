@@ -272,6 +272,64 @@ fn a_declared_view_named_like_the_generated_form_keeps_its_name_and_the_form_tak
     );
 }
 
+/// A view's range input played by a Control takes its range from the Control's record, as the generated form's
+/// slider and a panel's play slider do (`[gesture.range]`, `[control.record]`): a range starting below zero must
+/// not fall back to the browser's 0 to 100, which draws its thumb at the left for a value of 0.
+const PLAYED_SOURCE: &str = r#"bench 1
+use view { Node, View, el, play }
+
+record Bright { value: int in -100...100 = 0 }
+record State { bright: int = 0 }
+pub builder Photo {}
+pub language Photo {
+  fn clock(p: Photo) -> Clock { return .demand }
+  fn init(p: Photo) -> State { return State(bright: 0) }
+  fn step(st: inout State, p: Photo, brightness: [Bright last 1]) {
+    for q in brightness { st.bright = q.value }
+  }
+}
+pub let photo = Photo()
+
+pub ui Photo {
+  control brightness = .number(shows: (st) => st.bright)
+  /// Studio
+  fn studio(st: State, p: Photo, v: View) -> Node {
+    return el(.input, .(kind: .range, on: play(brightness, st.bright)), [])
+  }
+}
+"#;
+
+#[test]
+fn a_played_range_input_takes_its_range_and_step_from_its_control_record() {
+    let mut live = Live::open("photo.bench", PLAYED_SOURCE)
+        .expect("opens")
+        .expect("has views");
+    let drawn = live.show(index_of(&live, "studio"));
+    let range = node_with(&drawn, "type", "range");
+    let attr = |name: &str| {
+        drawn.iter().rev().find_map(|p| match p {
+            Patch::Attr { id, name: n, value } if *id == range && n == name => Some(value.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(attr("min").as_deref(), Some("-100"), "{drawn:?}");
+    assert_eq!(
+        attr("max").as_deref(),
+        Some("100"),
+        "the Control's record is int in -100...100"
+    );
+    assert_eq!(attr("step").as_deref(), Some("1"), "an int value steps whole");
+    let value = drawn.iter().rev().find_map(|p| match p {
+        Patch::Prop { id, name, value } if *id == range && name == "value" => Some(value.as_str()),
+        _ => None,
+    });
+    assert_eq!(
+        value,
+        Some("0"),
+        "the state's value the Control shows still rides on the input"
+    );
+}
+
 #[test]
 fn views_past_the_most_a_page_holds_are_cut_and_a_finding_says_so() {
     let extra: String = (0..70)

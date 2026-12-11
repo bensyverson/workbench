@@ -184,6 +184,12 @@ pub fn bind_target(ck: &Checked, g: &crate::node::Gesture) -> Option<String> {
     (name == "bind").then(|| text_of(val_field(&fields, "target")))?
 }
 
+/// The Control a `play(<control>, <value>)` gesture plays; `None` for any other gesture.
+pub fn play_control(ck: &Checked, g: &crate::node::Gesture) -> Option<String> {
+    let (name, fields) = case(ck, &g.val)?;
+    (name == "play").then(|| text_of(val_field(&fields, "control")))?
+}
+
 /// What a `play(<input>, <value>)` gesture shows in its native control: the value as the view printed it
 /// (`[gesture.play]`); `None` for any other gesture.
 pub fn play_shows(ck: &Checked, g: &crate::node::Gesture) -> Option<String> {

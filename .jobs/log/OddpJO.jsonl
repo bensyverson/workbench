@@ -10639,3 +10639,5 @@
 {"v":1,"rep":"OddpJO","seq":10639,"ts":1797006412637,"actor":"qwen-k023","type":"claimed","task":"ZhvuL0","data":{"duration":"2h","expires_at":1797013612}}
 {"v":1,"rep":"OddpJO","seq":10640,"ts":1797006430425,"actor":"qwen-thumb","type":"claimed","task":"0z0Qc8","data":{"duration":"2h","expires_at":1797013630}}
 {"v":1,"rep":"OddpJO","seq":10641,"ts":1797006907423,"actor":"qwen-k023","type":"released","task":"ZhvuL0","data":{"was_claimed_by":"qwen-k023","was_expires_at":1797013612}}
+{"v":1,"rep":"OddpJO","seq":10642,"ts":1797007029062,"actor":"claude","type":"done","task":"ZhvuL0","data":{"note":"906f3302 lands it. Open observation: crates/wb-commands/README.md says K023 warnings are not shown at a use, yet bench check shows them.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":10643,"ts":1797007334476,"actor":"qwen-thumb","type":"released","task":"0z0Qc8","data":{"was_claimed_by":"qwen-thumb","was_expires_at":1797013630}}

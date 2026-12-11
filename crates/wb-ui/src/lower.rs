@@ -16,8 +16,8 @@ pub const FACE_MONO: &str = "ui-monospace, SFMono-Regular, Menlo, Consolas, mono
 /// What the page shows in a native control now, from an element (`Options::value_of`).
 pub type ValueOf<'a> = &'a dyn Fn(&Element) -> Option<String>;
 
-/// The range a native input bound to a target holds when its element names none (`[gesture.range]`): each end the
-/// target has, and `step` 1 for an `int` target.
+/// The range a native input takes where its element names none: a bound input's target's ends (`[gesture.range]`),
+/// a played input's Control's record (`[control.record]`), and `step` 1 for an `int` target.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct InputRange {
     pub min: Option<f64>,

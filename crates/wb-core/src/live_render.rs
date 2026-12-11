@@ -10,7 +10,7 @@ use bench_rt::fmt::js_f64;
 use std::cell::RefCell;
 use wb_abi::Patch;
 use wb_base::{OffsetMap, Span, Value};
-use wb_ui::control_input::{bind_target, play_shows};
+use wb_ui::control_input::{bind_target, play_control, play_shows};
 use wb_ui::controls::{Control, Field};
 use wb_ui::findings::{Finding, duplicate_keys};
 use wb_ui::grip_desk::{mark_disabled, mark_grips};
@@ -246,7 +246,9 @@ pub(crate) fn show(
                     .collect(),
             )
         };
-        // a number or range input takes the target's range where the element names none (`[gesture.range]`)
+        // a number or range input takes the target's range where the element names none (`[gesture.range]`);
+        // one that plays a Control takes its Control's record instead (`[control.record]`, as the generated form's
+        // slider and a panel's play slider do), for a shows path is a plain field and carries no range
         let range = |e: &Element| -> Option<InputRange> {
             let Some(NodeValue::Gesture(g)) = e.attrs.get("on") else {
                 return None;
@@ -255,8 +257,17 @@ pub(crate) fn show(
                 e.attrs.get("kind"),
                 Some(NodeValue::Member(k)) if k == "range" || k == "number"
             );
-            let address = bind_target(ck, g).filter(|_| numeric)?;
-            Some(bound_range(&mut **cell.borrow_mut(), &address))
+            if let Some(address) = bind_target(ck, g).filter(|_| numeric) {
+                return Some(bound_range(&mut **cell.borrow_mut(), &address));
+            }
+            let name = play_control(ck, g).filter(|_| numeric)?;
+            let c = files.iter().find(|c| c.name == name)?;
+            let (lo, hi) = c.value_range()?;
+            Some(InputRange {
+                min: lo.is_finite().then_some(lo),
+                max: hi.is_finite().then_some(hi),
+                step: c.step(),
+            })
         };
         let opts = Options {
             value_of: Some(&value),
