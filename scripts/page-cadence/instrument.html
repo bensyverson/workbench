@@ -4,13 +4,17 @@
 // marks, and slows the machine as the URL's hash says. `#slow=<k>` makes each worker call k times as long (a busy-wait of
 // (k - 1) times its own time after it, in the worker's source, which the page gets as a blob); `burn=<ms>` adds a
 // main-thread busy-wait to each browser frame. The worker time logged is the call's own, before the slowdown.
+// Every post and answer carries `w`, the index of the Worker instance it belongs to: the page runs two workers with
+// independent message-id counters, so pairing an answer to a post needs the worker as well as the id (leaf uFSS9p).
 (() => {
   const log = (window.__wbLog = { posts: [], answers: [], marks: [], t0: performance.now() });
   const hash = (name) => Number((location.hash.match(new RegExp(name + "=([\\d.]+)")) || [])[1] || 0);
   const SLOW = Math.max(1, hash("slow"));
   const BURN = hash("burn");
+  let nWorkers = 0;
   const W = window.Worker;
   window.Worker = function (url, opts) {
+    const widx = ++nWorkers;
     if (SLOW > 1) {
       const x = new XMLHttpRequest();
       x.open("GET", url, false);
@@ -24,12 +28,12 @@
     const w = new W(url, opts);
     const post = w.postMessage.bind(w);
     w.postMessage = (m, tr) => {
-      if (m && m.op && m.op !== "boot") log.posts.push({ id: m.id, op: m.op, t: performance.now() });
+      if (m && m.op && m.op !== "boot") log.posts.push({ id: m.id, op: m.op, t: performance.now(), w: widx });
       return post(m, tr);
     };
     w.addEventListener("message", (e) => {
       const m = e.data;
-      log.answers.push({ id: m.id, t: performance.now(), w: m.t ? m.t.wdone - m.t.wrecv : 0 });
+      log.answers.push({ id: m.id, t: performance.now(), w: widx, work: m.t ? m.t.wdone - m.t.wrecv : 0 });
     });
     return w;
   };

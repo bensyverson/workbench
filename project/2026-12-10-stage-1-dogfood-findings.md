@@ -90,6 +90,17 @@ building throughout: 1-minute load 6 to 42, so each cell gives the range seen.
   runs at 6 to 7 ms. Haiku and Qwen colored in `step`.
 - Qwen's frames waited a median 326 to 507 ms for their answer while their own work was 0 to 7 ms, with
   `livemeasured` calls about 15 a second. Cause not looked at.
+
+  > **2026-12-11 (leaf uFSS9p): the wait was the measuring tool's, not the page's.** The figure came from
+  > `scripts/page-cadence/drive.mjs`, whose instrument paired each answer with a post by message id alone — but the
+  > page runs two workers (the editor core's and the run worker's) with independent id counters, so a `liveframe`
+  > post could match a later `logtail` answer from the other worker (348 such id collisions in an 8 s window).
+  > Paired per worker, the same page's frames answer a median 6 to 7 ms (p95 8 to 9, max 21 to 26 over five runs,
+  > ~40 posts/s, load average about 5) while their own work is 0 to 7 ms — as published above. The artifact shows
+  > on the 36663959 rebuild and on a page bundled from today's tree alike; the frames never waited. Fixed in
+  > `scripts/page-cadence` (posts and answers tagged with their worker; `cadence-stats.js`, with a test): answer
+  > latency figures from `drive.mjs` before 2026-12-11 may be inflated. The FM synth's published latency row is
+  > unchanged by the fix (pull p95/max 10/13 against the table's 8/14, one run, load 6.8).
 - **The one routine worth an M1 Air check**, if any: the gallery page's step (`react` and `picture` in
   `examples/reaction-diffusion/packages/reaction/reaction.bench`), `rebuilt-36663959/gallery.html`.
 

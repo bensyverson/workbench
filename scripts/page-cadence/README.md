@@ -1,6 +1,6 @@
 # scripts/page-cadence: what the bundled page's run worker spends while a Program plays
 
-`drive.mjs` (leaf `loRuJ5`, after fmlag67's scratch driver) opens a bundled page in headless WebKit (`sleepy`), with `instrument.html` at the head of the page: it logs every call posted to a worker with its answer and the worker's own time for it, counts the `data-wb-updating` marks, and slows the machine as asked. It presses keys (`z x c v b n`, held) after a pointer-down, waits `--seconds`, and prints per op (`liveframe`, the views drawn as the run moves; `liveaudiopull`, the sound; `liveevent`): how many and how many a second, the worker's time per call (median, p95; before the slowdown), the answer's latency (median, p95, max), and the share of the worker the op held (its time times the slowdown, over the wall time). Then the marks shown and the status line's underruns.
+`drive.mjs` (leaf `loRuJ5`, after fmlag67's scratch driver) opens a bundled page in headless WebKit (`sleepy`), with `instrument.html` at the head of the page: it logs every call posted to a worker with its answer and the worker's own time for it, counts the `data-wb-updating` marks, and slows the machine as asked. Every post and answer carries the index of the Worker instance it belongs to, and answers are paired with posts per worker (`cadence-stats.js`, tested in `test/`): the page runs two workers with independent message-id counters, so an id posted to both would otherwise match the wrong answer (leaf uFSS9p). It presses keys (`z x c v b n`, held) after a pointer-down, waits `--seconds`, and prints per op (`liveframe`, the views drawn as the run moves; `liveaudiopull`, the sound; `liveevent`): how many and how many a second, the worker's time per call (median, p95; before the slowdown), the answer's latency (median, p95, max), and the share of the worker the op held (its time times the slowdown, over the wall time). Then the marks shown and the status line's underruns.
 
 `--slow k` makes each worker call k times as long (a busy-wait after `core.run` in the worker's source, `web/host.js`): `--slow 2` stands for a machine at half this one's single-core speed (an M1 MacBook Air against an M5 Pro). `--burn ms` adds a main-thread busy-wait to each browser frame.
 
@@ -28,5 +28,6 @@ WebKit's worker clock reads whole milliseconds, so a median is to 1 ms; a share 
 
 ## Traps
 
+- **Answer latency in the hundreds of ms beside ~0 ms work, in a figure from before 2026-12-11** → distrust it: answers were paired by message id across two workers. (confirmed 2026-12-11)
 - **`sleepy` says command not found, or the page never opens** → sleepy's folder is unreadable in the sandbox: run the driver with the sandbox off (`project/agents/harness.md`). (confirmed 2026-12-07)
 - **It throws "the slowdown patch found no …"** → `web/host.js`'s worker no longer calls `const r = core.run(m.op, m.args);` word for word: update the line in `instrument.html`. (confirmed 2026-12-07)
