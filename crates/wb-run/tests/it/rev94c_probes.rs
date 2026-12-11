@@ -172,7 +172,8 @@ fn rev94c_traps_and_cut_budgets_agree() {
 }
 
 /// The child goes after its nth call; the large state is then partly held and partly gone. Every read (state, hash,
-/// text) and a rewind give the tree's, or the step says N004.
+/// text) and a rewind give the tree's — `text` revives the session and answers once (leaf EVt2aa) — or the step
+/// says N004.
 #[test]
 #[ignore = "prerelease"]
 fn timed_rev94c_a_child_lost_with_part_of_a_large_state_held() {
@@ -224,12 +225,8 @@ fn timed_rev94c_a_child_lost_with_part_of_a_large_state_held() {
                     "n {n} {read_first}"
                 );
                 // `text` is a call, not a read of the state: when the state read above was answered from what is
-                // held, it is the first to find the child gone, says so, and the next read of the state makes it again
-                if let Err(e) = c.text() {
-                    assert_eq!(e.code, "N004", "{}", e.message);
-                    c.rewind(at, Later::Keep).unwrap();
-                    let _ = c.state_json();
-                }
+                // held, `text` is the first to find the child gone — it revives the session and answers once (leaf
+                // EVt2aa), it does not fail the call
                 assert_eq!(c.text().unwrap(), tree.text().unwrap(), "n {n} {read_first}");
                 assert_eq!(
                     format!("{:?}", c.record().hashes),

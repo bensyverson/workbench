@@ -587,7 +587,14 @@ impl<'a> Hooks<'a> for ResidentHooks<'a> {
     }
 
     fn text(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
-        Ok(self.call("text", Vec::new())?.value)
+        // `text` is a call, not a read of the state: it can be the first to find a child gone between two
+        // requests, after reads answered from held pages succeeded (leaf EVt2aa). Revive and answer once, as
+        // `hash` and `state` do, rather than failing the call
+        match self.call("text", Vec::new()) {
+            Ok(done) => Ok(done.value),
+            Err(Fault::Engine(_)) if self.revive() => Ok(self.call("text", Vec::new())?.value),
+            Err(fault) => Err(fault),
+        }
     }
 
     fn hash(&self) -> Result<[u8; 32], String> {

@@ -26,8 +26,9 @@ impl Live {
         self.inner.run.kept_names().map(str::to_owned).collect()
     }
 
-    /// Forgets what was stepped, so nothing is kept for it (a recovery's replay).
+    /// Forgets what the recovery's replay stepped, without offering its values: a value a lost worker had logged but
+    /// not yet kept must still be offered after the recovery (leaf Q14T8X).
     pub fn forget_stepped(&mut self) {
-        let _ = self.inner.run.take_kept();
+        self.inner.run.forget_stepped();
     }
 }

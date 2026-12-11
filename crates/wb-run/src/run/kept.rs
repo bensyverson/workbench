@@ -240,8 +240,10 @@ impl<'a> Run<'a> {
         !self.cur.lang.kept.is_empty()
     }
 
-    /// Forgets that anything stepped: what a rewind replayed is not the person's doing.
-    pub(crate) fn forget_stepped(&mut self) {
+    /// Forgets that anything stepped: what a rewind or a recovery's replay made is not the person's doing. What the
+    /// values then stand at is not offered yet either: it is still the last thing the host was told of, and the run
+    /// offers it at its next step (a recovery's replay may have kept values the host never got — leaf Q14T8X).
+    pub fn forget_stepped(&mut self) {
         self.keeping.dirty = false;
     }
 

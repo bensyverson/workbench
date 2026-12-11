@@ -463,6 +463,41 @@ fn a_recovery_of_a_first_visit_goes_on_keeping() {
     assert!(!saves(&r).is_empty(), "{r:?}");
 }
 
+/// Leaf Q14T8X: a persist value a lost worker had logged but not yet kept (a loss within `KEEP_EVERY_MS` of a
+/// change) must be written after the recovery, not only if it changes again.
+#[test]
+fn a_value_the_lost_worker_had_not_yet_kept_is_kept_after_recovery() {
+    let text = TICKER.replace("st.n += p.step", "if st.n < 3 { st.n += p.step }");
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    s.take(&job(1, &text), None);
+    let mut log = Vec::new();
+    kept_log(&s.show_frame(0).requests, &mut log);
+    s.kept_loaded(Some(br#"{}"#));
+    kept_log(&s.requests(), &mut log);
+    let r = frames(&mut s, 0, 400, 100);
+    kept_log(&r, &mut log);
+    assert_eq!(n_of(&s), 3);
+    assert!(saves(&r).is_empty(), "not asked yet: {r:?}");
+
+    let mut fresh = SessionRun::new().with_host(Place::Page, vec![]);
+    let mut recovery = job(2, &text);
+    recovery.kind = job_kind::RECOVER;
+    recovery.log = wb_abi::LogTail {
+        cut_to: 0,
+        entries: log,
+    };
+    fresh.take(&recovery, None);
+    let mut r = fresh.requests();
+    while fresh.has_more() {
+        r.extend(fresh.continue_frame().requests);
+    }
+    fresh.kept_loaded(Some(br#"{}"#));
+    r.extend(fresh.requests());
+    r.extend(frames(&mut fresh, 5000, 9000, 100));
+    r.extend(fresh.kept_frame().requests);
+    assert!(!saves(&r).is_empty(), "{r:?}");
+}
+
 #[test]
 fn a_recovery_of_a_log_with_only_its_start_asks_for_the_store() {
     let mut s = SessionRun::new().with_host(Place::Page, vec![]);
