@@ -41,6 +41,7 @@ mod host_pictures;
 mod host_save;
 mod input_phase;
 mod js_defects_timeline;
+mod keep_data_kind;
 mod lens_shape;
 mod modules_run;
 mod package_reload;

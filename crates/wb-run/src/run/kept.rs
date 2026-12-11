@@ -198,13 +198,18 @@ enum Read {
     Trimmed(Val),
 }
 
-/// Whether `program` declared `text` as a name of the kind `kind` at build time (`[name.kind]`).
+/// Whether `text` is a name of the kind `kind` the edited build declares (`[name.kind]`): the data
+/// file's names for a data kind (`name <Name> from …`, read from there as `json_to_val_names` does —
+/// a Program's `declared_names` holds none), else what `program` declared at build time.
 fn declares(epoch: &Epoch<'_>, program: &str, kind: DeclRef, text: &str) -> bool {
+    if let Some(listed) = epoch.ck.data_names.get(&kind) {
+        return listed.iter().any(|n| n.as_str() == text);
+    }
     epoch.program.with(|p| p.declares_name(program, kind, text))
 }
 
-/// Whether the name a `NameKind` or `TypedName` value of `ty` holds reads against `program`. A value that is
-/// not a name string is not one of these, and reads as its own type says.
+/// Whether the name a `NameKind` or `TypedName` value of `ty` holds reads against the edited build
+/// ([`declares`]). A value that is not a name string is not one of these, and reads as its own type says.
 fn name_reads(epoch: &Epoch<'_>, ty: TyId, v: &Val, program: &str) -> bool {
     let kind = match epoch.ck.types.kind(ty) {
         TyKind::NameKind(d) | TyKind::TypedName(d, _) => *d,
