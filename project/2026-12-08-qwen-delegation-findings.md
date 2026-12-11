@@ -157,13 +157,49 @@ Three runs, all landed: the stage 2 standard library packages, each a pure Bench
 
 **Lesson:** a pure-language package with a settled API is Qwen's best fit so far: three of three landed with small fixes and no rework. What it missed were edges outside its brief's list (overflow on a far input, a value the format cannot hold), so a brief for such a package should name the input domain's extremes as cases to refuse.
 
-## Lines every Qwen brief carries
+## Session 92 (2026-12-10): more leash
 
-Collected from past runs; paste them into the brief.
+Ben asked where Qwen goes wrong with more leash. Each brief carried the standing lines and **no pre-settled design**. Five ran at once at first; they share one GPU, so Ben capped it at three, which he called the sweet spot. Same launch as before. Tokens are pi's `usage.input`/`usage.output` summed over each run's `.jsonl`.
+
+| Run | Probes | Tokens in / out | Outcome |
+|---|---|---|---|
+| q91view | diagnosis from a symptom | 100k / 54k | landed (bcd90962). Fixed the two named lines and left the same `{e:?}` in two sibling places, unmentioned |
+| q91run | open verb choices, a "verify" issue | 175k / 72k | landed as written (8a2843da). Its account of where two removed refusals went held under probes |
+| q91help | a new feature from one paragraph | 78k / 45k | landed as written (e400bdca), no public signature change |
+| q91docs | a leaf with a stale premise | 72k / 79k | landed after a correction (6cfaf15f). Found the reader already existed, then **claimed slicing does not raise the ceiling from a probe that sliced inside one call**; a stepped Reader reads 5 MB, not 2 |
+| q91mem | runtime state, an open policy | 145k / 56k | **not fit to land**: kept a recent window, so an older rewind replayed the whole run (14 s, past the page's 10 s watchdog); composed runs not capped. Its report claimed neither and measured only memory |
+| q91rev | the same diff, as reviewer | 48k / 50k | found the uncapped composed runs, the shared-bytes over-count and a false comment; **missed the 14 s rewind**, though the brief named comfortable scrubbing on an M1 |
+| q91mem2 | the reviews' findings and a measurable bar | 134k / 207k | met the bar at 1 MB (0.49 s worst), reported 16 MB failing at 81 s, and **called that unavoidable** without looking at the caller, which already slices forward seeks |
+
+**What it adds up to.** With a stated rule or a bounded surface, more leash cost nothing: three of the first four needed no change. It goes wrong where "done" turns on a question nobody asked: what a person waits for, whether the probe could have shown the opposite, what else holds the same thing. A measurable bar in the brief fixed most of that on the second try. It stays inside the files it is editing, so "can't" from it means "can't from here". As a reviewer it is a second opinion, not the only one.
+
+A re-review of q91mem2 found two more: the shared-data count was undone at the first decimation (319 checkpoints to 4), and nested values on a composed wire were not counted (2.2 GB). Neither new test ever reached the failing path.
+
+With findings named and a fix sketched, q91mem3 (78k / 63k) fixed both red first, and q91seek (109k / 75k) found a way to slice backward seeks with no `wb-run` signature change, where the brief expected it might have to stop.
+
+One quiet stretch that looked like a stall was its own exhaustive search at full CPU: `pi` puts no timeout on its shell.
+
+## The Qwen brief
+
+The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, DO NOT BUILD, the report's tail), plus the wasm setup commands and the gate from `project/README.md`'s Traps, plus these lines. Brief from the current HEAD and name what landed since the leaf was written.
+
+**Always:**
 
 - If the fix needs a public signature change, stop and report; don't make it.
 - Extend an existing helper before adding one. Check an API's callers before changing it, and stop if there are none.
 - A refusal or error you remove is a behavior change: report it as one, not as a cleanup.
 - If an audit or probe shows the problem can't happen, change nothing and say so.
+- Before you report a premise wrong or a limit real, say how your probe could have shown the opposite.
 - When you find a dependent the brief didn't name, deal with it or stop and report; don't mark it stale.
+- After fixing a bug, search for the same pattern elsewhere; fix each or list it.
 - For code with an input domain, test its extremes and refuse what the format or type can't hold.
+- A number or "never", "only", "flat" in a doc or comment needs a probe behind it, or cut it.
+- Bound every test program with a time limit or a sample; your shell sets none.
+- A test of a limit must go past the limit and assert what is left.
+
+**When the leaf leaves the design open, add:**
+
+- **A bar, as a measurement of what a person does** (the worst wait for one action, not only the bytes saved), with the command to be reported.
+- List every variant that holds the thing you are changing (single and composed runs, page and headless) and say what each does after.
+- Before calling something impossible, check whether a change in a caller makes it possible.
+- End with DECISIONS (each choice and the options passed over) and what is NOT met.

@@ -63,6 +63,8 @@ Every photo leg rated it 4 or ran out of time. Most photos are JPEG and several 
 
 **Recommendation:** a sliced `csv` reader of the same shape, and the ceiling stated in `host.md` until then.
 
+> **Correction (session 92, 2026-12-10):** `csv` did have a sliced reader (`begin`, `next`, `isDone`, `progress`) at the legs' pin; `host.md` listed only `parse` and `write`, and the tree ships no package README, so no leg could see it. `host.md` now names it and the ceilings: about 2 MB for `parse`, about 5 MB for a `Reader` stepped once per call.
+
 ### 3. The kit's packages are readable from the shipped tree
 
 `png`, `csv`, `date` and `json` signatures are one line each in `host.md`; legs probed with `wb bench run` and `wb bench at`, and misread `weekdayName` and `Table`. Options: package READMEs in the tree, a `wb help package <name>` printed from the doc comments (cannot go stale), or more of `host.md` (already over budget).
