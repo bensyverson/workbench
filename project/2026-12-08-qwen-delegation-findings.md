@@ -192,6 +192,8 @@ Both found the same cause and corrected the same three errors in the brief; both
 
 A second pair, on a "bug" (`LOhQVB`) that was in fact a recorded deviation awaiting Ben's ruling: the method run found the record, changed no behavior, filed red probes and the options; the plain run overturned it, editing an example and the decisions doc. The brief had not named the record.
 
+A third pair, a fixed bug replayed from just before its fix (`847bea81^`, the frozen wall clock), judged by the real fix's tests. The method run's fix matched the real one and passed 15/15 (95k in / 72k out). The plain run exempted `.demand` runs only, failed the paused-run case, and had counted its own paused-run test, green before the fix, as covering it (79k / 40k). So across three pairs the method run was at least as good every time and stopped when it should; its token saving held twice and reversed once. Ben (2026-12-10): no more controlled pairs; give Qwen real leaves and watch it work. In use, add the method to any bug whose cause is unknown.
+
 ## The Qwen brief
 
 The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, DO NOT BUILD, the report's tail), plus the wasm setup commands and the gate from `project/README.md`'s Traps, plus these lines. Brief from the current HEAD and name what landed since the leaf was written.
@@ -216,6 +218,8 @@ The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, 
 - Shrink the reproduction until removing anything makes it pass, including each condition the report names.
 - Find the first differing value before theorizing; list the state involved; state a prediction a probe can falsify and record the result before changing code.
 - After the fix, sweep the inputs on a fine grid.
+- Before calling a fix expensive or a redesign, try it.
+- A test that was green before the fix shows nothing about it; say which of yours were.
 
 **When the leaf leaves the design open, add:**
 
