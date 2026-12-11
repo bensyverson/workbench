@@ -1,0 +1,209 @@
+bench 1
+// WAV files in and out, written in Bench, so it gives the same samples on every engine.
+//
+// `encode` writes 16-bit PCM, little-endian, under a 44-byte header: samples clamped to -1...1,
+// rounded to nearest (halves to the even neighbor), -1 mapping to -32768 and 1 to 32767.
+// `decode` reads RIFF/WAVE with PCM 8, 16 and 24-bit and 32-bit float, WAVE_FORMAT_EXTENSIBLE with
+// a PCM or a float subformat, skipping unknown chunks (an odd-sized chunk's pad byte included).
+// A bad file is a failure value that says what is wrong, never a trap: a hostile header (a declared
+// size of 0xFFFFFFFF) fails like any other. Samples are interleaved, one f64 each, -1...1.
+
+/// A decoded WAV file: `samples` are interleaved frames, one f64 a channel, each in -1...1
+/// (a file holding more gives more; the player's business, not this package's).
+export record Wav { rate: int, channels: int, samples: [f64] }
+
+/// Writes samples as a 16-bit PCM WAV: interleaved, clamped to -1...1, rounded to nearest with
+/// halves to the even neighbor (-1 to -32768, 1 to 32767), under a 44-byte header. Fails on a rate
+/// of zero or less, no channels, a sample count that is not a whole number of frames, a sample that
+/// is not a finite number, and a file that would pass 4 GiB (or 2 GiB, past what Bytes can hold).
+export fn encode(samples: [f64], rate: int, channels: int) -> Bytes fails {
+  if rate <= 0 {
+    fail("the sample rate must be above zero, not {rate}")
+  }
+  if channels < 1 {
+    fail("a WAV needs at least one channel, not {channels}")
+  }
+  if samples.count % channels != 0 {
+    fail("{samples.count} samples is not a whole number of {channels}-channel frames")
+  }
+  let dataBytes = i64(samples.count) * 2
+  if dataBytes + 44 > 4294967295 {
+    fail("the encoded file would pass 4 GiB: {samples.count} samples is too many")
+  }
+  if dataBytes + 44 > 2147483647 {
+    fail("the encoded file would pass 2 GiB, past what Bytes can hold")
+  }
+  let byteRate = i64(rate) * i64(channels) * 2
+  if byteRate > 4294967295 {
+    fail("the byte rate {byteRate} does not fit the header")
+  }
+  if i64(channels) * 2 > 65535 {
+    fail("the block align does not fit the header: {channels} channels")
+  }
+  var out = Bytes(count: 44 + samples.count * 2)
+  out.copy(from: "RIFF".utf8, at: 0)
+  out.setU32le(4, u32(36 + samples.count * 2))
+  out.copy(from: "WAVE".utf8, at: 8)
+  out.copy(from: "fmt ".utf8, at: 12)
+  out.setU32le(16, 16)
+  out.setU16le(20, 1)
+  out.setU16le(22, u16(channels))
+  out.setU32le(24, u32(rate))
+  out.setU32le(28, u32(byteRate))
+  out.setU16le(32, u16(channels * 2))
+  out.setU16le(34, 16)
+  out.copy(from: "data".utf8, at: 36)
+  out.setU32le(40, u32(samples.count * 2))
+  var at = 44
+  for i in 0 ..< samples.count {
+    let v = samples[i]
+    if !v.isFinite {
+      fail("sample {i} is not a finite number: wav writes 16-bit PCM")
+    }
+    let c = min(1.0, max(-1.0, v))
+    var q = 0
+    if c <= -1.0 {
+      q = -32768
+    } else {
+      q = int(roundHalfEven(c * 32767.0))
+    }
+    // There is no signed 16-bit setter: a negative sample goes in as v + 65536.
+    var u = 0
+    if q < 0 {
+      u = q + 65536
+    } else {
+      u = q
+    }
+    out.setU16le(at, u16(u))
+    at += 2
+  }
+  return out
+}
+
+/// Reads a RIFF/WAVE file: PCM 8, 16 and 24-bit, 32-bit float, and WAVE_FORMAT_EXTENSIBLE whose
+/// subformat is PCM or float, with unknown chunks skipped. Fails on a file that is not RIFF/WAVE,
+/// a missing or short fmt chunk, a missing data chunk, an unsupported format tag or bit depth, a
+/// zero rate or no channels, a data chunk running past the end of the file or over 2 GiB, and a
+/// data chunk ending mid-sample.
+export fn decode(file: Bytes) -> Wav fails {
+  if file.count < 12 || file.slice(0, 4) != "RIFF".utf8 || file.slice(8, 12) != "WAVE".utf8 {
+    fail("this is not a WAV file: it does not start with RIFF/WAVE")
+  }
+  var pos = 12
+  var fmtSeen = false
+  var dataSeen = false
+  var dataAt = 0
+  var dataSize = 0
+  var channels = 0
+  var rate = 0
+  var bits = 0
+  var isFloat = false
+  while pos + 8 <= file.count {
+    let id = file.slice(pos, pos + 4)
+    let size = file.u32le(pos + 4)
+    let body = pos + 8
+    // The limit first, so a file declaring over 2 GiB says so however small it is.
+    if id == "data".utf8 && size >= 2147483648 {
+      fail("the data chunk declares {size} bytes, over 2 GiB of samples")
+    }
+    if size > u32(file.count - body) {
+      if id == "data".utf8 {
+        fail("the data chunk declares {size} bytes, which runs past the end of the file")
+      }
+      fail("a chunk declares {size} bytes, which runs past the end of the file")
+    }
+    if id == "fmt ".utf8 {
+      if size < 16 {
+        fail("the fmt chunk is too short: {size} bytes, a format needs at least 16")
+      }
+      var tag = int(file.u16le(body))
+      let fmtChannels = int(file.u16le(body + 2))
+      let fmtRate = file.u32le(body + 4)
+      bits = int(file.u16le(body + 14))
+      if tag == 0xfffe {
+        if size < 40 {
+          fail("the extensible fmt chunk is too short: {size} bytes, an extensible format needs at least 40")
+        }
+        let sub = int(file.u16le(body + 24))
+        if sub != 1 && sub != 3 {
+          fail("unsupported format tag {sub} in the extensible fmt chunk: wav decodes PCM and 32-bit float")
+        }
+        tag = sub
+      }
+      if tag != 1 && tag != 3 {
+        fail("unsupported format tag {tag}: wav decodes PCM (tag 1) and 32-bit float (tag 3)")
+      }
+      if fmtChannels < 1 {
+        fail("the fmt chunk says the file has zero channels")
+      }
+      if fmtRate == 0 {
+        fail("the fmt chunk says the sample rate is zero")
+      }
+      if fmtRate > 2147483647 {
+        fail("the sample rate {fmtRate} does not fit an int")
+      }
+      if tag == 1 && bits != 8 && bits != 16 && bits != 24 {
+        fail("unsupported bit depth {bits} for PCM: wav decodes 8, 16 and 24 bits")
+      }
+      if tag == 3 && bits != 32 {
+        fail("unsupported bit depth {bits} for float: wav decodes 32-bit float")
+      }
+      channels = fmtChannels
+      rate = int(fmtRate)
+      isFloat = tag == 3
+      fmtSeen = true
+    } else if id == "data".utf8 {
+      dataSeen = true
+      dataAt = body
+      dataSize = int(size)
+    }
+    pos = body + int(size)
+    if size % 2 == 1 {
+      pos += 1
+    }
+  }
+  if !fmtSeen {
+    fail("the file has no fmt chunk")
+  }
+  if !dataSeen {
+    fail("the file has no data chunk")
+  }
+  let bytesPerSample = bits / 8
+  if dataSize % bytesPerSample != 0 {
+    fail("the data chunk ends mid-sample: {dataSize} bytes is not a whole number of {bytesPerSample}-byte samples")
+  }
+  let count = dataSize / bytesPerSample
+  let data = file.slice(dataAt, dataAt + dataSize)
+  var samples: [f64] = []
+  var at = 0
+  if isFloat {
+    while at < count * 4 {
+      samples.push(f64(data.f32le(at)))
+      at += 4
+    }
+  } else if bits == 8 {
+    while at < count {
+      samples.push((f64(int(data[at])) - 128.0) / 128.0)
+      at += 1
+    }
+  } else if bits == 16 {
+    while at < count * 2 {
+      var v = int(data.u16le(at))
+      if v >= 32768 {
+        v -= 65536
+      }
+      samples.push(f64(v) / 32768.0)
+      at += 2
+    }
+  } else {
+    while at < count * 3 {
+      var raw = int(data[at]) + int(data[at + 1]) * 256 + int(data[at + 2]) * 65536
+      if raw >= 8388608 {
+        raw -= 16777216
+      }
+      samples.push(f64(raw) / 8388608.0)
+      at += 3
+    }
+  }
+  return Wav(rate: rate, channels: channels, samples: samples)
+}

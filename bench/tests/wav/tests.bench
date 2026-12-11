@@ -1,0 +1,313 @@
+bench 1
+// The `wav` package's checks (crates/wb-cli/tests/it/wav_package.rs runs each `check*` function on
+// every engine and wants an empty list). Each returns the problems it found, one String each.
+//
+// The cases: a header byte for byte against a fixed list, clamping and rounding at the ends of the
+// range, each refusal encode and decode can make, and hand-built files decode reads: 8, 16 and
+// 24-bit PCM, 32-bit float, WAVE_FORMAT_EXTENSIBLE with a PCM or a float subformat, unknown chunks
+// including an odd-sized one with its pad byte. The hostile header (a declared size of 0xFFFFFFFF)
+// must fail, never trap.
+
+use wav { encode, decode, Wav }
+
+fn note(bad: inout [String], problem: String) {
+  if problem != "" {
+    bad.push(problem)
+  }
+}
+
+// Hand-built files: bytes as [int] lists, put together with the core's own setters and copies.
+
+fn u16leBytes(v: int) -> [int] {
+  return [v & 255, (v >> 8) & 255]
+}
+
+fn u32leBytes(v: int) -> [int] {
+  return [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255]
+}
+
+fn putAll(out: inout Bytes, at: int, bs: [int]) {
+  for (i, b) in bs.indexed() {
+    out[at + i] = u8(b)
+  }
+}
+
+/// One chunk: its four id bytes, its size, its payload, and a pad byte when the payload is odd.
+fn chunk(id: [int], payload: [int]) -> [int] {
+  var out = id + u32leBytes(payload.count) + payload
+  if payload.count % 2 == 1 {
+    out = out + [0]
+  }
+  return out
+}
+
+/// A fmt chunk's payload: 16 bytes of PCM or float format.
+fn fmtPayload(channels: int, rate: int, bits: int, tag: int = 1) -> [int] {
+  return u16leBytes(tag) + u16leBytes(channels) + u32leBytes(rate) +
+    u32leBytes(rate * channels * bits / 8) + u16leBytes(channels * bits / 8) + u16leBytes(bits)
+}
+
+/// A WAVE_FORMAT_EXTENSIBLE fmt payload: 40 bytes, the subformat's first two words the format tag.
+fn extPayload(channels: int, rate: int, bits: int, sub: int) -> [int] {
+  return u16leBytes(0xfffe) + u16leBytes(channels) + u32leBytes(rate) +
+    u32leBytes(rate * channels * bits / 8) + u16leBytes(channels * bits / 8) + u16leBytes(bits) +
+    u16leBytes(22) + u16leBytes(bits) + u32leBytes(3) +
+    u16leBytes(sub) + [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+}
+
+/// A whole file: RIFF/WAVE, the fmt chunk, the other chunks as given, then data.
+fn wavFile(fmt: [int], chunks: [[int]], data: [int]) -> Bytes {
+  var total = 12 + 8 + fmt.count + 8 + data.count
+  for c in chunks {
+    total += c.count
+  }
+  var out = Bytes(count: total)
+  putAll(&out, 0, [82, 73, 70, 70] + u32leBytes(total - 8) + [87, 65, 86, 69])
+  putAll(&out, 12, [102, 109, 116, 32] + u32leBytes(fmt.count) + fmt)
+  var at = 12 + 8 + fmt.count
+  for c in chunks {
+    putAll(&out, at, c)
+    at += c.count
+  }
+  putAll(&out, at, [100, 97, 116, 97] + u32leBytes(data.count) + data)
+  return out
+}
+
+/// A file whose data chunk lies about its size: `sizeBytes` are the four bytes as written.
+fn lyingData(fmt: [int], payload: [int], sizeBytes: [int]) -> Bytes {
+  var out = Bytes(count: 44 + payload.count)
+  putAll(&out, 0, [82, 73, 70, 70] + u32leBytes(36 + payload.count) + [87, 65, 86, 69])
+  putAll(&out, 12, [102, 109, 116, 32] + u32leBytes(fmt.count) + fmt)
+  putAll(&out, 36, [100, 97, 116, 97] + sizeBytes)
+  putAll(&out, 44, payload)
+  return out
+}
+
+/// A file with no fmt chunk: RIFF/WAVE around the data chunk alone.
+fn noFmt(data: [int]) -> Bytes {
+  var out = Bytes(count: 20 + data.count)
+  putAll(&out, 0, [82, 73, 70, 70] + u32leBytes(12 + data.count) + [87, 65, 86, 69])
+  putAll(&out, 12, [100, 97, 116, 97] + u32leBytes(data.count) + data)
+  return out
+}
+
+// Encode
+
+pub fn checkEncodeHeader() -> [String] {
+  var bad: [String] = []
+  // [1, -1, 0.5, -0.5, 0, 2, -2] mono 44.1 kHz: clamped and rounded to
+  // [32767, -32768, 16384, -16384, 0, 32767, -32768], header and data byte for byte.
+  let want: [u8] = [
+    82, 73, 70, 70, 50, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0,
+    68, 172, 0, 0, 136, 88, 1, 0, 2, 0, 16, 0, 100, 97, 116, 97, 14, 0, 0, 0,
+    255, 127, 0, 128, 0, 64, 0, 192, 0, 0, 255, 127, 0, 128,
+  ]
+  match encode([1.0, -1.0, 0.5, -0.5, 0.0, 2.0, -2.0], 44100, 1) {
+    .ok(got) => {
+      if got != Bytes(want) {
+        bad.push("mono: wrote {got.count} bytes, not the {want.count} wanted")
+      }
+    }
+    .failed(why) => bad.push("mono: failed with \"{why}\"")
+  }
+  // A stereo header: channels and block align show up in it.
+  let wantStereo: [u8] = [
+    82, 73, 70, 70, 44, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 2, 0,
+    34, 86, 0, 0, 136, 88, 1, 0, 4, 0, 16, 0, 100, 97, 116, 97, 8, 0, 0, 0,
+    0, 32, 0, 224, 0, 64, 0, 192,
+  ]
+  match encode([0.25, -0.25, 0.5, -0.5], 22050, 2) {
+    .ok(got) => {
+      if got != Bytes(wantStereo) {
+        bad.push("stereo: wrote {got.count} bytes, not the {wantStereo.count} wanted")
+      }
+    }
+    .failed(why) => bad.push("stereo: failed with \"{why}\"")
+  }
+  // No samples is a legal empty file: the header and nothing else.
+  match encode([], 8000, 1) {
+    .ok(got) => {
+      if got.count != 44 {
+        bad.push("empty: wrote {got.count} bytes, wanted 44")
+      }
+      if got.slice(0, 4) != "RIFF".utf8 || got.slice(36, 40) != "data".utf8 {
+        bad.push("empty: the header's marks are missing")
+      }
+    }
+    .failed(why) => bad.push("empty: failed with \"{why}\"")
+  }
+  return bad
+}
+
+fn encodeRefusal(label: String, samples: [f64], rate: int, channels: int, expected: String) -> String {
+  return match encode(samples, rate, channels) {
+    .ok(_) => "{label}: encoded without failing"
+    .failed(why) => if why.contains(expected) { "" } else { "{label}: failed with \"{why}\", not \"{expected}\"" }
+  }
+}
+
+pub fn checkEncodeRefusals() -> [String] {
+  var bad: [String] = []
+  note(&bad, encodeRefusal("rate zero", [0.0], 0, 1, "sample rate"))
+  note(&bad, encodeRefusal("rate negative", [0.0], -1, 1, "sample rate"))
+  note(&bad, encodeRefusal("channels zero", [0.0], 44100, 0, "channel"))
+  note(&bad, encodeRefusal("channels negative", [0.0], 44100, -1, "channel"))
+  note(&bad, encodeRefusal("not a whole frame", [0.0, 0.0, 0.0], 44100, 2, "frames"))
+  note(&bad, encodeRefusal("nan", [nan], 44100, 1, "finite"))
+  note(&bad, encodeRefusal("inf", [inf], 44100, 1, "finite"))
+  note(&bad, encodeRefusal("-inf", [-inf], 44100, 1, "finite"))
+  note(&bad, encodeRefusal("nan after good samples", [0.5, nan], 44100, 1, "finite"))
+  return bad
+}
+
+pub fn checkRoundTrip() -> [String] {
+  var bad: [String] = []
+  // In range, so clamping (checked in checkEncodeHeader) does not move them.
+  let want: [f64] = [0.5, -1.0, 0.25, 0.0, -0.5, 1.0, 0.125, -0.125, 0.0, 0.75, -0.75, 0.0625]
+  match encode(want, 44100, 2) {
+    .ok(bytes) => {
+      match decode(bytes) {
+        .ok(w) => {
+        if w.rate != 44100 {
+          bad.push("round trip: rate {w.rate}, wanted 44100")
+        }
+        if w.channels != 2 {
+          bad.push("round trip: {w.channels} channels, wanted 2")
+        }
+        if w.samples.count != want.count {
+          bad.push("round trip: {w.samples.count} samples, wanted {want.count}")
+        }
+        for (i, v) in w.samples.indexed() {
+          // Each sample went through 16 bits and back: within one step of full scale.
+          if abs(v - want[i]) > 0.001 {
+            bad.push("round trip: sample {i} is {v}, wanted {want[i]}")
+          }
+        }
+      }
+        .failed(why) => bad.push("round trip: decode failed with \"{why}\"")
+      }
+    }
+    .failed(why) => bad.push("round trip: encode failed with \"{why}\"")
+  }
+  return bad
+}
+
+// Decode
+
+/// Decodes `file` and checks it against what the hand-built bytes say.
+fn wavProblem(label: String, file: Bytes, wantRate: int, wantChannels: int, wantSamples: [f64]) -> String {
+  match decode(file) {
+    .ok(w) => {
+      if w.rate != wantRate {
+        return "{label}: rate {w.rate}, wanted {wantRate}"
+      }
+      if w.channels != wantChannels {
+        return "{label}: {w.channels} channels, wanted {wantChannels}"
+      }
+      if w.samples.count != wantSamples.count {
+        return "{label}: {w.samples.count} samples, wanted {wantSamples.count}"
+      }
+      for (i, v) in w.samples.indexed() {
+        if abs(v - wantSamples[i]) > 0.0001 {
+          return "{label}: sample {i} is {v}, wanted {wantSamples[i]}"
+        }
+      }
+      return ""
+    }
+    .failed(why) => { return "{label}: failed with \"{why}\"" }
+  }
+  return ""
+}
+
+pub fn checkDecodeHandBuilt() -> [String] {
+  var bad: [String] = []
+  // 8-bit PCM is unsigned: 128 is silence.
+  note(&bad, wavProblem(
+    "8-bit", wavFile(fmtPayload(1, 8000, 8), [], [128, 255, 0, 192]),
+    8000, 1, [0.0, 127.0 / 128.0, -1.0, 0.5],
+  ))
+  // 16-bit PCM, stereo, interleaved.
+  note(&bad, wavProblem(
+    "16-bit stereo", wavFile(fmtPayload(2, 22050, 16), [], [0, 0, 255, 127, 0, 128, 0, 64]),
+    22050, 2, [0.0, 32767.0 / 32768.0, -1.0, 0.5],
+  ))
+  // 24-bit PCM with unknown chunks around the data, one odd-sized (its pad byte skipped).
+  note(&bad, wavProblem(
+    "24-bit with chunks", wavFile(
+      fmtPayload(1, 44100, 24),
+      [[76, 73, 83, 84, 3, 0, 0, 0, 65, 66, 67, 0], [98, 97, 115, 101, 2, 0, 0, 0, 9, 9]],
+      [0, 0, 64, 0, 0, 128, 0, 0, 32],
+    ),
+    44100, 1, [0.5, -1.0, 0.25],
+  ))
+  // 32-bit float.
+  note(&bad, wavProblem(
+    "32-bit float", wavFile(fmtPayload(1, 44100, 32, 3), [], [0, 0, 0, 63, 0, 0, 128, 190, 0, 0, 128, 63]),
+    44100, 1, [0.5, -0.25, 1.0],
+  ))
+  // WAVE_FORMAT_EXTENSIBLE with a PCM subformat and with a float one.
+  note(&bad, wavProblem(
+    "extensible PCM", wavFile(extPayload(1, 8000, 16, 1), [], [0, 64, 0, 128]),
+    8000, 1, [0.5, -1.0],
+  ))
+  note(&bad, wavProblem(
+    "extensible float", wavFile(extPayload(2, 44100, 32, 3), [], [0, 0, 0, 63, 0, 0, 128, 190]),
+    44100, 2, [0.5, -0.25],
+  ))
+  // An empty data chunk is no samples.
+  note(&bad, wavProblem("no samples", wavFile(fmtPayload(1, 8000, 16), [], []), 8000, 1, []))
+  return bad
+}
+
+fn decodeRefusal(label: String, file: Bytes, expected: String) -> String {
+  return match decode(file) {
+    .ok(_) => "{label}: decoded without failing"
+    .failed(why) => if why.contains(expected) { "" } else { "{label}: failed with \"{why}\", not \"{expected}\"" }
+  }
+}
+
+/// A file with only a fmt chunk: RIFF/WAVE around it, and no data at all.
+fn onlyFmt(fmt: [int]) -> Bytes {
+  var out = Bytes(count: 20 + fmt.count)
+  putAll(&out, 0, [82, 73, 70, 70] + u32leBytes(12 + fmt.count) + [87, 65, 86, 69])
+  putAll(&out, 12, [102, 109, 116, 32] + u32leBytes(fmt.count) + fmt)
+  return out
+}
+
+pub fn checkDecodeRefusals() -> [String] {
+  var bad: [String] = []
+  let fmt16: [int] = [1, 0, 1, 0, 64, 31, 0, 0, 128, 62, 0, 0, 2, 0, 16, 0]
+  note(&bad, decodeRefusal("empty", Bytes(count: 0), "not a WAV"))
+  note(&bad, decodeRefusal("too short", Bytes([82, 73, 70, 70, 4, 0, 0, 0]), "not a WAV"))
+  note(&bad, decodeRefusal("not RIFF", Bytes([88, 88, 88, 88, 87, 65, 86, 69, 0, 0, 0, 0]), "not a WAV"))
+  note(&bad, decodeRefusal("not WAVE", Bytes([82, 73, 70, 70, 4, 0, 0, 0, 65, 86, 73, 45]), "not a WAV"))
+  note(&bad, decodeRefusal("no fmt", noFmt([0, 64, 0, 128]), "no fmt"))
+  note(&bad, decodeRefusal("no data", onlyFmt(fmt16), "no data"))
+  note(&bad, decodeRefusal("fmt too short", wavFile([1, 0, 1, 0, 64, 31], [], [0, 0]), "too short"))
+  note(&bad, decodeRefusal(
+    "extensible fmt too short", wavFile(extPayload(1, 8000, 16, 1).slice(0, 24), [], [0, 0]), "too short",
+  ))
+  note(&bad, decodeRefusal("ADPCM tag", wavFile(fmtPayload(1, 8000, 16, 2), [], [0, 0]), "format tag"))
+  note(&bad, decodeRefusal(
+    "extensible ADPCM subformat", wavFile(extPayload(1, 8000, 16, 2), [], [0, 0]), "format tag",
+  ))
+  note(&bad, decodeRefusal("PCM 32-bit integer", wavFile(fmtPayload(1, 8000, 32, 1), [], [0, 0]), "bit depth"))
+  note(&bad, decodeRefusal("float 16-bit", wavFile(fmtPayload(1, 8000, 16, 3), [], [0, 0]), "bit depth"))
+  note(&bad, decodeRefusal("zero channels", wavFile(fmtPayload(0, 8000, 16), [], [0, 0]), "zero channels"))
+  note(&bad, decodeRefusal("zero rate", wavFile(fmtPayload(1, 0, 16), [], [0, 0]), "sample rate is zero"))
+  // A rate past an int's reach: refused, not trapped on the conversion.
+  note(&bad, decodeRefusal(
+    "rate too large", wavFile([1, 0, 1, 0, 0, 0, 0, 128, 0, 64, 0, 0, 2, 0, 16, 0], [], [0, 0]), "does not fit",
+  ))
+  note(&bad, decodeRefusal("data past the end", lyingData(fmt16, [0, 64], u32leBytes(1000)), "past the end"))
+  // An unknown chunk lying about its size fails the same way, before any sample is read.
+  var hostile = Bytes(count: 30)
+  putAll(&hostile, 0, [82, 73, 70, 70] + u32leBytes(22) + [87, 65, 86, 69])
+  putAll(&hostile, 12, [76, 73, 83, 84] + u32leBytes(1000) + [1, 2, 3, 4])
+  note(&bad, decodeRefusal("unknown chunk past the end", hostile, "past the end"))
+  // The limits, each past it: a size over 2 GiB, and the hostile 0xFFFFFFFF, which is over it too.
+  note(&bad, decodeRefusal("over 2 GiB", lyingData(fmt16, [0, 64], [1, 0, 0, 128]), "2 GiB"))
+  note(&bad, decodeRefusal("0xFFFFFFFF", lyingData(fmt16, [0, 64], [255, 255, 255, 255]), "2 GiB"))
+  note(&bad, decodeRefusal("mid-sample", wavFile(fmtPayload(1, 8000, 16), [], [0, 64, 0, 128, 0]), "mid-sample"))
+  return bad
+}

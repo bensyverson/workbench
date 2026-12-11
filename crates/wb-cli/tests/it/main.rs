@@ -50,4 +50,5 @@ mod stages;
 mod target_profiles;
 mod trace;
 mod warnings;
+mod wav_package;
 mod workbench;

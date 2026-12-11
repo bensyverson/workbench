@@ -84,7 +84,7 @@ pub(crate) const PAGES: &[Page] = &[
     page!(
         "host",
         "topics/host.md",
-        "a person's own file, today's date, memory between visits, saving; csv, json, png, date"
+        "a person's own file, today's date, memory between visits, saving; csv, json, png, date, wav"
     ),
     page!(
         "composing",

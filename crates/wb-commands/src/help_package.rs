@@ -11,7 +11,7 @@ use bench_syntax::ast::Decl;
 
 /// The kit's packages, the names `use` writes (`bench-check`'s built-ins; the list here serves the
 /// usage error's candidates, and a test holds each name to `is_builtin_package`).
-pub(crate) const KIT_PACKAGES: [&str; 9] = [
+pub(crate) const KIT_PACKAGES: [&str; 10] = [
     "csv",
     "date",
     "host",
@@ -20,6 +20,7 @@ pub(crate) const KIT_PACKAGES: [&str; 9] = [
     "shade",
     "units",
     "view",
+    "wav",
     "workbench",
 ];
 
@@ -68,7 +69,8 @@ pub(crate) fn run(name: &str) -> Output {
 /// The guide page that serves a kit package's topic, when one does.
 fn guide_topic(name: &str) -> Option<&'static str> {
     match name {
-        "host" | "csv" | "json" | "png" | "date" => Some("host"),
+        "host" => Some("host"),
+        "csv" | "json" | "png" | "date" | "wav" => Some("data-files"),
         "view" => Some("views-and-controls"),
         _ => None,
     }

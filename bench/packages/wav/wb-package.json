@@ -1,0 +1,10 @@
+{
+  "name": "wav",
+  "version": "0.1.0",
+  "description": "Encode and decode WAV files (16-bit PCM out; PCM 8/16/24 and 32-bit float in) in Bench.",
+  "modules": ["wav.bench"],
+  "files": {
+    "README.md": "sha256-eIznUWq679v35yiU7gP3NgIeqwrCaVDUl+LYy4x1tHE=",
+    "wav.bench": "sha256-x3vx8BtxR5Ptp2mqF0u/YviUQluMvSmIa2CZZdEj26A="
+  }
+}

@@ -95,7 +95,26 @@ pub ui Table {
 
 Build the text in a plain `fn` you can test with `wb bench run`. `.nothing(why: "<reason>")` says why there is nothing to save. Work that is long returns `Step` and is done in slices (`[action.slices]`).
 
-## The built-in packages: csv, json, png, date
+## Write a WAV headless
+
+An offline render — a sweep, a phrase — is encoded with `wav` and written by `wb bench run --out` (`topics/batch.md`):
+
+```bench-shape
+bench 1
+use wav { encode }
+
+pub fn sweep(secs: f64, rate: int) -> Bytes fails {
+  var samples: [f64] = []
+  for i in 0 ..< rate * int(secs) {
+    samples.push(0.5 * sin(2.0 * pi * <hz> * f64(i) / f64(rate)))
+  }
+  return try encode(samples, rate, 1)
+}
+```
+
+    wb bench run <file>.bench sweep '[<secs>, <rate>]' --engine c --out <name>.wav
+
+## The built-in packages: csv, json, png, date, wav
 
     csv   parse(text) -> [[String]] fails; parseTable(text) -> Table{header, rows} fails; write(rows);
           past about 2 MB keep a Reader in state, one next a step (up to about 5 MB):
@@ -107,5 +126,8 @@ Build the text in a plain `fn` you can test with `wb bench run`. `.nothing(why: 
           with `image(w, h, rgba)` from `view`.
     date  fromDay(day) -> Date{year, month, day} fails; toDay(date) fails; weekday(day) (1 is Monday);
           iso(date), parseIso(text) fails; addMonths, monthName, weekdayName fail. A day is an `i64`: add with `+`.
+    wav   encode(samples: [f64], rate, channels) -> Bytes fails (16-bit PCM, interleaved, clamped to -1...1);
+          decode(file) -> Wav{rate, channels, samples} fails; PCM 8, 16, 24-bit and 32-bit float in,
+          unknown chunks skipped, a bad file a failure value that says what is wrong.
 
 `csv` and `json` both export `parse`: rename one with `as`. A `step` call has 10,000,000 steps and cells: `png` runs out near a megapixel (`begin`, `advance`, `isDone`, `image` slice it).

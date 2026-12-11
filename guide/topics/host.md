@@ -1,6 +1,6 @@
 # The host: files, photos, today, memory, saving
 
-The `host` package is built in. `use host`, `csv`, `json`, `png` and `date` need no folder; a Program declares nothing.
+The `host` package is built in. `use host`, `csv`, `json`, `png`, `date` and `wav` need no folder; a Program declares nothing.
 
     First:  the block for your need, below
     Learn:  `wb help run-verbs`
