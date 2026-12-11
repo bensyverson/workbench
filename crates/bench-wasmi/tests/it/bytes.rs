@@ -41,3 +41,24 @@ fn traps_and_cells_agree_with_bench_eval() {
         compiled(src);
     }
 }
+
+/// `[u8] == Bytes` compares (`[decide.bytes-lists]`) on the compiled engine, in both orders and
+/// with `!=`, past and at unequal lengths, empty, nested in lists and tuples, and against an
+/// optional; maps whose keys differ in form compare by content too.
+#[test]
+fn bytes_and_u8_lists_compare_on_the_compiled_engine() {
+    for src in [
+        "bench 1\nfn main() -> (bool, bool, bool) { let a: [u8] = [1, 2, 3]\nlet b = Bytes([1, 2, 3])\nreturn (a == b, b == a, a != b) }",
+        "bench 1\nfn main() -> (bool, bool, bool) { let a: [u8] = [1, 2, 3, 4]\nlet b = Bytes([1, 2, 3])\nreturn (a == b, b == a, a != b) }",
+        "bench 1\nfn main() -> (bool, bool) { let a: [u8] = List(300, (i) => u8(i % 256))\nlet b = Bytes(List(300, (i) => u8(i % 256)))\nlet c = Bytes(List(300, (i) => u8((i + 1) % 256)))\nreturn (a == b, a == c) }",
+        "bench 1\nfn main() -> (bool, bool) { let a: [u8] = []\nlet b = Bytes(count: 0)\nreturn (a == b, b == a) }",
+        "bench 1\nfn main() -> (bool, bool) { let a: [[u8]] = [[1, 2], [3]]\nlet b: [Bytes] = [Bytes([1, 2]), Bytes([3])]\nreturn (a == b, b == a) }",
+        "bench 1\nfn main() -> (bool, bool) { let a: ([u8], int) = ([1, 2], 3)\nlet b: (Bytes, int) = (Bytes([1, 2]), 3)\nreturn (a == b, a != b) }",
+        "bench 1\nfn main() -> bool { var a: [u8 max 5] = [1, 2, 3]\nlet b = Bytes([1, 2, 3])\nreturn a == b }",
+        "bench 1\nfn main() -> (bool, bool, bool, bool) { let a: [u8]? = [1, 2]\nlet b = Bytes([1, 2])\nlet c: [u8]? = none\nlet d: Bytes? = b\nreturn (a == b, b == a, c == b, a == d) }",
+        "bench 1\nfn main() -> (bool, bool) { let a: [int: [u8]] = [1: [2, 3], 4: [5]]\nlet b: [int: Bytes] = [1: Bytes([2, 3]), 4: Bytes([5])]\nlet c: [int: Bytes] = [1: Bytes([2, 3]), 4: Bytes([6])]\nreturn (a == b, a == c) }",
+        "bench 1\nfn main() -> bool { let a: [[u8]: int] = [[1]: 2]\nlet b: [Bytes: int] = [Bytes([1]): 2]\nreturn a == b }",
+    ] {
+        compiled(src);
+    }
+}

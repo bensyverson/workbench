@@ -2,7 +2,6 @@
 //! and which they only look at (released if they were temporaries). The rest are `expr_inner`'s.
 
 use super::R;
-use super::equal::{Ptrs, Z};
 use super::fx::{Fx, Vals};
 use super::list_prim::At;
 use super::own::Ev;
@@ -47,22 +46,23 @@ impl Fx<'_, '_> {
         Ok(match &x.kind {
             ExprKind::Eq(a, b) | ExprKind::Ne(a, b) => {
                 let evs = self.evs(&[*a, *b])?;
-                let aty = self.ty_of(*a);
+                let (aty, bty) = (self.ty_of(*a), self.ty_of(*b));
                 // `==` ignores a param reference (bench-rt compares the copies); the shape's
                 // compare would compare the reference slots too.
-                if super::param::holds_param(&ir.types, aty) {
+                if super::param::holds_param(&ir.types, aty) || super::param::holds_param(&ir.types, bty) {
                     return self.err("== on a Param", span);
                 }
+                // The operand types may differ in form (`[u8]` against `Bytes`, `[decide.bytes-lists]`).
                 let r = self
                     .lw
-                    .eq_values(&mut self.em, aty, &evs[0].vals, &evs[1].vals, Z::Ieee, Ptrs::Call, span)?;
+                    .eq_pair(&mut self.em, aty, bty, &evs[0].vals, &evs[1].vals, span)?;
                 let r = if matches!(x.kind, ExprKind::Ne(..)) {
                     self.em.tmp(I32, Op::Un(UnKind::Eqz, I32, r))
                 } else {
                     r
                 };
                 self.release(&evs[0], aty, span)?;
-                self.release(&evs[1], aty, span)?;
+                self.release(&evs[1], bty, span)?;
                 Ev::borrowed(vec![r])
             }
             ExprKind::Cmp { op, a, b } if matches!(ir.types.get(self.ty_of(*a)), Some(Ty::Str)) => {

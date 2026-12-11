@@ -128,3 +128,16 @@ fn timed_a_dag_of_maps_and_sets_is_linear_too() {
     h(&v);
     assert!(t.elapsed() < FAST, "{:?}", t.elapsed());
 }
+
+#[test]
+fn a_bytes_and_the_u8_list_equal_to_it_hash_alike() {
+    for bytes in [vec![], vec![0], vec![1, 2, 255], (0..=255).collect::<Vec<u8>>()] {
+        let list = Val::List(Rc::new(bytes.iter().map(|b| Val::Int(i64::from(*b))).collect()));
+        let packed = Val::Bytes(Rc::new(bytes));
+        assert!(same_value_zero(&list, &packed));
+        assert_eq!(h(&list), h(&packed), "{list:?}");
+        // and inside another value
+        let (a, b) = (pair(list, Val::Int(1)), pair(packed, Val::Int(1)));
+        assert_eq!(h(&a), h(&b));
+    }
+}

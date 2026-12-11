@@ -357,3 +357,41 @@ fn the_verifier_rules_out_a_function_with_results_that_falls_off_its_end() {
         assert!(!bench_lir::verify::verify(&p).is_empty(), "status {status}");
     }
 }
+
+/// `[u8] == Bytes` compares (`[decide.bytes-lists]`): the tree walker, the IR interpreter and the
+/// emitted C agree on the values, at `-O0` and whole memory included.
+#[test]
+fn bytes_and_u8_lists_compare_in_emitted_c() {
+    let src = "bench 1\nfn main() -> (bool, bool, bool) { let a: [u8] = [1, 2, 3]\nlet b = Bytes([1, 2, 3])\nlet c: [u8] = [1, 2, 4]\nreturn (a == b, b == a, a == c) }";
+    let c = bench_check::check_source(src);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let ir = crate::run_common::lowered(&c, "main").expect("lowers");
+    let t = crate::run_common::tree(&c, "main", Vec::new(), big());
+    let i = crate::run_common::ir(&c, &ir, "main", Vec::new(), big());
+    assert!(
+        crate::run_common::agree(&t, &i),
+        "{}\n{}",
+        crate::run_common::account(&t),
+        crate::run_common::account(&i)
+    );
+    match &t.result {
+        Ok(bench_rt::Outcome::Value(bench_rt::Val::Tuple(xs))) => {
+            let want: Vec<u64> = xs
+                .iter()
+                .map(|v| matches!(v, bench_rt::Val::Bool(true)) as u64)
+                .collect();
+            assert_eq!(want, vec![1, 1, 0], "{:?}", t.result);
+        }
+        other => panic!("{other:?}"),
+    }
+    let lir = bench_lir::lower::lower(&ir, &["main"]).expect("compiles");
+    let fid = ir.entries.iter().find(|(n, _)| n == "main").expect("main").1;
+    let abi = bench_lir::lower::entry_abi(&ir, fid).expect("abi");
+    let mut case = Case::new("entry$main", &[], big());
+    case.entry = Some((abi.args_size.next_multiple_of(16), abi.result_size));
+    let got = interpret(&lir, &case);
+    assert_eq!(got.end, End::Value, "{got:?}");
+    // The entry writes its results into the result area: the three bools, 1, 1 and 0.
+    assert_eq!(got.bytes, vec![1, 1, 0], "{got:?}");
+    parity(&lir, &[case], &["-O0"], false);
+}

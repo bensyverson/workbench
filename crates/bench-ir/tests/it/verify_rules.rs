@@ -565,6 +565,36 @@ fn v301_type_mismatch() {
     assert_finds(&type_mismatch(true), Rule::TypeMismatch);
 }
 
+/// `[u8] == Bytes` compares (`[decide.bytes-lists]`): the verifier takes the two forms as
+/// comparable at any depth, while a `[int]` against a `Bytes` is still one type too many.
+#[test]
+fn v301_bytes_and_u8_lists_are_comparable() {
+    let build = |comparable: bool| {
+        let mut c = Ctx::new();
+        let list = c.p.types.list(c.u8, None);
+        let rhs_ty = if comparable {
+            c.p.types.bytes()
+        } else {
+            c.p.types.list(c.i32, None)
+        };
+        let rhs = if comparable {
+            Value::Bytes(vec![1])
+        } else {
+            Value::List(vec![Value::Int(1)])
+        };
+        c.unit_fn(|b, c| {
+            let lhs = b.expr(list, ExprKind::Lit(Value::List(vec![Value::Int(1)])));
+            let rhs = b.expr(rhs_ty, ExprKind::Lit(rhs));
+            let e = b.expr(c.bool_, ExprKind::Eq(lhs, rhs));
+            let r = b.local("r", c.bool_);
+            vec![let_(b, r, e), ret_unit(b)]
+        });
+        c.p
+    };
+    assert_passes(&build(true));
+    assert_finds(&build(false), Rule::TypeMismatch);
+}
+
 #[test]
 fn v301_a_call_argument_and_a_condition_have_their_types() {
     let build = |arg_ok: bool| {

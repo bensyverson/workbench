@@ -127,6 +127,78 @@ fn stub(name: &str, params: usize, results: usize) -> Func {
 }
 
 impl Lowerer<'_> {
+    /// `a == b` of two values the checker takes as comparable across forms (`[decide.bytes-lists]`):
+    /// a `[u8]` and a `Bytes` are the same memory, so the compare runs at one of the two types, and
+    /// an optional unwrapped on one side takes its presence first.
+    pub(super) fn eq_pair(
+        &mut self,
+        em: &mut Emit,
+        ta: TypeId,
+        tb: TypeId,
+        a: &[Operand],
+        b: &[Operand],
+        at: SrcSpan,
+    ) -> R<Operand> {
+        if ta == tb {
+            return self.eq_values(em, ta, a, b, Z::Ieee, Ptrs::Call, at);
+        }
+        if !self.ir.types.comparable(ta, tb) {
+            return Err(NotCompiled::new("== on types of different forms", at));
+        }
+        match (
+            matches!(self.ir.types.get(ta), Some(Ty::Opt(_))),
+            matches!(self.ir.types.get(tb), Some(Ty::Opt(_))),
+        ) {
+            // One side optional, the other not: the optional's presence decides, and its payload
+            // compares as the other side's type (the two are one memory).
+            (true, false) => {
+                let Some(Ty::Opt(inner)) = self.ir.types.get(ta) else {
+                    unreachable!()
+                };
+                self.eq_present(em, ta, *inner, a, b, at)
+            }
+            (false, true) => {
+                let Some(Ty::Opt(inner)) = self.ir.types.get(tb) else {
+                    unreachable!()
+                };
+                self.eq_present(em, tb, *inner, b, a, at)
+            }
+            // Both optional or neither: the same memory under two names — compare at `ta`'s layout.
+            _ => self.eq_values(em, ta, a, b, Z::Ieee, Ptrs::Call, at),
+        }
+    }
+
+    /// `a == b` with `a` an optional of `inner` and `b` an `inner`'s same-form value: `b` when `a`
+    /// holds one, else 0 without touching `a`'s payload (a none's pointer slot holds nothing).
+    fn eq_present(
+        &mut self,
+        em: &mut Emit,
+        opt_ty: TypeId,
+        inner: TypeId,
+        a: &[Operand],
+        b: &[Operand],
+        at: SrcSpan,
+    ) -> R<Operand> {
+        let lay = self.lay(opt_ty, at)?;
+        let Shape::Opt { slot, .. } = &lay.shape else {
+            return Err(NotCompiled::new("optional of a non-optional", at));
+        };
+        let (slot, pres) = (*slot as usize, a[*slot as usize]);
+        let payload = &a[slot + 1..];
+        let res = em.local(I32);
+        em.set(res, Op::Move(c32(0)));
+        em.open();
+        let eqv = self.eq_values(em, inner, payload, b, Z::Ieee, Ptrs::Call, at)?;
+        em.set(res, Op::Move(eqv));
+        let then = em.close();
+        em.emit(Stmt::If {
+            cond: pres,
+            then,
+            els: None,
+        });
+        Ok(Operand::Local(res))
+    }
+
     /// `a == b` of two values of type `ty` (flat slots): an `i32`.
     #[allow(clippy::too_many_arguments)]
     pub fn eq_values(

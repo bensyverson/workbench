@@ -191,3 +191,66 @@ fn contains_and_index_of_are_native() {
     let r = e.execute("main", Vec::new(), B);
     assert!(matches!(r.result, Ok(Outcome::Value(_))), "{:?}", r.result);
 }
+
+/// `[u8] == Bytes` compares (`[decide.bytes-lists]`): the tree walker, the IR interpreter and the
+/// LIR interpreter agree on value and counts.
+fn same_everywhere(src: &str) {
+    same(src);
+    let c = run_common::checked(src);
+    let p = run_common::lowered(&c, "main").expect("lowers and verifies");
+    let t = run_common::tree(&c, "main", Vec::new(), B);
+    let i = run_common::ir(&c, &p, "main", Vec::new(), B);
+    assert!(
+        run_common::agree(&t, &i),
+        "{src}\n  tree {}\n  ir   {}",
+        run_common::account(&t),
+        run_common::account(&i)
+    );
+}
+
+#[test]
+fn bytes_and_u8_lists_compare_by_content_on_every_engine() {
+    for src in [
+        // top level, both orders, `!=`
+        "fn main() -> (bool, bool, bool) { let a: [u8] = [1, 2, 3]\nlet b = Bytes([1, 2, 3])\nreturn (a == b, b == a, a != b) }",
+        // unequal lengths, both orders, and `!=`
+        "fn main() -> (bool, bool, bool) { let a: [u8] = [1, 2, 3, 4]\nlet b = Bytes([1, 2, 3])\nreturn (a == b, b == a, a != b) }",
+        // a difference in the last byte of a long pair, past a common prefix
+        "fn main() -> (bool, bool) { let a: [u8] = List(300, (i) => u8(i % 256))\nlet b = Bytes(List(300, (i) => u8(i % 256)))\nlet c = Bytes(List(300, (i) => u8((i + 1) % 256)))\nreturn (a == b, a == c) }",
+        // empty on both sides
+        "fn main() -> (bool, bool) { let a: [u8] = []\nlet b = Bytes(count: 0)\nreturn (a == b, b == a) }",
+        // nested in lists, both orders
+        "fn main() -> (bool, bool) { let a: [[u8]] = [[1, 2], [3]]\nlet b: [Bytes] = [Bytes([1, 2]), Bytes([3])]\nreturn (a == b, b == a) }",
+        // nested in a record's field
+        "record R { xs: [u8], tag: int }\nfn main() -> (bool, bool) { let r = R(xs: [1, 2], tag: 3)\nreturn (r.xs == Bytes([1, 2]), Bytes([1, 2]) == r.xs) }",
+        // nested in a tuple
+        "fn main() -> (bool, bool) { let a: ([u8], int) = ([1, 2], 3)\nlet b: (Bytes, int) = (Bytes([1, 2]), 3)\nreturn (a == b, a != b) }",
+        // `max` is capacity, not identity
+        "fn main() -> bool { var a: [u8 max 5] = [1, 2, 3]\nlet b = Bytes([1, 2, 3])\nreturn a == b }",
+        // an optional against the plain form, both orders, and none against it
+        "fn main() -> (bool, bool, bool, bool) { let a: [u8]? = [1, 2]\nlet b = Bytes([1, 2])\nlet c: [u8]? = none\nlet d: Bytes? = b\nreturn (a == b, b == a, c == b, a == d) }",
+        "fn main() -> (bool, bool) { let a: [u8]? = none\nlet b = Bytes([1, 2])\nreturn (a == b, b == a) }",
+        // both optionals
+        "fn main() -> (bool, bool, bool) { let a: [u8]? = [1, 2]\nlet b: Bytes? = Bytes([1, 2])\nlet c: Bytes? = none\nreturn (a == b, b == a, a == c) }",
+        // a map whose values differ in form but not its keys: the keys are found, the values compare
+        "fn main() -> (bool, bool) { let a: [int: [u8]] = [1: [2, 3], 4: [5]]\nlet b: [int: Bytes] = [1: Bytes([2, 3]), 4: Bytes([5])]\nlet c: [int: Bytes] = [1: Bytes([2, 3]), 4: Bytes([6])]\nreturn (a == b, a == c) }",
+        // same forms still compare as before
+        "fn main() -> (bool, bool, bool, bool) { let a = Bytes([1, 2])\nlet b = Bytes([1, 2])\nlet x: [u8] = [1, 2]\nlet y: [u8] = [1, 2]\nreturn (a == b, x == y, a != b, x != y) }",
+    ] {
+        same_everywhere(src);
+    }
+}
+
+/// A `[u8]` key and a `Bytes` key with the same bytes are one key (they are `==`, so they hash
+/// alike), and maps and sets of the two forms compare by content on every engine.
+#[test]
+fn maps_and_sets_with_mixed_form_keys_compare_by_content_on_every_engine() {
+    for src in [
+        "fn main() -> (bool, bool, bool) { let a: [[u8]: int] = [[1]: 2]\nlet b: [Bytes: int] = [Bytes([1]): 2]\nlet c: [Bytes: int] = [Bytes([2]): 2]\nreturn (a == b, a == c, b != a) }",
+        "fn main() -> (bool, bool) { let a: [[u8]: int] = []\nlet b: [Bytes: int] = []\nreturn (a == b, a != b) }",
+        "fn main() -> (bool, bool) { let a: Set<[u8]> = Set([[1], [2, 3]])\nlet b: Set<Bytes> = Set([Bytes([2, 3]), Bytes([1])])\nlet c: Set<Bytes> = Set([Bytes([1]), Bytes([2, 4])])\nreturn (a == b, a == c) }",
+        "fn main() -> bool { let a: [[u8]: int] = [[1]: 2]\nlet b: [Bytes: int] = [Bytes([1]): 2]\nlet xs: [[[u8]: int]] = [a]\nlet ys: [[Bytes: int]] = [b]\nreturn xs == ys }",
+    ] {
+        same_everywhere(src);
+    }
+}

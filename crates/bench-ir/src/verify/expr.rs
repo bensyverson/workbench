@@ -187,7 +187,11 @@ impl<'a> Walk<'a> {
             }
             ExprKind::Eq(a, b) | ExprKind::Ne(a, b) => {
                 if let (Some(ta), Some(tb)) = (self.child_ty(*a), self.child_ty(*b)) {
-                    self.same(at, "the second operand", tb, ta);
+                    // `[u8] == Bytes` compares, at any depth, and an optional unwraps on one side
+                    // (`[decide.bytes-lists]`, the checker's comparable rule).
+                    if ta != tb && !self.p.types.comparable(ta, tb) {
+                        self.same(at, "the second operand", tb, ta);
+                    }
                 }
                 self.result_is(at, t, Ty::Bool);
             }

@@ -303,12 +303,36 @@ fn hash_scalar<H: Hasher>(v: &Val, hh: &mut H) -> bool {
         Val::Vec(n, a) | Val::VecF(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, hh)),
         Val::Enum(_, i) => i.hash(hh),
         Val::Func(_) => 1u8.hash(hh),
-        Val::Bytes(b) => b.hash(hh),
-        Val::List(_) | Val::Tuple(_) | Val::Map(_) | Val::Set(_) | Val::Record(_) | Val::Case(_) | Val::Param(..) => {
+        Val::Bytes(_)
+        | Val::List(_)
+        | Val::Tuple(_)
+        | Val::Map(_)
+        | Val::Set(_)
+        | Val::Record(_)
+        | Val::Case(_)
+        | Val::Param(..) => {
             return false;
         }
     }
     true
+}
+
+/// The hash of a value that has no node of its own to walk, if `v` is one.
+fn leaf_hash(v: &Val) -> Option<u64> {
+    // A `Bytes` is `==` to the `[u8]` of the same items, so it hashes as that list's frame does.
+    if let Val::Bytes(b) = v {
+        let list = Val::Unit;
+        let mut frame = HashFrame::new(&list, 0);
+        (0u8, b.len()).hash(&mut frame.hasher);
+        for byte in b.iter() {
+            let mut item = std::collections::hash_map::DefaultHasher::new();
+            hash_f64(f64::from(*byte), &mut item);
+            item.finish().hash(&mut frame.hasher);
+        }
+        return Some(frame.finish());
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    hash_scalar(v, &mut h).then(|| h.finish())
 }
 
 /// The address of what a heap value shares, or `None` for a value that holds no other value.
@@ -399,9 +423,8 @@ impl<'a> HashFrame<'a> {
 /// deep costs no native stack), and each distinct node is visited once however many ways it is
 /// reached (a doubling DAG is linear, not exponential): `memo` holds what each is worth.
 fn hash_val<H: Hasher>(v: &Val, h: &mut H) {
-    let mut hh = std::collections::hash_map::DefaultHasher::new();
-    if hash_scalar(v, &mut hh) {
-        return hh.finish().hash(h);
+    if let Some(hash) = leaf_hash(v) {
+        return hash.hash(h);
     }
     let mut memo: HashMap<usize, u64> = HashMap::new();
     let root = node_id(v).expect("a composite value");
@@ -421,9 +444,8 @@ fn hash_val<H: Hasher>(v: &Val, h: &mut H) {
                 None => break hash,
             }
         };
-        let mut sh = std::collections::hash_map::DefaultHasher::new();
-        if hash_scalar(child, &mut sh) {
-            frames[top].absorb(sh.finish());
+        if let Some(hash) = leaf_hash(child) {
+            frames[top].absorb(hash);
             continue;
         }
         let id = node_id(child).expect("a composite value");

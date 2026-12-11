@@ -329,6 +329,61 @@ impl TypeTable {
         id
     }
 
+    /// Whether `a` and `b` may meet at `==` the way the checker's comparable rule does: one type,
+    /// or the same structure with `Bytes` in place of a `[u8]` at any depth in the containers it
+    /// recurses through, or an optional unwrapped on one side (`[decide.bytes-lists]`).
+    pub fn comparable(&self, a: TypeId, b: TypeId) -> bool {
+        self.comparable_at(a, b, &mut Vec::new())
+    }
+
+    fn comparable_at(&self, a: TypeId, b: TypeId, seen: &mut Vec<(TypeId, TypeId)>) -> bool {
+        if a == b {
+            return true;
+        }
+        if self.shape_comparable(a, b, seen) {
+            return true;
+        }
+        // The checker unwraps an optional on one side and compares the rest (`[absent.optional]`).
+        // Each unwrap takes one `Opt` off the type, so the chain ends without a cycle guard; the
+        // shape walk below has its own for a hand-made table.
+        match (self.get(a), self.get(b)) {
+            (Some(Ty::Opt(x)), _) => self.comparable_at(*x, b, seen),
+            (_, Some(Ty::Opt(y))) => self.comparable_at(a, *y, seen),
+            _ => false,
+        }
+    }
+
+    /// The checker's `same_shape(_, _, true)`: the same structure with `Bytes` in place of a `[u8]`
+    /// at any depth, recursing through lists, maps, sets, tuples and optionals, never into a
+    /// record's or a union's fields (a nominal type compares as itself).
+    fn shape_comparable(&self, a: TypeId, b: TypeId, seen: &mut Vec<(TypeId, TypeId)>) -> bool {
+        if a == b {
+            return true;
+        }
+        if seen.contains(&(a, b)) {
+            return false;
+        }
+        seen.push((a, b));
+        match (self.get(a), self.get(b)) {
+            (Some(Ty::Bytes), Some(Ty::List { elem, .. })) | (Some(Ty::List { elem, .. }), Some(Ty::Bytes)) => {
+                matches!(self.get(*elem), Some(Ty::Int(IntTy::U8)))
+            }
+            _ => {
+                let parts = |t: Option<&Ty>| match t {
+                    Some(Ty::List { elem, .. }) | Some(Ty::Set { elem }) => vec![*elem],
+                    Some(Ty::Map { key, val, .. }) => vec![*key, *val],
+                    Some(Ty::Tuple(xs)) => xs.clone(),
+                    Some(Ty::Opt(x)) => vec![*x],
+                    _ => Vec::new(),
+                };
+                let (pa, pb) = (parts(self.get(a)), parts(self.get(b)));
+                !pa.is_empty()
+                    && pa.len() == pb.len()
+                    && pa.iter().zip(&pb).all(|(x, y)| self.shape_comparable(*x, *y, seen))
+            }
+        }
+    }
+
     /// `t` with no `max` at any depth: what two values that differ only in their `max`es both are
     /// (`==` compares them). A record or union keeps its fields' types: it is nominal.
     pub fn unbounded(&mut self, t: TypeId) -> TypeId {
