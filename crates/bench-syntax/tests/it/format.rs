@@ -335,14 +335,15 @@ fn a_comment_between_the_head_and_the_first_step_keeps_its_place() {
 }
 
 #[test]
-fn a_demoted_doc_comment_between_steps_stays_a_comment_and_the_tree_is_the_same() {
-    // `///` after a token is a plain comment; on a line of its own between steps it documents
-    // nothing (a step is no declaration), and the tree is the same tree.
+fn a_demoted_doc_comment_trailing_a_step_stays_a_comment_and_the_tree_is_the_same() {
+    // `///` after a token is a plain comment. Written at a step's line end it trails that step
+    // (a chain comment stays where it was written), which keeps it the plain comment it is: on a
+    // line of its own between steps it would still document nothing (a step is no declaration).
     let src = "bench 1\n\nlet p = Face().alpha(1) /// why\n  .beta(2)\n";
     let out = fmt(src);
     assert!(
-        out.contains("  /// why\n  .beta(2)\n"),
-        "the comment lost its place between the steps:\n{out}"
+        out.contains("  .alpha(1) /// why\n  .beta(2)\n"),
+        "the comment lost its place at the step it trails:\n{out}"
     );
     assert_eq!(fmt(&out), out);
     assert!(bench_syntax::format::same_tree(src, &out));
@@ -411,6 +412,92 @@ fn optional_chain_steps_break_like_plain_ones() {
 }
 
 #[test]
+fn a_comment_trailing_a_chain_step_stays_on_that_steps_line() {
+    // A comment written at a step's line's end is about that step, not the next one: it stays on
+    // that line, and the chain breaks so it can (a // comment runs to the line's end).
+    let src = "bench 1\n\nlet p = Face()\n  .one(1) // t1\n  .two(2) // t2\n";
+    assert_eq!(fmt(src), src);
+    assert!(holds("trailing comments on chain steps", src).is_ok());
+}
+
+#[test]
+fn a_comment_trailing_the_chain_head_stays_on_the_heads_line() {
+    let src = "bench 1\n\nlet p = Face() // a\n  .one(1)\n  .two(2)\n";
+    assert_eq!(fmt(src), src);
+    assert!(holds("a head-line comment", src).is_ok());
+}
+
+#[test]
+fn a_trailing_comment_on_a_step_of_a_flat_chain_breaks_the_chain_and_stays() {
+    let src = "bench 1\n\nlet p = Face().one(1) // t1\n  .two(2)\n";
+    assert_eq!(fmt(src), "bench 1\n\nlet p = Face()\n  .one(1) // t1\n  .two(2)\n");
+}
+
+#[test]
+fn a_chain_with_a_match_head_breaks_one_step_per_line() {
+    // The head has lines of its own, so the chain cannot stay flat: a flat tail after the match's
+    // last line would run past the width unmeasured (fits stops at the first hard line).
+    let src = "bench 1\n\nlet p = match x {\n  .a => 1\n  _ => 2\n}.step0(1).step1(2)\n";
+    let out = fmt(src);
+    assert_eq!(
+        out,
+        "bench 1\n\nlet p = match x {\n  .a => 1\n  _ => 2\n}\n  .step0(1)\n  .step1(2)\n"
+    );
+    assert!(holds("a chain with a match head", src).is_ok());
+    let steps: String = (0..12).map(|i| format!(".step{i}(0000000{i})")).collect();
+    let long = format!("bench 1\n\nlet p = match x {{\n  .a => 1\n  _ => 2\n}}{steps}\n");
+    let out = fmt(&long);
+    assert!(out.lines().all(|l| l.chars().count() <= 120), "{out}");
+    assert!(holds("a long chain with a match head", &long).is_ok());
+}
+
+#[test]
+fn a_chain_with_a_block_lambda_step_breaks_one_step_per_line() {
+    let src = "bench 1\n\nlet p = Face().each((x) => {\nreturn x\nreturn x\n}).next(2)\n";
+    let out = fmt(src);
+    assert_eq!(
+        out,
+        "bench 1\n\nlet p = Face()\n  .each((x) => {\n    return x\n    return x\n  })\n  .next(2)\n"
+    );
+    assert!(holds("a chain with a block lambda step", src).is_ok());
+}
+
+#[test]
+fn a_chain_with_a_one_line_block_lambda_step_never_lets_its_tail_pass_the_width() {
+    // The lambda's body may print with lines of its own; the steps after it must take lines of
+    // their own too, or the tail runs past the width after the closing brace.
+    let steps: String = (0..20).map(|i| format!(".step{i}(0000000{i})")).collect();
+    let src = format!("bench 1\n\nlet p = Face().each((x) => {{ return x }}){steps}\n");
+    let out = fmt(&src);
+    assert!(out.lines().all(|l| l.chars().count() <= 120), "{out}");
+    assert!(out.contains("let p = Face()\n"), "{out}");
+    assert!(holds("a one-line block lambda step", &src).is_ok());
+}
+
+#[test]
+fn a_chain_on_an_enum_case_head_breaks_after_the_case() {
+    // The case constructor is the head and every .step(...) after it a step, so the first step
+    // does not keep its place on the head line.
+    let src = "bench 1\n\nlet p = .circle(3).step0(00000000).step1(00000001).step2(00000002).step3(00000003).step4(00000004).step5(00000005).step6(00000006).step7(00000007)\n";
+    let out = fmt(src);
+    assert!(
+        out.starts_with("bench 1\n\nlet p = .circle(3)\n  .step0(00000000)\n  .step1(00000001)\n"),
+        "{out}"
+    );
+    assert!(holds("a chain on an enum-case head", src).is_ok());
+}
+
+#[test]
+fn a_broken_chain_in_an_if_condition_hangs_deeper_than_the_body() {
+    let src = "bench 1\n\nfn f() {\nif Face().stepOne(1).stepTwo(2).stepThree(3).stepFour(4).stepFive(5).stepSix(6).stepSeven(7).stepEight(8).stepNine(9).stepTen(10) {\nreturn\n}\n}\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("  if Face()\n      .stepOne(1)\n") && out.contains("      .stepTen(10) {\n    return\n  }"),
+        "{out}"
+    );
+    assert!(holds("a chain in an if condition", src).is_ok());
+}
+#[test]
 fn a_chain_in_a_match_arm_breaks_and_the_next_arm_stays_an_arm() {
     // A line starting with `.` in a match body is a new arm only when its pattern is followed by
     // `=>` or `,` ([settle.lex-arms]); a step line continues the chain.
@@ -438,14 +525,14 @@ fn a_step_with_a_long_argument_list_breaks_inside_its_parentheses() {
 }
 
 #[test]
-fn a_step_with_a_block_lambda_keeps_the_first_line_deciding() {
-    // A block lambda has lines of its own however the chain is laid out: the chain stays flat up
-    // to the lambda's first line, as a call's argument list does; a step with lines of its own
-    // from a broken list takes its own line.
+fn a_step_with_a_block_lambda_takes_its_own_line_and_breaks_the_chain() {
+    // A step with lines of its own (a block lambda) forces the break: fits stops at the first
+    // hard line, so a flat tail after one would run past the width unmeasured. The lambda's own
+    // line still hugs as before; only the chain around it changes.
     let src = "bench 1\n\nlet p = Face().each((x) => {\nreturn x + 1\nreturn x\n}).next(2)\n";
     assert_eq!(
         fmt(src),
-        "bench 1\n\nlet p = Face().each((x) => {\n  return x + 1\n  return x\n}).next(2)\n"
+        "bench 1\n\nlet p = Face()\n  .each((x) => {\n    return x + 1\n    return x\n  })\n  .next(2)\n"
     );
 }
 

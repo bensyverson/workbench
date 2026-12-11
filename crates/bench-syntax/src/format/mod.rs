@@ -144,6 +144,10 @@ pub(crate) struct Fmt<'a> {
     comments: Vec<Comment>,
     next: usize,
     tokens: &'a [SourceToken],
+    /// Set while an `if`, `while` or `for` header's condition is printed: a chain in the
+    /// condition hangs one level deeper than the body, so its steps do not stand at the body's
+    /// indent.
+    deep: bool,
 }
 
 impl<'a> Fmt<'a> {
@@ -169,6 +173,7 @@ impl<'a> Fmt<'a> {
             comments,
             next: 0,
             tokens: &parsed.tokens,
+            deep: false,
         }
     }
 

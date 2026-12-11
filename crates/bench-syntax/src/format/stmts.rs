@@ -140,7 +140,11 @@ impl Fmt<'_> {
                 Some(f.broken_block(b))
             }
         };
-        let mut out = vec![text("if "), self.expr(*cond), text(" "), block(self, *then)?];
+        // The condition's chain hangs one level deeper than the body ([Fmt.deep]).
+        self.deep = true;
+        let cond = self.expr(*cond);
+        self.deep = false;
+        let mut out = vec![text("if "), cond, text(" "), block(self, *then)?];
         match otherwise {
             None => {}
             Some(Else::Block(b)) => {
@@ -189,14 +193,23 @@ impl Fmt<'_> {
                 let subj = self.expr(*subject);
                 concat(vec![text("match "), subj, text(" "), self.arms(arms, s.span.end)])
             }
-            StmtKind::For { binding, iter, body } => concat(vec![
-                text(format!("for {} in ", self.binding(binding))),
-                self.expr(*iter),
-                text(" "),
-                self.block(*body),
-            ]),
+            StmtKind::For { binding, iter, body } => {
+                // The iteration value's chain hangs one level deeper than the body.
+                self.deep = true;
+                let iter = self.expr(*iter);
+                self.deep = false;
+                concat(vec![
+                    text(format!("for {} in ", self.binding(binding))),
+                    iter,
+                    text(" "),
+                    self.block(*body),
+                ])
+            }
             StmtKind::While { cond, body } => {
-                concat(vec![text("while "), self.expr(*cond), text(" "), self.block(*body)])
+                self.deep = true;
+                let cond = self.expr(*cond);
+                self.deep = false;
+                concat(vec![text("while "), cond, text(" "), self.block(*body)])
             }
             StmtKind::Break => text("break"),
             StmtKind::Continue => text("continue"),

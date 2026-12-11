@@ -1,6 +1,6 @@
 //! Expressions.
 
-use super::doc::{Doc, concat, group, indent, text};
+use super::doc::{Doc, concat, group, has_hard_break, indent, text};
 use super::{Fmt, Style};
 use crate::ast::*;
 use crate::lexer::TokenKind;
@@ -110,23 +110,31 @@ impl Fmt<'_> {
         }
     }
 
-    /// A builder chain: the head call with the `.step(args)` calls stacked on it, each step a
-    /// call whose callee is a `.name` (or `?.name`) access on a call. One line when it fits, else
-    /// the head keeps the first line and each step a line of its own, one indent deeper; the
-    /// grammar continues a statement at a line starting with `.` or `?.` ([lines.statements]), so
-    /// the broken form parses back to the same tree. A comment written between two steps keeps its
-    /// place between them, which breaks the chain (a `//` runs to the line's end).
+    /// A builder chain: the head with the `.step(args)` calls stacked on it, each step a call
+    /// whose callee is a `.name` (or `?.name`) access on a value expression that is no bare name or
+    /// member access (`.circle(3)` is the head of `.circle(3).step(1)`, `match x {..}` of
+    /// `match x {..}.step(1)`; `a.b()` is the head of `a.b().c()`, not a step of it). One line
+    /// when it fits, else the head keeps the first line and each step a line of its own, one indent
+    /// deeper; the grammar continues a statement at a line starting with `.` or `?.`
+    /// ([lines.statements]), so the
+    /// broken form parses back to the same tree. A chain breaks when its head or a step has lines
+    /// of its own (a `match` head, a block-lambda step): the printer's fits stops at the first
+    /// hard line, so a flat tail after one would run past the width unmeasured. A comment written
+    /// between two steps keeps its place between them; one written at a head's or a step's line
+    /// end trails that line; either breaks the chain (a `//` runs to the line's end).
     fn chain(&mut self, id: ExprId) -> Option<Doc> {
         let ast = self.ast;
-        // Peel the spine, outermost step first: a step needs a call under it, so `a.b()` is the
-        // head of `a.b().c()`, not a step of it.
+        // Peel the spine, outermost step first: a step stands on any value expression except a
+        // bare name or a member access, so `a.b()` is the head of `a.b().c()`, not a step of it,
+        // while `match x {..}` and `.circle(3)` are heads their steps stack on.
         let mut steps: Vec<(&str, bool, &[Arg], usize)> = Vec::new();
         let mut cur = id;
         while let ExprKind::Call { callee, args } = &ast[cur].kind {
             let ExprKind::Member { object, name, optional } = &ast[*callee].kind else {
                 break;
             };
-            if !matches!(ast[*object].kind, ExprKind::Call { .. }) {
+            let stands_on = !matches!(ast[*object].kind, ExprKind::Ident(_) | ExprKind::Member { .. });
+            if !stands_on {
                 break;
             }
             steps.push((name.as_str(), *optional, args.as_slice(), ast[cur].span.end));
@@ -159,27 +167,55 @@ impl Fmt<'_> {
             }
         }
         let head_seps = seps.iter().filter(|s| **s < head_end).count();
-        let mut parts = vec![self.expr(head)];
-        let mut forced = false;
+        let head_doc = self.expr(head);
+        // A head with lines of its own forces the break, for the reason the doc comment gives.
+        let mut forced = has_hard_break(&head_doc);
+        let mut parts = vec![head_doc];
+        // The end of the piece a comment written at a line's end would trail: the head first, then
+        // each step as it is built.
+        let mut prev_end = head_end;
         for (j, (name, optional, args, end)) in steps.into_iter().enumerate() {
             let mut inner = vec![Doc::SoftLine];
             // The comments written between the previous step and this step's `.`; the step's own
             // argument list takes only what stands inside its parentheses.
             if let Some(&sep) = seps.get(head_seps + j) {
                 while let Some(c) = self.take_before(sep) {
-                    inner.push(text(c.text.clone()));
-                    inner.push(Doc::HardLine);
+                    // The comment's data out into owned locals: the trailing check reads the
+                    // source while the comment's borrow of the formatter lives.
+                    let (c_start, c_end, c_text) = (c.start, c.end, c.text.clone());
+                    if c_start >= prev_end && !self.src[prev_end..c_start].contains('\n') {
+                        // Written at the previous piece's line end: it trails that piece and stays
+                        // on its line, which a flat chain cannot hold.
+                        let last = parts.len() - 1;
+                        parts[last] = concat(vec![
+                            std::mem::replace(&mut parts[last], Doc::Nil),
+                            Doc::Suffix(format!(" {c_text}")),
+                        ]);
+                    } else {
+                        inner.push(text(c_text));
+                        inner.push(Doc::HardLine);
+                    }
                     forced = true;
+                    prev_end = c_end;
                 }
             }
-            let mut step = text(if optional {
+            let step = text(if optional {
                 format!("?.{name}")
             } else {
                 format!(".{name}")
             });
-            step = concat(vec![step, self.args(args, end)]);
+            let step = concat(vec![step, self.args(args, end)]);
+            forced |= has_hard_break(&step);
             inner.push(step);
-            parts.push(indent(concat(inner)));
+            let inner = concat(inner);
+            // In a condition the steps hang one level deeper than the body, so they do not stand
+            // at the body's indent ([if_stmt]).
+            parts.push(if self.deep {
+                indent(indent(inner))
+            } else {
+                indent(inner)
+            });
+            prev_end = end;
         }
         Some(if forced {
             Doc::Group(Box::new(concat(parts)), true)
@@ -256,7 +292,10 @@ impl Fmt<'_> {
         let mut cur = id;
         while let ExprKind::IfExpr { cond, then, otherwise } = &ast[cur].kind {
             out.push(text("if "));
+            // The condition's chain hangs one level deeper than the branches ([Fmt.deep]).
+            self.deep = true;
             out.push(self.expr(*cond));
+            self.deep = false;
             out.push(text(" {"));
             out.push(indent(concat(vec![Doc::Line, self.expr(*then)])));
             out.push(Doc::Line);
