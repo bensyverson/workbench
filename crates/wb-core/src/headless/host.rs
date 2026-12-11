@@ -89,11 +89,16 @@ impl Host {
     /// Opens `open` as the page's `open()` does (`init`, then `loadTexts`), and settles it: the run is asked for, taken
     /// and shown before this returns.
     pub(crate) fn open(open: Open) -> Host {
-        Host::open_with(open, &wb_host::Settings::default(), None)
+        Host::open_with(open, &wb_host::Settings::default(), None, None)
     }
 
     /// `open` with the headless host's simulator settings (`wb run --deny`).
-    pub(crate) fn open_with(open: Open, settings: &wb_host::Settings, store: Option<wb_base::Value>) -> Host {
+    pub(crate) fn open_with(
+        open: Open,
+        settings: &wb_host::Settings,
+        store: Option<wb_base::Value>,
+        c: Option<&'static dyn bench_lir::session::Backend>,
+    ) -> Host {
         // the book the page's texts carry is the one `book` and `play` read, until a caller gives another
         let book_files: Vec<(String, String)> = open
             .book
@@ -103,6 +108,7 @@ impl Host {
         let mut h = Host {
             editor: Session::new().with_remote_runs(),
             run: SessionRun::new()
+                .with_c_engine(c)
                 .with_host(wb_host::Place::Headless, settings.denied().collect())
                 .with_wall(crate::session_run::WallSource::Simulated {
                     epoch_at_zero_ms: settings.now_epoch_ms,

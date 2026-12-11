@@ -179,7 +179,7 @@ impl<'a> Run<'a> {
             name,
             options.budget,
             options.pacing,
-            (options.engine, options.compiler),
+            (options.engine, options.compiler, options.c),
             &[],
             Given {
                 first,
@@ -398,7 +398,7 @@ impl<'a> Run<'a> {
             &self.name,
             self.budget,
             self.pacing,
-            (self.engine, self.compiler),
+            (self.engine, self.compiler, self.c),
             set,
             Given {
                 first: shared.first.get(&self.name),

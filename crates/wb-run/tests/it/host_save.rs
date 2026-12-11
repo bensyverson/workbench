@@ -319,6 +319,7 @@ fn every_engine_hands_out_the_same_requests_and_takes_the_same_outcomes() {
     let play = |engine: EngineKind| {
         let options = RunOptions {
             engine,
+            c: Some(crate::common::c_backend()),
             ..RunOptions::default()
         };
         let mut run = Run::start(checked(REPORT), "b", options).unwrap();
@@ -335,6 +336,7 @@ fn every_engine_hands_out_the_same_requests_and_takes_the_same_outcomes() {
     let want = play(EngineKind::Tree);
     assert_eq!(play(EngineKind::Ir), want);
     assert_eq!(play(EngineKind::Lir), want);
+    assert_eq!(play(EngineKind::C), want);
 }
 
 const TICKING: &str = r#"

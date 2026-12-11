@@ -91,6 +91,27 @@ impl ResidentHost for NativeHost<'_, '_> {
     }
 }
 
+impl crate::session::HookSession for LirSession {
+    fn call(&mut self, hook: &str, ports: Vec<Val>, budget: Budget, checked: Option<&Checked>) -> Called {
+        LirSession::call(self, hook, ports, budget, checked)
+    }
+    fn discarded(&self) -> bool {
+        LirSession::discarded(self)
+    }
+    fn state(&self) -> Option<Val> {
+        LirSession::state(self)
+    }
+    fn set_state(&mut self, state: &Val) -> bool {
+        LirSession::set_state(self, state)
+    }
+    fn hash(&self, ck: &Checked, ty: TyId) -> Result<[u8; 32], String> {
+        LirSession::hash(self, ck, ty)
+    }
+    fn set_param(&mut self, id: ParamId, value: &Val) -> bool {
+        LirSession::set_param(self, id, value)
+    }
+}
+
 impl LirSession {
     /// Lowers `hooks` of `ir` (a program lowered for a Program: `bench_ir::lower_program_with`) as
     /// entries of one module and opens a session over them. `p` is the Program's value as the IR

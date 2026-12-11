@@ -48,6 +48,7 @@ fn compose(m: &MemorySources, text: &str) -> Composition {
 fn options(engine: EngineKind) -> RunOptions<'static> {
     RunOptions {
         engine,
+        c: Some(crate::common::c_backend()),
         ..RunOptions::default()
     }
 }
@@ -94,7 +95,7 @@ fn a_run_on_the_composition_s_first_states_makes_the_same_record_on_every_engine
         !c.first.is_empty(),
         "Lens Bench's frames declare extents, so composing evaluates `init`"
     );
-    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         let (mut own, _) = start(m, text, &c, &FirstStates::default(), options(engine));
         let (mut taken, evaluated) = start(m, text, &c, &c.first, options(engine));
         assert_eq!(
@@ -162,9 +163,13 @@ fn a_rebuild_on_the_composition_s_first_states_makes_the_same_record_on_every_en
     let (ca, cb) = (compose(m, a), compose(m, b));
     let composed = cb.record.as_ref().expect("composes");
     assert_eq!(cb.first.len(), 2, "both parts' frames declare extents");
-    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         let (mut own, _) = start(m, a, &ca, &ca.first, options(engine));
         let (mut taken, _) = start(m, a, &ca, &ca.first, options(engine));
+        assert!(
+            engine_uses(&taken).iter().all(|u| u.used == engine),
+            "{engine:?}: each part runs on the engine asked for, not a fallback"
+        );
         let before = init_evaluations();
         own.prepare_rebuild_in("", b, composed).expect("takes the edit");
         let evaluated_own = init_evaluations() - before;

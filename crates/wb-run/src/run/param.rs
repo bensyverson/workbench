@@ -128,7 +128,7 @@ impl<'a> Run<'a> {
             &self.name,
             self.budget,
             self.pacing,
-            (self.engine, self.compiler),
+            (self.engine, self.compiler, self.c),
             set,
             // the build in force is of this text: it read the params with no values given
             Given {

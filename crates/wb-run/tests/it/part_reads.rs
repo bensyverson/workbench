@@ -141,11 +141,12 @@ fn a_kept_part_s_run_records_alike_on_every_engine_and_replays() {
     let edited = base.replacen("radius: 60,", "radius: 50,", 1);
     let f = fixture(sources(), &edited, "camera");
     let mut records = Vec::new();
-    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         let mut run = run_of(
             &base,
             RunOptions {
                 engine,
+                c: Some(crate::common::c_backend()),
                 ..RunOptions::default()
             },
         );
@@ -154,6 +155,10 @@ fn a_kept_part_s_run_records_alike_on_every_engine_and_replays() {
         run.run_until(s(2, 1));
         let stage = run.state_json("stage");
         run.rebuild_now(&edited, &f.composed).expect("takes it");
+        for name in run.part_names() {
+            let used = run.part(name).expect("a part").engine();
+            assert_eq!(used.used, engine, "{name}: {:?}", used.reason);
+        }
         assert_eq!(run.state_json("stage"), stage, "{engine:?}: the stage kept its state");
         assert_eq!(
             run.part("stage").expect("a part").revision(),
@@ -171,12 +176,17 @@ fn a_kept_part_s_run_records_alike_on_every_engine_and_replays() {
             &run.record(),
             RunOptions {
                 engine,
+                c: Some(crate::common::c_backend()),
                 ..RunOptions::default()
             },
             &|_: &str, t: &str| Ok(fixture(sources(), t, "camera").composed),
         )
         .unwrap_or_else(|e| panic!("{engine:?}: {e:?}"));
         assert!(replay.diverged.is_none(), "{engine:?}: {:?}", replay.diverged);
+        for name in replay.run.part_names() {
+            let used = replay.run.part(name).expect("a part").engine();
+            assert_eq!(used.used, engine, "{name}: {:?}", used.reason);
+        }
         records.push(run.record());
     }
     assert!(

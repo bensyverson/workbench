@@ -5,6 +5,7 @@
 
 use wb_book::Book;
 
+use bench_lir::session::Backend;
 use wb_core::headless::{Block, Page, Status, block_json, block_text, codes};
 use wb_core::texts::Open;
 use wb_verbs::Verb;
@@ -25,10 +26,20 @@ impl Failure {
 
 /// Runs every page. `open` makes a fresh page's files; the text of each page's blocks is `say`d as it is made.
 /// Answers the links that failed.
-pub fn run_pages(files: &[(String, String)], open: &dyn Fn() -> Open, json: bool, say: &dyn Fn(&str)) -> Vec<Failure> {
+pub fn run_pages(
+    files: &[(String, String)],
+    open: &dyn Fn() -> Open,
+    c: Option<&'static dyn Backend>,
+    json: bool,
+    say: &dyn Fn(&str),
+) -> Vec<Failure> {
     let mut failures = Vec::new();
     for bp in Book::new(files).pages() {
-        let mut page = Page::open(open()).with_book(files);
+        // a store of nothing is refused by `open_on` alone, so this cannot fail
+        let Ok(page) = Page::open_on(open(), &Default::default(), None, c) else {
+            continue;
+        };
+        let mut page = page.with_book(files);
         if !json {
             say(&format!("# {}\n", bp.path));
         }

@@ -1,6 +1,6 @@
 # bench-c: C from the LIR, and bench-math in C
 
-A verified `bench_lir::Program` turned into C11 text, and bench-math's fourteen `host_math` functions in C, bit for bit. A C build is 100% emitted C with no Rust in it (Ben, 2026-12-09; [the stage 3 plan](../../project/2026-12-09-stage-3-c-engine-plan.md), [the spike](../../project/2026-12-09-c-spike-findings.md)). This crate only writes C; running it as an engine (a child process over a pipe, compiler discovery, the cache) and the export's header are other leaves.
+A verified `bench_lir::Program` turned into C11 text, and bench-math's fourteen `host_math` functions in C, bit for bit. A C build is 100% emitted C with no Rust in it (Ben, 2026-12-09; [the stage 3 plan](../../project/2026-12-09-stage-3-c-engine-plan.md), [the spike](../../project/2026-12-09-c-spike-findings.md)). This crate only writes C; running it as an engine (a child process over a pipe, compiler discovery, the cache) is [bench-child](../bench-child/README.md)'s, and the export's header is a later leaf.
 
 ```rust
 use bench_c::{emit, Options, MATH_C};

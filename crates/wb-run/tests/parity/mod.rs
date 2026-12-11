@@ -161,6 +161,8 @@ pub fn seeded() -> Script {
 pub struct Host<'a> {
     pub others: &'a [EngineKind],
     pub compiler: Option<CompilerRef<'static>>,
+    /// The C engine's backend, for a host that runs child processes.
+    pub c: Option<&'static dyn bench_lir::session::Backend>,
 }
 
 impl Host<'_> {
@@ -169,6 +171,7 @@ impl Host<'_> {
             engine,
             budget,
             compiler: self.compiler,
+            c: self.c,
             ..RunOptions::default()
         }
     }
@@ -257,6 +260,12 @@ pub fn same_on_all(host: Host, ck: &'static Checked, script: &Script) -> Result<
         let record = full.1.record();
         let rp = replay(ck, &record, host.options(*other, Budget::default()))
             .map_err(|e| format!("{program}: the tree's record does not replay on {other:?}: {e:?}"))?;
+        if rp.run.engine().used != *other {
+            return Err(format!(
+                "{program}: the replay asked for {other:?} ran on {:?}",
+                rp.run.engine()
+            ));
+        }
         if let Some(d) = rp.diverged {
             return Err(format!("{program}: the tree's record diverged on {other:?}: {d:?}"));
         }
@@ -372,6 +381,7 @@ pub fn drop_under_a_borrow(
     let host = Host {
         others: &[],
         compiler: Some(CompilerRef(compiler)),
+        c: None,
     };
     let before = compiler.borrow().open_sessions();
     let run = Run::start(ck, script.program, host.options(EngineKind::Wasm, Budget::default()))

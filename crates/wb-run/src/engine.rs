@@ -7,6 +7,7 @@
 use bench_check::{Checked, DeclRef, TyId};
 use bench_eval::{Budget, CheckedRef, Outcome, Program};
 use bench_ir::interp::{Interp, Suspended};
+use bench_lir::session::{Backend, HookSession};
 use bench_rt::{Counts, Engine, ParamId, RunError as EvalError, Val};
 
 /// Which engine runs a Program's hooks.
@@ -23,6 +24,9 @@ pub enum EngineKind {
     /// The hooks compiled to wasm by the host's compiler (`RunOptions::compiler`), the state
     /// resident in the module's memory and hashed there.
     Wasm,
+    /// The hooks emitted as C, built by the host's compiler and run as a child process
+    /// (`RunOptions::c`), the state resident in the child and read out to be hashed.
+    C,
 }
 
 impl EngineKind {
@@ -32,6 +36,7 @@ impl EngineKind {
             EngineKind::Ir => "ir",
             EngineKind::Lir => "lir",
             EngineKind::Wasm => "wasm",
+            EngineKind::C => "c",
         }
     }
 
@@ -41,6 +46,7 @@ impl EngineKind {
             "ir" => Some(EngineKind::Ir),
             "lir" => Some(EngineKind::Lir),
             "wasm" => Some(EngineKind::Wasm),
+            "c" => Some(EngineKind::C),
             _ => None,
         }
     }
@@ -60,6 +66,8 @@ pub struct EngineUse {
 pub(crate) enum Fault {
     /// A trap, or the engine's internal error.
     Run(EvalError),
+    /// The engine itself failed (its process crashed or stopped answering), and why.
+    Engine(String),
     /// The hook failed, which hooks cannot (`[settle.hook-shapes]`).
     Failed(Val),
 }
@@ -98,6 +106,7 @@ pub(crate) trait Hooks<'a> {
 pub(crate) fn hooks_for<'a>(
     requested: EngineKind,
     compiler: Option<crate::run::CompilerRef<'a>>,
+    c: Option<&'a dyn Backend>,
     ck: &CheckedRef<'a>,
     build: &Program<'_>,
     name: &str,
@@ -145,12 +154,16 @@ pub(crate) fn hooks_for<'a>(
             },
         }
     }
-    if requested == EngineKind::Lir {
-        match LirHooks::new(ck.clone(), build, name, hooks, budget, state_ty) {
+    if requested == EngineKind::C && c.is_none() {
+        reason = Some("the host cannot run a child process to run the hooks in".to_string());
+    }
+    if requested == EngineKind::Lir || (requested == EngineKind::C && c.is_some()) {
+        let backend = c.filter(|_| requested == EngineKind::C);
+        match ResidentHooks::new(backend, ck.clone(), build, name, hooks, budget, state_ty) {
             Ok(h) => {
                 let used = EngineUse {
                     requested,
-                    used: EngineKind::Lir,
+                    used: requested,
                     reason: None,
                 };
                 return (Box::new(h), used);
@@ -389,45 +402,80 @@ impl<'a> Hooks<'a> for IrHooks<'a> {
     }
 }
 
-/// The hooks on the LIR interpreter, state resident: the build's hooks lowered once as entries of
-/// one module, `p` and the state kept in a session's region (`bench_lir::LirSession`), the state
+/// The hooks on a resident session, the LIR interpreter's (`bench_lir::LirSession`) or a host's
+/// [`Backend`]'s: the build's hooks lowered once as entries of one module, `p` and the state kept in
+/// the session's region, the state
 /// hashed from the layout without a `Val` made, and read out only for a checkpoint or a read. A
 /// trap or a throw discards the session; the run's `recover` then writes a base state into a
 /// session made again (`set_state`) and steps the kept steps over it.
-struct LirHooks<'a> {
+struct ResidentHooks<'a> {
+    /// The host's backend; `None` runs on the LIR interpreter.
+    backend: Option<&'a dyn Backend>,
     ck: CheckedRef<'a>,
     state_ty: TyId,
     ir: std::rc::Rc<bench_ir::Program>,
     hooks: Vec<String>,
-    session: bench_lir::LirSession,
+    /// Replaced when its backend fails (`revive`), from a read as from a call.
+    session: std::cell::RefCell<Box<dyn HookSession>>,
+    /// How the state in the session was made, to make it again in another.
+    since: std::cell::RefCell<Since>,
     /// The live params set so far, written into a session made again.
     params: Vec<(ParamId, Val)>,
     budget: Budget,
     counts: Counts,
 }
 
-impl<'a> LirHooks<'a> {
+/// What one step was given: its ports and the live params then.
+type StepGiven = (Vec<Val>, Vec<(ParamId, Val)>);
+
+/// What makes a session's state from nothing: `init` or a state written in, then the steps since. Every read of the
+/// state makes a new base, so the steps are no more than a run keeps between two of them.
+#[derive(Default)]
+struct Since {
+    /// The state written in or last read; `None` is `init`'s.
+    base: Option<Val>,
+    made: bool,
+    steps: Vec<StepGiven>,
+}
+
+fn open_session(
+    backend: Option<&dyn Backend>,
+    ir: std::rc::Rc<bench_ir::Program>,
+    hooks: &[&str],
+) -> Result<Box<dyn HookSession>, String> {
+    match backend {
+        Some(b) => b.open(ir, hooks),
+        None => bench_lir::LirSession::open(ir, hooks)
+            .map(|s| Box::new(s) as Box<dyn HookSession>)
+            .map_err(|e| e.to_string()),
+    }
+}
+
+impl<'a> ResidentHooks<'a> {
     fn new(
+        backend: Option<&'a dyn Backend>,
         ck: CheckedRef<'a>,
         build: &Program<'_>,
         name: &str,
         hooks: &[&str],
         budget: Budget,
         state_ty: TyId,
-    ) -> Result<LirHooks<'a>, String> {
+    ) -> Result<ResidentHooks<'a>, String> {
         let ir = bench_ir::lower_program_with(&ck, name, hooks, build).map_err(|e| e.to_string())?;
         let found = bench_ir::verify(&ir);
         if let Some(f) = found.first() {
             return Err(format!("the lowered program does not verify: {f}"));
         }
         let ir = std::rc::Rc::new(ir);
-        let session = bench_lir::LirSession::open(ir.clone(), hooks).map_err(|e| e.to_string())?;
-        Ok(LirHooks {
+        let session = open_session(backend, ir.clone(), hooks)?;
+        Ok(ResidentHooks {
+            backend,
             ck,
             state_ty,
             ir,
             hooks: hooks.iter().map(|h| h.to_string()).collect(),
-            session,
+            session: std::cell::RefCell::new(session),
+            since: Default::default(),
             params: Vec::new(),
             budget,
             counts: Counts::default(),
@@ -438,8 +486,14 @@ impl<'a> LirHooks<'a> {
     /// state and steps again.
     fn call(&mut self, hook: &str, ports: Vec<Val>) -> Result<bench_lir::session::Done, Fault> {
         use bench_lir::session::CallError;
-        let called = self.session.call(hook, ports, self.budget, Some(&*self.ck));
+        let session = self.session.get_mut();
+        let called = session.call(hook, ports, self.budget, Some(&*self.ck));
         self.counts = called.counts;
+        if called.result.is_err()
+            && let Some(why) = session.failure()
+        {
+            return Err(Fault::Engine(why));
+        }
         called.result.map_err(|e| match e {
             CallError::Run(e) => Fault::Run(e),
             CallError::Threw | CallError::Discarded | CallError::Over(_) => {
@@ -453,30 +507,83 @@ impl<'a> LirHooks<'a> {
 
     /// A session made again over the same hooks, for a state to be written into after a discard.
     fn reopen(&mut self) -> bool {
-        let hooks: Vec<&str> = self.hooks.iter().map(String::as_str).collect();
-        let Ok(session) = bench_lir::LirSession::open(self.ir.clone(), &hooks) else {
+        let Ok(session) = self.open() else {
             return false;
         };
-        self.session = session;
-        for (id, v) in &self.params {
-            self.session.set_param(*id, v);
-        }
+        *self.session.get_mut() = session;
         true
+    }
+
+    /// A session over the hooks with the live params set.
+    fn open(&self) -> Result<Box<dyn HookSession>, String> {
+        let hooks: Vec<&str> = self.hooks.iter().map(String::as_str).collect();
+        let mut session = open_session(self.backend, self.ir.clone(), &hooks)?;
+        for (id, v) in &self.params {
+            session.set_param(*id, v);
+        }
+        Ok(session)
+    }
+
+    /// When the backend itself failed (a child process gone between two requests), the state is made again in a
+    /// new one, so that no read of it comes back empty. False when the backend did not fail or cannot make it.
+    fn revive(&self) -> bool {
+        let since = self.since.borrow();
+        if self.session.borrow().failure().is_none() || !since.made {
+            return false;
+        }
+        let Ok(mut session) = self.open() else {
+            return false;
+        };
+        let call = |session: &mut Box<dyn HookSession>, hook: &str, ports: Vec<Val>| {
+            session.call(hook, ports, self.budget, Some(&*self.ck)).result.is_ok()
+        };
+        let based = match &since.base {
+            Some(state) => session.set_state(state),
+            None => call(&mut session, "init", Vec::new()),
+        };
+        if !based {
+            return false;
+        }
+        for (ports, params) in &since.steps {
+            for (id, v) in params {
+                session.set_param(*id, v);
+            }
+            if !call(&mut session, "step", ports.clone()) {
+                return false;
+            }
+        }
+        for (id, v) in &self.params {
+            session.set_param(*id, v);
+        }
+        *self.session.borrow_mut() = session;
+        true
+    }
+
+    /// The failed backend, said as itself rather than as a state that is missing.
+    fn lost<T>(&self, why: String) -> Result<T, String> {
+        Err(self.session.borrow().failure().unwrap_or(why))
     }
 }
 
-impl<'a> Hooks<'a> for LirHooks<'a> {
+impl<'a> Hooks<'a> for ResidentHooks<'a> {
     fn clock(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
         Ok(self.call("clock", Vec::new())?.value)
     }
 
     fn init(&mut self, _build: &mut Program<'_>) -> Result<(), Fault> {
         self.call("init", Vec::new())?;
+        *self.since.get_mut() = Since {
+            made: true,
+            ..Since::default()
+        };
         Ok(())
     }
 
     fn step(&mut self, _build: &mut Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
-        Ok(self.call("step", ports)?.inouts)
+        let given = ports.clone();
+        let done = self.call("step", ports)?;
+        self.since.get_mut().steps.push((given, self.params.clone()));
+        Ok(done.inouts)
     }
 
     fn text(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
@@ -484,25 +591,60 @@ impl<'a> Hooks<'a> for LirHooks<'a> {
     }
 
     fn hash(&self) -> Result<[u8; 32], String> {
-        if self.session.discarded() {
-            return Err("the state was lost by a step that did not finish".to_string());
+        let read = || {
+            let session = self.session.borrow();
+            if session.discarded() {
+                return Err("the state was lost by a step that did not finish".to_string());
+            }
+            session.hash(&self.ck, self.state_ty)
+        };
+        match read() {
+            Ok(h) => Ok(h),
+            Err(why) if self.revive() => read().or_else(|_| self.lost(why)),
+            Err(why) => self.lost(why),
         }
-        self.session.hash(&self.ck, self.state_ty)
     }
 
     fn state(&self) -> Option<Val> {
-        self.session.state()
+        let mut state = self.session.borrow().state();
+        if state.is_none() && self.revive() {
+            state = self.session.borrow().state();
+        }
+        if let Some(v) = &state {
+            *self.since.borrow_mut() = Since {
+                base: Some(v.clone()),
+                made: true,
+                steps: Vec::new(),
+            };
+        }
+        state
     }
 
     fn set_state(&mut self, state: Val) -> bool {
-        if self.session.discarded() && !self.reopen() {
+        let gone = {
+            let session = self.session.get_mut();
+            session.discarded() || session.failure().is_some()
+        };
+        if gone && !self.reopen() {
             return false;
         }
-        self.session.set_state(&state)
+        let mut written = self.session.get_mut().set_state(&state);
+        // a child gone unnoticed is only found out by the write: made again, and written once more
+        if !written && self.session.get_mut().failure().is_some() && self.reopen() {
+            written = self.session.get_mut().set_state(&state);
+        }
+        if written {
+            *self.since.get_mut() = Since {
+                base: Some(state),
+                made: true,
+                steps: Vec::new(),
+            };
+        }
+        written
     }
 
     fn set_param(&mut self, _build: &mut Program<'_>, id: ParamId, value: Val) -> bool {
-        let done = self.session.set_param(id, &value);
+        let done = self.session.get_mut().set_param(id, &value);
         if done {
             self.params.retain(|(p, _)| *p != id);
             self.params.push((id, value));

@@ -152,9 +152,14 @@ fn replay_record(
     host: &dyn Host,
 ) -> Output {
     let program = &record.log.program;
+    let backend = match crate::c_backend(host, engine) {
+        Ok(b) => b,
+        Err(o) => return o,
+    };
     let options = RunOptions {
         engine,
         compiler: host.compiler().map(wb_run::CompilerRef),
+        c: backend,
         ..RunOptions::default()
     };
     match replay(c, record, options) {
@@ -169,17 +174,25 @@ fn replay_record(
         ),
         Ok(r) => {
             let steps = r.run.hashes().len();
+            let ran = r.run.engine().clone();
+            let note = fallback_note(&ran);
             match r.diverged {
-                None if json => Output::ok(
-                    canonical(&Value::object([
+                None if json => {
+                    let mut said = vec![
                         ("ok", Value::Bool(true)),
                         ("program", Value::string(program.clone())),
                         ("steps", Value::Number(steps as f64)),
                         ("diverged", Value::Null),
-                    ])) + "\n",
-                ),
+                    ];
+                    if ran.reason.is_some() {
+                        said.push(("engine", engine_json(&ran)));
+                    }
+                    let mut out = Output::ok(canonical(&Value::object(said)) + "\n");
+                    out.stderr.push_str(&note);
+                    out
+                }
                 None => Output::ok(format!(
-                    "replayed {file}: Program `{program}`, {}, same state hashes (init and each kept hash: the record's `hashEvery` is `{}`)\n",
+                    "replayed {file}: Program `{program}`, {}, same state hashes (init and each kept hash: the record's `hashEvery` is `{}`)\n{note}",
                     plural(steps, "step"),
                     record.hash_every.as_str()
                 )),
@@ -195,11 +208,15 @@ fn replay_record(
                             })
                         });
                     match (json, found) {
-                        (true, found) => failure(true, &e, "", found.map(|(_, v)| ("bisect", v)), Exit::No),
+                        (true, found) => {
+                            let mut out = failure(true, &e, "", found.map(|(_, v)| ("bisect", v)), Exit::No);
+                            out.stderr.push_str(&note);
+                            out
+                        }
                         (false, found) => Output::fail(
                             Exit::No,
                             format!(
-                                "replay diverged: {}{}: {}. The source changed since the record was written, or the record was edited. If the change is intended, play the log again with --record to write a new record.\n{}",
+                                "replay diverged: {}{}: {}. The source changed since the record was written, or the record was edited. If the change is intended, play the log again with --record to write a new record.\n{}{note}",
                                 e.code,
                                 at(&e),
                                 e.message,
@@ -235,6 +252,8 @@ fn bisect_note(
         let options = RunOptions {
             engine,
             compiler: host.compiler().map(wb_run::CompilerRef),
+            // asked for before the replay that diverged, so it is there
+            c: host.c_engine().ok(),
             ..RunOptions::default()
         };
         replay_start(c, record, options).map(|run| (run, record))
@@ -266,6 +285,10 @@ fn bisect_note(
 }
 
 fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Output {
+    let backend = match crate::c_backend(host, a.engine.unwrap_or_default()) {
+        Ok(b) => b,
+        Err(o) => return o,
+    };
     let mut run = match Run::start(
         c,
         &log.program,
@@ -274,6 +297,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             budget: Budget::default(),
             engine: a.engine.unwrap_or_default(),
             compiler: host.compiler().map(wb_run::CompilerRef),
+            c: backend,
             hash_every: a.hash_every.unwrap_or_default(),
             ..RunOptions::default()
         },
@@ -413,13 +437,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         log.seed,
         engine.used.as_str()
     );
-    if let Some(why) = &engine.reason {
-        s.push_str(&format!(
-            "note: asked for {}, ran on {}: {why}\n",
-            engine.requested.as_str(),
-            engine.used.as_str()
-        ));
-    }
+    s.push_str(&fallback_note(&engine));
     s.push_str(&format!("init  hash {}\n{}", hash_text(&init), snapshot_rows(&init)));
     if shown > 0 {
         s.push_str(&format!("... {} earlier steps not shown (--last)\n", shown));
@@ -473,6 +491,17 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
 }
 
 /// The engine a run asked for and the one its build runs on, and why they differ.
+/// The line that says a run is not on the engine asked for, empty when it is.
+fn fallback_note(engine: &EngineUse) -> String {
+    engine.reason.as_ref().map_or(String::new(), |why| {
+        format!(
+            "note: asked for {}, ran on {}: {why}\n",
+            engine.requested.as_str(),
+            engine.used.as_str()
+        )
+    })
+}
+
 fn engine_json(e: &EngineUse) -> Value {
     Value::object([
         ("requested", Value::string(e.requested.as_str())),

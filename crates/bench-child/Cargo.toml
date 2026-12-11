@@ -1,0 +1,22 @@
+[package]
+name = "bench-child"
+description = "The C engine: bench-c's output built by the host's C compiler and run as a child process over a pipe."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-c = { path = "../bench-c" }
+bench-check = { path = "../bench-check" }
+bench-ir = { path = "../bench-ir" }
+bench-lir = { path = "../bench-lir" }
+bench-rt = { path = "../bench-rt" }
+wb-base = { path = "../wb-base" }
+
+[dev-dependencies]
+bench-eval = { path = "../bench-eval" }
+bench-syntax = { path = "../bench-syntax" }
+wb-run = { path = "../wb-run" }
+
+[lints]
+workspace = true

@@ -24,10 +24,12 @@ fn seeded_run(hash_every: HashEvery, engine: EngineKind) -> Run<'static> {
             seed: 9,
             hash_every,
             engine,
+            c: Some(crate::common::c_backend()),
             ..RunOptions::default()
         },
     )
     .unwrap();
+    assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
     run.input(Input::event(s(1, 4), "push", json(r#"{"force": 1}"#)))
         .unwrap();
     run.input(Input::param(s(1, 2), "friction", json("0.25"))).unwrap();
@@ -84,13 +86,15 @@ fn end_mode_keeps_only_the_last_step_hash() {
 fn a_sparse_record_replays_on_every_engine_and_recomputes_exactly_where_it_has_a_hash() {
     for hash_every in [HashEvery::Checkpoints, HashEvery::End] {
         let record = seeded_run(hash_every, EngineKind::Tree).record();
-        for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+        for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
             let options = RunOptions {
                 engine,
+                c: Some(crate::common::c_backend()),
                 ..RunOptions::default()
             };
             let rp = replay(ck(), &record, options).unwrap();
             assert!(rp.diverged.is_none(), "{hash_every:?} on {engine:?}: {:?}", rp.diverged);
+            assert_eq!(rp.run.engine().used, engine, "{:?}", rp.run.engine().reason);
             let again: Vec<bool> = rp.run.hashes().iter().map(|h| h.hash.is_some()).collect();
             let was: Vec<bool> = record.hashes.iter().map(|h| h.hash.is_some()).collect();
             assert_eq!(again, was, "the replay hashes where the record does");
@@ -101,7 +105,7 @@ fn a_sparse_record_replays_on_every_engine_and_recomputes_exactly_where_it_has_a
 #[test]
 fn a_sparse_run_makes_the_same_record_whatever_the_engine() {
     let tree = seeded_run(HashEvery::Checkpoints, EngineKind::Tree).record();
-    for engine in [EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         assert_eq!(seeded_run(HashEvery::Checkpoints, engine).record(), tree, "{engine:?}");
     }
 }
@@ -261,9 +265,11 @@ fn trapped(hash_every: HashEvery, engine: EngineKind) -> Run<'static> {
         engine,
         // one checkpoint, at the first step: the stop is what hashes the step before it
         checkpoint_every: Seconds::new(100, 1).unwrap(),
+        c: Some(crate::common::c_backend()),
         ..RunOptions::default()
     };
     let mut run = Run::start(checked(TRAP), "b", options).unwrap();
+    assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
     assert!(run.run_until(s(5, 1)).is_err());
     run
 }
@@ -271,7 +277,7 @@ fn trapped(hash_every: HashEvery, engine: EngineKind) -> Run<'static> {
 #[test]
 fn a_stop_keeps_the_hash_of_the_last_good_step_on_every_engine() {
     let every = trapped(HashEvery::Step, EngineKind::Tree);
-    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         let run = trapped(HashEvery::Checkpoints, engine);
         let hashes: Vec<Option<[u8; 32]>> = run.record().hashes.iter().map(|h| h.hash).collect();
         let want: Vec<Option<[u8; 32]>> = every.hashes().iter().map(|h| h.hash).collect();
@@ -287,11 +293,13 @@ fn a_stop_keeps_the_hash_of_the_last_good_step_on_every_engine() {
             &run.record(),
             RunOptions {
                 engine,
+                c: Some(crate::common::c_backend()),
                 ..RunOptions::default()
             },
         )
         .unwrap();
         assert!(rp.diverged.is_none(), "{engine:?}: {:?}", rp.diverged);
+        assert_eq!(rp.run.engine().used, engine, "{:?}", rp.run.engine().reason);
     }
 }
 

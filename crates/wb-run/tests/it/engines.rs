@@ -13,20 +13,25 @@ use crate::seeded;
 
 use bench_check::Checked;
 use bench_rt::Budget;
-use common::{checked, json, s};
+use common::{c_backend, checked, json, s};
 use leg_files::checked_leg;
 use wb_run::{EngineKind, Input, Later, Run, RunError, RunOptions, hex};
 
-const ENGINES: [EngineKind; 3] = [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir];
+const ENGINES: [EngineKind; 4] = [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C];
 
 /// The engines a run is held against the tree on.
-const OTHERS: [EngineKind; 2] = [EngineKind::Ir, EngineKind::Lir];
+const OTHERS: [EngineKind; 3] = [EngineKind::Ir, EngineKind::Lir, EngineKind::C];
 
 #[test]
 fn the_seeded_scenario_gives_the_golden_text_on_the_tree_the_ir_and_the_lir_engine() {
     let golden = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/seeded.txt")).unwrap();
     for engine in ENGINES {
-        assert_eq!(seeded::run_text_on(engine, None), golden, "{engine:?}");
+        let got = seeded::run_text_with(RunOptions {
+            engine,
+            c: Some(c_backend()),
+            ..RunOptions::default()
+        });
+        assert_eq!(got, golden, "{engine:?}");
     }
 }
 
@@ -47,6 +52,7 @@ fn the_seeded_scenarios_draws_agree_on_every_seed() {
                 RunOptions {
                     seed,
                     engine,
+                    c: Some(c_backend()),
                     ..RunOptions::default()
                 },
             )
@@ -61,6 +67,7 @@ fn the_seeded_scenarios_draws_agree_on_every_seed() {
         let want = hashes(EngineKind::Tree);
         assert!(!want.is_empty());
         assert_eq!(hashes(EngineKind::Lir), want, "seed {seed}");
+        assert_eq!(hashes(EngineKind::C), want, "seed {seed}");
     }
 }
 
@@ -68,6 +75,7 @@ fn options(engine: EngineKind, budget: Budget) -> RunOptions<'static> {
     RunOptions {
         engine,
         budget,
+        c: Some(c_backend()),
         ..RunOptions::default()
     }
 }
@@ -92,18 +100,21 @@ fn scripted(
         inputs: inputs.to_vec(),
         until,
     };
-    parity::scripted(NATIVE, ck, &script, engine, budget).unwrap_or_else(|e| panic!("{e}"))
+    parity::scripted(native(), ck, &script, engine, budget).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The native host: the tree held against the IR interpreter and the LIR engine.
-const NATIVE: parity::Host = parity::Host {
-    others: &OTHERS,
-    compiler: None,
-};
+/// The native host: the tree held against the IR interpreter, the LIR engine and the C engine.
+fn native() -> parity::Host<'static> {
+    parity::Host {
+        others: &OTHERS,
+        compiler: None,
+        c: Some(c_backend()),
+    }
+}
 
 /// The script held on every engine, at the default budget and with each budget cut one short.
 fn same_on_both(ck: &'static Checked, script: &parity::Script) -> usize {
-    parity::same_on_all(NATIVE, ck, script).unwrap_or_else(|e| panic!("{e}"))
+    parity::same_on_all(native(), ck, script).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn ev(t: (i64, i64), case: &str, value: &str) -> Input {
@@ -261,8 +272,8 @@ pub let b = B()
 /// engine; the compiled engine's own run is in `bench-wasm-check/tests/run_parity.test.mjs`).
 #[test]
 fn a_rebuild_of_an_unchanged_program_stays_on_the_engine() {
-    for engine in [EngineKind::Ir, EngineKind::Lir] {
-        assert_eq!(parity::rebuild_of_an_unchanged_program(NATIVE, engine), Ok(2));
+    for engine in OTHERS {
+        assert_eq!(parity::rebuild_of_an_unchanged_program(native(), engine), Ok(2));
     }
 }
 
@@ -300,8 +311,9 @@ fn params_reach_the_ir_engine_live_and_through_a_rebuild() {
         );
         texts.push(l);
     }
-    assert_eq!(texts[0], texts[1]);
-    assert_eq!(texts[0], texts[2]);
+    for t in &texts[1..] {
+        assert_eq!(&texts[0], t);
+    }
     assert!(texts[1].iter().any(|l| l.contains("k 12")), "{:?}", texts[1]);
 }
 

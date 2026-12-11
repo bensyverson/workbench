@@ -24,3 +24,15 @@ pub fn s(n: i64, d: i64) -> Seconds {
 pub fn json(text: &str) -> Value {
     wb_base::parse(text).expect("json")
 }
+
+/// The C engine the parity suites hold against the others, on the compiler `WB_CC` names or the first found:
+/// `WB_CC='clang -arch x86_64'` holds them on x86-64 under Rosetta, `WB_CC=gcc-14` on gcc.
+#[allow(dead_code)]
+pub fn c_backend() -> &'static dyn bench_lir::session::Backend {
+    static C: std::sync::LazyLock<bench_child::CEngine> = std::sync::LazyLock::new(|| {
+        bench_child::CEngine::discover()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .cache_at(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-c"))
+    });
+    &*C
+}

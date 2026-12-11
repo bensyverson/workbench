@@ -3,7 +3,7 @@
 use crate::Output;
 use wb_run::{EngineKind, HashEvery, Seconds};
 
-pub(super) const USAGE: &str = "usage: wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--hash-every step|checkpoints|end] [--json]\n       wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--bisect] [--json]\nSee `wb bench play --help`.\n";
+pub(super) const USAGE: &str = "usage: wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm|c] [--hash-every step|checkpoints|end] [--json]\n       wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm|c] [--bisect] [--json]\nSee `wb bench play --help`.\n";
 
 #[derive(Default)]
 pub(super) struct Args<'a> {
@@ -69,7 +69,7 @@ pub(super) fn parse_play_args<'a>(args: &[&'a str]) -> Result<Args<'a>, Output> 
                 let v = value(w)?;
                 a.engine = Some(EngineKind::parse(v).ok_or_else(|| {
                     usage(format!(
-                        "`--engine {v}`: expected `tree` (bench-eval), `ir` (the IR interpreter) or `lir` (the hooks compiled, on the LIR interpreter) or `wasm` (compiled, where the host has a compiler)."
+                        "`--engine {v}`: expected `tree` (bench-eval), `ir` (the IR interpreter) or `lir` (the hooks compiled, on the LIR interpreter), `wasm` (compiled, where the host has a compiler) or `c` (compiled by a C compiler, run as a child process)."
                     ))
                 })?);
             }

@@ -168,6 +168,8 @@ struct Owned {
     /// The run worker's compiled-code engine the hooks play on (`EngineKind::Wasm`); `None` plays them on the tree
     /// walker.
     compiler: Option<CompilerRef<'static>>,
+    /// The C engine the hooks play on instead (`wb run --engine c`).
+    c: Option<&'static dyn bench_lir::session::Backend>,
     /// The Program the person chose to open (`wb:open`, the Run pane's Program picker); `None` opens the first one with views.
     program: Option<String>,
 }
@@ -483,7 +485,7 @@ impl Live {
         provider: MemorySources,
         compiler: Option<CompilerRef<'static>>,
     ) -> Result<Option<Live>, String> {
-        Live::open_program(name, text, provider, compiler, None)
+        Live::open_program(name, text, provider, compiler, None, None)
     }
 
     /// As [`open_on`](Self::open_on), opening the Program called `program` when the file has one with views (any other name,
@@ -497,6 +499,7 @@ impl Live {
         text: &str,
         provider: MemorySources,
         compiler: Option<CompilerRef<'static>>,
+        c: Option<&'static dyn bench_lir::session::Backend>,
         program: Option<&str>,
     ) -> Result<Option<Live>, String> {
         let owned = Box::into_raw(Box::new(Owned {
@@ -504,6 +507,7 @@ impl Live {
             name: name.to_owned(),
             text: text.to_owned(),
             compiler,
+            c,
             program: program.map(str::to_owned),
         }));
         // SAFETY: `owned` is a live allocation from `Box::into_raw`; the reference lasts until `Drop` (or, on every
@@ -705,12 +709,15 @@ impl<'a> Inner<'a> {
             pacing: Pacing::Display,
             // a Program with sound keeps its blocks for the page to pull (`Live::pull_audio`); one without makes none
             collect_audio: true,
-            engine: if owned.compiler.is_some() {
+            engine: if owned.c.is_some() {
+                EngineKind::C
+            } else if owned.compiler.is_some() {
                 EngineKind::Wasm
             } else {
                 EngineKind::Tree
             },
             compiler: owned.compiler,
+            c: owned.c,
             // the page hashes at checkpoints, not every step: a 1 MB state costs about 8 ms a hash, and rewind and
             // verification are dev tools at checkpoints (the chapter 2 brief, ruling 6)
             hash_every: HashEvery::Checkpoints,

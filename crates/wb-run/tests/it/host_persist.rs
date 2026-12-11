@@ -213,9 +213,10 @@ fn a_replay_restores_the_same_on_every_engine() {
     let record = run.record();
     let text = record.to_text();
     let back = wb_run::RunRecord::from_json(&wb_base::parse(&text).unwrap()).unwrap();
-    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         let options = RunOptions {
             engine,
+            c: Some(crate::common::c_backend()),
             ..RunOptions::default()
         };
         let again = replay(checked(COUNTER), &back, options).unwrap();

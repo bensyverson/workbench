@@ -348,7 +348,16 @@ fn a_key_is_heard_at_the_next_block_the_run_has_not_made() {
 #[test]
 fn the_ir_and_the_compiled_hooks_make_the_trees_blocks() {
     let play = |engine: wb_run::EngineKind| {
-        let mut run = Run::start(checked(SYNTH), "synth", RunOptions { engine, ..collecting() }).unwrap();
+        let mut run = Run::start(
+            checked(SYNTH),
+            "synth",
+            RunOptions {
+                engine,
+                c: Some(crate::common::c_backend()),
+                ..collecting()
+            },
+        )
+        .unwrap();
         assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
         run.input(key(s(1, 100), 69, true)).unwrap();
         run.input(key(s(1, 20), 69, false)).unwrap();
@@ -357,7 +366,7 @@ fn the_ir_and_the_compiled_hooks_make_the_trees_blocks() {
     };
     let want = play(wb_run::EngineKind::Tree);
     assert!(want.1.iter().flatten().any(|b| *b != 0));
-    for engine in [wb_run::EngineKind::Ir, wb_run::EngineKind::Lir] {
+    for engine in [wb_run::EngineKind::Ir, wb_run::EngineKind::Lir, wb_run::EngineKind::C] {
         assert_eq!(play(engine), want, "{engine:?}");
     }
 }

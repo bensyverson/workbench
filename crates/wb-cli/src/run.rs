@@ -3,6 +3,8 @@
 //! files as `wb bundle` does, reads stdin and picks the exit code.
 
 use crate::book_run;
+use bench_child::CEngine;
+use bench_lir::session::Backend;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use wb_commands::{Exit, Gathered, Host, check_gathered, gather};
 use wb_core::headless::{
@@ -11,7 +13,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--out <dir>] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -23,6 +25,8 @@ struct Args<'a> {
     book: bool,
     packages: Vec<&'a str>,
     host: wb_host::Settings,
+    /// `--engine c`: the hooks on the C engine.
+    c: bool,
     /// `--store`'s file.
     store: Option<&'a str>,
     /// `--out`'s folder.
@@ -40,6 +44,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         book: false,
         packages: Vec::new(),
         host: wb_host::Settings::default(),
+        c: false,
         store: None,
         out: None,
     };
@@ -50,6 +55,11 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             "--layouts" => a.layouts = true,
             "--diagnostics" => a.diagnostics = true,
             "--book" => a.book = true,
+            "--engine" => match it.next() {
+                Some("tree") => a.c = false,
+                Some("c") => a.c = true,
+                _ => return Err(format!("`--engine` takes `tree` or `c`. {USAGE}")),
+            },
             "--now" => match it.next() {
                 Some(at) => a.host.set_now(at).map_err(|e| format!("`--now`: {e} {USAGE}"))?,
                 None => return Err(format!("`--now` needs an instant. {USAGE}")),
@@ -307,13 +317,23 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             return o.exit as i32;
         }
     }
+    // looked for before anything runs: a run that would fall back is not what was asked for
+    let c = match a.c.then(CEngine::discover) {
+        // lent to the page's run for as long as the process lives, which is this one command
+        Some(Ok(engine)) => Some(&*Box::leak(Box::new(engine)) as &'static dyn Backend),
+        Some(Err(why)) => {
+            complain(&format!("`--engine c`: {why}\n"));
+            return Exit::Env as i32;
+        }
+        None => None,
+    };
     // a store that cannot be read is refused before anything runs, and is not written over
     let mut store = a.store.map(Store::read);
     // `pick` reads the disk, as `wb run` is the one place with a file system
     let page = match &mut store {
-        Some(Ok(s)) => Page::open_with_store(open_of(&gathered), &a.host, &s.text),
+        Some(Ok(s)) => Page::open_on(open_of(&gathered), &a.host, Some(&s.text), c),
         Some(Err(why)) => Err(why.clone()),
-        None => Ok(Page::open_with(open_of(&gathered), &a.host)),
+        None => Page::open_on(open_of(&gathered), &a.host, None, c),
     };
     let mut page = match page {
         Ok(p) => p,
@@ -364,12 +384,27 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             }
         }
     }
+    // a build the engine asked for cannot run is said once, when first seen: at the start or after an edit
+    let mut noted = std::collections::BTreeSet::new();
+    let mut note_engines = |page: &Page| {
+        for note in page.engine_notes() {
+            if noted.insert(note.clone()) {
+                // with `--json` stdout is JSON lines only
+                if a.json {
+                    complain(&format!("{note}\n"));
+                } else {
+                    say(&format!("{note}\n"));
+                }
+            }
+        }
+    };
+    note_engines(&page);
     let mut book_failed = false;
     if a.book {
         match wb_commands::read_book(host, &wb_commands::book_dir(a.file)) {
             Some(book) => {
                 let files = book.files;
-                let failures = book_run::run_pages(&files, &|| open_of(&gathered), a.json, &say);
+                let failures = book_run::run_pages(&files, &|| open_of(&gathered), c, a.json, &say);
                 for f in &failures {
                     complain(&f.text());
                 }
@@ -403,6 +438,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
                     unwritten |= !write_files(std::slice::from_mut(&mut b), out_dir.as_deref());
                     unwritten |= !keep(&mut store, &page);
                     say(&out.block(&b));
+                    note_engines(&page);
                 }
                 // an `expect` refused for its arguments is an assertion that failed: a block, exit 1, no usage error
                 Err(e) if e.is_assertion_refusal() => {

@@ -25,6 +25,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-child"
+version = "0.2.0"
+dependencies = [
+ "bench-c",
+ "bench-check",
+ "bench-eval",
+ "bench-ir",
+ "bench-lir",
+ "bench-rt",
+ "bench-syntax",
+ "wb-base",
+ "wb-run",
+]
+
+[[package]]
 name = "bench-eval"
 version = "0.2.0"
 dependencies = [
@@ -374,6 +389,8 @@ name = "wb-cli"
 version = "0.2.0"
 dependencies = [
  "bench-check",
+ "bench-child",
+ "bench-lir",
  "bench-wasm",
  "bench-wasmi",
  "wb-abi",
@@ -466,6 +483,7 @@ name = "wb-run"
 version = "0.2.0"
 dependencies = [
  "bench-check",
+ "bench-child",
  "bench-eval",
  "bench-ir",
  "bench-lir",

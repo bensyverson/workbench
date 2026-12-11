@@ -1,6 +1,8 @@
 //! The `wb` binary: reads files from disk, hands the arguments to `wb-commands`, prints the answer.
 
 use bench_check::{PackageNote, SourceProvider};
+use bench_child::CEngine;
+use bench_lir::session::Backend;
 use bench_wasm::engine::Compiler;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -25,6 +27,8 @@ struct DiskHost {
     /// The compiled-code engine (`--engine wasm`): wasmi, made on first use so a command that never asks for it
     /// pays nothing.
     compiler: OnceCell<RefCell<Compiler>>,
+    /// The C engine (`--engine c`), looked for on first use.
+    c_engine: OnceCell<Result<CEngine, String>>,
 }
 
 impl DiskHost {
@@ -136,6 +140,12 @@ impl Host for DiskHost {
     }
     fn compiler(&self) -> Option<&RefCell<Compiler>> {
         Some(self.compiler.get_or_init(|| RefCell::new(bench_wasmi::compiler())))
+    }
+    fn c_engine(&self) -> Result<&dyn Backend, String> {
+        match self.c_engine.get_or_init(CEngine::discover) {
+            Ok(e) => Ok(e),
+            Err(why) => Err(why.clone()),
+        }
     }
 }
 

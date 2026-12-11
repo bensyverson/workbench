@@ -9,6 +9,7 @@ mod bundle;
 mod bundle_core;
 mod bundle_loader;
 mod bytes_file;
+mod c_engine;
 mod cli;
 mod core_stamp;
 mod csv_package;

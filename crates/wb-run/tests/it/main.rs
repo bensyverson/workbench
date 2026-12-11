@@ -20,6 +20,7 @@ mod composed;
 mod audio;
 mod blobs_read;
 mod build_keys;
+mod c_child;
 mod composed_audio;
 mod composed_display;
 mod composed_rebuild;

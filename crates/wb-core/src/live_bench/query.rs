@@ -75,6 +75,11 @@ impl LiveBench {
         self.inner.run.part_names()
     }
 
+    /// The engine part `part`'s hooks play on: the one asked for, the one that ran, and why they differ.
+    pub fn engine(&self, part: &str) -> Option<&wb_run::EngineUse> {
+        self.inner.run.part(part).map(|run| run.engine())
+    }
+
     /// Part `part`'s `text` hook on its state now, or why it could not be read (`<code> <message>`).
     pub fn text_hook(&mut self, part: &str) -> Result<String, String> {
         self.inner

@@ -140,6 +140,24 @@ pub trait Host: SourceProvider {
     fn compiler(&self) -> Option<&std::cell::RefCell<bench_wasm::engine::Compiler>> {
         None
     }
+    /// The host's C engine (`--engine c`): the hooks built by a C compiler and run as a child process. The error
+    /// says why there is none: no compiler found (and how to get one), or a host that runs no processes.
+    fn c_engine(&self) -> Result<&dyn bench_lir::session::Backend, String> {
+        Err("this host cannot run a child process; use the `wb` binary".to_string())
+    }
+}
+
+/// The C engine's backend when `engine` asks for it, or the answer to give when the host has none.
+pub(crate) fn c_backend(
+    host: &dyn Host,
+    engine: wb_run::EngineKind,
+) -> Result<Option<&dyn bench_lir::session::Backend>, Output> {
+    if engine != wb_run::EngineKind::C {
+        return Ok(None);
+    }
+    host.c_engine()
+        .map(Some)
+        .map_err(|why| Output::fail(Exit::Env, format!("`--engine c`: {why}\n")))
 }
 
 /// Runs `wb <args>`: the whole command line after the program name.

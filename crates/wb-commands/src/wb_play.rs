@@ -185,9 +185,14 @@ fn replay_record(
     json: bool,
     host: &dyn Host,
 ) -> Output {
+    let backend = match crate::c_backend(host, engine) {
+        Ok(b) => b,
+        Err(o) => return o,
+    };
     let options = RunOptions {
         engine,
         compiler: host.compiler().map(wb_run::CompilerRef),
+        c: backend,
         ..RunOptions::default()
     };
     let name = &record.workbench;
@@ -248,7 +253,8 @@ fn replay_record(
             // That is still a match (exit 0), but the reader must be told the part is stopped.
             let stopped = r.run.stopped();
             let EngineReport { notes, fallbacks, .. } = engines(&r.run);
-            match r.diverged {
+            let fell_back = notes.concat();
+            let mut out = match r.diverged {
                 None if json => Output::ok(
                     canonical(&Value::object([
                         ("ok", Value::Bool(true)),
@@ -295,7 +301,9 @@ fn replay_record(
                         None => "the difference is not in a part's state hash".to_string(),
                     });
                     if json {
-                        return failure(true, &e, "", found.map(|v| ("bisect", Value::string(v))), Exit::No);
+                        let mut out = failure(true, &e, "", found.map(|v| ("bisect", Value::string(v))), Exit::No);
+                        out.stderr.push_str(&fell_back);
+                        return out;
                     }
                     Output::fail(
                         Exit::No,
@@ -308,7 +316,12 @@ fn replay_record(
                         ),
                     )
                 }
+            };
+            // a diverged replay may be the engine that stood in, so it is named there too
+            if !out.stdout.contains(&fell_back) {
+                out.stderr.push_str(&fell_back);
             }
+            out
         }
     }
 }
@@ -333,6 +346,8 @@ fn bisect_note(
         let options = RunOptions {
             engine,
             compiler: host.compiler().map(wb_run::CompilerRef),
+            // asked for before the replay that diverged, so it is there
+            c: host.c_engine().ok(),
             ..RunOptions::default()
         };
         wb_run::replay_workbench_start(c, rec, record, options).map(|run| (run, record))
@@ -402,10 +417,15 @@ fn play(
     host: &dyn Host,
     findings: &str,
 ) -> Output {
+    let backend = match crate::c_backend(host, a.engine.unwrap_or_default()) {
+        Ok(b) => b,
+        Err(o) => return o,
+    };
     let options = RunOptions {
         seed: log.seed,
         engine: a.engine.unwrap_or_default(),
         compiler: host.compiler().map(wb_run::CompilerRef),
+        c: backend,
         hash_every: a.hash_every.unwrap_or_default(),
         ..RunOptions::default()
     };

@@ -21,7 +21,7 @@ use crate::reader::{LayoutReader, Lays};
 use crate::run_block as rb;
 use bench_check::{Checked, FileId, TyId};
 use bench_ir::{Program, TypeId};
-use bench_rt::{Budget, Counts, Internal, ParamId, RunError, Trap, TrapKind, Val};
+use bench_rt::{Budget, Counts, Execution, Internal, ParamId, RunError, Trap, TrapKind, Val};
 use std::rc::Rc;
 use wb_base::Span;
 
@@ -34,6 +34,44 @@ pub enum Ended {
     Threw,
     /// The host could not make the call (a bug).
     Internal,
+}
+
+/// A Program's hooks on a backend that keeps `p` and the state resident: the surface a run drives,
+/// whether the backend is the LIR interpreter ([`crate::LirSession`]) or a host's own.
+pub trait HookSession {
+    /// [`Resident::call`].
+    fn call(&mut self, hook: &str, ports: Vec<Val>, budget: Budget, checked: Option<&Checked>) -> Called;
+    /// [`Resident::discarded`].
+    fn discarded(&self) -> bool;
+    /// [`Resident::state`].
+    fn state(&self) -> Option<Val>;
+    /// [`Resident::set_state`].
+    fn set_state(&mut self, state: &Val) -> bool;
+    /// [`Resident::hash`].
+    fn hash(&self, ck: &Checked, ty: TyId) -> Result<[u8; 32], String>;
+    /// [`Resident::set_param`].
+    fn set_param(&mut self, id: ParamId, value: &Val) -> bool;
+    /// Why the backend itself failed (a process that crashed or stopped answering), when the last
+    /// internal error was its doing.
+    fn failure(&self) -> Option<String> {
+        None
+    }
+}
+
+/// A host's compiled backend outside the core (the C engine's child process): what a run opens
+/// its sessions on, and what runs one function of a program.
+pub trait Backend: std::fmt::Debug {
+    /// A session over `ir`'s `hooks`; an error says why the backend cannot run the program.
+    fn open(&self, ir: Rc<Program>, hooks: &[&str]) -> Result<Box<dyn HookSession>, String>;
+    /// One call of the entry `func` of `ir`; an error says why the backend cannot run it.
+    fn run(
+        &self,
+        ir: &Program,
+        func: &str,
+        args: Vec<Val>,
+        budget: Budget,
+        checked: Option<&Checked>,
+    ) -> Result<Execution, String>;
 }
 
 /// What a session needs of its backend: memory the codec can use, the run block's address, the

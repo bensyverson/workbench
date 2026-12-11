@@ -344,19 +344,36 @@ impl Page {
     /// that uses it runs without it (`[host.headless]`).
     pub fn open_with(open: Open, settings: &wb_host::Settings) -> Page {
         Page {
-            host: host::Host::open_with(open, settings, None),
+            host: host::Host::open_with(open, settings, None, None),
         }
+    }
+
+    /// [`Page::open_with`] or [`Page::open_with_store`], with the runs' hooks on `c` (`wb run --engine c`).
+    pub fn open_on(
+        open: Open,
+        settings: &wb_host::Settings,
+        store: Option<&str>,
+        c: Option<&'static dyn bench_lir::session::Backend>,
+    ) -> Result<Page, String> {
+        let document = match store.map(wb_base::parse) {
+            None => None,
+            Some(Ok(document @ wb_base::Value::Object(_))) => Some(document),
+            Some(_) => return Err("not a JSON object".to_owned()),
+        };
+        Ok(Page {
+            host: host::Host::open_with(open, settings, document, c),
+        })
     }
 
     /// `open_with` on a store of `persist` values (`wb run --store`): the text of the file, `{}` for a new one. A text that
     /// is not a JSON object is refused, so that its file is never written over.
     pub fn open_with_store(open: Open, settings: &wb_host::Settings, store: &str) -> Result<Page, String> {
-        let Ok(document @ wb_base::Value::Object(_)) = wb_base::parse(store) else {
-            return Err("not a JSON object".to_owned());
-        };
-        Ok(Page {
-            host: host::Host::open_with(open, settings, Some(document)),
-        })
+        Page::open_on(open, settings, Some(store), None)
+    }
+
+    /// What to say of a run that is not on the engine it was asked to play on (`wb run --engine c`): a line a build.
+    pub fn engine_notes(&self) -> Vec<String> {
+        self.host.run.engine_notes()
     }
 
     /// The store's text as the run last asked it kept, a newline after it; `None` for a page given no store.

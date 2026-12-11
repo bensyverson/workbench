@@ -21,6 +21,8 @@ wb-host = { path = "../wb-host" }
 # record (a dev-dependency cycle: wb-workbench depends on wb-run; integration tests share one wb-run).
 wb-workbench = { path = "../wb-workbench" }
 wb-sweep = { path = "../wb-sweep" }
+# The C engine the parity suites hold against the others (it needs a C compiler on the machine).
+bench-child = { path = "../bench-child" }
 
 [lints]
 workspace = true

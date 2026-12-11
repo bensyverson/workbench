@@ -32,6 +32,8 @@ enum Engine {
     Lir,
     /// Compiled code through the host's instantiator (the page's wasm only).
     Wasm,
+    /// Emitted C, built by the host's compiler and run as a child process.
+    C,
 }
 
 pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
@@ -74,9 +76,10 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
                     Some("ir") => Engine::Ir,
                     Some("lir") => Engine::Lir,
                     Some("wasm") => Engine::Wasm,
+                    Some("c") => Engine::C,
                     other => {
                         return Err(Output::usage(format!(
-                            "`--engine {}`: expected `tree`, `ir`, `lir` or `wasm`. See `wb bench run --help`.\n",
+                            "`--engine {}`: expected `tree`, `ir`, `lir`, `wasm` or `c`. See `wb bench run --help`.\n",
                             other.unwrap_or("")
                         )));
                     }
@@ -429,6 +432,10 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
             Err(o) => return o,
         },
         Engine::Lir => match engines::run_lir(&c, func, vals, budget) {
+            Ok(r) => r,
+            Err(o) => return o,
+        },
+        Engine::C => match engines::run_c(&c, func, vals, budget, host) {
             Ok(r) => r,
             Err(o) => return o,
         },

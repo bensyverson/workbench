@@ -44,6 +44,7 @@ fn picked(engine: EngineKind) -> Run<'static> {
         "b",
         RunOptions {
             engine,
+            c: Some(crate::common::c_backend()),
             ..RunOptions::default()
         },
     )
@@ -67,7 +68,7 @@ fn a_program_that_sums_a_picked_files_bytes_agrees_on_every_engine() {
         text.contains(r#""name":"notes.txt""#) && text.contains(r#""text":"hello""#),
         "{text}"
     );
-    for engine in [EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         let run = picked(engine);
         assert_eq!(wb_base::canonical(&run.state_json()), text, "{engine:?}");
         assert_eq!(run.hashes(), want.hashes(), "{engine:?}");
@@ -98,17 +99,19 @@ fn a_record_of_a_run_with_a_picked_file_replays_on_another_engine_from_the_recor
     // another machine: nothing held but the record
     blob::clear();
     let record = RunRecord::from_json(&wb_base::parse(&text).unwrap()).unwrap();
-    for engine in [EngineKind::Ir, EngineKind::Lir, EngineKind::Tree] {
+    for engine in [EngineKind::Ir, EngineKind::Lir, EngineKind::Tree, EngineKind::C] {
         let rp = replay(
             checked(SUM),
             &record,
             RunOptions {
                 engine,
+                c: Some(crate::common::c_backend()),
                 ..RunOptions::default()
             },
         )
         .unwrap();
         assert!(rp.diverged.is_none(), "{engine:?}: {:?}", rp.diverged);
+        assert_eq!(rp.run.engine().used, engine, "{:?}", rp.run.engine().reason);
         assert_eq!(rp.run.hashes(), run.hashes(), "{engine:?}");
     }
 }
@@ -161,7 +164,7 @@ fn the_hash_the_page_core_is_held_to_is_every_engines_hash() {
     let _held = held();
     let program = include_str!("../../../../web/test/fixtures/file-sum.bench");
     let want = include_str!("../../../../web/test/fixtures/file-sum.hash").trim();
-    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         let ck = Box::leak(Box::new(bench_check::check(
             "file-sum.bench",
             program,
@@ -173,12 +176,14 @@ fn the_hash_the_page_core_is_held_to_is_every_engines_hash() {
             "b",
             RunOptions {
                 engine,
+                c: Some(crate::common::c_backend()),
                 ..RunOptions::default()
             },
         )
         .unwrap();
         let f = file_json("notes.txt", b"hello");
         run.input(Input::event(s(1, 1000), "files", json(&f))).unwrap();
+        assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
         run.run_until(s(1, 2)).unwrap();
         let record = run.record();
         let last = record.hashes.last().and_then(|h| h.hash).expect("a final hash");

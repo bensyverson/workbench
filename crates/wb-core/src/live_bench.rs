@@ -97,6 +97,8 @@ struct Owned {
     /// The page's compiled-code engine the parts play their hooks on (`EngineKind::Wasm`); `None` plays them on the
     /// tree walker.
     compiler: Option<CompilerRef<'static>>,
+    /// The C engine the parts play on instead (`wb run --engine c`).
+    c: Option<&'static dyn bench_lir::session::Backend>,
 }
 
 impl Owned {
@@ -482,7 +484,7 @@ impl LiveBench {
         files: &[RunFile],
         compiler: Option<CompilerRef<'static>>,
     ) -> Result<Option<LiveBench>, String> {
-        LiveBench::open_with(name, text, files, compiler, None, None)
+        LiveBench::open_with(name, text, files, compiler, None, None, None)
     }
 
     /// As [`open_on`](Self::open_on), telling the run the wall clock `wall` before its instant at 0, so the first step reads
@@ -496,6 +498,7 @@ impl LiveBench {
         text: &str,
         files: &[RunFile],
         compiler: Option<CompilerRef<'static>>,
+        c: Option<&'static dyn bench_lir::session::Backend>,
         wall: Option<wb_run::WallReading>,
         kept: Option<wb_base::Value>,
     ) -> Result<Option<LiveBench>, String> {
@@ -506,6 +509,7 @@ impl LiveBench {
             name: name.to_owned(),
             text: text.to_owned(),
             compiler,
+            c,
         }));
         // SAFETY: `owned` is a live allocation from `Box::into_raw`; the reference lasts until `Drop` (or, on an early
         // return, until the end of this function, which frees it after the borrower is gone).
@@ -1095,12 +1099,15 @@ impl<'a> Inner<'a> {
         let source = Source::new(&owned.opened, &owned.name, &owned.text);
         let options = RunOptions {
             pacing: Pacing::Display,
-            engine: if owned.compiler.is_some() {
+            engine: if owned.c.is_some() {
+                EngineKind::C
+            } else if owned.compiler.is_some() {
                 EngineKind::Wasm
             } else {
                 EngineKind::Tree
             },
             compiler: owned.compiler,
+            c: owned.c,
             // a part with sound keeps its blocks for the page to pull (`LiveBench::pull_audio`); one without makes none
             collect_audio: true,
             // the page hashes at checkpoints, not every step: a 1 MB state costs about 8 ms a hash, and rewind and

@@ -23,7 +23,7 @@ Start here
 ";
 
 pub(crate) const WB_RUN_HELP: &str = "\
-wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--out <dir>]
+wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--out <dir>] [--engine tree|c]
 
 Opens a Program or workbench as the page opens it, with no browser, on a clock that moves only when a command says
 so, and drives it with commands read from stdin, one a line. It prints the `names` of everything addressable first, then
@@ -40,6 +40,8 @@ runs even then.
 A terminal: each line runs when typed and a failure does not end the session.
 --json           one JSON object per command (its canonical line, its rows by kind, its status), then a summary
                  object `{\"ok\", \"failed\", \"cascaded\"}`; the same result the text prints
+--engine c       play the hooks compiled: emitted C built by `cc`, `clang`, `gcc` or $WB_CC and run as a child process
+                 (exit 5 with no compiler); `tree`, the default, is the page's walker. The state hashes are the same
 --diagnostics    run `diagnostics` before stdin
 --layouts        run `layouts` before stdin; with --size <w>x<h> (repeat for each), at those sizes. Findings are information
 --book           run each page of `book/` beside the file on a fresh session, its `wb:` links in order, before stdin; a link refused or trapping fails the run (exit 1) naming page and line.
@@ -205,8 +207,8 @@ example
   wb show survey.bench --json
 ";
 
-pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--hash-every step|checkpoints|end] [--json]
-wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--bisect] [--json]
+pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm|c] [--hash-every step|checkpoints|end] [--json]
+wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm|c] [--bisect] [--json]
 
 Runs a workbench's parts on one time (`wb-run`'s composed run) and prints what each part does. A read
 verb, unless you pass --record. Checks and composes the file first (as `wb check`); one that does not
@@ -249,7 +251,8 @@ it; with several, pass --workbench <name> (and --seed N, default 0). The log hol
                 `tree` is asked for) and names the first step they differ at, or says they agree there (the
                 record then comes from another build or edit). A record keeps no hash between its checkpoints, so
                 one engine alone cannot name the step
---engine E      what runs each part's hooks: `tree` (bench-eval, the default), `ir`, `lir` or `wasm` (compiled, state resident); the hashes are the same
+--engine E      what runs each part's hooks: `tree` (bench-eval, the default), `ir`, `lir`, `wasm` or `c` (compiled, state resident; `c` builds it
+                with `cc`, `clang`, `gcc` or $WB_CC and runs it as a child process); the hashes are the same
                 (a part that fell back says so: a `note:` row, and "fallbacks" in --json)
 --json          one JSON line: {ok, workbench, seed, clock, engine, init, instants: [{T, parts: [{part, hash,
                 text, outputs, emitted}]}], instantCount, T, notes, stopped, capped, recorded}, plus fallbacks; with --replay
@@ -302,7 +305,7 @@ Read verbs
                                                          unit, doc, declaration, what fits there, the findings and their edits
   wb bench build <file> [--json]                         build time: run every top-level `let`, then each Program's `check`;
                                                          its problems, or `built`; exit 1 on an error problem or a trap
-  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm]
+  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c]
                                                          call a function; the result is JSON on stdout
   wb bench trace <file> <function> [<json args>] [--cap N]
                                                          step one call on the IR interpreter: a row per node that ran, with its
@@ -359,7 +362,7 @@ example
 ";
 
 pub(crate) const RUN_HELP: &str = "\
-wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm]
+wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c]
 
 Checks the file, then calls one of its functions. <json args> is a JSON array of the
 arguments, in order (omit it for a function that takes none). Records are objects, enums
@@ -374,7 +377,8 @@ nodes are JSON; a frame is `ui:frame:<F>`.
 --engine picks the interpreter: tree (the default, the reference) or ir (lowers the function and runs
 the IR on heap frames; same answers and counts; exit 5 for a form it does not lower yet), lir (the
 memory-form interpreter; any host) or wasm (the compiled module, only where the host can instantiate
-wasm: the page's core; a program it cannot compile runs on ir and stderr says why).
+wasm: the page's core; a program it cannot compile runs on ir and stderr says why) or c (emitted C built by `cc`,
+`clang`, `gcc` or $WB_CC and run as a child process; exit 5 with no compiler).
 
 example
   wb bench run optics.bench sag '[50.0, 10.0]'
@@ -430,8 +434,8 @@ example
   wb bench lir optics.bench sag
 ";
 
-pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--hash-every step|checkpoints|end] [--json]
-wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--bisect] [--json]
+pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm|c] [--hash-every step|checkpoints|end] [--json]
+wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm|c] [--bisect] [--json]
 
 Runs one Program of a `language` that has `init` and `step` (the run the workbench page plays) and
 prints what it does, so you can see your `init` and `step` work. A read verb, unless you pass --record.
@@ -471,8 +475,9 @@ With no log, pass --program <name> (and --seed N, default 0).
                 record then comes from another build or edit). A record keeps no hash between its checkpoints, so
                 one engine alone cannot name the step
 --engine E      what runs the hooks: `tree` (bench-eval, the default), `ir` (the IR interpreter), `lir` or `wasm`
-                (the hooks compiled, the state kept in a region and hashed there; `wasm` needs a host with a compiler). A
-                Program an engine cannot run falls back (lir or wasm, then ir, then bench-eval), with a note saying why. The hashes
+                (the hooks compiled, the state kept in a region and hashed there; `wasm` needs a host with a compiler) or `c`
+                (the hooks as C, built by `cc`, `clang`, `gcc` or $WB_CC and run as a child process; exit 5 with no
+                compiler). A Program an engine cannot run falls back (lir, wasm or c, then ir, then bench-eval), with a note saying why. The hashes
                 are the same on either, so a record made on one replays on the other
 --json          one JSON line: {ok, program, seed, clock, engine: {requested, used, reason}, init,
                 steps: [{T, inputs, hash, text, outputs, emitted}], stepCount, T, stopped, recorded};

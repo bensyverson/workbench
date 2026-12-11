@@ -10,6 +10,8 @@ name = "wb"
 path = "src/main.rs"
 
 [dependencies]
+bench-child = { path = "../bench-child" }
+bench-lir = { path = "../bench-lir" }
 bench-check = { path = "../bench-check" }
 bench-wasm = { path = "../bench-wasm" }
 bench-wasmi = { path = "../bench-wasmi" }

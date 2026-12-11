@@ -135,6 +135,7 @@ pub fn parity_case(req: &Value) -> String {
         let host = Host {
             others: &all,
             compiler: Some(compiler),
+            c: None,
         };
         return match parity::rebuild_of_an_unchanged_program(host, EngineKind::Wasm) {
             Ok(revision) => format!("ok revision={revision}"),
@@ -184,6 +185,7 @@ pub fn parity_case(req: &Value) -> String {
     let host = Host {
         others,
         compiler: Some(compiler),
+        c: None,
     };
     match parity::same_on_all(host, ck, &script) {
         Ok(stopped) => format!("ok stopped={stopped}"),

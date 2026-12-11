@@ -163,7 +163,11 @@ pub(super) fn build_epoch<'a>(
     name: &str,
     budget: Budget,
     pacing: Pacing,
-    (engine, compiler): (EngineKind, Option<crate::run::CompilerRef<'a>>),
+    (engine, compiler, c): (
+        EngineKind,
+        Option<crate::run::CompilerRef<'a>>,
+        Option<&'a dyn bench_lir::session::Backend>,
+    ),
     set: &[(String, f64)],
     given: Given<'_>,
 ) -> Result<Fresh<'a>, RunError> {
@@ -215,7 +219,8 @@ pub(super) fn build_epoch<'a>(
     .filter_map(|(h, has)| has.then_some(h))
     .collect();
     let kind = engine;
-    let (mut engine, engine_use) = program.with(|p| hooks_for(kind, compiler, &ck, p, name, &hooks, budget, state_ty));
+    let (mut engine, engine_use) =
+        program.with(|p| hooks_for(kind, compiler, c, &ck, p, name, &hooks, budget, state_ty));
     let clock = if lang.has_clock {
         let v = program
             .with(|p| engine.clock(p))
@@ -257,7 +262,7 @@ pub(super) fn build_epoch<'a>(
     if tried && taken.is_none() {
         // A write that did not take may have discarded a compiled session: `init` runs on hooks made afresh.
         engine = program
-            .with(|p| hooks_for(kind, compiler, &ck, p, name, &hooks, budget, state_ty))
+            .with(|p| hooks_for(kind, compiler, c, &ck, p, name, &hooks, budget, state_ty))
             .0;
     }
     let hash = match taken {

@@ -93,6 +93,8 @@ pub struct Answer {
 /// The run worker's one session.
 #[derive(Default)]
 pub struct SessionRun {
+    /// The C engine the hooks play on (`wb run --engine c`).
+    c: Option<&'static dyn bench_lir::session::Backend>,
     live: Option<Live>,
     /// A workbench file's composed run, in place of `live` (never both).
     bench: Option<LiveBench>,
@@ -195,6 +197,32 @@ fn note(code: &str, message: String) -> RunDiag {
 impl SessionRun {
     pub fn new() -> SessionRun {
         SessionRun::default()
+    }
+
+    /// Each build of the run in force that is not on the engine asked for, as a line saying which and why.
+    pub(crate) fn engine_notes(&self) -> Vec<String> {
+        let note = |part: Option<&str>, e: &wb_run::EngineUse| {
+            e.reason.as_ref().map(|why| {
+                let part = part.map_or(String::new(), |p| format!("part `{p}` "));
+                format!(
+                    "note: {part}asked for {}, ran on {}: {why}",
+                    e.requested.as_str(),
+                    e.used.as_str()
+                )
+            })
+        };
+        let one = self.live.iter().filter_map(|live| note(None, live.engine()));
+        let parts = self.bench.iter().flat_map(|bench| {
+            let names = bench.part_names().iter();
+            names.filter_map(|n| bench.engine(n).and_then(|e| note(Some(n), e)))
+        });
+        one.chain(parts).collect()
+    }
+
+    /// A session whose runs play their hooks on `c`, the host's C engine (`wb run --engine c`).
+    pub fn with_c_engine(mut self, c: Option<&'static dyn bench_lir::session::Backend>) -> SessionRun {
+        self.c = c;
+        self
     }
 
     /// A session whose runs play their hooks on `compiler` (the run worker's compiled-code engine), a single
@@ -521,6 +549,7 @@ impl SessionRun {
             &job.text,
             &job.files,
             self.hooks,
+            self.c,
             self.wall_at_start(),
             self.kept_for_start(&job.name),
         ) {
@@ -541,6 +570,7 @@ impl SessionRun {
             &job.text,
             sources_of(&job.files),
             self.hooks,
+            self.c,
             job.program.as_deref(),
         ) {
             Ok(Some(live)) => {
@@ -574,6 +604,7 @@ impl SessionRun {
             &job.text,
             &job.files,
             self.hooks,
+            self.c,
             self.wall_at_start(),
             self.kept_for_start(&job.name),
         ) {
@@ -599,6 +630,7 @@ impl SessionRun {
             &job.text,
             sources_of(&job.files),
             self.hooks,
+            self.c,
             job.program.as_deref(),
         ) {
             Ok(Some(live)) => {

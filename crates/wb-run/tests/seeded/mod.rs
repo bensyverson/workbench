@@ -77,20 +77,21 @@ pub fn run_text() -> String {
 /// replay's verdict, with the run and the replay on `engine`. Any failure is a line saying so,
 /// a build that fell back to another engine included.
 pub fn run_text_on(engine: EngineKind, compiler: Option<CompilerRef<'_>>) -> String {
+    run_text_with(RunOptions {
+        engine,
+        compiler,
+        ..RunOptions::default()
+    })
+}
+
+/// The scenario under `options` (the engine and what it runs on).
+pub fn run_text_with(options: RunOptions<'_>) -> String {
+    let engine = options.engine;
     let ck = check("main.bench", SOURCE, &MemorySources::new());
     if !ck.ok() {
         return format!("does not check: {:?}\n", ck.codes());
     }
-    let mut run = match Run::start(
-        &ck,
-        "walker",
-        RunOptions {
-            seed: 2026,
-            engine,
-            compiler,
-            ..RunOptions::default()
-        },
-    ) {
+    let mut run = match Run::start(&ck, "walker", RunOptions { seed: 2026, ..options }) {
         Ok(r) => r,
         Err(e) => return format!("does not start: {e:?}\n"),
     };
@@ -126,15 +127,8 @@ pub fn run_text_on(engine: EngineKind, compiler: Option<CompilerRef<'_>>) -> Str
         .and_then(|j| wb_run::RunRecord::from_json(&j));
     let verdict = match parsed {
         Err(e) => format!("record does not read back: {e}"),
-        Ok(r) => match replay(
-            &ck,
-            &r,
-            RunOptions {
-                engine,
-                compiler,
-                ..RunOptions::default()
-            },
-        ) {
+        Ok(r) => match replay(&ck, &r, options) {
+            Ok(rp) if rp.run.engine().used != engine => format!("replayed elsewhere: {:?}", rp.run.engine()),
             Ok(rp) => match rp.diverged {
                 None => "replay: same hashes".to_string(),
                 Some(e) => format!("replay diverged: {e:?}"),

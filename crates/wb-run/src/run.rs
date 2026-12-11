@@ -80,6 +80,9 @@ pub struct RunOptions<'a> {
     /// The compiler a run on `EngineKind::Wasm` plays its hooks with; a host that has none leaves
     /// it out, and the build falls back along the chain with that as the reason.
     pub compiler: Option<CompilerRef<'a>>,
+    /// The backend a run on `EngineKind::C` opens its sessions on; a host that has none leaves
+    /// it out, as with `compiler`.
+    pub c: Option<&'a dyn bench_lir::session::Backend>,
     /// Keep the audio blocks the steps make for `Run::take_audio` (a host that plays them); off, a run keeps none.
     pub collect_audio: bool,
     /// How often the state is hashed (`HashEvery`): every step by default, which the parity suite and the goldens
@@ -101,6 +104,7 @@ impl Default for RunOptions<'_> {
             catch_up: Seconds::new(1, 15).unwrap_or(Seconds::MILLI),
             engine: EngineKind::Tree,
             compiler: None,
+            c: None,
             collect_audio: false,
             hash_every: HashEvery::Step,
             offers: None,
@@ -220,6 +224,7 @@ pub struct Run<'a> {
     /// The engine asked for (`RunOptions::engine`); each build says which it runs on.
     engine: EngineKind,
     compiler: Option<CompilerRef<'a>>,
+    c: Option<&'a dyn bench_lir::session::Backend>,
     collect_audio: bool,
     /// The blocks made and not yet taken.
     audio: Vec<AudioBlock>,
@@ -352,7 +357,7 @@ impl<'a> Run<'a> {
             name,
             options.budget,
             options.pacing,
-            (options.engine, options.compiler),
+            (options.engine, options.compiler, options.c),
             &[],
             Given {
                 first,
@@ -382,6 +387,7 @@ impl<'a> Run<'a> {
             rng: options.seed,
             engine: options.engine,
             compiler: options.compiler,
+            c: options.c,
             collect_audio: options.collect_audio,
             audio: Vec::new(),
             audio_nonfinite: 0,
@@ -562,6 +568,11 @@ impl<'a> Run<'a> {
 pub(super) fn fault_error(f: Fault, t: Option<Seconds>, what: &str) -> RunError {
     match f {
         Fault::Run(e) => eval_error(e, t, what),
+        Fault::Engine(why) => RunError {
+            code: N004,
+            message: format!("{what} did not finish: {why}"),
+            t,
+        },
         // Hooks cannot fail (`[settle.hook-shapes]`).
         Fault::Failed(v) => RunError {
             code: N004,

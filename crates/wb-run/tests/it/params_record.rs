@@ -246,14 +246,17 @@ fn a_rebuild_mark_that_differs_is_n005_naming_the_rebuild() {
 fn a_record_made_on_the_tree_replays_with_the_same_params_on_every_engine() {
     let src = with_default(GAIN_IN_TEXT_ONLY, 3);
     let rec = record_of(&src, 1);
-    for engine in [EngineKind::Ir, EngineKind::Lir] {
+    for engine in [EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
         let options = RunOptions {
             engine,
+            c: Some(crate::common::c_backend()),
             ..RunOptions::default()
         };
         let r = replay(checked(&src), &rec, options).unwrap();
         assert!(r.diverged.is_none(), "{engine:?}: {:?}", r.diverged);
+        assert_eq!(r.run.engine().used, engine, "{:?}", r.run.engine().reason);
         let r = replay(checked(GAIN_IN_TEXT_ONLY), &rec, options).unwrap();
+        assert_eq!(r.run.engine().used, engine, "{:?}", r.run.engine().reason);
         assert!(r.diverged.is_some(), "{engine:?}");
     }
 }

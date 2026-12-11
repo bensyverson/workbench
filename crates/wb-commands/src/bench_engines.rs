@@ -1,6 +1,6 @@
-//! The two compiled-form engines of `wb bench run`: `lir` (the LIR interpreter, any host) and
-//! `wasm` (the module the core emits, run through the host's instantiator). Both answer as the
-//! tree walker does; a program the lowering refuses runs on the IR interpreter under `wasm` and
+//! The compiled-form engines of `wb bench run`: `lir` (the LIR interpreter, any host), `wasm`
+//! (the module the core emits, run through the host's instantiator) and `c` (emitted C, built by
+//! the host's compiler and run as a child process). All answer as the tree walker does; a program the lowering refuses runs on the IR interpreter under `wasm` and
 //! the run says so on stderr.
 
 use crate::{Exit, Host, Output};
@@ -42,6 +42,30 @@ pub(crate) fn run_lir(c: &Checked, func: &str, vals: Vec<bench_eval::Val>, budge
         })?
         .with_checked(c);
     Ok(e.execute(func, vals, budget).result)
+}
+
+/// One call as C in a child process; a host with no C compiler, or a form the C build does not
+/// take, is exit 5.
+pub(crate) fn run_c(
+    c: &Checked,
+    func: &str,
+    vals: Vec<bench_eval::Val>,
+    budget: Budget,
+    host: &dyn Host,
+) -> Result<Ran, Output> {
+    let ir = lowered(c, func, "c")?;
+    let backend = host
+        .c_engine()
+        .map_err(|why| Output::fail(Exit::Env, format!("`--engine c`: {why}\n")))?;
+    backend
+        .run(&ir, func, vals, budget, Some(c))
+        .map(|ran| ran.result)
+        .map_err(|why| {
+            Output::fail(
+                Exit::Env,
+                format!("`--engine c` cannot run `{func}`: {why}. Run it with `--engine tree`.\n"),
+            )
+        })
 }
 
 /// One call as compiled code, or on the IR interpreter when it cannot be compiled; the second
