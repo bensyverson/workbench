@@ -87,6 +87,20 @@ pub trait ResidentHost: CodecMem {
     fn chunk(&mut self, min: u32) -> Option<u32>;
     /// Frees the region whole: every chunk the session or its module's `rt_chunk` made.
     fn free_region(&mut self);
+    /// `[at, at + len)`, of a chunk just made, is written only through this host: no call and no
+    /// drop writes it. A host that pays to reach its memory may keep a copy of it.
+    fn host_only(&mut self, _at: u32, _len: u32) {}
+    /// One more count on each of the counted blocks at `blocks`; an immortal one (count 0) is left
+    /// alone.
+    fn lend_blocks(&mut self, blocks: &[u32]) -> Option<()> {
+        for &p in blocks {
+            let n = CodecMem::load(self, Mem::I32, p)?;
+            if n != 0 {
+                self.store(Mem::I32, p, n + 1)?;
+            }
+        }
+        Some(())
+    }
 }
 
 /// Why a session could not be opened.
@@ -295,6 +309,8 @@ impl Resident {
         }
         let lays = Lays::new(&ir.types, state_ty).ok_or_else(|| mem("the state's type cannot be laid out"))?;
         let (state_home, spare, p_home) = (base, base + state_size, base + 2 * state_size);
+        // the homes and the spare, ahead of the hooks' areas: only the session writes them
+        h.host_only(base, specs.first().map_or(total, |s| s.args_at - base));
         codec(&ir)
             .write(h, p_ty, p, p_home)
             .ok_or_else(|| mem("the Program's value could not be written"))?;
@@ -432,17 +448,12 @@ impl Resident {
     }
 
     /// One more count on every block a home lends to a call, which the entry wrapper then drops
-    /// with the rest of the value arguments; an immortal block (count 0) is left alone.
+    /// with the rest of the value arguments.
     fn lend<H: ResidentHost>(&self, h: &mut H, ty: TypeId, at: u32) -> Option<()> {
         let mut owned = Vec::new();
         codec(&self.ir).pointers(h, ty, at, &mut owned)?;
-        for (_, p) in owned {
-            let n = CodecMem::load(h, Mem::I32, p)?;
-            if n != 0 {
-                h.store(Mem::I32, p, n + 1)?;
-            }
-        }
-        Some(())
+        let blocks: Vec<u32> = owned.into_iter().map(|(_, p)| p).collect();
+        h.lend_blocks(&blocks)
     }
 
     /// Runs `hook` with `ports` (everything after the state and `p`: the step's event lists, value

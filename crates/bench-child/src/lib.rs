@@ -2,6 +2,8 @@
 //! compiler (found and checked once) into a cached binary, and run behind a pipe. See the README.
 
 mod build;
+mod cache;
+mod mem;
 mod pipe;
 mod session;
 

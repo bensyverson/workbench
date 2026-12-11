@@ -15,7 +15,7 @@ use bench_rt::{Budget, Counts, Execution, Internal, Outcome, ParamId, RunError, 
 use wb_base::Span;
 
 use crate::CEngine;
-use crate::pipe::ChildMem;
+use crate::mem::ChildMem;
 
 struct ChildSession {
     mem: ChildMem,
@@ -33,7 +33,8 @@ impl HookSession for ChildSession {
         self.res.state(&self.mem)
     }
     fn set_state(&mut self, state: &Val) -> bool {
-        self.res.set_state(&mut self.mem, state)
+        // a write has no answer of its own: ask for one, so that a child gone is found out here
+        self.res.set_state(&mut self.mem, state) && self.mem.sync().is_some()
     }
     fn hash(&self, ck: &Checked, ty: TyId) -> Result<[u8; 32], String> {
         self.res.hash(&self.mem, ck, ty)

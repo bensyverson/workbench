@@ -179,3 +179,30 @@ fn timed_a_rewind_is_the_first_to_find_the_child_gone() {
     assert_eq!(run.state_json(), tree.state_json());
     assert_eq!(run.record().hashes, tree.record().hashes);
 }
+
+/// The waits on the child that twenty more steps of `source` cost, once it is under way.
+fn trips_over_twenty_steps(source: &str) -> u64 {
+    let backend = engine();
+    let options = RunOptions {
+        engine: EngineKind::C,
+        c: Some(&backend),
+        hash_every: HashEvery::End,
+        ..RunOptions::default()
+    };
+    let mut run = Run::start(checked(source), "b", options).unwrap();
+    assert_eq!(run.engine().used, EngineKind::C, "{:?}", run.engine().reason);
+    run.run_until(s(5, 1)).unwrap();
+    let before = backend.round_trips();
+    run.run_until(s(10, 1)).unwrap();
+    backend.round_trips() - before
+}
+
+/// A step waits for its hook's call and for the block each port's list is written into; the session's own reads and
+/// its drops cost no wait of their own.
+#[test]
+fn a_step_waits_on_the_child_for_its_calls_and_little_else() {
+    let none = trips_over_twenty_steps(COUNTER);
+    assert!(none <= 20 + 8, "{none} waits in 20 steps with no ports");
+    let one = trips_over_twenty_steps(SUM);
+    assert!(one <= 20 * 2 + 8, "{one} waits in 20 steps with a port");
+}

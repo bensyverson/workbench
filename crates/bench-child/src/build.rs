@@ -4,13 +4,14 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bench_c::{Emitted, Options};
 use bench_lir::lir;
 
-use crate::pipe::ChildMem;
+use crate::mem::ChildMem;
 
 /// `-O1` is as fast as `-O2` on a run's code and compiles in two thirds of the time (the spike).
 const FLAGS: &[&str] = &[
@@ -73,12 +74,15 @@ pub struct CEngine {
     /// `None` waits however long a call takes.
     timeout: Option<Duration>,
     sabotage: Option<Sabotage>,
+    /// The waits for an answer of every child made from this engine.
+    trips: Arc<AtomicU64>,
 }
 
 /// A built child for one Program.
 pub(crate) struct Binary {
     pub exe: PathBuf,
     pub timeout: Option<Duration>,
+    pub trips: Arc<AtomicU64>,
 }
 
 impl CEngine {
@@ -132,6 +136,7 @@ impl CEngine {
             cache: cache_dir(),
             timeout,
             sabotage: None,
+            trips: Arc::default(),
         };
         engine.conforms()?;
         Ok(engine)
@@ -154,6 +159,13 @@ impl CEngine {
     pub fn sabotage(mut self, fault: Sabotage) -> CEngine {
         self.sabotage = Some(fault);
         self
+    }
+
+    /// How many times the children made from this engine have been waited on: what a step costs in the pipe (for
+    /// tests).
+    #[doc(hidden)]
+    pub fn round_trips(&self) -> u64 {
+        self.trips.load(Ordering::Relaxed)
     }
 
     /// The command, as a message names it.
@@ -274,6 +286,7 @@ impl CEngine {
             self.binary(&unit).map_err(Fail::why).map(|exe| Binary {
                 exe,
                 timeout: self.timeout,
+                trips: self.trips.clone(),
             })
         };
         let first = binary()?;
