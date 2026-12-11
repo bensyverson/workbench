@@ -56,7 +56,13 @@ const PLATFORM_C: &str = "
 /* ---- the host's platform functions: the blob store ---- */
 i32 bench_blob_size(const uint8_t *hash, u32 len);
 void bench_blob_copy(const uint8_t *hash, u32 len, u32 from, uint8_t *dst, u32 n);
-BFN u32 rb_blob_size(Cx *x, u32 hash, u32 len) { chk(x, hash, len); return (u32)bench_blob_size(x->mem + hash, len); }
+BFN u32 rb_blob_size(Cx *x, u32 hash, u32 len) {
+  chk(x, hash, len);
+  i32 n = bench_blob_size(x->mem + hash, len);
+  /* a hash the store holds no blob for says so here, before the LIR's halt calls the region short */
+  if (n < 0) bench_die(x, \"there is no blob under that hash\");
+  return (u32)n;
+}
 BFN void rb_blob_copy(Cx *x, u32 hash, u32 len, u32 from, u32 dst, u32 n) {
   chk(x, hash, len);
   chk(x, dst, n);

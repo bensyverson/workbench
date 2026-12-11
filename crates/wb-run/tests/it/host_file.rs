@@ -4,7 +4,7 @@
 use crate::common;
 use bench_rt::blob;
 use common::{checked, json, s};
-use wb_run::{EngineKind, Input, Run, RunOptions, RunRecord, Source, replay};
+use wb_run::{EngineKind, Input, Run, RunOptions, RunRecord, Source};
 
 const SUM: &str = "
 use host { File, asBytes, window, asText }
@@ -25,12 +25,8 @@ pub language B {
 pub let b = B()
 ";
 
-/// The blob store is the process's: a test that empties it (another machine) holds the others off.
-static STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn held() -> std::sync::MutexGuard<'static, ()> {
-    STORE.lock().unwrap_or_else(|e| e.into_inner())
-}
+// The blob store is the process's, and nothing in this binary empties it: the tests that clear it (a record read
+// on another machine) are in their own test binary, `tests/blob_clear.rs` (leaf 8ikpVC).
 
 fn file_json(name: &str, bytes: &[u8]) -> String {
     let (hash, size) = blob::put(bytes.to_vec());
@@ -58,7 +54,6 @@ fn picked(engine: EngineKind) -> Run<'static> {
 
 #[test]
 fn a_program_that_sums_a_picked_files_bytes_agrees_on_every_engine() {
-    let _held = held();
     let want = picked(EngineKind::Tree);
     let state = want.state_json();
     let text = wb_base::canonical(&state);
@@ -77,7 +72,6 @@ fn a_program_that_sums_a_picked_files_bytes_agrees_on_every_engine() {
 
 #[test]
 fn bytes_that_are_not_text_read_as_none() {
-    let _held = held();
     let ck = checked(SUM);
     let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
     let f = file_json("bin", &[0xFF, 0xFE, 0x00]);
@@ -91,34 +85,7 @@ fn bytes_that_are_not_text_read_as_none() {
 }
 
 #[test]
-fn a_record_of_a_run_with_a_picked_file_replays_on_another_engine_from_the_record_alone() {
-    let _held = held();
-    let run = picked(EngineKind::Tree);
-    let text = run.record().to_text();
-    assert!(text.contains(r#""blobs""#), "the record stores the blob: {text}");
-    // another machine: nothing held but the record
-    blob::clear();
-    let record = RunRecord::from_json(&wb_base::parse(&text).unwrap()).unwrap();
-    for engine in [EngineKind::Ir, EngineKind::Lir, EngineKind::Tree, EngineKind::C] {
-        let rp = replay(
-            checked(SUM),
-            &record,
-            RunOptions {
-                engine,
-                c: Some(crate::common::c_backend()),
-                ..RunOptions::default()
-            },
-        )
-        .unwrap();
-        assert!(rp.diverged.is_none(), "{engine:?}: {:?}", rp.diverged);
-        assert_eq!(rp.run.engine().used, engine, "{:?}", rp.run.engine().reason);
-        assert_eq!(rp.run.hashes(), run.hashes(), "{engine:?}");
-    }
-}
-
-#[test]
 fn a_record_whose_blob_does_not_match_its_hash_is_refused() {
-    let _held = held();
     let run = picked(EngineKind::Tree);
     let text = run.record().to_text();
     let hash = wb_base::sha256_hex(b"hello");
@@ -130,7 +97,6 @@ fn a_record_whose_blob_does_not_match_its_hash_is_refused() {
 
 #[test]
 fn a_blob_prints_as_its_first_six_digits_and_its_size() {
-    let _held = held();
     let ck = checked(
         "
 use host { File }
@@ -161,7 +127,6 @@ pub let b = B()
 /// the one hash in `web/test/fixtures/file-sum.hash`, so the engines here and the page agree.
 #[test]
 fn the_hash_the_page_core_is_held_to_is_every_engines_hash() {
-    let _held = held();
     let program = include_str!("../../../../web/test/fixtures/file-sum.bench");
     let want = include_str!("../../../../web/test/fixtures/file-sum.hash").trim();
     for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir, EngineKind::C] {
@@ -196,7 +161,6 @@ fn the_hash_the_page_core_is_held_to_is_every_engines_hash() {
 /// ([project/2026-12-10-demand-file-lost-on-edit](../../../../project/2026-12-10-demand-file-lost-on-edit.md)).
 #[test]
 fn a_picked_file_survives_an_edit_on_a_demand_clock() {
-    let _held = held();
     let provider = Box::leak(Box::new(bench_check::MemorySources::new()));
     let src = Source::new(
         provider,

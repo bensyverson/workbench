@@ -10,7 +10,8 @@ use crate::engine::{EngineKind, EngineUse, Hooks, hooks_for};
 use crate::ports::{Language, language_of};
 use bench_check::{Checked, DeclRef, TyId};
 use bench_eval::{Budget, BuildError, CheckedRef, HeldProgram, Program};
-use bench_rt::Val;
+use bench_rt::{Rec, Val};
+use std::rc::Rc;
 
 pub(super) struct Epoch<'a> {
     pub id: usize,
@@ -90,10 +91,15 @@ impl Fresh<'_> {
     /// edit must show): the new build then steps it. Otherwise (or when the state cannot cross)
     /// `init`'s state stays. Moves the state through its binary form, which each engine reads and
     /// writes alike, and checks that the hash survived.
-    pub(super) fn keep_state_of(&mut self, old: &Epoch<'_>) -> StateFate {
+    ///
+    /// A field holding a name `program` no longer declares reads nothing, and a read by a name never
+    /// fails (`[name.read]`), so it takes the value `init` gives and the rest keep the old state's;
+    /// the fields that took `init`'s value come back as notes (one per field, N027 for the caller).
+    pub(super) fn keep_state_of(&mut self, old: &Epoch<'_>, program: &str) -> (StateFate, Vec<String>) {
         if old.clock == Clock::Demand || self.epoch.clock == Clock::Demand {
-            return StateFate::Init;
+            return (StateFate::Init, Vec::new());
         }
+        let mut notes = Vec::new();
         let mut wrote = false;
         let kept = (|| {
             let state = old.engine.state()?;
@@ -106,12 +112,42 @@ impl Fresh<'_> {
             // no limit: these bytes are a live state's, which the limit against forged lengths would drop
             let carried =
                 bench_rt::binary::decode_within(&self.epoch.ck, self.epoch.state_ty, &bytes, u64::MAX).ok()?;
+            let (stale, why) = super::kept::stale_fields(&self.epoch, &carried, program)?;
             wrote = true;
-            (self.epoch.engine.set_state(carried) && self.epoch.engine.hash().ok()? == was).then_some(was)
+            if stale.is_empty() {
+                return (self.epoch.engine.set_state(carried) && self.epoch.engine.hash().ok()? == was).then_some(was);
+            }
+            // The state is mixed: `init`'s state — what this engine holds now — on the fields that no
+            // longer read, the old state's on the rest.
+            let Val::Record(init) = &self.epoch.engine.state()? else {
+                return None;
+            };
+            let Val::Record(old_rec) = &carried else {
+                return None;
+            };
+            let mut mixed = Rec {
+                decl: init.decl,
+                index: init.index,
+                fields: init.fields.clone(),
+            };
+            for (i, v) in old_rec.fields.iter().enumerate() {
+                if !stale.contains(&i)
+                    && let Some(slot) = mixed.fields.get_mut(i)
+                {
+                    *slot = v.clone();
+                }
+            }
+            mixed.refresh(&self.epoch.ck);
+            if !self.epoch.engine.set_state(Val::Record(Rc::new(mixed))) {
+                return None;
+            }
+            let hash = self.epoch.engine.hash().ok()?;
+            notes.extend(why);
+            Some(hash)
         })();
-        if let Some(was) = kept {
-            self.hash = was;
-            return StateFate::Kept;
+        if let Some(hash) = kept {
+            self.hash = hash;
+            return (StateFate::Kept, notes);
         }
         // A write that did not take leaves the engine with another state, or none: `init` makes one.
         if wrote {
@@ -120,7 +156,7 @@ impl Fresh<'_> {
             let _ = ep.program.with(|p| ep.engine.init(p));
             self.hash = ep.engine.hash().unwrap_or(self.hash);
         }
-        StateFate::Init
+        (StateFate::Init, notes)
     }
 }
 

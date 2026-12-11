@@ -157,7 +157,7 @@ pub(super) fn carried(old: &Epoch<'_>, next: &Epoch<'_>, program: &str) -> (Vec<
 }
 
 /// Whether a value of `ty` can hold a name. `seen` ends the walk of a type that holds itself.
-fn holds_name(ck: &Checked, ty: TyId, seen: &mut Vec<TyId>) -> bool {
+pub(super) fn holds_name(ck: &Checked, ty: TyId, seen: &mut Vec<TyId>) -> bool {
     if seen.contains(&ty) {
         return false;
     }
@@ -178,6 +178,35 @@ fn holds_name(ck: &Checked, ty: TyId, seen: &mut Vec<TyId>) -> bool {
         _ => Vec::new(),
     };
     parts.into_iter().any(|t| holds_name(ck, t, seen))
+}
+
+/// The fields of a state kept whole across an edit (`[host.keep]`) that no longer read: a field whose value holds a
+/// name `program` no longer declares reads nothing, and a read by a name never fails (`[name.read]`), so such a field
+/// takes the value `init` gives and the run says so — one note per field, in the second list. `None` when `carried`
+/// is not a record.
+pub(super) fn stale_fields(epoch: &Epoch<'_>, carried: &Val, program: &str) -> Option<(Vec<usize>, Vec<String>)> {
+    let Val::Record(r) = carried else {
+        return None;
+    };
+    let Some(DeclInfo::Record { fields }) = epoch.ck.decl(r.decl) else {
+        return None;
+    };
+    let mut stale = Vec::new();
+    let mut notes = Vec::new();
+    for (i, f) in fields.iter().enumerate() {
+        let v = r.fields.get(i)?;
+        if !holds_name(&epoch.ck, f.ty, &mut Vec::new()) {
+            continue;
+        }
+        // the names are judged as a host's are: through JSON, against what `program` declares
+        let read =
+            bench_eval::json::val_to_json(&epoch.ck, f.ty, v).and_then(|json| epoch.json_to_val(program, f.ty, &json));
+        if let Err(why) = read {
+            stale.push(i);
+            notes.push(format!("`{}` is not kept: its value no longer reads ({why})", f.name));
+        }
+    }
+    Some((stale, notes))
 }
 
 /// Writes each value of `puts` into its field of the state `epoch` holds, and reads its `out` paths again. `Err` when

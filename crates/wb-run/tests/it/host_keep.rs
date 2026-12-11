@@ -387,9 +387,9 @@ fn a_kept_name_still_declared_is_carried() {
     assert_eq!(get(&run, "picked"), r#"["a"]"#);
 }
 
-/// A clocked Program whose state type is unchanged keeps its whole state, names the edit removed included.
+/// A clocked Program whose state is kept whole loses the names the edit removed: a field holding one
+/// takes init's value, with a note (N027), on every engine, and the log replays.
 #[test]
-#[ignore = "red: leaf for review rev96, a state kept whole holds a name the edit removed"]
 fn a_state_kept_whole_holds_no_name_the_edit_removed() {
     let ticking = NAMED.replace(
         "pub language B {",
@@ -402,6 +402,11 @@ fn a_state_kept_whole_holds_no_name_the_edit_removed() {
         run.run_until(s(1, 2)).expect("runs");
         run.rebuild_now(&ticking.replace(".col(a, 7)", ".col(c, 9)"))
             .expect("takes it");
+        assert_eq!(get(&run, "sel"), "null", "{engine:?}: the field that no longer reads");
+        assert_eq!(get(&run, "picked"), "[]", "{engine:?}: the list that no longer reads");
+        assert_eq!(get(&run, "count"), "1", "{engine:?}: the rest of the state is kept");
+        assert!(run.notes().iter().any(|n| n.message.contains("`sel`")), "{engine:?}");
+        assert!(run.notes().iter().any(|n| n.message.contains("`picked`")), "{engine:?}");
         run.input(Input::event(s(3, 4), "evs", json(r#"{"go": false}"#)))
             .expect("logged");
         run.run_until(s(1, 1)).expect("no engine stops on a read by name");

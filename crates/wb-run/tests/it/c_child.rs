@@ -206,3 +206,31 @@ fn a_step_waits_on_the_child_for_its_calls_and_little_else() {
     let one = trips_over_twenty_steps(SUM);
     assert!(one <= 20 * 2 + 8, "{one} waits in 20 steps with a port");
 }
+
+/// A file whose bytes the store does not hold: the child reads a blob that is gone, and the run says the
+/// blob is missing — not that the region is out of memory (leaf 8ikpVC, kXF32O).
+#[test]
+fn a_missing_blob_is_reported_as_a_missing_blob() {
+    let hash = wb_base::sha256_hex(b"nowhere");
+    let file = format!(r#"{{"name": "n", "media": "text/plain", "blob": {{"size": 7, "hash": "{hash}"}}}}"#);
+    let backend = engine();
+    let mut run = Run::start(
+        checked(SUM),
+        "b",
+        RunOptions {
+            engine: EngineKind::C,
+            c: Some(&backend),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(run.engine().used, EngineKind::C, "{:?}", run.engine().reason);
+    run.input(Input::event(s(1, 4), "files", json(&file))).unwrap();
+    let e = run.run_until(s(1, 2)).expect_err("a missing blob stops the run");
+    assert_eq!(e.code.to_string(), "N004");
+    assert!(
+        e.message.contains("no blob under that hash"),
+        "the run says which blob is missing: {}",
+        e.message
+    );
+}

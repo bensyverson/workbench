@@ -504,8 +504,9 @@ impl<'a> Run<'a> {
     /// noted), a run that stopped is running again, and a new clock's grid starts at `t`.
     ///
     /// With `keep` (an edit taken in place) the old state goes into the new build when the state
-    /// record's type is the same, and init's state is dropped; else `init`'s state stands. The
-    /// mark in `rebuild_inits` is the hash of the state left in force, so a replay that chooses
+    /// record's type is the same, and init's state is dropped; else `init`'s state stands. A field
+    /// holding a name the edited Program no longer declares takes init's value, and is noted (N027).
+    /// The mark in `rebuild_inits` is the hash of the state left in force, so a replay that chooses
     /// otherwise diverges.
     ///
     /// `None` when the state the last step made does not encode: its hash is kept before the state goes, so
@@ -515,11 +516,14 @@ impl<'a> Run<'a> {
         if self.seal_or_stop(t).is_err() {
             return None;
         }
-        let fate = if keep {
-            fresh.keep_state_of(&self.cur)
+        let (fate, stale) = if keep {
+            fresh.keep_state_of(&self.cur, &self.name)
         } else {
-            StateFate::Init
+            (StateFate::Init, Vec::new())
         };
+        for why in stale {
+            self.note(N027, t, why, None);
+        }
         let Fresh {
             mut epoch,
             misfit,
