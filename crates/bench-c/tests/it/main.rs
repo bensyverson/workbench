@@ -5,6 +5,7 @@
 #[path = "../../../bench-ir/tests/run_common/mod.rs"]
 mod run_common;
 mod cc;
+mod clamp;
 mod corpus;
 mod forms;
 mod golden;

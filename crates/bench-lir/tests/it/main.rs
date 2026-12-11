@@ -40,6 +40,7 @@ mod layout;
 mod lir_packages;
 mod lirfix56_codec;
 mod lower_boxed;
+mod lower_clamp;
 mod lower_corpus;
 mod lower_data_base;
 mod lower_edges;

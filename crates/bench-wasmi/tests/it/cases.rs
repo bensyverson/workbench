@@ -383,6 +383,27 @@ fn a_cells_trap_inside_split_and_repeat_reports_bench_eval_s_kind_and_place() {
     compiled(g, "f", "\"args\": [1000], \"cells\": 100");
 }
 
+/// `.clamped()` runs compiled through the wasm engine and agrees with bench-eval (the check
+/// runner compares the value, the trap and the counts at the budget and with each cut one short):
+/// every operand type the checker lets one take, at the edges — `nan` (which is `<lo>`), both
+/// infinities, `-0.0` and the bounds themselves.
+#[test]
+fn a_clamped_value_runs_compiled_and_agrees_with_bench_eval() {
+    for body in [
+        "fn main() -> int in -10...10 { let a: int = -11\nreturn a.clamped() }",
+        "fn main() -> int in -10...10 { let a: int = 2147483647\nreturn a.clamped() }",
+        "fn main() -> f64 in 0.0...1.0 { return (nan).clamped() }",
+        "fn main() -> f64 in 0.0...1.0 { return (inf).clamped() }",
+        "fn main() -> f64 in 0.0...1.0 { return (-0.0).clamped() }",
+        "fn main() -> f64 in -2.5...2.5 { let a: f64 = 100.0\nreturn a.clamped() }",
+        "fn main() -> f32 in -2.5...2.5 { return (f32(-inf)).clamped() }",
+        "fn main() -> f32 in 0.0...1.0 { return (f32(nan)).clamped() }",
+        "fn main() -> f64 in 0.0...100.0 { var s = 0.0\nvar k = 1.0\nfor i in 0 ..< 5 { k = k * 3.0 - 2.5\ns = s + f64(i) }\nreturn (k + s).clamped() }",
+    ] {
+        compiled(&program(body), "main", "");
+    }
+}
+
 /// A request is built by `request`, so a malformed extra is the test's own mistake, not the engine's.
 #[test]
 fn the_request_helper_builds_json() {

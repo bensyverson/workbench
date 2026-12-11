@@ -308,6 +308,78 @@ impl Fx<'_, '_> {
         }
     }
 
+    /// `<x>.clamped()` (`[range.into]`): the value held to the range `lo ..= hi`, as bench-eval
+    /// and the IR interpreter do: `nan` is `lo` (`[settle.clamped]`), and a value inside the
+    /// range is kept as it is, `-0.0` too, since `clamp` only compares. The checker makes this
+    /// only for an `int`, `f64` or `f32` range, the operand the range's own type, so these are
+    /// the only three; anything else is refused rather than guessed at.
+    pub fn clamped(&mut self, a: Operand, ty: TypeId, lo: f64, hi: f64, span: SrcSpan) -> R<Operand> {
+        let ir = self.lw.ir;
+        match ir.types.get(ty) {
+            Some(Ty::Float(FloatTy::F64)) => Ok(self.clamp_f64(a, lo, hi)),
+            // An `f32` compares through its exact `f64` (`promote`), and the held value is
+            // either the operand or a bound the `f32` holds exactly, so the round trips are exact.
+            Some(Ty::Float(FloatTy::F32)) => {
+                let x = self.promote(a, FloatTy::F32);
+                let c = self.clamp_f64(x, lo, hi);
+                Ok(self.demote(c, FloatTy::F32))
+            }
+            Some(Ty::Int(IntTy::I32)) => {
+                // The checker holds an `int` range's bounds to whole numbers an `int` fits, so
+                // comparing in `i32` is the f64 round trip bench-eval and the IR interpreter run
+                // over these values, to the bit.
+                let (lo_c, hi_c) = (
+                    Operand::Const(Const::I32(lo as i32)),
+                    Operand::Const(Const::I32(hi as i32)),
+                );
+                let over = self.bin(BinKind::GtS, I32, a, hi_c);
+                let held = self.em.tmp(
+                    I32,
+                    Op::Select {
+                        cond: over,
+                        a: hi_c,
+                        b: a,
+                    },
+                );
+                let under = self.bin(BinKind::LtS, I32, a, lo_c);
+                Ok(self.em.tmp(
+                    I32,
+                    Op::Select {
+                        cond: under,
+                        a: lo_c,
+                        b: held,
+                    },
+                ))
+            }
+            _ => self.err("Clamp of a number outside `int`, `f64` and `f32`", span),
+        }
+    }
+
+    /// A float held to `lo ..= hi` by comparison and selection, `nan` falling to `lo` (every
+    /// float comparison is false on a `nan`) and `-0.0` kept where `0.0` is a bound (it compares
+    /// equal to it).
+    fn clamp_f64(&mut self, x: Operand, lo: f64, hi: f64) -> Operand {
+        let (lo_c, hi_c) = (Operand::Const(Const::F64(lo)), Operand::Const(Const::F64(hi)));
+        let over = self.bin(BinKind::Gt, F64, x, hi_c);
+        let held = self.em.tmp(
+            F64,
+            Op::Select {
+                cond: over,
+                a: hi_c,
+                b: x,
+            },
+        );
+        let under = self.bin(BinKind::Ge, F64, x, lo_c);
+        self.em.tmp(
+            F64,
+            Op::Select {
+                cond: under,
+                a: held,
+                b: lo_c,
+            },
+        )
+    }
+
     /// A host `f64` function of `f64`s (bench-math's, or `fmod`).
     pub fn import_call(&mut self, name: &str, params: &[ScalarTy], args: &[Operand]) -> Operand {
         let id: ImportId = self.lw.import(name, params, &[F64]);
