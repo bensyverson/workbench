@@ -70,6 +70,9 @@ pub(crate) struct Machine<'a> {
     /// and `unready` says one read a constant that has no value yet.
     pub files_phase: bool,
     pub unready: std::cell::Cell<bool>,
+    /// True while a `ui` entry runs under `call_ui` (a view, panel, extent, preview or action a
+    /// host reads): only there does a gesture constructor keep a value raw (`eval_string`).
+    pub in_ui: bool,
     /// The host's own functions (`HostCalls`), when it declared any.
     pub host: Option<Rc<dyn bench_rt::HostCalls + 'a>>,
 }
@@ -92,6 +95,7 @@ pub(crate) struct Loose {
     program: Option<Rc<String>>,
     files_phase: bool,
     unready: std::cell::Cell<bool>,
+    in_ui: bool,
 }
 
 impl Loose {
@@ -113,6 +117,7 @@ impl Loose {
             program: self.program,
             files_phase: self.files_phase,
             unready: self.unready,
+            in_ui: self.in_ui,
             host: None,
         }
     }
@@ -158,6 +163,7 @@ impl<'a> Machine<'a> {
             program: None,
             files_phase: false,
             unready: std::cell::Cell::new(false),
+            in_ui: false,
             host: None,
         }
     }
@@ -179,6 +185,7 @@ impl<'a> Machine<'a> {
             program: self.program,
             files_phase: self.files_phase,
             unready: self.unready,
+            in_ui: self.in_ui,
         }
     }
 
@@ -422,7 +429,11 @@ impl<'a> Machine<'a> {
                 *slot = a;
             }
         }
+        // A gesture constructor keeps a value raw only while a `ui` entry runs here.
+        let outer_ui = self.in_ui;
+        self.in_ui = true;
         let r = self.run_block(&mut fr, body);
+        self.in_ui = outer_ui;
         self.program = outer;
         self.meter.leave();
         // an action's work record is its one `inout` parameter: the slice hands it back for the next

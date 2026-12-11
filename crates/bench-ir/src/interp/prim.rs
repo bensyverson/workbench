@@ -289,7 +289,13 @@ fn print<H: CoreHost>(
         Val::Char(c) => return Ok(c.to_string()),
         Val::Bool(b) => return Ok(b.to_string()),
         Val::Enum(_, i) => {
-            return Ok(match t {
+            // An optional never nests and a present one is its plain value: an optional's type
+            // still prints the member, as bench-eval does.
+            let ety = match t {
+                Some(Ty::Opt(inner)) => types.get(*inner),
+                _ => t,
+            };
+            return Ok(match ety {
                 Some(Ty::Enum { members, .. }) => members.get(*i as usize).cloned().unwrap_or_default(),
                 _ => String::new(),
             });

@@ -192,6 +192,16 @@ fn a_float_shown_agrees() {
     same("fn main() -> String { let x = 1.5\nreturn \"{x}\" }");
 }
 
+/// `[settle.print-word]`: an optional enum shown as text prints its member, as bench-eval does —
+/// not the payload's empty string; `none` prints `none`. Reached through a gesture constructor's
+/// type parameter, the one interpolation the checker lets hold an optional.
+#[test]
+fn an_optional_enum_shown_prints_its_member() {
+    same(
+        "use view { over, Over }\nenum Hue { red, blue }\nfn main() -> [Over] { let c: Hue? = .red\nlet d: Hue? = none\nreturn [over(c), over(d)] }",
+    );
+}
+
 /// A seeded sweep over short strings of one-, two-, three- and four-byte points, where matches
 /// overlap and sit at every offset.
 #[test]

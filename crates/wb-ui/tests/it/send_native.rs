@@ -15,7 +15,7 @@ use wb_ui::read::Reader;
 use wb_ui::view::View;
 
 const SOURCE: &str = r#"bench 1
-use view { Node, el, text, send }
+use view { Node, View, el, text, send }
 
 record Pick { node: int in 0...9 }
 record St { n: int }
@@ -27,17 +27,19 @@ pub language Cfg {
 pub ui Cfg {
   /// pick
   control pick = .record
+  fn button(st: St, p: Cfg, v: View) -> Node { return el(.button, .(on: send(pick, Pick(node: 3))), [text("three")]) }
+  fn input(st: St, p: Cfg, v: View) -> Node { return el(.input, .(kind: .text, on: send(pick, Pick(node: 3))), []) }
+  fn select(st: St, p: Cfg, v: View) -> Node { return el(.select, .(on: send(pick, Pick(node: 3))), []) }
+  fn textarea(st: St, p: Cfg, v: View) -> Node { return el(.textarea, .(on: send(pick, Pick(node: 3))), []) }
 }
 pub let cfg = Cfg()
 
-fn button() -> Node { return el(.button, .(on: send(pick, Pick(node: 3))), [text("three")]) }
-fn input() -> Node { return el(.input, .(kind: .text, on: send(pick, Pick(node: 3))), []) }
-fn select() -> Node { return el(.select, .(on: send(pick, Pick(node: 3))), []) }
-fn textarea() -> Node { return el(.textarea, .(on: send(pick, Pick(node: 3))), []) }
+fn st() -> St { return St(n: 0) }
+fn vw() -> View { return View(time: 0.0, paused: false, live: true, extent: none) }
 "#;
 
 fn node_of(ck: &bench_check::Checked, name: &str) -> wb_ui::node::Node {
-    Reader::new(ck).node(&common::run(ck, name)).expect("node")
+    Reader::new(ck).node(&common::run_view(ck, name)).expect("node")
 }
 
 #[test]

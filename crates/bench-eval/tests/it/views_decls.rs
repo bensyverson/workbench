@@ -7,7 +7,7 @@ use bench_check::{Checked, UiEntryKind, check_source};
 use bench_eval::{Budget, Outcome, Program, Val};
 
 const SOURCE: &str = "bench 1
-use view { Node, View, Extent, el, text, send, bind, grip }
+use view { Node, View, Extent, el, text, send, bind, grip, over, Over }
 record Choose { row: int in 0...15 }
 record Level { value: f64 in 0...1 = 0.5 }
 record Held { depth: f64 in 0...1 = 0.5 }
@@ -28,6 +28,7 @@ pub ui Lens {
     return el(.div, .(on: send(choose, Choose(row: st.chosen.clamped()))), [text(p.title)])
   }
   fn plain(st: State, p: Lens, v: View) -> Node @ section { return el(.svg, .(), [el(.circle, .(at: vec2(1.0, 2.0), on: grip(.length(to: p.gap, axis: vec2(1.0, 0.0)))), [])]) }
+  fn helped(st: State, p: Lens, v: View) -> Node { return row(st.chosen) }
   frame section(st: State, p: Lens) -> Extent { return Extent(min: vec2(0.0, 0.0), max: vec2(4.0, 2.0)) }
   /// Which row
   control choose = .record
@@ -37,6 +38,8 @@ pub ui Lens {
 }
 fn st() -> State { return State(chosen: 3, held: Held()) }
 fn vw() -> View { return View(time: 1.5, paused: false, live: true, extent: none) }
+fn mk_over(n: int) -> Over { return over(n) }
+fn row(n: int) -> Node { return el(.div, .(on: send(choose, Choose(row: n.clamped()))), [text(\"row\")]) }
 pub let a = Lens().title(\"hello\").gap(2.0)
 pub let b = Lens().title(\"other\").gap(3.0)
 ";
@@ -127,6 +130,34 @@ ok!(gesture_send_keeps_control_and_record_ok, "gesture.send", {
     // The record is the value the run made (a `Choose` holding 3), not its text.
     assert!(shown.contains("{3}") && !shown.contains("\"{3}\""), "{shown}");
 });
+
+// ---- [gesture.send] outside a `call_ui` run a gesture constructor makes text, as the IR and compiled engines do ----
+ok!(gesture_makes_text_outside_a_view_ok, "gesture.send", {
+    let c = checked();
+    let mut p = built(&c);
+    let Ok(Outcome::Value(v)) = p.call("mk_over", vec![Val::Int(5)]) else {
+        panic!("{:?}", p.call("mk_over", vec![Val::Int(5)]))
+    };
+    let Val::Record(rec) = &v else { panic!("{}", v.show()) };
+    assert!(
+        matches!(&rec.fields[0], Val::Str(s) if &**s == "5"),
+        "the field is text outside a view: {}",
+        v.show()
+    );
+});
+
+// ---- [gesture.send] a helper outside the `view` package, called by a view, still hands the record raw ----
+ok!(
+    gesture_from_a_helper_outside_the_view_package_stays_raw_ok,
+    "gesture.send",
+    {
+        let c = checked();
+        let mut p = built(&c);
+        let shown = run_view(&mut p, "helped");
+        // The record is the value the run made (a `Choose` holding 3), not its text.
+        assert!(shown.contains("{3}") && !shown.contains("\"{3}\""), "{shown}");
+    }
+);
 
 // ---- [grip.kinds] a Grip's target is the address of its path ----
 ok!(grip_target_is_an_address_ok, "grip.kinds", {

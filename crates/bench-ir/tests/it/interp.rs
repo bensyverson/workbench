@@ -313,3 +313,22 @@ fn the_entry_call_checks_its_name_and_its_arguments() {
         Err(RunError::Arity { .. })
     ));
 }
+
+/// `[settle.print-word]`: an optional enum shown as text prints its member, as bench-eval does —
+/// the value is the plain `Val::Enum`, but the interpolated expression's type is the optional's (the
+/// gesture constructors' type parameter; direct interpolation of an optional is A048).
+#[test]
+fn an_optional_enum_shown_prints_its_member() {
+    let src = "use view { over, Over }
+enum Hue { red, blue }
+fn main() -> [Over] { let c: Hue? = .red
+let d: Hue? = none
+return [over(c), over(d)] }";
+    let (t, i) = both(src, "main", Budget::default()).expect("lowers");
+    assert!(
+        account(&t).starts_with("value [{\"red\"}, {\"none\"}]"),
+        "{}",
+        account(&t)
+    );
+    assert_eq!(account(&t), account(&i));
+}

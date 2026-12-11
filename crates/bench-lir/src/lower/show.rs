@@ -10,7 +10,8 @@
 //! The two forms differ for the same value: alone, a string prints as itself and an `f32` as an
 //! `f32`; inside a structure a string and a character are quoted, an `f32` prints as the `f64` it
 //! widens to, and an enum member as `enum<n>`. An optional or a typed name's value alone prints its
-//! payload as the interpreter's untyped value (an optional enum member prints as nothing).
+//! payload as the interpreter's untyped value (an optional enum member prints its name, as
+//! bench-eval's `print` does).
 
 use super::emit::Emit;
 use super::fx::{Fx, Vals};
@@ -343,7 +344,13 @@ impl Lowerer<'_> {
             },
             Ty::Opt(inner) => {
                 let inner = *inner;
-                let place = if inside { Place::Inside } else { Place::Payload };
+                // An optional enum shown alone prints its member, as bench-eval's `print` does;
+                // the payload's "" is for nothing else to land on.
+                let place = match (inside, ir.types.get(inner)) {
+                    (true, _) => Place::Inside,
+                    (false, Some(Ty::Enum { .. })) => Place::Alone,
+                    (false, _) => Place::Payload,
+                };
                 let out = em.local(I32);
                 em.open();
                 let some = self.shown(em, inner, &vals[1..], place, at)?;

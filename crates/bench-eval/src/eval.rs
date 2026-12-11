@@ -411,9 +411,12 @@ impl<'a> Machine<'a> {
 
     #[inline(never)]
     fn eval_string(&mut self, fr: &mut Frame<'a>, id: ExprId, parts: &[StringPart]) -> R {
-        // The kit's `view` package keeps a gesture's record or value as the run made it: `"{x}"`
-        // of a type parameter, alone, is `x` itself (the checker lets only that package print one).
+        // The kit's `view` package keeps a gesture's record or value as the run made it, but only
+        // while a `ui` entry runs under `call_ui` (a view, panel, extent, preview or action a host
+        // reads): elsewhere the engines make text. `"{x}"` of a type parameter, alone, is `x`
+        // itself (the checker lets only that package print one).
         if let [StringPart::Interp { expr, .. }] = parts
+            && self.in_ui
             && fr.file.pkg.as_deref() == Some("view")
             && matches!(fr.info(*expr).map(|i| self.kind(i.ty)), Some(TyKind::Param(_)))
         {

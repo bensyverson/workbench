@@ -15,7 +15,7 @@ use wb_ui::read::Reader;
 use wb_ui::view::View;
 
 const SOURCE: &str = r#"bench 1
-use view { Node, Extent, el, send }
+use view { Node, Extent, View, el, send }
 
 frame Plane: 2
 
@@ -38,15 +38,17 @@ pub ui Cfg {
   control mixed = .record
   control twin = .record
   control bare = .record
+  fn one(st: St, p: Cfg, v: View) -> Node { return el(.div, .(on: send(drop, Drop(tag: 3))), []) }
+  fn two(st: St, p: Cfg, v: View) -> Node { return el(.div, .(on: send(pair, Pair())), []) }
+  fn aimed(st: St, p: Cfg, v: View) -> Node { return el(.div, .(on: send(dir, Dir(tag: 1))), []) }
+  fn blend(st: St, p: Cfg, v: View) -> Node { return el(.div, .(on: send(mixed, Mixed())), []) }
+  fn pair2(st: St, p: Cfg, v: View) -> Node { return el(.div, .(on: send(twin, Twin())), []) }
+  fn plain(st: St, p: Cfg, v: View) -> Node { return el(.div, .(on: send(bare, Bare(tag: 5))), []) }
 }
 pub let cfg = Cfg()
 
-fn one() -> Node { return el(.div, .(on: send(drop, Drop(tag: 3))), []) }
-fn two() -> Node { return el(.div, .(on: send(pair, Pair())), []) }
-fn aimed() -> Node { return el(.div, .(on: send(dir, Dir(tag: 1))), []) }
-fn blend() -> Node { return el(.div, .(on: send(mixed, Mixed())), []) }
-fn pair2() -> Node { return el(.div, .(on: send(twin, Twin())), []) }
-fn plain() -> Node { return el(.div, .(on: send(bare, Bare(tag: 5))), []) }
+fn st() -> St { return St(n: 0) }
+fn vw() -> View { return View(time: 0.0, paused: false, live: true, extent: none) }
 "#;
 
 fn click(view: &View, at: [f32; 2], size: [f32; 2]) -> Event {
@@ -68,7 +70,7 @@ fn click(view: &View, at: [f32; 2], size: [f32; 2]) -> Event {
 
 fn routed(entry: &str, extent: Option<&Extent>) -> Option<Routed> {
     let ck = common::checked(SOURCE);
-    let node = Reader::new(&ck).node(&common::run(&ck, entry)).expect("node");
+    let node = Reader::new(&ck).node(&common::run_view(&ck, entry)).expect("node");
     let mut view = View::new(7, VIEW_NODE_BASE, 1000);
     view.render(&node, None, &Options::default()).expect("renders");
     let mut program = Program::build(&ck, Budget::default())
@@ -165,7 +167,7 @@ fn a_record_with_no_vector_is_as_written() {
 #[test]
 fn route_is_route_in_with_no_extent() {
     let ck = common::checked(SOURCE);
-    let node = Reader::new(&ck).node(&common::run(&ck, "one")).expect("node");
+    let node = Reader::new(&ck).node(&common::run_view(&ck, "one")).expect("node");
     let mut view = View::new(7, VIEW_NODE_BASE, 1000);
     view.render(&node, None, &Options::default()).expect("renders");
     let mut program = Program::build(&ck, Budget::default())
