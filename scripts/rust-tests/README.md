@@ -1,6 +1,6 @@
 # rust-tests
 
-The pre-commit hook's Rust test run. `cargo test` runs the workspace's test binaries one after another (about 33 s, 2026-12-09, M5 Pro); this builds the same binaries and runs them all at once, each in its package's folder, then runs the tests named `timed_*` one binary at a time (about 19 s, the same tests, the same counts).
+The pre-commit hook's Rust test run. `cargo test` runs the workspace's test binaries one after another (about 33 s, 2026-12-09, M5 Pro); this builds the same binaries and runs them all at once, each in its package's folder, then runs the tests named `timed_*` one binary at a time (about 26 s, 2026-12-10, with other work on the machine; the same tests, the same counts).
 
 ```
 node scripts/rust-tests/rust-tests.js                       # the hook's run: prints one summary line, or each failing binary's output
@@ -15,7 +15,7 @@ Exit 0 when every binary passes, 1 when one fails, 2 on a bad flag, 4 when the t
 
 **A test that asserts on wall time is named `timed_<name>`.** In the first phase every other binary is running, and the load changes as binaries start and end, so a timing (even a ratio of two timings) is skewed. The `timed_` phase runs while nothing else does. A test that only prints a time needs no prefix.
 
-The figures come from five runs of `node scripts/rust-tests/rust-tests.js` and `cargo test --workspace --lib --bins --tests` on a quiet M5 Pro (18 cores). The run is bound by CPU: about 256 s of test CPU, 140 s of it wb-core's integration tests (`/usr/bin/time -p <binary> -q` per binary). On 8 cores it cannot drop below about 30 s, so cutting test CPU still counts.
+The run is bound by CPU: about 320 s of test CPU on an M5 Pro (18 cores), 105 s of it wb-core's integration tests and 50 s bench-c's, which compile C (`/usr/bin/time -p <binary>`, one binary at a time, 2026-12-10). On 8 cores it cannot drop below about 40 s, so cutting test CPU still counts. A corpus program that is slow in one harness is slow in every one that runs it: one took 12 s in a single bench-lir test before `RT_CELLS` (`crates/bench-ir/tests/run_common/mod.rs`).
 
 ## Traps
 

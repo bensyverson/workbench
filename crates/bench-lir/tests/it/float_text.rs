@@ -35,7 +35,16 @@ impl Rng {
     }
 }
 
-fn edge_f64() -> Vec<f64> {
+/// Every `stride`th exponent from `lo`, with `hi` and the `keep` ones.
+fn exponents(lo: i32, hi: i32, keep: &[i32], stride: usize) -> Vec<i32> {
+    let mut v: Vec<i32> = (lo..=hi).step_by(stride).collect();
+    v.extend([hi].into_iter().chain(keep.iter().copied()));
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+fn edge_f64(stride: usize) -> Vec<f64> {
     let mut v = vec![
         0.0,
         -0.0,
@@ -74,7 +83,8 @@ fn edge_f64() -> Vec<f64> {
         2.0f64.powi(-1074),
         2.0f64.powi(1023),
     ];
-    for e in -1074..=1023 {
+    // The ends, and the two sides of the subnormal boundary, at any stride.
+    for e in exponents(-1074, 1023, &[-1023, -1022], stride) {
         let p = 2.0f64.powi(e);
         for x in [
             p,
@@ -84,14 +94,14 @@ fn edge_f64() -> Vec<f64> {
             v.push(x);
         }
     }
-    for e in -323..=308 {
+    for e in exponents(-323, 308, &[], stride) {
         v.push(format!("1e{e}").parse().unwrap());
         v.push(format!("9.5e{e}").parse().unwrap());
     }
     v
 }
 
-fn edge_f32() -> Vec<f64> {
+fn edge_f32(stride: usize) -> Vec<f64> {
     let mut v: Vec<f64> = vec![
         0.0,
         1.0,
@@ -105,7 +115,7 @@ fn edge_f32() -> Vec<f64> {
         1e10f32 as f64,
         f64::from(1.175_494_4e-38f32),
     ];
-    for e in -149..=127 {
+    for e in exponents(-149, 127, &[-127, -126], stride) {
         let p = 2.0f32.powi(e);
         for x in [
             p,
@@ -137,12 +147,13 @@ fn engine(p: &bench_ir::Program) -> LirEngine<'_> {
     LirEngine::new(p, &["show64", "show32", "parse"]).expect("compiles")
 }
 
-fn show_checks(n: usize, seed: u64) {
+/// `stride` thins the edge values' exponents: 1 is every one.
+fn show_checks(n: usize, seed: u64, stride: usize) {
     let (_c, p) = setup();
     let mut e = engine(&p);
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ seed);
-    let mut f64s = edge_f64();
-    let mut f32s = edge_f32();
+    let mut f64s = edge_f64(stride);
+    let mut f32s = edge_f32(stride);
     for i in 0..n {
         // Every bit pattern, and a number of a few digits scaled (the short ones are the usual).
         let x = match i % 3 {
@@ -315,7 +326,8 @@ fn agree_n_value(a: &bench_rt::Execution, b: &bench_rt::Execution) -> bool {
 
 #[test]
 fn show_of_floats_is_bench_rts_on_edge_cases_and_a_sample() {
-    show_checks(1_500, 0);
+    // Every sixth exponent: the far ones cost the most to print, and the prerelease test below prints every one.
+    show_checks(1_500, 0, 6);
 }
 
 #[test]
@@ -323,7 +335,7 @@ fn to_f64_is_bench_evals_on_edge_cases_and_a_sample() {
     parse_checks(1_500, 0);
 }
 
-/// The prerelease run: the edge cases (which every run holds) and a seeded sample of 12,000 random values; `WB_SWEEP=full`
+/// The prerelease run: every edge case and a seeded sample of 12,000 random values; `WB_SWEEP=full`
 /// is a million of each. A new seed each run: see `wb-sweep`.
 fn seeded(sweep: &Sweep) -> (usize, u64) {
     (
@@ -337,7 +349,7 @@ fn seeded(sweep: &Sweep) -> (usize, u64) {
 fn show_of_random_floats_is_bench_rts() {
     let sweep = Sweep::new();
     let (n, seed) = seeded(&sweep);
-    show_checks(n, seed);
+    show_checks(n, seed, 1);
 }
 
 #[test]

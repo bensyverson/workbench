@@ -21,7 +21,7 @@ const LIMIT: u32 = 48 << 10;
 
 const LIST: &str =
     "fn main() -> int {\n  var xs: [int] = []\n  for i in 0 ..< 100000 {\n    xs.push(i)\n  }\n  return xs.count\n}\n";
-const STRING: &str = "fn main() -> int {\n  var s = \"\"\n  for i in 0 ..< 100000 {\n    s = s + \"abcdefgh\"\n  }\n  return s.chars.count\n}\n";
+const STRING: &str = "fn main() -> int {\n  var s = \"\"\n  for i in 0 ..< 10000 {\n    s = s + \"abcdefgh\"\n  }\n  return s.chars.count\n}\n";
 
 /// The span of `needle` in `src`, as a site holds it.
 fn span_of(src: &str, needle: &str) -> (usize, usize) {

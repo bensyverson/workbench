@@ -91,8 +91,21 @@ fn syntax_check(cc: &Cc, p: &Compiled, extra: &[&str]) -> Result<(), String> {
     r
 }
 
+/// Every program once, and one in eight with `-DBOUNDS` too: that flag changes only the runtime's
+/// memory and division macros, which every unit holds alike.
 #[test]
 fn every_corpus_program_that_lowers_emits_c_that_compiles_without_a_warning() {
+    compile_corpus(8);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn every_corpus_program_that_lowers_emits_c_that_compiles_without_a_warning_with_bounds() {
+    compile_corpus(1);
+}
+
+/// Parses and checks every program's C, and every `bounds_stride`th one's again under `-DBOUNDS`.
+fn compile_corpus(bounds_stride: usize) {
     let (progs, not_lowered) = lowered_corpus();
     println!("{} emit, {not_lowered} not lowered", progs.len());
     assert!(progs.len() >= 255, "only {} corpus programs emit C", progs.len());
@@ -101,8 +114,10 @@ fn every_corpus_program_that_lowers_emits_c_that_compiles_without_a_warning() {
     assert!(!ccs.is_empty(), "no C compiler on PATH");
     let failures = Mutex::new(Vec::new());
     for c in &ccs {
-        parallel(&progs, |p| {
-            for extra in [&["-O1"][..], &["-DBOUNDS"][..]] {
+        let numbered: Vec<(usize, &Compiled)> = progs.iter().enumerate().collect();
+        parallel(&numbered, |&(i, p)| {
+            let bounds = (i % bounds_stride == 0).then_some(&["-DBOUNDS"][..]);
+            for extra in std::iter::once(&["-O1"][..]).chain(bounds) {
                 if let Err(e) = syntax_check(c, p, extra) {
                     failures
                         .lock()
@@ -192,17 +207,22 @@ fn the_corpus_module_sees_run_common() {
     assert!(!run_common::corpus().is_empty());
 }
 
+const SANITIZE: &[&str] = &[
+    "-O1",
+    "-fsanitize=undefined,float-cast-overflow,address",
+    "-fno-sanitize-recover=all",
+];
+
 #[test]
 fn a_sample_of_the_corpus_is_free_of_undefined_behavior_under_clangs_sanitizers() {
-    run_parity(
-        4,
-        &[
-            "-O1",
-            "-fsanitize=undefined,float-cast-overflow,address",
-            "-fno-sanitize-recover=all",
-        ],
-        false,
-    );
+    run_parity(12, SANITIZE, false);
+}
+
+/// One program in four.
+#[test]
+#[ignore = "prerelease"]
+fn a_wider_sample_of_the_corpus_is_free_of_undefined_behavior_under_clangs_sanitizers() {
+    run_parity(4, SANITIZE, false);
 }
 
 #[test]
@@ -226,8 +246,19 @@ fn the_corpus_programs_that_emit_end_in_a_value_a_failure_or_a_trap_never_in_an_
 /// step, cell or depth count would show as a different trap or none.
 #[test]
 fn budgets_at_the_exact_edge_trap_in_c_as_in_the_interpreter() {
+    budgets_at_the_edge(12);
+}
+
+/// One program in three.
+#[test]
+#[ignore = "prerelease"]
+fn budgets_at_the_exact_edge_of_a_wider_sample_trap_in_c_as_in_the_interpreter() {
+    budgets_at_the_edge(3);
+}
+
+fn budgets_at_the_edge(stride: usize) {
     let (progs, _) = lowered_corpus();
-    let picked: Vec<&Compiled> = progs.iter().step_by(3).collect();
+    let picked: Vec<&Compiled> = progs.iter().step_by(stride).collect();
     let failures = Mutex::new(Vec::new());
     parallel(&picked, |p| {
         let used = crate::harness::interpret(&p.lir, &entry_case(p)).counts;

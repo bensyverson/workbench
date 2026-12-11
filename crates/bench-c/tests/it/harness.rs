@@ -395,8 +395,8 @@ pub fn canon(bits: u64, ty: ScalarTy) -> u64 {
 
 /// Runs each case in the interpreter and as C under each compiler with `flags`, and asserts they agree.
 /// `exact` also compares memory (the hash, the entry's result bytes) and value bits: they differ only in the
-/// sign of a NaN when the optimizer reorders operands, so exact runs are `-O0`.
-pub fn parity(lir: &Program, cases: &[Case], flags: &[&str], exact: bool) {
+/// sign of a NaN when the optimizer reorders operands, so exact runs are `-O0`. Returns the interpreter's runs.
+pub fn parity(lir: &Program, cases: &[Case], flags: &[&str], exact: bool) -> Vec<Outcome> {
     assert!(bench_lir::verify::verify(lir).is_empty(), "the LIR does not verify");
     let ccs = cc::compilers();
     assert!(!ccs.is_empty(), "no C compiler on PATH");
@@ -430,6 +430,7 @@ pub fn parity(lir: &Program, cases: &[Case], flags: &[&str], exact: bool) {
             }
         }
     }
+    wants
 }
 
 /// The emit error for a program, or a panic if it emits.

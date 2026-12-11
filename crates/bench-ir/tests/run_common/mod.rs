@@ -267,8 +267,14 @@ pub const LITERAL_BUDGET: Budget = Budget {
     cells: 100_000,
 };
 
-/// The programs of bench-eval's tests: every `rt!` case by its name, under the default budget as
-/// bench-eval runs it, then every other string literal of `tests/*.rs` that reads as a program
+/// The cell budget of the `rt!` cases here. The ones that need more than this are the ones that
+/// double a string until the cells run out; at the default 10M one of them (join, then replace)
+/// takes most of a second per run, and each harness runs it many times over. They trap `cells` at
+/// the same site either way; every other case allocates far less.
+const RT_CELLS: u64 = 1_000_000;
+
+/// The programs of bench-eval's tests: every `rt!` case by its name, under the default budget
+/// but for its cells (`RT_CELLS`), then every other string literal of `tests/*.rs` that reads as a program
 /// (`budgets.rs` and the like, which call `show_with` under a budget), named `<file>::L<line>`,
 /// under `LITERAL_BUDGET`. A literal another case already holds is left out. Whether each
 /// checks, has a `main` and lowers is the caller's to test.
@@ -278,7 +284,10 @@ pub fn corpus() -> Vec<Case> {
         .map(|(name, src)| Case {
             name,
             src,
-            budget: Budget::default(),
+            budget: Budget {
+                cells: RT_CELLS,
+                ..Budget::default()
+            },
         })
         .collect();
     let mut seen: std::collections::HashSet<String> = all.iter().map(|c| c.src.clone()).collect();

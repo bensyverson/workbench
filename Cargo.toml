@@ -102,3 +102,11 @@ opt-level = 3
 
 [profile.dev.package.wasmparser]
 opt-level = 3
+
+# A bundled page's tests deflate and encode the whole core; unoptimized they cost about 10 s of CPU.
+[profile.dev.package.wb-bundle]
+opt-level = 3
+
+# The panel layout's text measuring, which every headless page test runs; it was a tenth of wb-core's test CPU.
+[profile.dev.package.wb-panel]
+opt-level = 3

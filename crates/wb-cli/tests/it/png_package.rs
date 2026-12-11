@@ -35,17 +35,22 @@ fn run(function: &str, engine: &str) -> Output {
 
 #[test]
 fn every_check_comes_back_empty_on_every_engine() {
-    for function in CHECKS {
-        for engine in ENGINES {
-            let o = run(function, engine);
-            let out = String::from_utf8_lossy(&o.stdout);
-            assert!(
-                o.status.success() && out.trim() == "[]",
-                "{function} on {engine}: {out}{}",
-                String::from_utf8_lossy(&o.stderr)
-            );
+    // One process each, all at once: one after another they take seconds, and this was among the gate's longest tests.
+    std::thread::scope(|s| {
+        for function in CHECKS {
+            for engine in ENGINES {
+                s.spawn(move || {
+                    let o = run(function, engine);
+                    let out = String::from_utf8_lossy(&o.stdout);
+                    assert!(
+                        o.status.success() && out.trim() == "[]",
+                        "{function} on {engine}: {out}{}",
+                        String::from_utf8_lossy(&o.stderr)
+                    );
+                });
+            }
         }
-    }
+    });
 }
 
 #[test]

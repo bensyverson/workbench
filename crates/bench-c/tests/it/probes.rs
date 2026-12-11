@@ -260,9 +260,8 @@ fn a_recursion_deep_inside_a_large_depth_budget_ends_in_c_as_the_interpreter_end
     let max = bench_lir::MAX_FRAMES as i32;
     // `rec(n)` stacks n + 1 frames.
     let cases = [200_000, max - 1, max, 300_000, 5].map(|n| deep("rec", n, budget));
-    let ends: Vec<End> = cases.iter().map(|c| interpret(&p, c).end).collect();
+    let ends: Vec<End> = parity(&p, &cases, &["-O0"], true).into_iter().map(|o| o.end).collect();
     assert_eq!(ends, [End::Value, End::Value, End::Trap, End::Trap, End::Value]);
-    parity(&p, &cases, &["-O0"], true);
 }
 
 /// A recursion that never passed an `Enter` has no site: past the ceiling it is an internal error,
@@ -305,9 +304,8 @@ fn wide_frames_trap_at_the_interpreters_ceiling_of_local_words() {
     // At -O1 the unused locals cost no C stack, so the default thread's would nearly do; -O0 needs
     // the large one and more, which is why this runs optimized.
     let cases = [frames - 1, frames].map(|n| deep("rec", n, budget));
-    let ends: Vec<End> = cases.iter().map(|c| interpret(&p, c).end).collect();
+    let ends: Vec<End> = parity(&p, &cases, &["-O1"], false).into_iter().map(|o| o.end).collect();
     assert_eq!(ends, [End::Value, End::Trap]);
-    parity(&p, &cases, &["-O1"], false);
 }
 
 /// The prelude's calls are frames too: a recursion that allocates and drops at every level traps
@@ -339,9 +337,11 @@ fn the_frame_ceiling_inside_a_heap_operation_is_the_interpreters() {
             case
         })
         .collect();
-    let ends: Vec<End> = cases.iter().map(|c| interpret(&lir, c).end).collect();
+    let ends: Vec<End> = parity(&lir, &cases, &["-O1"], false)
+        .into_iter()
+        .map(|o| o.end)
+        .collect();
     assert!(ends.contains(&End::Trap) && ends.contains(&End::Value), "{ends:?}");
-    parity(&lir, &cases, &["-O1"], false);
 }
 
 /// A function with results that can fall off its end is the verifier's to rule out (the interpreter ends it
