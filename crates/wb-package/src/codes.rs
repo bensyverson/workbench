@@ -50,7 +50,7 @@ pub const CODES: &[Code] = &[
     ),
     warning(
         "K023",
-        "A .bench file the package holds that the manifest's modules does not list: the package is the files it lists",
+        "A .bench file the package holds that no list of the manifest (modules, examples, refusals) names: the package is the files it lists",
     ),
     warning(
         "K027",

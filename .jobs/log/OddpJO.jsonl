@@ -10634,3 +10634,8 @@
 {"v":1,"rep":"OddpJO","seq":10634,"ts":1797002599805,"actor":"claude","type":"done","task":"Ju0Ma0","data":{"note":"0fc265b4 lands zoom (Close up) and the curvature comb. Gaps: no wheel/pinch/double-click gesture in Bench; a click cannot switch tabs.","cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":10635,"ts":1797002674166,"actor":"qwen-view","type":"noted","task":"wTLXC1","data":{"text":"a3533210: measured (project/2026-12-11-view-compile-measurement.md). Recommendation: do not build view compilation yet; Ben's call whether to close or park."}}
 {"v":1,"rep":"OddpJO","seq":10636,"ts":1797002674200,"actor":"qwen-view","type":"released","task":"wTLXC1","data":{"was_claimed_by":"qwen-view","was_expires_at":1797006387}}
+{"v":1,"rep":"OddpJO","seq":10637,"ts":1797003768161,"actor":"claude","type":"done","task":"HJ66xO","data":{"note":"feb17fee lands the redraw. Open for Ben: the shapes; nicks seen on f, t, j terminals in the sheet; the Controls pane now scrolls sideways.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":10638,"ts":1797006412636,"actor":"qwen-k023","type":"claim_expired","task":"bp0D5e","data":{"was_claimed_by":"qwen-bp","was_expires_at":1797006386}}
+{"v":1,"rep":"OddpJO","seq":10639,"ts":1797006412637,"actor":"qwen-k023","type":"claimed","task":"ZhvuL0","data":{"duration":"2h","expires_at":1797013612}}
+{"v":1,"rep":"OddpJO","seq":10640,"ts":1797006430425,"actor":"qwen-thumb","type":"claimed","task":"0z0Qc8","data":{"duration":"2h","expires_at":1797013630}}
+{"v":1,"rep":"OddpJO","seq":10641,"ts":1797006907423,"actor":"qwen-k023","type":"released","task":"ZhvuL0","data":{"was_claimed_by":"qwen-k023","was_expires_at":1797013612}}

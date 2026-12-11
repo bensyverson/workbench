@@ -30,13 +30,22 @@ pub fn file_hashes(files: &Files) -> FileHashes {
         .collect()
 }
 
+/// Whether the manifest offers `p`: one of its lists — `modules`, `examples` or `refusals` — names it. A `.bench`
+/// file in none of them is held but not offered, and K023 warns of it.
+fn is_offered(manifest: &Manifest, p: &str) -> bool {
+    manifest.modules.iter().any(|m| m == p)
+        || manifest.examples.iter().any(|e| e == p)
+        || manifest.refusals.iter().any(|r| r.module == p)
+}
+
 fn by_utf16(a: &&String, b: &&String) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
 /// Checks a package: the manifest, that the files and the manifest's `files` list the same set, each file's
 /// hash (over its bytes), that every `.bench` file is UTF-8 text, (a warning, K024, for an `Authored` package)
-/// that no non-text file goes unlisted, and (a warning, K023) that `modules` lists every `.bench` file. A path with a part starting with "."
+/// that no non-text file goes unlisted, and (a warning, K023) that the manifest lists every `.bench` file in one of
+/// its lists (`modules`, `examples`, `refusals`). A path with a part starting with "."
 /// is ignored (an upload may carry `.DS_Store` and the like). Imports are the checker's, not this crate's.
 pub fn check_package(all: &Files) -> Checked {
     check_package_from(all, PackageSource::Delivered)
@@ -218,11 +227,11 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
         }
     }
     for p in &paths {
-        if is_module_path(p) && !manifest.modules.contains(p) {
+        if is_module_path(p) && !is_offered(&manifest, p) {
             ds.push(warn(
                 "K023",
-                format!("{p} is a .bench file but \"modules\" does not list it, so the package does not offer it"),
-                format!("add \"{p}\" to \"modules\", or remove the file"),
+                format!("{p} is a .bench file but no list of the manifest names it, so the package does not offer it"),
+                format!("add \"{p}\" to \"modules\", \"examples\" or \"refusals\", or remove the file"),
                 Some(p),
             ));
         }

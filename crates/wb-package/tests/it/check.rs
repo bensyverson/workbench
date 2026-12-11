@@ -127,7 +127,8 @@ fn a_module_that_is_not_utf8_is_k007() {
 #[test]
 fn an_unlisted_module_is_found_too() {
     // An unlisted .bench file is still read as text (K007) and is also warned of (K023): the package is the
-    // files `modules` lists, so the file is held but not offered. Changed with 6jPW2b, which added K023.
+    // files the manifest lists (modules, examples, refusals), so a file in no list is held but not offered.
+    // Changed with 6jPW2b, which added K023.
     let list: [(&str, &[u8]); 2] = [("a.bench", MODULE.as_bytes()), ("b.bench", &[0xff])];
     let c = check_package(&files(&list, &manifest_for(&list, "")));
     assert_eq!(codes(&c), ["K007", "K023"]);
@@ -323,6 +324,31 @@ fn duplicate_paths_keeps_first_seen_order() {
         ds.iter().map(|d| d.file.as_deref()).collect::<Vec<_>>(),
         [Some("b.bench"), Some("a.bench")]
     );
+}
+
+#[test]
+fn a_bench_file_listed_in_examples_or_refusals_is_offered() {
+    // K023 asks whether the package offers the file: a `.bench` the manifest lists in `modules`,
+    // `examples` or `refusals` is offered, so it does not warn; one in no list still does.
+    let list: [(&str, &[u8]); 3] = [
+        ("a.bench", MODULE.as_bytes()),
+        ("examples/e.bench", MODULE.as_bytes()),
+        ("refusals/r.bench", MODULE.as_bytes()),
+    ];
+    let extra = r#","examples":["examples/e.bench"],"refusals":[{"module":"refusals/r.bench","code":"L004"}]"#;
+    let c = check_package(&files(&list, &manifest_for(&list, extra)));
+    assert_eq!(c.diagnostics, vec![]);
+
+    // A `.bench` file in no list still warns (K023).
+    let list: [(&str, &[u8]); 4] = [
+        ("a.bench", MODULE.as_bytes()),
+        ("examples/e.bench", MODULE.as_bytes()),
+        ("refusals/r.bench", MODULE.as_bytes()),
+        ("stray.bench", MODULE.as_bytes()),
+    ];
+    let c = check_package(&files(&list, &manifest_for(&list, extra)));
+    assert_eq!(codes(&c), ["K023"]);
+    assert_eq!(c.diagnostics[0].file.as_deref(), Some("stray.bench"));
 }
 
 #[test]
