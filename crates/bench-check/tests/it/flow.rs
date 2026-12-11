@@ -630,3 +630,92 @@ bad!(
     codes::OVERLAPPING_PLACES,
     "record S { m: [String: int] }\nfn rems(s: inout S) -> int {\n  s.m.remove(\"a\")\n  return 1\n}\nfn f(q: S) -> int {\n  var s = q\n  s.m[\"a\", default: 5] = rems(&s)\n  return 0\n}"
 );
+
+// ---- aBwZak probes (leaf aBwZak): a read keyed by a Program name, narrowed by `!= none` ----
+//
+// [absent.narrowing-places] enumerates what a test opens on: "such names, paths or constants" —
+// a local name, a parameter, a field path, a constant. A Program name (a bare identifier that
+// resolves to `Res::Name`) is not in that enumeration, so today the read does not open: A036 at
+// the use, and the flow pass cannot build the place either. These probes pin the current behavior
+// while the main thread rules on whether the rule reaches Program names.
+
+macro_rules! prog {
+    ($tail:literal) => {
+        concat!(
+            "name Col<T in f64, String> shared\ntype Row = [Col<T>: T]\n",
+            "pub builder B { num: [Col<f64>: int], keep: (Row) -> bool, calc: [Col<T>: (Row) -> T?] }\n",
+            "pub language B {}\n",
+            "pub let p = B()",
+            $tail
+        )
+    };
+}
+
+// P2: the leaf's shape, minimal. Refused today with A036 (a name-keyed read does not open) and,
+// besides it, A034 on the `else { none }` (P7). If a ruling widens narrowing to Program names,
+// this becomes ok! only with P7 fixed too.
+bad!(
+    abwzak_probe_name_key_in_program,
+    "absent.narrowing-places",
+    codes::BAD_OPERAND,
+    prog!(".num(a, 1).num(b, 2).calc(c, (r) => if r[a] != none && r[b] != none { r[a] * r[b] } else { none })")
+);
+
+// P3: the same body in a module function with local keys: the key is a local, the test opens the
+// read, and the declared return type gives `none` a place.
+ok!(
+    abwzak_probe_local_keys_module_fn,
+    "absent.narrowing-places",
+    "fn f(m: [String: f64], k1: String, k2: String) -> f64? {\n  if m[k1] != none && m[k2] != none { return m[k1] * m[k2] }\n  return none\n}"
+);
+
+// P1: a Program lambda with a literal key: the lambda context is innocent; the name key is what
+// does not open.
+ok!(
+    abwzak_probe_literal_key_in_program,
+    "absent.narrowing-places",
+    "pub builder B { sift: ([String: f64]) -> bool }\npub language B {}\npub let p = B().sift((m) => if m[\"k\"] != none { m[\"k\"] > 1.0 } else { false })"
+);
+
+// P4: a top-level constant as a map key: the checker does not narrow only locals — constants
+// narrow too.
+ok!(
+    abwzak_probe_constant_keys_module_fn,
+    "absent.narrowing-places",
+    "let K: String = \"k\"\nlet J: String = \"j\"\nfn f(m: [String: f64]) -> f64? {\n  if m[K] != none && m[J] != none { return m[K] * m[J] }\n  return none\n}"
+);
+
+// P6 (workaround, checks today): the dogfood's shape: `unwrap` opens the name-keyed reads inside
+// the lambda (examples/data-desk/roastery.bench writes it this way).
+ok!(
+    abwzak_probe_unwrap_name_key_ok,
+    "absent.unwrap",
+    prog!(".num(a, 1).num(b, 2).keep((r) => r[a] != none).calc(c, (r) => unwrap(r[a], r[b], (x, y) => x * y))")
+);
+
+// P5 (adjacent quirk, refused today): binding the name to a typed local and reading by the local
+// does not work inside a Program lambda: in a name place a local wins only when its type is
+// exactly the place's or the bare kind ([decide.name-vs-local]'s "fits" is an exact check,
+// names.rs), and a `Col<f64>` local is neither, so `k` reads as an undeclared Program name
+// (A066). An untyped `let k: Col` does resolve as a local, but then the read is a `Col.Value`
+// the calc field refuses (A009). The workarounds that check today are `unwrap` (P6) and `??`.
+bad!(
+    abwzak_probe_bound_typed_local_key,
+    "absent.narrowing-places",
+    codes::NAME_UNKNOWN,
+    prog!(
+        ".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => {\nlet k: Col<f64> = a\nif r[k] != none { return r[k] * 2.0 }\nreturn 0.0\n})"
+    )
+);
+
+// P7 (second defect, separate from the key): a bare `none` in a `[Col<T>: (Row) -> T?]` lambda's
+// body is refused A034 whatever the key: the lambda's result type is fixed by its body, so
+// `none` has no place that says its type. The leaf's source carries this too (its `else { none }`),
+// which is why the module function the leaf compares to (a declared return type) checks and this
+// does not.
+bad!(
+    abwzak_probe_none_in_calc_lambda,
+    "absent.narrowing-places",
+    codes::NEEDS_TYPE,
+    prog!(".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => {\nif r[a] == none { return none }\nreturn 0.0\n})")
+);
