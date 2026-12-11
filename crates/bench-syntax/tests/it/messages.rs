@@ -92,3 +92,61 @@ fn the_operator_tip_never_quotes_a_comment_or_another_line() {
         );
     }
 }
+
+// ---- The photo rerun findings (project/2026-12-11-photo-rerun-findings.md): `and` and `or` ----
+
+#[test]
+fn the_logic_words_name_the_logic_operators() {
+    for word in ["and", "or"] {
+        let p = parse(&format!("bench 1\nfn f() {{\n  let x = 1 {word} 2\n}}\n"));
+        assert_eq!(p.diagnostics.len(), 1, "{word}: {:?}", p.diagnostics);
+        let d = &p.diagnostics[0];
+        assert_eq!(d.code, "E001", "{word}: {}", d.message);
+        assert_eq!(
+            d.message,
+            format!("Unexpected `{word}`; expected the end of the line."),
+            "{word}"
+        );
+        assert_eq!(d.tip, "Bench's logic operators are `&&` and `||`.", "{word}: {}", d.tip);
+    }
+    let ok = parse("bench 1\nfn f() {\n  let x = true && false\n}\n");
+    assert!(ok.ok(), "{:?}", ok.diagnostics);
+}
+
+#[test]
+fn another_token_at_the_end_of_a_line_keeps_the_new_line_tip() {
+    // Only `and` and `or` at this site carry the operators' words; every other unexpected token
+    // keeps the tip it had.
+    for src in [
+        "bench 1\nfn f() {\n  let x = 1 let y = 2\n}\n",
+        "bench 1\nfn f() {\n  let x = 1 foo\n}\n",
+    ] {
+        let p = parse(src);
+        assert_eq!(p.diagnostics.len(), 1, "{src:?}: {:?}", p.diagnostics);
+        let d = &p.diagnostics[0];
+        assert_eq!(d.code, "E001", "{src:?}");
+        assert_eq!(
+            d.tip, "Start the next statement on a new line; a comma only separates patterns in a match arm.",
+            "{src:?}"
+        );
+    }
+}
+
+#[test]
+fn a_logic_word_or_a_brace_at_another_site_keeps_its_tip() {
+    // `and` inside a call keeps that site's generic tip, and an unexpected `}` keeps its own:
+    // the new tip belongs to the end-of-line site alone.
+    let p = parse("bench 1\nfn f() {\n  g(1 and 2)\n}\n");
+    assert_eq!(p.diagnostics.len(), 1, "{:?}", p.diagnostics);
+    assert_eq!(p.diagnostics[0].code, "E001");
+    assert_eq!(p.diagnostics[0].message, "Unexpected `and`; expected `)`.");
+    assert_eq!(p.diagnostics[0].tip, "Write `)` here.");
+    let p = parse("bench 1\nfn f() {\n  let x = }\n}\n");
+    let d = p
+        .diagnostics
+        .iter()
+        .find(|d| d.message == "Unexpected `}`; expected an expression.")
+        .expect("the `}` refusal");
+    assert_eq!(d.code, "E001");
+    assert_eq!(d.tip, "Write an expression here.");
+}

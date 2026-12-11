@@ -285,13 +285,13 @@ The quarry (an unreviewed JS checker in a sibling worktree) was read for cases o
 
 `tests/it/corpus.rs` runs every `.bench` file under `scripts/bench-lang-trial/legs` except the module legs (28; those are `modules_legs.rs`) with the files beside it available to `use`. **6 parse cleanly; 5 check clean, 1 is refused with the rule it breaks; the other 22 the parser refuses** (semicolons, older forms; bench-syntax's tests own them).
 
-After the flow pass the counts are the same: the five clean files stay clean (no narrowing, assignment, return or mark finding), and none of the six refusals is a checker bug; each is the rule named, and the one with three rewrites (round5 peg) checks clean with flow on.
+After the flow pass the counts are the same: the five clean files stay clean (no narrowing, assignment, return or mark finding), and none of the six refusals is a checker bug; each is the rule named, and the one with two rewrites (round5 peg) checks clean with flow on.
 
 | File | Outcome |
 |---|---|
 | round4/bench-sonnet/calc.bench | checks |
 | round6 and round7, optics-haiku and optics-sonnet (4 files) | check (f64 arithmetic with literals in float places, `vec3`, records, lists, `let` assigned later) |
-| round5/bench-haiku/peg.bench | refused: `A007` at lines 7 and 354 (`[decide.conversions]`: `Char(<n>)` gives `Char?`, so `String([Char(13)])` has no form) and `A037` at 244 with `A001` for each use of `name` (`[rec.pattern-binding]`: a pattern binds a field by name; the case is `ref(n: String)`, so `.ref(name)` binds nothing). With three one-line rewrites (`"\r"`, `.ref(n: name)`, `Char(...) ?? ' '`) the whole file checks: the PEG runner's recursive union, its map of records and its strings are all typed (tested). The other PEG leg (round 5 sonnet) uses semicolons and does not parse. |
+| round5/bench-haiku/peg.bench | refused: `A007` at lines 7 and 354 (`[decide.conversions]`: `Char(<n>)` gives `Char?`, so `String([Char(13)])` has no form). The `.ref(name)` arm binds: `[case.one-field-binder]` lets a one-field case bind its field under any name, so no `A037` stands here (tested, `corpus.rs`). With two one-line rewrites (`"\r"`, `Char(...) ?? ' '`) the whole file checks: the PEG runner's recursive union, its map of records and its strings are all typed (tested). The other PEG leg (round 5 sonnet) uses semicolons and does not parse. |
 
 ## Invariants
 

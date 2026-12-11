@@ -322,11 +322,23 @@ impl Cx<'_> {
                             cases[i].fields.iter().position(|f| f.name == b.field)
                         };
                         let Some(fi) = found else {
+                            // A one-field case binds under any name ([case.one-field-binder]), so
+                            // only a case of several fields is refused for a name it does not
+                            // declare: the tip names the fields the case declares.
+                            let tip = if cases[i].fields.len() > 1 {
+                                let names: Vec<&str> = cases[i].fields.iter().map(|f| f.name.as_str()).collect();
+                                format!(
+                                    "A case binds by its declared field names: `.{name}({})`.",
+                                    names.join(", ")
+                                )
+                            } else {
+                                String::new()
+                            };
                             self.err(
                                 b.span,
                                 codes::BAD_PATTERN,
                                 format!("The case `.{name}` has no field `{}`.", b.field),
-                                "",
+                                &tip,
                             );
                             continue;
                         };

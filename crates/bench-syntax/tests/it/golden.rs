@@ -27,6 +27,10 @@
 //! 1452, 1799, 2516, 2687, 2788, 2900, 3330, 3472, 3541, 3572, 3611, 3734, 3791) were changed by hand: E012's
 //! tip now lists the hex formats beside the decimal ones (`[str.hex]`), and each of those sources holds an
 //! interpolation whose format is still refused, tip and all.
+//! On 2026-12-11 (gXnL1Q) one mutant hash (2568) was changed by hand: E001's tip on the words `and` and `or`
+//! now names the logic operators `&&` and `||` (`messages.rs`), and this mutant holds `or` as an identifier
+//! at the end of a line (`féor` lexes the `é` as E003, then `or` stands where a statement ends). The new
+//! hash is the Rust dump's, and that is the only diagnostic of the three whose text changed.
 
 use crate::common;
 

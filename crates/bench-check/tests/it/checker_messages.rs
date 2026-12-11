@@ -270,3 +270,75 @@ fn nothing_follows_the_unknown_parameter_of_a_let_bound_lambda() {
         .collect();
     assert!(others.is_empty(), "{others:?}\n{}", describe(&c));
 }
+
+// ---- The photo rerun findings (project/2026-12-11-photo-rerun-findings.md): A037 on a case
+// pattern names the fields the case declares ----
+
+const DECODED: &str = "union Decoded { done(request: String, picture: String) }\n";
+
+#[test]
+fn a_case_pattern_refusal_lists_the_fields_the_case_declares() {
+    let c = refuses(
+        &format!("{DECODED}fn f(d: Decoded) -> String {{\n  return match d {{\n    .done(req) => \"x\"\n  }}\n}}"),
+        codes::BAD_PATTERN,
+    );
+    let hits = findings(&c, codes::BAD_PATTERN);
+    assert_eq!(hits.len(), 1, "{}", describe(&c));
+    assert_eq!(hits[0].message, "The case `.done` has no field `req`.");
+    assert_eq!(
+        hits[0].tip, "A case binds by its declared field names: `.done(request, picture)`.",
+        "{}",
+        hits[0].tip
+    );
+}
+
+#[test]
+fn a_one_field_case_binds_under_any_name() {
+    // [case.one-field-binder]: a one-field case binds its field under any name, so the tip must
+    // not tell a one-field case's author that it binds by declared field names.
+    accepts(
+        "union Shot { meta(tag: String) }\nfn f(s: Shot) -> String {\n  return match s {\n    .meta(t) => t\n  }\n}",
+    );
+}
+
+#[test]
+fn a_one_field_case_refusal_keeps_no_tip() {
+    // A037 on a one-field case (two binders where the case takes one) keeps no tip: the case
+    // takes one binder, and naming its fields would say the wrong thing there.
+    let c = refuses(
+        "union Shot { meta(tag: String) }\nfn f(s: Shot) -> String {\n  return match s {\n    .meta(a, b) => \"x\"\n  }\n}",
+        codes::BAD_PATTERN,
+    );
+    let hits = findings(&c, codes::BAD_PATTERN);
+    assert_eq!(hits.len(), 2, "{}", describe(&c));
+    for d in hits {
+        assert!(d.message.contains("has no field"), "{}", d.message);
+        assert_eq!(d.tip, "", "{}", d.tip);
+    }
+}
+
+#[test]
+fn another_a037_shape_keeps_no_tip() {
+    // A field bound twice and an unknown case keep their empty tips.
+    let c = refuses(
+        &format!(
+            "{DECODED}fn f(d: Decoded) -> String {{\n  return match d {{\n    .done(request, request) => \"x\"\n  }}\n}}"
+        ),
+        codes::BAD_PATTERN,
+    );
+    let hits = findings(&c, codes::BAD_PATTERN);
+    assert_eq!(hits.len(), 1, "{}", describe(&c));
+    assert_eq!(hits[0].message, "The field `request` is bound twice.");
+    assert_eq!(hits[0].tip, "", "{}", hits[0].tip);
+
+    let c = refuses(
+        &format!(
+            "{DECODED}fn f(d: Decoded) -> String {{\n  return match d {{\n    .nope(a) => \"x\"\n    .done(request, picture) => \"y\"\n  }}\n}}"
+        ),
+        codes::BAD_PATTERN,
+    );
+    let hits = findings(&c, codes::BAD_PATTERN);
+    assert_eq!(hits.len(), 1, "{}", describe(&c));
+    assert_eq!(hits[0].message, "`Decoded` has no case `.nope`.");
+    assert_eq!(hits[0].tip, "", "{}", hits[0].tip);
+}

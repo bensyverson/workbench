@@ -115,10 +115,13 @@ impl Parser<'_> {
                 "A failure is passed up with `try <call>`, or handled with `match <call> { .ok(v) => … .failed(e) => … }`.",
             );
         }
-        self.unexpected(
-            "the end of the line",
-            Some("Start the next statement on a new line; a comma only separates patterns in a match arm."),
-        )
+        // `and` and `or` are not Bench's: an author who writes one meant a logic operator.
+        let tip = if t.kind == Kind::Ident && matches!(t.text, "and" | "or") {
+            "Bench's logic operators are `&&` and `||`."
+        } else {
+            "Start the next statement on a new line; a comma only separates patterns in a match arm."
+        };
+        self.unexpected("the end of the line", Some(tip))
     }
 
     fn refuse<T>(&mut self, t: &Token, message: String, tip: &str) -> R<T> {
