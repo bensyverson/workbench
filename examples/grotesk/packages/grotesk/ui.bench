@@ -23,10 +23,12 @@ use view {
   label,
   slider,
   heading,
+  set,
 }
 use "build.bench" { Drawn, Placed }
 use "grotesk.bench" { Face, State, dimensions, setUp, leading, SPEC_W }
 use "export.bench" { glyphsFile, specimenSvg }
+use "closeupview.bench" { closeupExtent, closeupNode }
 
 frame fu: unit
 
@@ -35,6 +37,9 @@ frame word: 2 in fu
 
 /// Font units across the specimen: y up from the first line's baseline.
 frame specimen: 2 in fu
+
+/// Font units over the Close up: y up from the baseline.
+frame closer: 2 in fu
 
 let PAPER: Color = Color.rgb(r: 0.98, g: 0.98, b: 0.965)
 let INK: Color = Color.rgb(r: 0.114, g: 0.114, b: 0.106)
@@ -53,8 +58,19 @@ let WIDE: f64 = 6900.0
 let TALL: f64 = 3450.0
 
 /// A glyph with its origin at (x, y), scaled by `f`.
-fn glyphNode(g: Drawn, x: f64, y: f64, f: f64, ink: Color) -> Node {
-  return el(.path, .(d: g.d, fill: ink, transform: [.translate(x: x, y: y), .scale(x: f, y: f)]), [])
+/// A click on it opens it in the Close up.
+fn glyphNode(g: Drawn, x: f64, y: f64, f: f64, ink: Color, p: Face) -> Node {
+  return el(
+    .path,
+    .(
+      d: g.d,
+      fill: ink,
+      transform: [.translate(x: x, y: y), .scale(x: f, y: f)],
+      on: set(p.look.chars, g.ch),
+      style: "cursor:zoom-in",
+    ),
+    [],
+  )
 }
 
 /// One handle: a dot to drag, and its name beside it.
@@ -245,7 +261,7 @@ fn coverage(p: Face) -> (String, String) {
 pub ui Face {
   page = .row(items: [
     (4, .editor),
-    (10, .column(items: [(1, .pane(view: word)), (1, .pane(view: specimen))])),
+    (10, .column(items: [(1, .pane(view: word)), (1, .tabs(items: [.pane(view: closeup), .pane(view: specimen)]))])),
     (5, .tabs(items: [.controls, .pane(view: kerning), .pane(view: metrics)])),
   ])
 
@@ -282,6 +298,28 @@ pub ui Face {
   control aStorey = .choice(to: (p) => p.aStorey)
   /// Letter g
   control gStorey = .choice(to: (p) => p.gStorey)
+
+  /// Close up of
+  /// The characters drawn big: type a few, or click a letter in the text. Empty shows the first three of the text.
+  control closeChars = .text(max: 8, to: (p) => p.look.chars)
+  /// Zoom
+  control closeZoom = .number(to: (p) => p.look.zoom, step: 0.1)
+  /// Curvature comb
+  control closeComb = .toggle(to: (p) => p.look.comb)
+  /// Points
+  control closePoints = .toggle(to: (p) => p.look.points)
+  /// Comb height
+  control closeHeight = .number(to: (p) => p.look.height, step: 0.05)
+
+  frame closer(st: State, p: Face) -> Extent {
+    return closeupExtent(st, p)
+  }
+
+  /// Close up
+  /// A few characters, big. Drag to move; with Comb on, the strip off each outline shows how tightly it bends.
+  fn closeup(st: State, p: Face, v: View) -> Node @ closer {
+    return closeupNode(st, p)
+  }
 
   frame word(st: State, p: Face) -> Extent {
     let low = wordBottom(st, p)
@@ -328,7 +366,7 @@ pub ui Face {
     }
     for it in st.text {
       let ink = if it.missing { MISSING } else { INK }
-      kids.push(glyphNode(st.glyphs[it.g], it.x * f, -f64(it.line) * pitch * f, f, ink))
+      kids.push(glyphNode(st.glyphs[it.g], it.x * f, -f64(it.line) * pitch * f, f, ink, p))
     }
     if st.missing != "" {
       kids.push(el(
@@ -361,7 +399,7 @@ pub ui Face {
     }
     for it in st.spec {
       let ink = if it.missing { MISSING } else { INK }
-      kids.push(glyphNode(st.glyphs[it.g], it.x * f, -f64(it.line) * pitch, f, ink))
+      kids.push(glyphNode(st.glyphs[it.g], it.x * f, -f64(it.line) * pitch, f, ink, p))
     }
     let own = coverage(p)
     kids.push(el(.text, .(at: vec2(0.0, bottom), dy: -18.0, fontSize: 11.0, fill: GUIDE), [text(own.0)]))

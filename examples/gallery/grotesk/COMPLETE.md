@@ -35,9 +35,14 @@ Written before the build (2026-12-02), from the domain (a parametric grotesque s
 22. **A typed character the face lacks is a visible .notdef box**, never silently skipped and never a crash. Check: type `?` or an accented letter.
 23. **Export a .glyphs file** (all glyphs, the master's metrics, the kerning pairs) and an **SVG specimen**.
 
+## Looking close (Ben, 2026-12-11)
+26. **A Close up** that draws a few chosen characters big: click a letter in the text or the specimen, or type up to eight. Zoom to 16 times with buttons or a slider, drag to move, Fit to start over. Check: click a letter, press +, drag.
+27. **A curvature comb** along every outline in the Close up, switched on and off: teeth stand off the outside of each bend, longer and redder the tighter it is; straight lines have none. With it off no curvature is computed. On-curve and off-curve points and handles can be shown with it.
+28. **Jumps are marked**: where curvature steps (a ring and a step in magenta) or the direction turns slightly without making a corner (a red ring), inside a contour and where one contour runs straight on into another. Check: the foot of the arch of n.
+
 ## Errors and edges
 24. **A mistake in the Program is refused with a message and a fix**: x-height above cap height, a descender at or above the baseline, a kerning pair that is not two characters, a missing param, a custom glyph with no code point. Check: `refusals/*.js`.
 25. **Extremes behave**: stem weight at its limits, contrast at 0 and at its maximum, a very wide or narrow face, a slant of 20 degrees, a long text, an empty text. No glyph turns inside out or leaves the page.
 
 ## Honest limits (checked against the list above, not hidden by it)
-Overlapping contours are exported overlapping (no overlap removal). No variable font, no TTF or UFO, no ink traps, no interpolation between two settings, no double-click editing of a single letter's points. The diagonal strokes (K, M, N, R, V, W, X, Y, Z, k, v, w, x, y, z) have flat horizontal ends, not hand-tuned joins.
+Overlapping contours are exported overlapping (no overlap removal). No variable font, no TTF or UFO, no ink traps, no interpolation between two settings, no double-click editing of a single letter's points. No wheel or pinch zoom (Bench has no such gesture). The comb reads the contours as drawn: overlaps are not merged, so it also runs along edges hidden inside the ink. The diagonal strokes (K, M, N, R, V, W, X, Y, Z, k, v, w, x, y, z) have flat horizontal ends, not hand-tuned joins.

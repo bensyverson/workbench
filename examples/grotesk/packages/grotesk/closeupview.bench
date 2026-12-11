@@ -1,0 +1,173 @@
+bench 1
+
+// The Close up's drawing: the chosen glyphs filled pale with their outlines, the comb, the points, a ring on each join
+// that jumps or kinks, and the buttons over it. Dragging the picture moves it; the buttons zoom and switch the comb.
+
+use view { Node, Color, Extent, Gesture, el, text, grip, set }
+use "geometry.bench" { tenth }
+use "grotesk.bench" { Face, State }
+use "closeup.bench" { Closeup, Mark }
+
+let PAPER: Color = Color.rgb(r: 0.98, g: 0.98, b: 0.965)
+let FILL: Color = Color.rgb(r: 0.114, g: 0.114, b: 0.106, a: 0.1)
+let INK: Color = Color.rgb(r: 0.114, g: 0.114, b: 0.106)
+let GUIDE: Color = Color.rgb(r: 0.42, g: 0.52, b: 0.66)
+let POINT: Color = Color.rgb(r: 0.12, g: 0.34, b: 0.72)
+let EDGE: Color = Color.rgb(r: 0.25, g: 0.2, b: 0.35, a: 0.8)
+let STEP: Color = Color.rgb(r: 0.8, g: 0.0, b: 0.55)
+let KINK: Color = Color.rgb(r: 0.85, g: 0.05, b: 0.05)
+
+/// The comb's colors, from a gentle bend to a tight one.
+let BANDS: [Color] = [
+  Color.rgb(r: 0.16, g: 0.62, b: 0.56, a: 0.5),
+  Color.rgb(r: 0.45, g: 0.7, b: 0.22, a: 0.5),
+  Color.rgb(r: 0.93, g: 0.74, b: 0.1, a: 0.55),
+  Color.rgb(r: 0.95, g: 0.46, b: 0.09, a: 0.55),
+  Color.rgb(r: 0.86, g: 0.16, b: 0.14, a: 0.55),
+]
+
+/// Room round the glyphs at zoom 1, as a share of their box, and more above them for the buttons.
+let MARGIN: f64 = 0.08
+let ABOVE: f64 = 0.12
+/// The window's width over its height, near the pane's, so the buttons stay at its top left whatever is shown.
+let SHAPE: f64 = 1.9
+
+/// The middle of the window and half its size.
+fn window(c: Closeup, zoom: f64) -> (vec2, vec2) {
+  let size = c.high - c.low
+  let middle = (c.low + c.high) / 2.0 + vec2(0.0, size.y * ABOVE / 2.0)
+  let held = vec2(size.x, size.y * (1.0 + ABOVE)) * (0.5 + MARGIN)
+  let half = vec2(max(held.x, held.y * SHAPE), max(held.y, held.x / SHAPE)) / zoom
+  return (middle, half)
+}
+
+/// The frame's extent: the box of the shown glyphs, the middle of it magnified.
+pub fn closeupExtent(st: State, p: Face) -> Extent {
+  let w = window(st.close, p.look.zoom)
+  return Extent(min: w.0 - w.1, max: w.0 + w.1, y: .up)
+}
+
+/// How far the picture has been moved: no further than keeps the glyphs in the window, so none at zoom 1.
+fn moved(c: Closeup, p: Face) -> vec2 {
+  let slack = (c.high - c.low) * (0.5 * (1.0 - 1.0 / p.look.zoom))
+  return vec2(max(-slack.x, min(slack.x, p.look.x)), max(-slack.y, min(slack.y, p.look.y)))
+}
+
+/// One button: a word on a plate, `dx` pixels right of the window's top left corner.
+fn button(corner: vec2, dx: f64, wide: f64, name: String, on: bool, press: Gesture) -> Node {
+  let plate = el(
+    .rect,
+    .(x: dx, y: 6.0, width: wide, height: 20.0, rx: 4.0, fill: if on { POINT } else { PAPER }, stroke: GUIDE),
+    [],
+  )
+  let word = el(
+    .text,
+    .(x: dx + wide / 2.0, y: 20.0, fontSize: 11.0, anchor: .middle, fill: if on { PAPER } else { INK }),
+    [text(name)],
+  )
+  return el(.g, .(at: corner, on: press, style: "cursor:pointer"), [plate, word])
+}
+
+/// Zoom out, the zoom now, zoom in, fit; then the comb and the points.
+fn buttons(corner: vec2, p: Face) -> [Node] {
+  let z = p.look.zoom
+  return [
+    button(corner, 6.0, 22.0, "-", false, set(p.look.zoom, tenth(z / 1.5).clamped())),
+    el(.text, .(at: corner, dx: 52.0, dy: 20.0, fontSize: 11.0, anchor: .middle, fill: GUIDE), [text("x{z:.1}")]),
+    button(corner, 76.0, 22.0, "+", false, set(p.look.zoom, tenth(z * 1.5).clamped())),
+    button(corner, 102.0, 30.0, "Fit", false, set(p.look.zoom, 1.0)),
+    button(corner, 142.0, 56.0, "Comb", p.look.comb, set(p.look.comb, !p.look.comb)),
+    button(corner, 202.0, 52.0, "Points", p.look.points, set(p.look.points, !p.look.points)),
+  ]
+}
+
+fn heights(st: State, p: Face) -> [(String, f64)] {
+  return [("baseline", 0.0), ("x-height", p.xHeight), ("cap height", p.capHeight), ("ascender", p.ascender), ("descender", p.descender)]
+}
+
+pub fn closeupNode(st: State, p: Face) -> Node {
+  let c = st.close
+  let w = window(c, p.look.zoom)
+  let middle = w.0
+  let half = w.1
+  let go = moved(c, p)
+  let span = (c.high - c.low) * 3.0
+  // The paper, which is what a drag takes hold of.
+  var kids: [Node] = [
+    el(
+      .rect,
+      .(
+        x: middle.x - span.x,
+        y: middle.y - span.y,
+        width: span.x * 2.0,
+        height: span.y * 2.0,
+        fill: PAPER,
+        on: grip(.translate(x: p.look.x, y: p.look.y, step: 1.0)),
+      ),
+      [],
+    ),
+  ]
+  var drawn: [Node] = []
+  for (name, value) in heights(st, p) {
+    drawn.push(el(
+      .line,
+      .(
+        x1: middle.x - span.x,
+        y1: value,
+        x2: middle.x + span.x,
+        y2: value,
+        stroke: GUIDE,
+        strokeWidth: 1.0,
+        opacity: 0.4,
+      ),
+      [],
+    ))
+  }
+  for d in c.outlines { drawn.push(el(.path, .(d: d, fill: FILL, stroke: INK, strokeWidth: 1.2), [])) }
+  if p.look.comb {
+    for (i, d) in c.comb.indexed() {
+      if d != "" { drawn.push(el(.path, .(d: d, fill: BANDS[i]), [])) }
+    }
+    drawn.push(el(.path, .(d: c.edge, fill: .noPaint, stroke: EDGE, strokeWidth: 0.8), []))
+    drawn.push(el(.path, .(d: c.steps, fill: .noPaint, stroke: STEP, strokeWidth: 2.0), []))
+  }
+  if p.look.points { drawn.push(el(.path, .(d: c.arms, fill: .noPaint, stroke: POINT, strokeWidth: 0.8), [])) }
+  // Dragged with the paper: a pointer on the shapes is a pointer on the paper behind.
+  kids.push(el(.g, .(transform: [.translate(x: go.x, y: go.y)], style: "pointer-events:none"), drawn))
+  if p.look.points {
+    for (i, at) in c.nodes.indexed() {
+      kids.push(el(
+        .rect,
+        .(
+          key: "n{i}",
+          at: at + go,
+          x: -3.0,
+          y: -3.0,
+          width: 6.0,
+          height: 6.0,
+          fill: PAPER,
+          stroke: POINT,
+          strokeWidth: 1.2,
+          style: "pointer-events:none",
+        ),
+        [],
+      ))
+    }
+    for (i, at) in c.handles.indexed() {
+      kids.push(el(.circle, .(key: "h{i}", at: at + go, r: 2.5, fill: POINT, style: "pointer-events:none"), []))
+    }
+  }
+  if p.look.comb {
+    for (i, m) in c.marks.indexed() {
+      let ink = if m.kind == .kink { KINK } else { STEP }
+      let r = if m.kind == .kink { 9.0 } else { 6.5 }
+      kids.push(el(
+        .circle,
+        .(key: "m{i}", at: m.at + go, r: r, fill: .rgb(r: 0, g: 0, b: 0, a: 0), stroke: ink, strokeWidth: 2.0, title: m.note),
+        [],
+      ))
+    }
+  }
+  kids = kids + buttons(vec2(middle.x - half.x, middle.y + half.y), p)
+  return el(.svg, .(), kids)
+}

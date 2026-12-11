@@ -1,0 +1,180 @@
+bench 1
+
+// The Close up's state: the chosen characters set big, and, when asked for, their points and their curvature comb. It is
+// worked here, once for each change, and only for the characters shown; with the comb off no curvature is sampled.
+
+use "geometry.bench" { Pt, shifted, pathData, tenth }
+use "curvature.bench" { Join, JoinKind, segments, joins, seams, teeth, band }
+use "build.bench" { Outline, Drawn, setText }
+
+/// How the Close up looks: which characters, how large, where, and what is drawn on them.
+export record Look {
+  /// The characters drawn big; empty takes the first three of the sample.
+  chars: String = "",
+  /// How many times larger than fitting them all.
+  zoom: f64 in 1...16 = 1.0,
+  /// Where the picture has been dragged, in font units.
+  x: f64 in -20000...20000 = 0.0,
+  y: f64 in -2000...2000 = 0.0,
+  /// The curvature comb along every outline.
+  comb: bool = false,
+  /// On-curve points (squares), off-curve points (dots) and their handles.
+  points: bool = false,
+  /// How tall the comb's teeth are.
+  height: f64 in 0.25...4 = 1.0,
+}
+
+/// A join worth a ring: where, what is wrong there and the words for it.
+export record Mark { at: vec2, kind: JoinKind, note: String }
+
+export record Closeup {
+  /// Each shown glyph's outline, where it stands.
+  outlines: [String],
+  /// The box of what is shown.
+  low: vec2,
+  high: vec2,
+  /// The comb's strip, one path for each color band, then its outer edge and the steps at jumps.
+  comb: [String],
+  edge: String,
+  steps: String,
+  marks: [Mark],
+  /// On-curve and off-curve points, and the handle lines between them.
+  nodes: [vec2],
+  handles: [vec2],
+  arms: String,
+}
+
+/// The most characters drawn big at once.
+let MOST: int = 8
+/// Room between two glyphs for the comb, in font units.
+let GAP: f64 = 120.0
+/// A tooth is the curvature times this, and no longer than `LONGEST`, at a height of 1.
+let TOOTH: f64 = 8000.0
+let LONGEST: f64 = 160.0
+/// Samples along one curve.
+let STEPS: int = 20
+
+/// The characters the Close up shows.
+fn chosen(look: Look, sample: String) -> String {
+  if look.chars != "" {
+    var out = ""
+    for (i, c) in look.chars.chars.indexed() {
+      if i < MOST { out = out + "{c}" }
+    }
+    return out
+  }
+  var out = ""
+  var n = 0
+  for c in sample.chars {
+    let ch = "{c}"
+    if ch != " " && !out.contains(ch) && n < 3 {
+      out = out + ch
+      n += 1
+    }
+  }
+  return out
+}
+
+fn pair(v: vec2) -> String {
+  return "{tenth(v.x)} {tenth(v.y)}"
+}
+
+fn bend(k: f64) -> String {
+  return if abs(k) < 0.0001 { "straight" } else { "radius {1.0 / abs(k):.0}" }
+}
+
+/// The comb of one contour, added to the strings.
+record Comb { bands: [String], edge: String, steps: String, marks: [Mark] }
+
+fn combed(into: Comb, c: [Pt], height: f64) -> Comb {
+  var out = into
+  for s in segments(c) {
+    if !s.curve { continue }
+    let t = teeth(s, STEPS, TOOTH * height, LONGEST * height)
+    var edge = "M{pair(t[0].base)}L{pair(t[0].tip)}"
+    for i in 1 ..< t.count {
+      let u = t[i - 1]
+      let v = t[i]
+      let b = band((u.k + v.k) / 2.0)
+      out.bands[b] += "M{pair(u.base)}L{pair(u.tip)}L{pair(v.tip)}L{pair(v.base)}Z"
+      edge += "L{pair(v.tip)}"
+    }
+    out.edge += edge + "L{pair(t[STEPS].base)}"
+  }
+  return out
+}
+
+/// A ring on each join that jumps or kinks, and at a jump the step between the two teeth.
+fn marked(into: Comb, found: [Join], height: f64) -> Comb {
+  var out = into
+  for j in found {
+    if j.kind == .jump {
+      let long = LONGEST * height
+      let from = j.at + j.across * max(-long, min(long, j.before * TOOTH * height))
+      let to = j.at + j.across * max(-long, min(long, j.after * TOOTH * height))
+      out.steps += "M{pair(from)}L{pair(to)}"
+      out.marks.push(Mark(at: j.at, kind: .jump, note: "curvature jumps: {bend(j.before)} to {bend(j.after)}"))
+    } else if j.kind == .kink {
+      out.marks.push(Mark(at: j.at, kind: .kink, note: "kink: the outline turns {j.turn:.1} degrees"))
+    }
+  }
+  return out
+}
+
+/// What the Close up draws for a sample's characters, from the face's glyphs and their outlines.
+pub fn closeup(
+  look: Look,
+  sample: String,
+  outlines: [Outline],
+  at: [String: int],
+  kerns: [String: f64],
+  track: f64,
+) -> Closeup {
+  let glyphs = outlines.map((o) => o.glyph)
+  let set = setText(chosen(look, sample), glyphs, at, kerns, track, 1000000.0)
+  var paths: [String] = []
+  var low = vec2(0.0, 0.0)
+  var high = vec2(100.0, 100.0)
+  var comb = Comb(bands: ["", "", "", "", ""], edge: "", steps: "", marks: [])
+  var nodes: [vec2] = []
+  var handles: [vec2] = []
+  var arms = ""
+  for (i, it) in set.items.indexed() {
+    let g = glyphs[it.g]
+    let x = it.x + f64(i) * GAP
+    let contours = shifted(outlines[it.g].c, x)
+    paths.push(pathData(contours))
+    low = vec2(min(low.x, x), min(low.y, g.bottom))
+    high = vec2(max(high.x, x + g.adv), max(high.y, g.top))
+    if look.comb { comb = marked(comb, seams(contours), look.height) }
+    for c in contours {
+      if look.comb { comb = marked(combed(comb, c, look.height), joins(c), look.height) }
+      if look.points {
+        for (k, p) in c.indexed() {
+          let here = vec2(p.x, p.y)
+          if p.s == .off {
+            handles.push(here)
+            // a handle belongs to the on-curve point beside it, before or after
+            let before = c[(k + c.count - 1) % c.count]
+            let anchor = if before.s == .off { c[(k + 1) % c.count] } else { before }
+            arms += "M{pair(vec2(anchor.x, anchor.y))}L{pair(here)}"
+          } else {
+            nodes.push(here)
+          }
+        }
+      }
+    }
+  }
+  return Closeup(
+    outlines: paths,
+    low: low,
+    high: high,
+    comb: comb.bands,
+    edge: comb.edge,
+    steps: comb.steps,
+    marks: comb.marks,
+    nodes: nodes,
+    handles: handles,
+    arms: arms,
+  )
+}

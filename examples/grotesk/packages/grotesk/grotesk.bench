@@ -7,6 +7,7 @@ use "geometry.bench" { Pt }
 use "parts.bench" { Dims, Shape, vs, barMid, oval, shoulder }
 use "others.bench" { notdef }
 use "build.bench" { Drawn, Outline, Placed, nameOf, finish, recipe, textOf, glyphIndex, setText }
+use "closeup.bench" { Look, Closeup, closeup }
 
 /// A drawing of a and of g: one bowl, or two.
 export enum Storey { single, double }
@@ -66,6 +67,8 @@ export builder Face {
   tracking: f64 in -60...120,
   aStorey: Storey,
   gStorey: Storey,
+  /// What the Close up shows.
+  look: Look = Look(),
   /// The text the page sets in the face.
   sample: String = "",
   kern: [Kern max 128],
@@ -177,6 +180,8 @@ export record State {
   specLines: int,
   /// The typed characters the face has no glyph for, each once.
   missing: String,
+  /// The characters drawn big.
+  close: Closeup,
 }
 
 fn specimenLines(p: Face) -> [String] {
@@ -192,7 +197,8 @@ fn specimenLines(p: Face) -> [String] {
 }
 
 pub fn setUp(p: Face) -> State {
-  let glyphs = outlines(p).map((o) => o.glyph)
+  let drawn = outlines(p)
+  let glyphs = drawn.map((o) => o.glyph)
   let at = glyphIndex(glyphs)
   let kerns = kernMap(p)
   let pitch = leading(p)
@@ -232,6 +238,7 @@ pub fn setUp(p: Face) -> State {
     specFit: min(1.0, SPEC_W / widest),
     specLines: rows.count,
     missing: missing,
+    close: closeup(p.look, p.sample, drawn, at, kerns, p.tracking),
   )
 }
 

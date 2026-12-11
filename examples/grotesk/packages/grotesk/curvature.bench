@@ -1,0 +1,194 @@
+bench 1
+
+// The curvature of an outline, and the comb that shows it: segments from a contour's points, the curvature along each,
+// the kind of every join, and the teeth. Pure geometry over `geometry.bench`'s contours; nothing here draws.
+
+use "geometry.bench" { Pt }
+
+/// One side of a contour: a cubic, or a straight line (its handles on its ends).
+export record Segment { a: vec2, b: vec2, c: vec2, d: vec2, curve: bool }
+
+/// A point of the comb: where on the outline, where the tooth ends, and the curvature there.
+export record Tooth { base: vec2, tip: vec2, k: f64 }
+
+/// How two segments meet: the same way and the same bend, the same way with a jump in curvature, a small turn that was
+/// likely not meant, or a corner.
+export enum JoinKind { smooth, jump, kink, corner }
+
+/// One end of a segment: its point, the unit direction from it into the segment, the curvature there as seen going
+/// that way, and its contour.
+record End { at: vec2, into: vec2, k: f64, contour: int }
+
+/// A join: where it is, how much the direction turns (degrees), the curvature arriving and leaving, and the unit
+/// direction in which a tooth of positive curvature stands there.
+export record Join { at: vec2, kind: JoinKind, turn: f64, before: f64, after: f64, across: vec2 }
+
+/// Turns under `SMOOTH` degrees keep their direction; turns past `CORNER` are drawn corners.
+let SMOOTH: f64 = 0.5
+let CORNER: f64 = 25.0
+/// A jump is a difference above this much (in 1/unit) and above this share of the larger curvature.
+let FLOOR: f64 = 0.0001
+let SHARE: f64 = 0.05
+/// Ends of two contours this close, in font units, are one point.
+let NEAR: f64 = 1.0
+
+fn same(a: vec2, b: vec2) -> bool {
+  return length(a - b) < 0.000001
+}
+
+fn atPt(p: Pt) -> vec2 {
+  return vec2(p.x, p.y)
+}
+
+/// The segments of a closed contour, in drawing order; the closing one is last. A segment of no length is left out.
+pub fn segments(c: [Pt]) -> [Segment] {
+  var out: [Segment] = []
+  let n = c.count
+  if n < 2 { return out }
+  var from = atPt(c[0])
+  var off: [vec2] = []
+  for i in 1 ..< n + 1 {
+    let p = c[i % n]
+    let to = atPt(p)
+    if p.s == .off && i < n {
+      off.push(to)
+      continue
+    }
+    let curve = p.s == .curve && off.count > 0
+    let b = if curve { off[0] } else { from }
+    let d = if curve { off[off.count - 1] } else { to }
+    if !(same(from, to) && same(from, b) && same(from, d)) {
+      out.push(Segment(a: from, b: b, c: d, d: to, curve: curve))
+    }
+    from = to
+    off = []
+  }
+  return out
+}
+
+pub fn pointAt(s: Segment, u: f64) -> vec2 {
+  if !s.curve { return s.a + (s.d - s.a) * u }
+  let v = 1.0 - u
+  return s.a * (v * v * v) + s.b * (3.0 * v * v * u) + s.c * (3.0 * v * u * u) + s.d * (u * u * u)
+}
+
+fn slopeAt(s: Segment, u: f64) -> vec2 {
+  if !s.curve { return s.d - s.a }
+  let v = 1.0 - u
+  return (s.b - s.a) * (3.0 * v * v) + (s.c - s.b) * (6.0 * v * u) + (s.d - s.c) * (3.0 * u * u)
+}
+
+/// The unit direction of travel at `u`. Where a handle lies on its end the slope is nothing, and the direction is
+/// taken a little way in.
+pub fn tangentAt(s: Segment, u: f64) -> vec2 {
+  var t = slopeAt(s, u)
+  if length(t) < 0.000001 { t = slopeAt(s, if u < 0.5 { u + 0.001 } else { u - 0.001 }) }
+  if length(t) < 0.000001 { return vec2(0.0, 0.0) }
+  return t / length(t)
+}
+
+/// Signed curvature at `u`, in 1/unit: above zero where the outline turns left. A line has none.
+pub fn curvatureAt(s: Segment, u: f64) -> f64 {
+  if !s.curve { return 0.0 }
+  var w = u
+  var t = slopeAt(s, w)
+  if length(t) < 0.000001 {
+    w = if u < 0.5 { u + 0.001 } else { u - 0.001 }
+    t = slopeAt(s, w)
+  }
+  let speed = length(t)
+  if speed < 0.000001 { return 0.0 }
+  let v = 1.0 - w
+  let bend = (s.c - s.b * 2.0 + s.a) * (6.0 * v) + (s.d - s.c * 2.0 + s.b) * (6.0 * w)
+  return (t.x * bend.y - t.y * bend.x) / (speed * speed * speed)
+}
+
+/// How far apart two directions are, in degrees.
+fn between(a: vec2, b: vec2) -> f64 {
+  return abs(atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)) * 180.0 / pi
+}
+
+/// Every place two segments of a contour meet, one for each segment, at the segment's start.
+pub fn joins(c: [Pt]) -> [Join] {
+  let segs = segments(c)
+  var out: [Join] = []
+  let n = segs.count
+  if n < 2 { return out }
+  for i in 0 ..< n {
+    let prev = (i + n - 1) % n
+    let turn = between(tangentAt(segs[prev], 1.0), tangentAt(segs[i], 0.0))
+    let before = curvatureAt(segs[prev], 1.0)
+    let after = curvatureAt(segs[i], 0.0)
+    let kind: JoinKind = if turn > CORNER {
+      .corner
+    } else if turn > SMOOTH {
+      .kink
+    } else if jumps(before, after) {
+      .jump
+    } else {
+      .smooth
+    }
+    let t = tangentAt(segs[i], 0.0)
+    out.push(Join(at: segs[i].a, kind: kind, turn: turn, before: before, after: after, across: vec2(t.y, -t.x)))
+  }
+  return out
+}
+
+/// The curvature differs enough to show.
+fn jumps(before: f64, after: f64) -> bool {
+  let gap = abs(before - after)
+  return gap > FLOOR && gap > SHARE * max(abs(before), abs(after))
+}
+
+/// Where a side of one contour carries straight on into a side of another (the same point, opposite ways from it) and
+/// the curvature steps. An outline made of overlapping or abutting contours has its jumps here, not in any one of them.
+pub fn seams(cs: [[Pt]]) -> [Join] {
+  var ends: [End] = []
+  for (i, c) in cs.indexed() {
+    for s in segments(c) {
+      ends.push(End(at: s.a, into: tangentAt(s, 0.0), k: curvatureAt(s, 0.0), contour: i))
+      ends.push(End(at: s.d, into: -tangentAt(s, 1.0), k: -curvatureAt(s, 1.0), contour: i))
+    }
+  }
+  var out: [Join] = []
+  for (i, one) in ends.indexed() {
+    // a straight end meeting a straight end can never step, so only curves are looked from
+    if one.k == 0.0 { continue }
+    for (j, two) in ends.indexed() {
+      if one.contour == two.contour || (two.k != 0.0 && j < i) { continue }
+      if length(one.at - two.at) > NEAR || between(one.into, -two.into) > SMOOTH { continue }
+      // going through the point from `two`'s side to `one`'s, `two`'s curvature is read backwards
+      if jumps(-two.k, one.k) {
+        let across = vec2(one.into.y, -one.into.x)
+        out.push(Join(at: one.at, kind: .jump, turn: 0.0, before: -two.k, after: one.k, across: across))
+      }
+    }
+  }
+  return out
+}
+
+/// The teeth of one segment, `n` steps along it: each stands off the outside of the bend (away from the center of
+/// curvature), `k * scale` long and no longer than `cap`. A line's are of no length.
+pub fn teeth(s: Segment, n: int, scale: f64, cap: f64) -> [Tooth] {
+  var out: [Tooth] = []
+  for i in 0 ..< n + 1 {
+    let u = f64(i) / f64(n)
+    let base = pointAt(s, u)
+    let k = curvatureAt(s, u)
+    let t = tangentAt(s, u)
+    let long = max(-cap, min(cap, k * scale))
+    out.push(Tooth(base: base, tip: base + vec2(t.y, -t.x) * long, k: k))
+  }
+  return out
+}
+
+/// The color band of a curvature, by the radius of the bend: 0 past 400 units (or straight), then under 400, 200,
+/// 100 and 50.
+pub fn band(k: f64) -> int {
+  let a = abs(k)
+  if a < 0.0026 { return 0 }
+  if a < 0.0051 { return 1 }
+  if a < 0.0101 { return 2 }
+  if a < 0.0201 { return 3 }
+  return 4
+}

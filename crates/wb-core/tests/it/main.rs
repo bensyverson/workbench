@@ -30,6 +30,7 @@ mod form_pane;
 mod frame_cost;
 mod gpu_findings;
 mod grotesk;
+mod grotesk_curvature;
 mod headless_audio;
 mod headless_audio_bounds;
 mod headless_audio_review;
