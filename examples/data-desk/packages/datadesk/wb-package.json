@@ -1,0 +1,11 @@
+{
+  "name": "datadesk",
+  "version": "0.1.0",
+  "description": "Tables from CSV files: clean, derive, join, group and chart, then filter by clicking.",
+  "modules": ["datadesk.bench"],
+  "files": {
+    "data/orders.csv": "sha256-YWfZsSwA65vJ/wafIMvWsYFdEE1smdfxBrxNyY0zoBY=",
+    "data/shops.csv": "sha256-hvmk1IOhjDRKxPOnrOhTk6CZBFqd62SCMiAqWfw9XPs=",
+    "datadesk.bench": "sha256-wCH9kTVqTZTJXoT4L8LKxZlGjeg9IuRwcAcxlz17GSw="
+  }
+}

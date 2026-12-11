@@ -1,0 +1,1189 @@
+bench 1
+
+// A data desk. A Program names the columns of the CSV files it reads, builds tables from them step by step
+// (clean, derive, join, group, sort), and says what to draw from them. The run keeps only what a person
+// chose; every picture is computed from the files and the Program when it is drawn. One module, since the
+// names a Program declares, the language and the views are read together.
+
+use csv { parse, write }
+use host { File, asText }
+use view { Node, View, Extent, Color, hex, Gives, el, text, send, grip, pick, drop }
+
+export name Col<T in f64, String> shared
+name Src
+name Tab
+name Chart
+name Tile
+
+file csvFiles: [String: String] = "data/*.csv"
+name CsvFile from csvFiles
+
+// ---- data shapes ----
+
+export type Row = [Col<T>: T]
+
+record Frame {
+  columns: [Col] = [],
+  rows: [Row] = [],
+}
+
+export record Group { rows: [Row] }
+
+union Origin {
+  fromSource(s: Src),
+  fromTable(t: Tab),
+}
+
+union Step {
+  trim(Col<String>),
+  recode(col: Col<String>, from: String, to: String),
+  require(Col),
+  once(by: [Col]),
+  derive(col: new Col<T>, make: (Row) -> T?),
+  keep((Row) -> bool),
+  atLeast(Col<f64>),
+  join(with: Origin, on: Col),
+  group(by: [Col], made: [Col<T>: (Group) -> T?]),
+  sort(by: Col, descending: bool = false),
+  top(int),
+}
+
+export builder Source {
+  input: CsvFile,
+  number: [new Col<f64>],
+  text: [new Col<String>],
+}
+
+export builder Table {
+  from: Origin,
+  step: [Step],
+}
+
+export enum Mark { line, bar }
+
+record ChartSpec {
+  title: String,
+  table: Tab,
+  mark: Mark = .bar,
+  x: Col,
+  y: Col<f64>,
+  color: Col<String>? = none,
+}
+
+record TileSpec {
+  title: String,
+  table: Tab,
+  of: Col<f64>,
+}
+
+export builder Spread {
+  title: String = "Distribution",
+  table: Tab,
+  of: Col<f64>,
+  /// Rows below this are left out by an `atLeast` step. Drag its handle to change it.
+  cut: f64 in 0...1000000,
+  bins: int in 4...40 = 20,
+}
+
+export builder Analysis {
+  source: [Src: Source],
+  table: [Tab: Table],
+  tile: [Tile: TileSpec max 4],
+  chart: [Chart: ChartSpec max 4],
+  spread: [Spread max 1],
+  /// Rows of a table shown at once.
+  rows: int in 5...50 = 12,
+}
+
+// ---- what a group offers (a Program calls these on its lambda's group) ----
+
+fn numbers(g: Group, c: Col<f64>) -> [f64] {
+  var xs: [f64] = []
+  for r in g.rows {
+    let v = r[c]
+    if v != none { xs.push(v) }
+  }
+  return xs
+}
+
+/// The number of rows, as a number a column can hold.
+export fn size(g: Group) -> f64 {
+  return f64(g.rows.count)
+}
+
+export fn sum(g: Group, c: Col<f64>) -> f64 {
+  var total = 0.0
+  for x in numbers(g, c) { total += x }
+  return total
+}
+
+export fn mean(g: Group, c: Col<f64>) -> f64? {
+  let xs = numbers(g, c)
+  if xs.count == 0 { return none }
+  var total = 0.0
+  for x in xs { total += x }
+  return total / f64(xs.count)
+}
+
+export fn least(g: Group, c: Col<f64>) -> f64? {
+  var best: f64? = none
+  for x in numbers(g, c) {
+    if best == none || x < best { best = x }
+  }
+  return best
+}
+
+export fn greatest(g: Group, c: Col<f64>) -> f64? {
+  var best: f64? = none
+  for x in numbers(g, c) {
+    if best == none || x > best { best = x }
+  }
+  return best
+}
+
+/// How many different values a column holds.
+export fn distinct(g: Group, c: Col) -> f64 {
+  var seen = [String: bool]()
+  for r in g.rows {
+    let v = r[c]
+    if v != none { seen["{v}"] = true }
+  }
+  return f64(seen.keys.count)
+}
+
+// ---- reading ----
+
+record Raw {
+  file: String = "",
+  header: [String] = [],
+  rows: [[String]] = [],
+}
+
+fn readRaw(name: String, content: String) -> Raw? {
+  match parse(content) {
+    .failed => { return none }
+    .ok(found) => {
+      if found.count == 0 { return none }
+      let header: [String] = found[0].map((h) => h.trim())
+      return Raw(file: name, header: header, rows: found.slice(1))
+    }
+  }
+}
+
+fn declared(sb: Source) -> [Col] {
+  var cols: [Col] = []
+  for c in sb.number { cols.push(c) }
+  for c in sb.text { cols.push(c) }
+  return cols
+}
+
+fn covers(header: [String], sb: Source) -> bool {
+  return declared(sb).filter((c) => !header.contains(String(c))).count == 0
+}
+
+fn put<T>(row: inout Row, col: Col<T>, v: T?) {
+  if v != none { row[col] = v }
+}
+
+fn cell(header: [String], cells: [String], c: Col) -> String {
+  let i = header.indexOf(String(c))
+  if i == none { return "" }
+  return cells.get(i) ?? ""
+}
+
+/// The rows of a source, with each declared column read as its type; an empty cell is no value.
+fn typed(raw: Raw, sb: Source) -> Frame {
+  var columns: [Col] = []
+  for h in raw.header {
+    for c in declared(sb) {
+      if String(c) == h { columns.push(c) }
+    }
+  }
+  var out: [Row] = []
+  for cells in raw.rows {
+    var row: Row = []
+    for c in sb.number { put(&row, c, cell(raw.header, cells, c).trim().toF64()) }
+    for c in sb.text {
+      let s = cell(raw.header, cells, c)
+      if s != "" { put(&row, c, s) }
+    }
+    out.push(row)
+  }
+  return Frame(columns: columns, rows: out)
+}
+
+// ---- the steps ----
+
+fn withColumn(columns: [Col], c: Col) -> [Col] {
+  var out = columns
+  if !out.contains(c) { out.push(c) }
+  return out
+}
+
+fn valueKey(row: Row, by: [Col]) -> [Col.Value?] {
+  var key: [Col.Value?] = []
+  for c in by { key.push(row[c]) }
+  return key
+}
+
+fn deriveCol<T>(f: Frame, col: Col<T>, make: (Row) -> T?) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    next.remove(col)
+    put(&next, col, make(row))
+    rows.push(next)
+  }
+  return Frame(columns: withColumn(f.columns, col), rows: rows)
+}
+
+fn tidy(f: Frame, col: Col<String>, from: String, to: String) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    let v = row[col]
+    if v != none && v == from { next[col] = to }
+    rows.push(next)
+  }
+  return f.with(rows: rows)
+}
+
+fn trimmed(f: Frame, col: Col<String>) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    let v = row[col]
+    if v != none { next[col] = v.trim() }
+    rows.push(next)
+  }
+  return f.with(rows: rows)
+}
+
+fn unique(f: Frame, by: [Col]) -> Frame {
+  var seen = [[Col.Value?]: bool]()
+  var rows: [Row] = []
+  for row in f.rows {
+    let key = valueKey(row, by)
+    if seen[key] == none {
+      seen[key] = true
+      rows.push(row)
+    }
+  }
+  return f.with(rows: rows)
+}
+
+fn joined(f: Frame, other: Frame, on: Col) -> Frame {
+  var index = [[Col.Value?]: [Row]]()
+  for row in other.rows { index[valueKey(row, [on]), default: []].push(row) }
+  var columns = f.columns
+  for c in other.columns { columns = withColumn(columns, c) }
+  var rows: [Row] = []
+  for row in f.rows {
+    if row[on] != none {
+      for match_ in index[valueKey(row, [on])] ?? [] {
+        var next = match_
+        for c in f.columns {
+          let v = row[c]
+          if v != none { next[c] = v }
+        }
+        rows.push(next)
+      }
+    }
+  }
+  return Frame(columns: columns, rows: rows)
+}
+
+fn grouped(f: Frame, by: [Col], made: [Col<T>: (Group) -> T?]) -> Frame {
+  var members = [[Col.Value?]: [Row]]()
+  for row in f.rows { members[valueKey(row, by), default: []].push(row) }
+  var rows: [Row] = []
+  for (key, found) in members {
+    var out: Row = []
+    for (i, c) in by.indexed() {
+      let v = key[i]
+      if v != none { out[c] = v }
+    }
+    let g = Group(rows: found)
+    for (c, calc) in made { put(&out, c, calc(g)) }
+    rows.push(out)
+  }
+  return Frame(columns: by + made.keys, rows: rows)
+}
+
+/// Rows with no value go last either way.
+fn before(a: Row, b: Row, c: Col, descending: bool) -> bool {
+  let x = a[c]
+  let y = b[c]
+  if x == none { return false }
+  if y == none { return true }
+  return if descending { y < x } else { x < y }
+}
+
+fn cutOf(p: Analysis) -> f64 {
+  return if p.spread.count == 0 { 0.0 } else { p.spread[0].cut }
+}
+
+fn atLeast(f: Frame, col: Col<f64>, cut: f64) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    let v = row[col]
+    if v != none && v >= cut { rows.push(row) }
+  }
+  return f.with(rows: rows)
+}
+
+fn originName(o: Origin) -> String {
+  return match o {
+    .fromSource(s) => "{s}"
+    .fromTable(t) => "{t}"
+  }
+}
+
+// ---- the whole pipeline ----
+
+/// A choice a person made: the rows whose `col` shows as `value`.
+record Choice { col: Col, value: String }
+
+fn narrowed(f: Frame, chosen: Choice?) -> Frame {
+  if chosen == none || !f.columns.contains(chosen.col) { return f }
+  var rows: [Row] = []
+  for row in f.rows {
+    let v = row[chosen.col]
+    if v != none && "{v}" == chosen.value { rows.push(row) }
+  }
+  return f.with(rows: rows)
+}
+
+record Built {
+  frames: [Tab: Frame] = [],
+  sources: [Src: Frame] = [],
+  // Rows after the start and after each step.
+  counts: [Tab: [int]] = [],
+}
+
+fn originFrame(p: Analysis, o: Origin, done: inout Built, chosen: Choice?, budget: int) -> Frame {
+  return match o {
+    .fromSource(s) => done.sources[s] ?? Frame()
+    .fromTable(t) => tableFrame(p, t, &done, chosen, budget)
+  }
+}
+
+fn tableFrame(p: Analysis, t: Tab, done: inout Built, chosen: Choice?, budget: int) -> Frame {
+  build(p, t, &done, chosen, budget - 1)
+  return done.frames[t] ?? Frame()
+}
+
+fn build(p: Analysis, t: Tab, done: inout Built, chosen: Choice?, budget: int) {
+  if done.frames[t] != none || budget <= 0 { return }
+  let tb = p.table[t]
+  var frame = originFrame(p, tb.from, &done, chosen, budget)
+  var counts: [int] = [frame.rows.count]
+  for s in tb.step {
+    // A step that folds rows away takes the chosen rows only. Filtering no sooner lets the
+    // steps before it clean a value (a "SEA" read as "Seattle") before the choice is matched.
+    match s {
+      .group, .top => { frame = narrowed(frame, chosen) }
+      .trim, .recode, .require, .once, .derive, .keep, .atLeast, .join, .sort => {}
+    }
+    frame = match s {
+      .trim(col) => trimmed(frame, col)
+      .recode(col, from, to) => tidy(frame, col, from, to)
+      .require(col) => frame.with(rows: frame.rows.filter((r) => r[col] != none))
+      .once(by) => unique(frame, by)
+      .derive(col, make) => deriveCol(frame, col, make)
+      .keep(test) => frame.with(rows: frame.rows.filter(test))
+      .atLeast(col) => atLeast(frame, col, cutOf(p))
+      .join(with, on) => joined(frame, originFrame(p, with, &done, chosen, budget), on)
+      .group(by, made) => grouped(frame, by, made)
+      .sort(by, descending) => frame.with(rows: frame.rows.sorted((a, b) => before(a, b, by, descending)))
+      .top(n) => frame.with(rows: frame.rows.slice(0, max(0, min(n, frame.rows.count))))
+    }
+    counts.push(frame.rows.count)
+  }
+  frame = narrowed(frame, chosen)
+  counts[counts.count - 1] = frame.rows.count
+  done.frames[t] = frame
+  done.counts[t] = counts
+}
+
+/// Builds the tables asked for, and whatever they are built from.
+fn compute(p: Analysis, raws: [Src: Raw], chosen: Choice?, wanted: [Tab]) -> Built {
+  var done = Built()
+  for s in p.source.keys {
+    done.sources[s] = typed(raws[s] ?? Raw(), p.source[s])
+  }
+  for t in wanted { build(p, t, &done, chosen, p.table.count + 1) }
+  return done
+}
+
+// ---- text ----
+
+fn shown(row: Row, c: Col) -> String {
+  let v = row[c]
+  if v == none { return "–" }
+  return "{v}"
+}
+
+fn amount(x: f64) -> String {
+  if x == floor(x) && abs(x) < 1000000000.0 {
+    let whole = int(x)
+    let n = abs(whole)
+    let sign = if whole < 0 { "-" } else { "" }
+    if n >= 1000000 { return "{sign}{f64(n) / 1000000.0:.2}M" }
+    if n >= 10000 { return "{sign}{f64(n) / 1000.0:.1}k" }
+    if n >= 1000 { return "{sign}{n / 1000},{(n % 1000) / 100}{(n % 100) / 10}{n % 10}" }
+    return "{whole}"
+  }
+  if abs(x) >= 100.0 { return amount(floor(x + 0.5)) }
+  return "{x:.2}"
+}
+
+fn total(f: Frame, c: Col<f64>) -> f64 {
+  var out = 0.0
+  for r in f.rows {
+    let v = r[c]
+    if v != none { out += v }
+  }
+  return out
+}
+
+// ---- checks (build time) ----
+
+union Problem {
+  noSuchColumn(column: Col, header: [String], at: Site),
+  unavailableColumn(column: Col, available: [Col], at: Site),
+  chartColumn(column: Col, available: [Col], at: Site),
+  noSharedKey(column: Col, other: String, available: [Col], at: Site),
+  tableCycle(table: Tab, at: Site),
+  unreadable(file: String, at: Site),
+  unusedTable(table: Tab, at: Site),
+}
+
+fn withAll(cols: [Col], more: [Col]) -> [Col] {
+  var out = cols
+  for c in more { out = withColumn(out, c) }
+  return out
+}
+
+fn after(p: Analysis, cols: [Col], s: Step, budget: int) -> [Col] {
+  return match s {
+    .derive(col) => withColumn(cols, col)
+    .group(by, made) => by + made.keys
+    .join(with) => withAll(cols, originColumns(p, with, budget - 1))
+    .trim, .recode, .require, .once, .keep, .atLeast, .sort, .top => cols
+  }
+}
+
+fn originColumns(p: Analysis, o: Origin, budget: int) -> [Col] {
+  if budget <= 0 { return [] }
+  return match o {
+    .fromSource(s) => declared(p.source[s])
+    .fromTable(t) => tableColumns(p, t, budget - 1)
+  }
+}
+
+fn tableColumns(p: Analysis, t: Tab, budget: int) -> [Col] {
+  if budget <= 0 { return [] }
+  var cols = originColumns(p, p.table[t].from, budget - 1)
+  for s in p.table[t].step { cols = after(p, cols, s, budget - 1) }
+  return cols
+}
+
+fn columnsOf(p: Analysis, t: Tab) -> [Col] {
+  return tableColumns(p, t, 2 * p.table.count + 2)
+}
+
+fn stepReads(s: Step) -> [Col] {
+  return match s {
+    .trim(col) => [col]
+    .recode(col) => [col]
+    .require(col) => [col]
+    .once(by) => by
+    .derive(make) => reads(make, Col)
+    .keep(test) => reads(test, Col)
+    .atLeast(col) => [col]
+    .join(on) => [on]
+    .group(by, made) => by + made.values.flatMap((f) => reads(f, Col))
+    .sort(by) => [by]
+    .top => []
+  }
+}
+
+fn others(s: Step) -> [Tab] {
+  return match s {
+    .join(with) => match with {
+      .fromTable(t) => [t]
+      .fromSource => []
+    }
+    .trim, .recode, .require, .once, .derive, .keep, .atLeast, .group, .sort, .top => []
+  }
+}
+
+fn needs(p: Analysis, t: Tab) -> [Tab] {
+  var out: [Tab] = []
+  match p.table[t].from {
+    .fromTable(u) => { out.push(u) }
+    .fromSource => {}
+  }
+  for s in p.table[t].step { out = out + others(s) }
+  return out
+}
+
+fn inCycle(p: Analysis, t: Tab) -> bool {
+  var queue = needs(p, t)
+  var seen: [Tab] = []
+  while queue.count > 0 {
+    let u = queue.removeLast()
+    if u == t { return true }
+    if !seen.contains(u) {
+      seen.push(u)
+      queue = queue + needs(p, u)
+    }
+  }
+  return false
+}
+
+fn used(p: Analysis, t: Tab) -> bool {
+  for u in p.table.keys {
+    if needs(p, u).contains(t) { return true }
+  }
+  if p.chart.values.any((c) => c.table == t) || p.tile.values.any((c) => c.table == t) { return true }
+  return p.spread.any((s) => s.table == t)
+}
+
+// ---- the run ----
+
+pub enum Do { choose, look, order, previous, next, reset }
+
+record Act {
+  what: Do,
+  col: Col? = none,
+  table: Tab? = none,
+  value: String = "",
+  step: int in 0...999 = 0,
+}
+
+record State {
+  shipped: [Src: Raw] = [],
+  keep dropped: [Src: Raw] = [],
+  keep chosen: [Choice max 1] = [],
+  // The table and step the grid shows; `none` is the first chart's table, all the way through.
+  keep at: Tab? = none,
+  keep step: int = 999,
+  keep sortCol: Col? = none,
+  keep descending: bool = false,
+  keep page: int = 0,
+  notice: String = "",
+}
+
+fn raws(st: State) -> [Src: Raw] {
+  var out = st.shipped
+  for (s, r) in st.dropped { out[s] = r }
+  return out
+}
+
+fn looking(st: State, p: Analysis) -> Tab? {
+  if st.at != none && p.table.keys.contains(st.at) { return st.at }
+  if p.chart.count > 0 { return p.chart.values[0].table }
+  return p.table.keys.get(0)
+}
+
+pub language Analysis {
+  fn check(p: Analysis) -> [Problem] {
+    var found: [Problem] = []
+    for s in p.source.keys {
+      let sb = p.source[s]
+      let raw = readRaw(String(sb.input), sb.input.entry)
+      if raw == none {
+        found.push(.unreadable(file: String(sb.input), at: site(p.source[s].input)))
+        continue
+      }
+      for (i, c) in sb.number.indexed() {
+        if !raw.header.contains(String(c)) { found.push(.noSuchColumn(column: c, header: raw.header, at: site(p.source[s].number[i]))) }
+      }
+      for (i, c) in sb.text.indexed() {
+        if !raw.header.contains(String(c)) { found.push(.noSuchColumn(column: c, header: raw.header, at: site(p.source[s].text[i]))) }
+      }
+    }
+    for t in p.table.keys {
+      if inCycle(p, t) {
+        found.push(.tableCycle(table: t, at: site(p.table[t].from)))
+        continue
+      }
+      var cols = originColumns(p, p.table[t].from, 2 * p.table.count + 2)
+      for (i, s) in p.table[t].step.indexed() {
+        match s {
+          .join(with, on) => {
+            let theirs = originColumns(p, with, 2 * p.table.count + 2)
+            if !theirs.contains(on) {
+              found.push(.noSharedKey(column: on, other: originName(with), available: theirs, at: site(p.table[t].step[i])))
+            }
+          }
+          .trim, .recode, .require, .once, .derive, .keep, .atLeast, .group, .sort, .top => {}
+        }
+        for c in stepReads(s) {
+          if !cols.contains(c) {
+            found.push(.unavailableColumn(column: c, available: cols, at: site(p.table[t].step[i])))
+          }
+        }
+        cols = after(p, cols, s, 2 * p.table.count + 2)
+      }
+      if !used(p, t) {
+        found.push(.unusedTable(table: t, at: site(p.table[t].from)))
+      }
+    }
+    for n in p.chart.keys {
+      let ch = p.chart[n]
+      if inCycle(p, ch.table) { continue }
+      let cols = columnsOf(p, ch.table)
+      if !cols.contains(ch.x) { found.push(.chartColumn(column: ch.x, available: cols, at: site(p.chart[n].x))) }
+      if !cols.contains(ch.y) { found.push(.chartColumn(column: ch.y, available: cols, at: site(p.chart[n].y))) }
+      if ch.color != none && !cols.contains(ch.color) {
+        found.push(.chartColumn(column: ch.color, available: cols, at: site(p.chart[n].color)))
+      }
+    }
+    for n in p.tile.keys {
+      let tl = p.tile[n]
+      if inCycle(p, tl.table) { continue }
+      let cols = columnsOf(p, tl.table)
+      if !cols.contains(tl.of) { found.push(.chartColumn(column: tl.of, available: cols, at: site(p.tile[n].of))) }
+    }
+    for (i, sp) in p.spread.indexed() {
+      if inCycle(p, sp.table) { continue }
+      let cols = columnsOf(p, sp.table)
+      if !cols.contains(sp.of) { found.push(.chartColumn(column: sp.of, available: cols, at: site(p.spread[i].of))) }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .noSuchColumn(column, header, at) => Report(
+        message: "the file has no column {column}",
+        tip: "its header row has: {header.join(", ")}",
+        at: at,
+      )
+      .unavailableColumn(column, available, at) => Report(
+        message: "this step reads {column}, which the table does not have at this point",
+        tip: "the table has: {available.map((c) => "{c}").join(", ")}",
+        at: at,
+      )
+      .chartColumn(column, available, at) => Report(
+        message: "this reads {column}, which its table does not have",
+        tip: "the table has: {available.map((c) => "{c}").join(", ")}",
+        at: at,
+      )
+      .noSharedKey(column, other, available, at) => Report(
+        message: "{other} has no column {column} to join on",
+        tip: "{other} has: {available.map((c) => "{c}").join(", ")}",
+        at: at,
+      )
+      .tableCycle(table, at) => Report(message: "table {table} is built from itself", at: at)
+      .unreadable(file, at) => Report(message: "{file}.csv cannot be read as a table with a header row", at: at)
+      .unusedTable(table, at) => Report(level: .warning, message: "nothing draws table {table} and no table is built from it", at: at)
+    }
+  }
+
+  fn clock(p: Analysis) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Analysis) -> State {
+    var st = State()
+    for s in p.source.keys {
+      let sb = p.source[s]
+      st.shipped[s] = readRaw(String(sb.input), sb.input.entry) ?? Raw()
+    }
+    return st
+  }
+
+  fn step(st: inout State, p: Analysis, open: [File last 1], act: [Act max 8]) {
+    for f in open {
+      st.notice = ""
+      if f.blob.size > i64(200000) {
+        st.notice = "{f.name} is over 200 kB, more than this desk reads"
+        continue
+      }
+      let content = f.blob.asText()
+      if content == none {
+        st.notice = "{f.name} is not UTF-8 text"
+        continue
+      }
+      let raw = readRaw(f.name, content)
+      if raw == none {
+        st.notice = "{f.name} cannot be read as a CSV with a header row"
+        continue
+      }
+      let fits = p.source.keys.filter((s) => covers(raw.header, p.source[s]))
+      if fits.count == 0 {
+        let wants = p.source.keys.map((s) => declared(p.source[s]).map((c) => "{c}").join(", ")).join(" | ")
+        st.notice = "{f.name} fits no source: its header is {raw.header.join(", ")}, and a source needs {wants}"
+        continue
+      }
+      st.dropped[fits[0]] = raw
+      st.chosen = []
+      st.page = 0
+      st.notice = "{fits[0]} now reads {f.name}"
+    }
+    for a in act {
+      match a.what {
+        .choose => {
+          if a.col != none {
+            let c: Col = a.col
+            if st.chosen.count > 0 && st.chosen[0].col == c && st.chosen[0].value == a.value {
+              st.chosen = []
+            } else {
+              st.chosen = [Choice(col: c, value: a.value)]
+            }
+            st.page = 0
+          }
+        }
+        .look => {
+          st.at = a.table
+          st.step = a.step
+          st.sortCol = none
+          st.page = 0
+        }
+        .order => {
+          if st.sortCol == a.col && st.descending {
+            st.sortCol = none
+          } else {
+            st.descending = st.sortCol == a.col
+            st.sortCol = a.col
+          }
+          st.page = 0
+        }
+        .previous => st.page = max(0, st.page - 1)
+        .next => st.page += 1
+        .reset => {
+          st.chosen = []
+          st.dropped = []
+          st.notice = ""
+          st.page = 0
+        }
+      }
+    }
+  }
+
+  fn text(st: State, p: Analysis) -> String {
+    let built = compute(p, raws(st), st.chosen.get(0), p.table.keys)
+    var lines: [String] = []
+    if st.chosen.count > 0 { lines.push("only {st.chosen[0].col} = {st.chosen[0].value}") }
+    if st.notice != "" { lines.push(st.notice) }
+    for n in p.tile.keys {
+      let tl = p.tile[n]
+      lines.push("{tl.title}: {amount(total(built.frames[tl.table] ?? Frame(), tl.of))}")
+    }
+    for t in p.table.keys {
+      let f = built.frames[t] ?? Frame()
+      let counts = built.counts[t] ?? []
+      lines.push("{t}: {f.rows.count} rows, step by step {counts.map((n) => "{n}").join(" > ")}")
+      for row in f.rows.slice(0, min(3, f.rows.count)) {
+        lines.push("  " + f.columns.map((c) => shown(row, c)).join(" | "))
+      }
+    }
+    return lines.join("\n")
+  }
+}
+
+fn dashboard(st: State, p: Analysis) -> Node {
+  let chosen = st.chosen.get(0)
+  let inputs = raws(st)
+  let wanted = p.chart.values.map((c) => c.table) + p.tile.values.map((c) => c.table)
+  let narrow = compute(p, inputs, chosen, wanted)
+  // A chart that holds the chosen column shows all of it, with the choice bright.
+  let whole = if chosen == none { narrow } else { compute(p, inputs, none, wanted) }
+  var head: [Node] = []
+  for n in p.tile.keys {
+    let tl = p.tile[n]
+    let now = total(narrow.frames[tl.table] ?? Frame(), tl.of)
+    let all = total(whole.frames[tl.table] ?? Frame(), tl.of)
+    let share = if chosen == none || all == 0.0 { "" } else { "{100.0 * now / all:.0}% of {amount(all)}" }
+    head.push(el(.div, .(key: "{n}", style: "border:1px solid #ddd;border-radius:8px;padding:2px 12px;display:flex;gap:8px;align-items:baseline"), [
+      el(.span, .(style: "color:#666;font-size:12px"), [text(tl.title)]),
+      el(.span, .(style: "font-size:19px;font-weight:700"), [text(amount(now))]),
+      el(.span, .(style: "color:#666;font-size:12px"), [text(share)]),
+    ]))
+  }
+  var cards: [Node] = []
+  for n in p.chart.keys {
+    let ch = p.chart[n]
+    let owns = chosen != none && (chosen.col == ch.x || (ch.color != none && chosen.col == ch.color))
+    let f = (if owns { whole.frames[ch.table] } else { narrow.frames[ch.table] }) ?? Frame()
+    let body = match ch.mark {
+      .line => lines(f, ch, chosen)
+      .bar => bars(f, ch, chosen)
+    }
+    cards.push(chartCard("{n}", ch.title, body))
+  }
+  var bar: [Node] = [
+    el(.button, .(on: pick(open)), [text("Open a CSV…")]),
+    el(.span, .(color: .ink(of: .dim), style: "font-size:12px"), [text("or drop one here · click a bar, point or cell to filter everything")]),
+  ]
+  if chosen != none {
+    bar.push(el(.button, .(key: "chosen", on: send(act, choose(chosen.col, chosen.value)), style: "background:#dbe8ff;border:1px solid #9db8e8;border-radius:12px;padding:2px 10px;cursor:pointer"), [text("{chosen.col} = {chosen.value}  ✕")]))
+  }
+  if st.dropped.keys.count > 0 {
+    bar.push(el(.button, .(key: "reset", on: send(act, Act(what: .reset))), [text("Back to the sample data")]))
+  }
+  var kids: [Node] = [
+    el(.div, .(key: "tiles", style: "display:flex;gap:10px;margin-bottom:6px;flex-wrap:wrap;align-items:center"), head + bar),
+  ]
+  if st.notice != "" { kids.push(el(.p, .(key: "notice", style: "color:#a40;margin:4px 0"), [text(st.notice)])) }
+  kids.push(el(.div, .(key: "cards", style: "display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start"), cards))
+  return el(.div, .(drop: drop(open), style: "padding:10px;font-family:sans-serif;min-height:100%;box-sizing:border-box"), kids)
+}
+
+// ---- the table, step by step ----
+
+fn describeStep(s: Step) -> String {
+  return match s {
+    .trim(col) => "trim {col}"
+    .recode(col, from, to) => "{col}: {from} → {to}"
+    .require(col) => "need {col}"
+    .once(by) => "once per {by.map((c) => "{c}").join("+")}"
+    .derive(col) => "add {col}"
+    .keep => "keep rows"
+    .atLeast(col) => "{col} ≥ the cut"
+    .join(with, on) => "join {originName(with)} on {on}"
+    .group(by) => "group by {by.map((c) => "{c}").join(", ")}"
+    .sort(by, descending) => "sort by {by}{if descending { " ↓" } else { " ↑" }}"
+    .top(n) => "top {n}"
+  }
+}
+
+fn chip(label_: String, a: Act, on_: bool) -> Node {
+  let look = if on_ { "background:#2a6fbb;color:white;border:1px solid #2a6fbb" } else { "background:#f3f4f6;border:1px solid #d7dae0" }
+  return el(.button, .(on: send(act, a), style: look + ";border-radius:6px;padding:2px 8px;cursor:pointer;margin:2px"), [text(label_)])
+}
+
+fn flow(st: State, p: Analysis) -> Node {
+  let built = compute(p, raws(st), st.chosen.get(0), p.table.keys)
+  let here = looking(st, p)
+  var kids: [Node] = []
+  for t in p.table.keys {
+    let tb = p.table[t]
+    let counts = built.counts[t] ?? []
+    let last = tb.step.count
+    let at = if here == t { min(st.step, last) } else { -1 }
+    var chips: [Node] = [chip("from {originName(tb.from)} · {counts.get(0) ?? 0}", Act(what: .look, table: t, step: 0), at == 0)]
+    for (i, s) in tb.step.indexed() {
+      let n = counts.get(i + 1) ?? 0
+      chips.push(chip("{describeStep(s)} · {n}", Act(what: .look, table: t, step: (i + 1).clamped()), at == i + 1))
+    }
+    kids.push(el(.div, .(key: "{t}", style: "margin:2px 0 6px"), [
+      el(.b, .(style: "margin-right:6px"), [text("{t}")]),
+      el(.span, .(), chips),
+    ]))
+  }
+  return el(.div, .(style: "padding:8px;font-family:sans-serif;font-size:12px"), kids)
+}
+
+/// The frame the grid shows: a table as it stood after its chosen step, sorted as the person asked.
+fn inspected(st: State, p: Analysis) -> (String, Frame) {
+  let here = looking(st, p)
+  if here == none { return ("", Frame()) }
+  let tb = p.table[here]
+  let n = max(0, min(st.step, tb.step.count))
+  let cut = p.with(table: p.table.keys.reduce(p.table, (m, t) => {
+    var out = m
+    if t == here { out[t] = tb.with(step: tb.step.slice(0, n)) }
+    return out
+  }))
+  var f = compute(cut, raws(st), st.chosen.get(0), [here]).frames[here] ?? Frame()
+  if st.sortCol != none && f.columns.contains(st.sortCol) {
+    let by: Col = st.sortCol
+    let down = st.descending
+    f = f.with(rows: f.rows.sorted((a, b) => before(a, b, by, down)))
+  }
+  let name = if n == tb.step.count { "{here}" } else { "{here} after step {n} of {tb.step.count}" }
+  return (name, f)
+}
+
+fn grid(st: State, p: Analysis) -> Node {
+  let (name, f) = inspected(st, p)
+  let pages = max(1, (f.rows.count + p.rows - 1) / p.rows)
+  let page = min(st.page, pages - 1)
+  let td = "border-bottom:1px solid #eee;padding:2px 8px;white-space:nowrap"
+  var head: [Node] = []
+  for c in f.columns {
+    let arrow = if st.sortCol != c { "" } else if st.descending { " ▼" } else { " ▲" }
+    head.push(el(.th, .(style: td + ";text-align:left;cursor:pointer", on: send(act, Act(what: .order, col: c))), [text("{c}{arrow}")]))
+  }
+  var body: [Node] = []
+  for row in f.rows.slice(page * p.rows, min(f.rows.count, (page + 1) * p.rows)) {
+    var cells: [Node] = []
+    for c in f.columns {
+      let words = shown(row, c)
+      cells.push(el(.td, .(style: td + ";cursor:pointer", on: send(act, choose(c, words))), [text(words)]))
+    }
+    body.push(el(.tr, .(), cells))
+  }
+  return el(.div, .(style: "padding:8px;font-family:sans-serif;font-size:12px"), [
+    el(.div, .(style: "display:flex;gap:8px;align-items:center;margin-bottom:4px"), [
+      el(.b, .(), [text(name)]),
+      el(.span, .(color: .ink(of: .dim)), [text("{f.rows.count} rows · click a value to filter everything")]),
+      el(.button, .(on: send(act, Act(what: .previous)), disabled: page == 0), [text("◀")]),
+      el(.span, .(), [text("{page + 1}/{pages}")]),
+      el(.button, .(on: send(act, Act(what: .next)), disabled: page >= pages - 1), [text("▶")]),
+    ]),
+    el(.div, .(style: "overflow:auto"), [el(.table, .(style: "border-collapse:collapse"), [el(.thead, .(), [el(.tr, .(), head)]), el(.tbody, .(), body)])]),
+  ])
+}
+
+// ---- the distribution with its cut ----
+
+record Bins {
+  low: f64 = 0.0,
+  width: f64 = 1.0,
+  counts: [int] = [],
+  tallest: int = 1,
+}
+
+fn binned(f: Frame, c: Col<f64>, bins: int) -> Bins {
+  var most = 0.0
+  for r in f.rows { most = max(most, r[c] ?? 0.0) }
+  let width = max(1.0, ceil((most + 1.0) / f64(bins)))
+  var counts: [int] = []
+  for _ in 0 ..< bins { counts.push(0) }
+  for r in f.rows {
+    let v = r[c]
+    if v != none && v >= 0.0 {
+      let i = max(0, min(bins - 1, int(floor(v / width))))
+      counts[i] += 1
+    }
+  }
+  var tallest = 1
+  for n in counts { tallest = max(tallest, n) }
+  return Bins(width: width, counts: counts, tallest: tallest)
+}
+
+fn spreadBins(st: State, p: Analysis) -> Bins {
+  if p.spread.count == 0 { return Bins() }
+  let sp = p.spread[0]
+  let f = compute(p, raws(st), st.chosen.get(0), [sp.table]).frames[sp.table] ?? Frame()
+  return binned(f, sp.of, sp.bins)
+}
+
+frame hist: 2
+
+fn histogram(st: State, p: Analysis) -> Node {
+  if p.spread.count == 0 { return el(.svg, .(), []) }
+  let sp = p.spread[0]
+  let b = spreadBins(st, p)
+  let cut = sp.cut
+  var marks: [Node] = []
+  for (i, n) in b.counts.indexed() {
+    let x = b.width * f64(i)
+    let kept = x + b.width / 2.0 >= cut
+    marks.push(el(.rect, .(x: x + 0.08 * b.width, y: 0.0, width: 0.84 * b.width, height: f64(n), fill: if kept { hex(0x2a6fbb) } else { hex(0xc3c8d0) }), []))
+  }
+  let across = b.width * f64(b.counts.count)
+  let tall = f64(b.tallest)
+  for k in 0 ..< 5 {
+    let x = across * f64(k) / 4.0
+    marks.push(el(.text, .(at: vec2(x, 0.0), dx: -6.0, dy: 14.0, fontSize: 11.0, fill: .ink(of: .dim)), [text(amount(floor(x)))]))
+  }
+  marks.push(el(.line, .(x1: cut, y1: 0.0, x2: cut, y2: tall * 1.08, stroke: hex(0xc23b4a), strokeWidth: 2.0), []))
+  marks.push(el(.text, .(at: vec2(cut, tall * 1.08), dx: 8.0, dy: 4.0, fontSize: 12.0, fill: hex(0xc23b4a)), [text("{sp.of} ≥ {sp.cut:.0}, drag")]))
+  marks.push(el(.circle, .(at: vec2(cut, tall * 1.08), r: 7.0, fill: hex(0xc23b4a), on: grip(.length(to: p.spread[0].cut, axis: vec2(1.0, 0.0), step: 1.0))), []))
+  return el(.svg, .(), marks)
+}
+
+fn csvOf(f: Frame) -> String {
+  var rows: [[String]] = [f.columns.map((c) => "{c}")]
+  for r in f.rows {
+    rows.push(f.columns.map((c) => if r[c] == none { "" } else { shown(r, c) }))
+  }
+  return write(rows)
+}
+
+pub ui Analysis {
+  page = .column(items: [
+    (0.62, .row(items: [(0.3, .editor), (0.7, .pane(view: charts))])),
+    (0.38, .row(items: [(0.3, .pane(view: steps)), (0.4, .pane(view: rowsView)), (0.3, .pane(view: spread))])),
+  ])
+
+  /// Open a CSV
+  control open = .file(accept: [".csv", "text/csv"])
+  /// Click
+  control act = .record()
+
+  frame hist(st: State, p: Analysis) -> Extent {
+    let b = spreadBins(st, p)
+    let across = max(1.0, b.width * f64(b.counts.count))
+    let tall = f64(b.tallest)
+    return Extent(min: vec2(-0.03 * across, -0.18 * tall), max: vec2(1.03 * across, 1.28 * tall), y: .up)
+  }
+
+  /// Charts
+  fn charts(st: State, p: Analysis, v: View) -> Node {
+    return dashboard(st, p)
+  }
+
+  /// Steps
+  /// Rows after each step: click one to see the table there.
+  fn steps(st: State, p: Analysis, v: View) -> Node {
+    return flow(st, p)
+  }
+
+  /// Rows
+  fn rowsView(st: State, p: Analysis, v: View) -> Node {
+    return grid(st, p)
+  }
+
+  /// Distribution
+  /// Drag the red handle to move the cut in the Program.
+  fn spread(st: State, p: Analysis, v: View) -> Node @ hist {
+    return histogram(st, p)
+  }
+
+  /// Save the table as CSV
+  action save(st: State, p: Analysis) -> Gives {
+    let (name, f) = inspected(st, p)
+    if f.rows.count == 0 { return .nothing(why: "the table has no rows") }
+    return .text(name: "{looking(st, p) ?? p.table.keys[0]}.csv", type: "text/csv", text: csvOf(f))
+  }
+
+  preview start() -> (State, Analysis) {
+    return (State(), Analysis())
+  }
+}
+
+// ---- drawing ----
+
+fn tint(i: int) -> Color {
+  let colors: [Color] = [hex(0x2a6fbb), hex(0xd9822b), hex(0x2e8b57), hex(0x9b4d96), hex(0xc23b4a), hex(0x6b7280)]
+  return colors[i % colors.count]
+}
+
+let CHART_W: f64 = 420.0
+let CHART_H: f64 = 170.0
+
+fn label(x: f64, y: f64, words: String, ink: Color) -> Node {
+  return el(.text, .(x: x, y: y, fontSize: 11.0, fill: ink), [text(words)])
+}
+
+fn box(x: f64, y: f64, w: f64, h: f64, color: Color, o: f64) -> Node {
+  return el(.rect, .(x: x, y: y, width: w, height: h, fill: color, opacity: o.clamped()), [])
+}
+
+fn choose(c: Col, value: String) -> Act {
+  return Act(what: .choose, col: c, value: value)
+}
+
+/// 1 where nothing is chosen on this column, else bright for the chosen value only.
+fn bright(chosen: Choice?, c: Col, value: String) -> f64 {
+  if chosen == none || chosen.col != c { return 1.0 }
+  return if chosen.value == value { 1.0 } else { 0.25 }
+}
+
+fn niceTop(x: f64) -> f64 {
+  if x <= 0.0 { return 1.0 }
+  var unit = 1.0
+  while unit * 10.0 < x { unit *= 10.0 }
+  while unit >= x { unit /= 10.0 }
+  for m in [1.0, 2.0, 2.5, 5.0, 10.0] {
+    if unit * m >= x { return unit * m }
+  }
+  return unit * 10.0
+}
+
+/// A line chart: one point per distinct `x` in the table's order, one line per color value.
+fn lines(f: Frame, ch: ChartSpec, chosen: Choice?) -> Node {
+  var xs: [String] = []
+  var series: [String] = []
+  var places = [String: int]()
+  var points = [String: [(int, f64)]]()
+  var most = 0.0
+  for row in f.rows {
+    let xv = shown(row, ch.x)
+    let y = row[ch.y] ?? 0.0
+    let key = if ch.color != none { shown(row, ch.color) } else { "{ch.y}" }
+    if places[xv] == none {
+      places[xv] = xs.count
+      xs.push(xv)
+    }
+    if !series.contains(key) { series.push(key) }
+    points[key, default: []].push((places[xv] ?? 0, y))
+    most = max(most, y)
+  }
+  let top = niceTop(most)
+  let left = 44.0
+  let right = CHART_W - 8.0
+  let base = CHART_H - 20.0
+  let step = (right - left) / max(1.0, f64(xs.count - 1))
+  var marks: [Node] = []
+  for k in 0 ..< 5 {
+    let v = top * f64(k) / 4.0
+    let y = base - (base - 8.0) * f64(k) / 4.0
+    marks.push(el(.line, .(x1: left, y1: y, x2: right, y2: y, stroke: .ink(of: .hair), strokeWidth: 1.0), []))
+    marks.push(label(2.0, y + 4.0, amount(floor(v)), .ink(of: .dim)))
+  }
+  let every = max(1, xs.count / 6)
+  for (i, x) in xs.indexed() {
+    let at = left + step * f64(i)
+    if i % every == 0 { marks.push(label(at - 18.0, CHART_H - 5.0, x, .ink(of: .dim))) }
+    // A click anywhere in a column of the chart chooses that x.
+    marks.push(el(.rect, .(x: at - step / 2.0, y: 8.0, width: max(2.0, step), height: base - 8.0, fill: .rgb(r: 0, g: 0, b: 0, a: if bright(chosen, ch.x, x) == 1.0 && chosen != none && chosen.col == ch.x { 0.1 } else { 0.0 }), on: send(act, choose(ch.x, x))), []))
+  }
+  for (n, key) in series.indexed() {
+    let all = (points[key] ?? []).sorted((a, b) => a.0 < b.0)
+    var path: [vec2] = []
+    for (i, y) in all { path.push(vec2(left + step * f64(i), base - (base - 8.0) * y / top)) }
+    let o = if ch.color != none { bright(chosen, ch.color, key) } else { 1.0 }
+    marks.push(el(.polyline, .(points: path, stroke: tint(n), strokeWidth: 2.0, fill: .noPaint, opacity: o.clamped()), []))
+    for pt in path {
+      marks.push(el(.circle, .(cx: pt.x, cy: pt.y, r: 2.5, fill: tint(n), opacity: o.clamped()), []))
+    }
+  }
+  var kids: [Node] = [el(.svg, .(width: CHART_W, height: CHART_H), marks)]
+  if ch.color != none {
+    var keys: [Node] = []
+    for (n, key) in series.indexed() {
+      keys.push(el(.button, .(key: key, on: send(act, choose(ch.color, key)), style: "border:0;background:none;cursor:pointer;padding:0 8px", color: tint(n)), [text("● {key}")]))
+    }
+    kids.push(el(.div, .(), keys))
+  }
+  return el(.div, .(), kids)
+}
+
+/// Horizontal bars, one per row in the table's order.
+fn bars(f: Frame, ch: ChartSpec, chosen: Choice?) -> Node {
+  let rows = f.rows.slice(0, min(14, f.rows.count))
+  var most = 0.0
+  for row in rows { most = max(most, row[ch.y] ?? 0.0) }
+  let tall = if rows.count > 9 { 14.0 } else { 18.0 }
+  let left = 118.0
+  var marks: [Node] = []
+  var seen: [String] = []
+  for (i, row) in rows.indexed() {
+    let x = shown(row, ch.x)
+    let y = row[ch.y] ?? 0.0
+    let w = if most <= 0.0 { 0.0 } else { (CHART_W - left - 52.0) * max(0.0, y) / most }
+    let top = f64(i) * tall
+    let key = if ch.color != none { shown(row, ch.color) } else { "" }
+    if !seen.contains(key) { seen.push(key) }
+    let o = bright(chosen, ch.x, x) * (if ch.color != none { bright(chosen, ch.color, key) } else { 1.0 })
+    marks.push(label(2.0, top + tall - 5.0, if x.units.count > 18 { x.slice(0, 17) + "…" } else { x }, .ink(of: .ink)))
+    marks.push(box(left, top + 2.0, w, tall - 4.0, tint(seen.indexOf(key) ?? 0), o))
+    marks.push(label(left + w + 5.0, top + tall - 5.0, amount(y), .ink(of: .dim)))
+    marks.push(el(.rect, .(x: 0.0, y: top, width: CHART_W, height: tall, fill: .rgb(r: 0, g: 0, b: 0, a: 0), on: send(act, choose(ch.x, x))), []))
+  }
+  var kids: [Node] = [el(.svg, .(width: CHART_W, height: max(tall, tall * f64(rows.count))), marks)]
+  if ch.color != none {
+    var keys: [Node] = []
+    for (n, key) in seen.indexed() {
+      keys.push(el(.button, .(key: key, on: send(act, choose(ch.color, key)), style: "border:0;background:none;cursor:pointer;padding:0 8px", color: tint(n)), [text("■ {key}")]))
+    }
+    kids.push(el(.div, .(), keys))
+  }
+  return el(.div, .(), kids)
+}
+
+fn chartCard(key: String, title: String, body: Node) -> Node {
+  return el(.div, .(key: key, style: "border:1px solid #ddd;border-radius:8px;padding:6px 10px"), [
+    el(.div, .(style: "font-weight:600;margin-bottom:4px"), [text(title)]),
+    body,
+  ])
+}

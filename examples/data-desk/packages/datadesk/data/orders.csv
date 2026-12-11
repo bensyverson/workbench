@@ -1,0 +1,426 @@
+date,shop,coffee,bags,price
+2025-01-06,Fern & Kettle,Night Shift,6,13
+2025-01-26,Night Owl,Ethiopia Guji,13,19
+2025-01-16,Alder Market,Colombia Huila,13,16
+2025-01-13,Blue Ladder,Ethiopia Guji,5,19
+2025-01-22,Tidepool,Cascade Blend,10,14.5
+2025-01-11,Pike Provisions,Ethiopia Guji,32,19
+2025-01-11,Pike Provisions,Ethiopia Guji,32,19
+2025-01-03,Cedar Offices,Ethiopia Guji,6,19
+2025-01-09,Cedar Offices,Decaf Fog,3,15
+2025-01-02,Juniper,Colombia Huila,9,16
+2025-01-11,Basin Foods,Cascade Blend,15,14.5
+2025-01-05,Basin Foods,Ethiopia Guji,12,19
+2025-01-27,Foundry Desks,Cascade Blend,4,14.5
+2025-01-17,Foundry Desks,Colombia Huila,4,16
+2025-01-04,Willamette Co-op,Ethiopia Guji,12,19
+2025-01-01,Lantern,Ethiopia Guji,6,19
+2025-01-13,Harbor Hall,Night Shift,,13
+2025-02-02,Fern & Kettle,Night Shift,6,13
+2025-02-12,Night Owl,Decaf Fog,7,15
+2025-02-09,Night Owl,Night Shift,9,13
+2025-02-05,Alder Market,Cascade Blend,20,14.5
+2025-02-03,Alder Market,Night Shift,,13
+2025-02-13,Blue Ladder,Colombia Huila,14,16
+2025-02-27,Tidepool,Ethiopia Guji,6,19
+2025-02-24,Pike Provisions,Cascade Blend,13,14.5
+2025-02-27,Cedar Offices,Cascade Blend,6,14.5
+2025-02-27,Cedar Offices,Ethiopia Guji,6,19
+2025-02-06,Juniper,Night Shift,9,13
+2025-02-04,Basin Foods,Cascade Blend,16,14.5
+2025-02-27,Foundry Desks,Decaf Fog,5,15
+2025-02-21,Willamette Co-op,Night Shift,13,13
+2025-02-05,Lantern,Decaf Fog,4,15
+2025-02-19,Harbor Hall,Ethiopia Guji,,19
+2025-02-08,Harbor Hall,Colombia Huila,6,16
+2025-03-02,Fern & Kettle,Cascade Blend,6,14.5
+2025-03-09,Night Owl,Decaf Fog,11,15
+2025-03-01,Alder Market,Colombia Huila,7,16
+2025-03-17,Blue Ladder,Decaf Fog,15,15
+2025-03-13,Tidepool,Ethiopia Guji,3,19
+2025-03-22,Pike Provisions,Night Shift,23,13
+2025-03-18,Cedar Offices,Colombia Huila,5,16
+2025-03-24,Cedar Offices,Ethiopia Guji,5,19
+2025-03-11,Juniper,Night Shift,6,13
+2025-03-08,Juniper,Decaf Fog,9,15
+2025-03-08,Juniper,Decaf Fog,9,15
+2025-03-24,Basin Foods,Decaf Fog,13,15
+2025-03-15,Foundry Desks,Ethiopia Guji,4,19
+2025-03-10,Foundry Desks,Decaf Fog,7,15
+2025-03-26,Willamette Co-op,Cascade Blend,8,14.5
+2025-03-10,Lantern,Ethiopia Guji,4,19
+2025-03-20,Harbor Hall,Night Shift,7,13
+2025-04-17,Fern & Kettle,Night Shift,7,13
+2025-04-14,Night Owl,Night Shift,4,13
+2025-04-04,Alder Market,Ethiopia Guji,22,19
+2025-04-07,Alder Market,Night Shift,14,13
+2025-04-02,Blue Ladder,Cascade Blend,7,14.5
+2025-04-05,Tidepool ,Colombia Huila,3,16
+2025-04-07,Tidepool,Decaf Fog,4,15
+2025-04-11,Pike Provisions,Colombia Huila,20,16
+2025-04-25,Cedar Offices,Ethiopia Guji,4,19
+2025-04-22,Juniper,Colombia Huila,3,16
+2025-04-05,Juniper,Cascade Blend,7,14.5
+2025-04-02,Basin Foods,Ethiopia Guji,7,19
+2025-04-23,Foundry Desks,Night Shift,5,13
+2025-04-16,Willamette Co-op,Night Shift,6,13
+2025-04-10,Lantern,Cascade Blend,4,14.5
+2025-04-04,Harbor Hall,Decaf Fog,5,15
+2025-04-14,Harbor Hall,Ethiopia Guji,7,19
+2025-05-16,Fern & Kettle,Ethiopia Guji,5,19
+2025-05-23,Night Owl,Night Shift,7,13
+2025-05-17,Alder Market,Cascade Blend,17,14.5
+2025-05-03,Blue Ladder,Cascade Blend,15,14.5
+2025-05-26,Tidepool,Ethiopia Guji,3,19
+2025-05-10,Pike Provisions,Decaf Fog,10,15
+2025-05-11,Pike Provisions,Ethiopia Guji,12,19
+2025-05-14,Cedar Offices ,Decaf Fog,5,15
+2025-05-04,Juniper,Ethiopia Guji,7,19
+2025-05-08,Basin Foods,Night Shift,9,13
+2025-05-04,Foundry Desks,Decaf Fog,2,15
+2025-05-18,Foundry Desks,Colombia Huila,4,16
+2025-05-01,Willamette Co-op,Colombia Huila,19,16
+2025-05-10,Willamette Co-op,Night Shift,8,13
+2025-05-10,Willamette Co-op,Night Shift,8,13
+2025-05-27,Lantern,Decaf Fog,6,15
+2025-05-12,Harbor Hall,Cascade Blend,8,14.5
+2025-05-17,Harbor Hall,Colombia Huila,6,16
+2025-06-10,Fern & Kettle,Cascade Blend,16,14.5
+2025-06-20,Night Owl,Night Shift,6,13
+2025-06-26,Night Owl,Colombia Huila,4,16
+2025-06-25,Alder Market,Decaf Fog,16,15
+2025-06-02,Alder Market ,Night Shift,16,13
+2025-06-04,Blue Ladder,Colombia Huila,14,16
+2025-06-21,Blue Ladder,Cascade Blend,9,14.5
+2025-06-05,Tidepool,Decaf Fog,10,15
+2025-06-05,Pike Provisions,Colombia Huila,16,16
+2025-06-18,Cedar Offices,Night Shift,7,13
+2025-06-15,Cedar Offices ,Colombia Huila,2,16
+2025-06-03,Juniper,Decaf Fog,6,15
+2025-06-22,Basin Foods,Cascade Blend,13,14.5
+2025-06-02,Foundry Desks,Colombia Huila,3,16
+2025-06-03,Foundry Desks,Cascade Blend,6,14.5
+2025-06-09,Salt Spring,Decaf Fog,5,15
+2025-06-07,Willamette Co-op,Colombia Huila,5,16
+2025-06-17,Willamette Co-op,Ethiopia Guji,10,19
+2025-06-10,Lantern,Colombia Huila,4,16
+2025-06-08,Lantern,Cascade Blend,3,14.5
+2025-06-13,Harbor Hall,Ethiopia Guji,5,19
+2025-07-10,Fern & Kettle,Night Shift,5,13
+2025-07-04,Night Owl,Cascade Blend,5,14.5
+2025-07-10,Night Owl,Night Shift,8,13
+2025-07-13,Alder Market,Colombia Huila,11,16
+2025-07-04,Blue Ladder,Colombia Huila,14,16
+2025-07-02,Blue Ladder,Ethiopia Guji,7,19
+2025-07-16,Tidepool,Cascade Blend,10,14.5
+2025-07-26,Tidepool,Ethiopia Guji,7,19
+2025-07-10,Pike Provisions,Night Shift,9,13
+2025-07-09,Cedar Offices,Cascade Blend,5,14.5
+2025-07-04,Juniper,Decaf Fog,6,15
+2025-07-18,Basin Foods,Cascade Blend,8,14.5
+2025-07-05,Foundry Desks,Cascade Blend,5,14.5
+2025-07-05,Foundry Desks,Cascade Blend,5,14.5
+2025-07-17,Salt Spring,Decaf Fog,7,15
+2025-07-05,Willamette Co-op,Colombia Huila,20,16
+2025-07-05,Lantern,Colombia Huila,2,16
+2025-07-27,Harbor Hall,Cascade Blend,3,14.5
+2025-08-21,Fern & Kettle,Decaf Fog,19,15
+2025-08-21,Night Owl,Decaf Fog,7,15
+2025-08-12,Alder Market,Night Shift,20,13
+2025-08-12,Blue Ladder,Cascade Blend,17,14.5
+2025-08-19,Blue Ladder,Colombia Huila,5,16
+2025-08-05,Tidepool,Night Shift,4,13
+2025-08-15,Pike Provisions,Colombia Huila,27,16
+2025-08-05,Cedar Offices,Night Shift,7,13
+2025-08-01,Juniper,Cascade Blend,6,14.5
+2025-08-13,Basin Foods,Cascade Blend,18,14.5
+2025-08-07,Foundry Desks,Ethiopia Guji,7,19
+2025-08-20,Salt Spring,Cascade Blend,,14.5
+2025-08-15,Willamette Co-op,Decaf Fog,17,15
+2025-08-02,Lantern,Night Shift,6,13
+2025-08-14,Lantern,Ethiopia Guji,5,19
+2025-08-03,Harbor Hall,Decaf Fog,6,15
+2025-09-13,Fern & Kettle,Ethiopia Guji,10,19
+2025-09-17,Fern & Kettle,Night Shift,12,13
+2025-09-18,Night Owl,Cascade Blend,8,14.5
+2025-09-17,Alder Market,Night Shift,18,13
+2025-09-11,Blue Ladder,Night Shift,15,13
+2025-09-08,Tidepool,Ethiopia Guji,10,19
+2025-09-14,Pike Provisions,Colombia Huila,11,16
+2025-09-02,Cedar Offices,Ethiopia Guji,3,19
+2025-09-23,Juniper,Night Shift,6,13
+2025-09-27,Basin Foods,Decaf Fog,22,15
+2025-09-20,Foundry Desks,Ethiopia Guji,4,19
+2025-09-13,Salt Spring,Cascade Blend,10,14.5
+2025-09-03,Willamette Co-op,Ethiopia Guji,10,19
+2025-09-05,Lantern,Colombia Huila,6,16
+2025-09-26,Harbor Hall,Ethiopia Guji,6,19
+2025-10-11,Fern & Kettle,Night Shift,13,13
+2025-10-09,Night Owl,Ethiopia Guji,8,19
+2025-10-09,Night Owl,Ethiopia Guji,8,19
+2025-10-03,Alder Market,Ethiopia Guji,27,19
+2025-10-08,Alder Market,Night Shift,35,13
+2025-10-07,Blue Ladder,Ethiopia Guji,22,19
+2025-10-12,Tidepool,Cascade Blend,8,14.5
+2025-10-02,Pike Provisions,Cascade Blend,37,14.5
+2025-10-13,Pike Provisions,Decaf Fog,26,15
+2025-10-01,Cedar Offices ,Night Shift,7,13
+2025-10-08,Juniper,Cascade Blend,7,14.5
+2025-10-07,Basin Foods,Ethiopia Guji,24,19
+2025-10-09,Basin Foods,Night Shift,7,13
+2025-10-20,Foundry Desks,Colombia Huila,3,16
+2025-10-26,Foundry Desks,Decaf Fog,8,15
+2025-10-12,Salt Spring,Night Shift,12,13
+2025-10-07,Willamette Co-op,Colombia Huila,24,16
+2025-10-02,Lantern,Cascade Blend,3,14.5
+2025-10-23,Harbor Hall,Colombia Huila,6,16
+2025-11-18,Fern & Kettle,Decaf Fog,20,15
+2025-11-08,Night Owl,Night Shift,21,13
+2025-11-05,Night Owl,Decaf Fog,12,15
+2025-11-05,Alder Market,Cascade Blend,39,14.5
+2025-11-17,Alder Market,Colombia Huila,30,16
+2025-11-18,Blue Ladder,Cascade Blend,26,14.5
+2025-11-26,Tidepool,Colombia Huila,5,16
+2025-11-06,Pike Provisions,Colombia Huila,28,16
+2025-11-08,Cedar Offices ,Cascade Blend,5,14.5
+2025-11-09,Juniper,Ethiopia Guji,5,19
+2025-11-03,Juniper,Decaf Fog,16,15
+2025-11-11,Basin Foods,Ethiopia Guji,17,19
+2025-11-25,Basin Foods,Colombia Huila,8,16
+2025-11-20,Foundry Desks,Cascade Blend,6,14.5
+2025-11-19,Foundry Desks,Colombia Huila,8,16
+2025-11-09,Salt Spring,Cascade Blend,4,14.5
+2025-11-11,Willamette Co-op,Cascade Blend,12,14.5
+2025-11-10,Lantern,Cascade Blend,7,14.5
+2025-11-12,Lantern,Night Shift,7,13
+2025-11-12,Harbor Hall,Cascade Blend,5,14.5
+2025-11-16,Harbor Hall,Night Shift,5,13
+2025-11-16,Harbor Hall,Night Shift,5,13
+2025-12-07,Fern & Kettle,Decaf Fog,29,15
+2025-12-07,Night Owl,Night Shift,12,13
+2025-12-14,Night Owl,Decaf Fog,16,15
+2025-12-10,Alder Market,Night Shift,42,13
+2025-12-11,Blue Ladder,Cascade Blend,27,14.5
+2025-12-06,Tidepool,Night Shift,6,13
+2025-12-03,Tidepool,Colombia Huila,11,16
+2025-12-25,Pike Provisions,Night Shift,37,13
+2025-12-03,Cedar Offices,Cascade Blend,,14.5
+2025-12-25,Juniper,Decaf Fog,8,15
+2025-12-09,Juniper,Night Shift,7,13
+2025-12-14,Basin Foods,Colombia Huila,9,16
+2025-12-12,Foundry Desks,Ethiopia Guji,4,19
+2025-12-26,Salt Spring,Cascade Blend,12,14.5
+2025-12-25,Salt Spring,Colombia Huila,12,16
+2025-12-12,Willamette Co-op,Decaf Fog,22,15
+2025-12-18,Lantern,Decaf Fog,11,15
+2025-12-12,Harbor Hall,Cascade Blend,9,14.5
+2026-01-14,Fern & Kettle,Night Shift,21,13
+2026-01-09,Night Owl,Ethiopia Guji,13,19
+2026-01-23,Alder Market,Night Shift,27,13
+2026-01-09,Blue Ladder,Cascade Blend,9,14.5
+2026-01-26,Blue Ladder ,Ethiopia Guji,20,19
+2026-01-15,Tidepool,Ethiopia Guji,5,19
+2026-01-08,Tidepool,Colombia Huila,5,16
+2026-01-24,Pike Provisions,Night Shift,39,13
+2026-01-10,Cedar Offices,Cascade Blend,6,14.5
+2026-01-10,Juniper,Ethiopia Guji,10,19
+2026-01-10,Basin Foods,Colombia Huila,10,16
+2026-01-03,Foundry Desks,Ethiopia Guji,9,19
+2026-01-10,Salt Spring,Night Shift,10,13
+2026-01-14,Willamette Co-op,Decaf Fog,12,15
+2026-01-27,Lantern,Cascade Blend,9,14.5
+2026-01-20,Lantern,Colombia Huila,4,16
+2026-01-12,Harbor Hall,Decaf Fog,14,15
+2026-02-23,Fern & Kettle,Night Shift,22,13
+2026-02-11,Night Owl,Cascade Blend,17,14.5
+2026-02-11,Night Owl,Cascade Blend,17,14.5
+2026-02-06,Alder Market,Night Shift,19,13
+2026-02-17,Blue Ladder,Cascade Blend,15,14.5
+2026-02-08,Tidepool,Night Shift,12,13
+2026-02-07,Pike Provisions,Night Shift,28,13
+2026-02-17,Cedar Offices,Decaf Fog,7,15
+2026-02-07,Cedar Offices,Ethiopia Guji,9,19
+2026-02-13,Juniper,Decaf Fog,10,15
+2026-02-13,Basin Foods,Colombia Huila,19,16
+2026-02-03,Foundry Desks,Night Shift,5,13
+2026-02-23,Foundry Desks,Colombia Huila,6,16
+2026-02-13,Salt Spring,Colombia Huila,3,16
+2026-02-07,Willamette Co-op,Decaf Fog,29,15
+2026-02-11,Willamette Co-op,Ethiopia Guji,25,19
+2026-02-21,Lantern,Ethiopia Guji,3,19
+2026-02-07,Lantern,Decaf Fog,5,15
+2026-02-01,Harbor Hall,Cascade Blend,9,14.5
+2026-03-22,Fern & Kettle,Colombia Huila,21,16
+2026-03-19,Night Owl,Cascade Blend,13,14.5
+2026-03-09,Night Owl,Ethiopia Guji,5,19
+2026-03-04,Alder Market,Decaf Fog,21,15
+2026-03-04,Blue Ladder,Colombia Huila,16,16
+2026-03-26,Tidepool,Colombia Huila,5,16
+2026-03-22,Pike Provisions,Night Shift,16,13
+2026-03-20,Cedar Offices,Ethiopia Guji,11,19
+2026-03-02,Juniper,Decaf Fog,,15
+2026-03-07,Juniper,Cascade Blend,,14.5
+2026-03-21,Basin Foods,Night Shift,7,13
+2026-03-13,Foundry Desks,Colombia Huila,9,16
+2026-03-23,Salt Spring,Cascade Blend,7,14.5
+2026-03-05,Salt Spring,Decaf Fog,6,15
+2026-03-07,Willamette Co-op,Colombia Huila,16,16
+2026-03-02,Lantern,Colombia Huila,7,16
+2026-03-19,Harbor Hall,Cascade Blend,13,14.5
+2026-04-03,Fern & Kettle,Cascade Blend,6,14.5
+2026-04-02,Night Owl,Colombia Huila,7,16
+2026-04-17,Alder Market,Colombia Huila,11,16
+2026-04-25,Blue Ladder,Decaf Fog,18,15
+2026-04-25,Blue Ladder,Decaf Fog,18,15
+2026-04-19,Blue Ladder,Cascade Blend,8,14.5
+2026-04-15,Tidepool,Night Shift,10,13
+2026-04-07,Pike Provisions,Decaf Fog,19,15
+2026-04-04,Cedar Offices,Decaf Fog,9,15
+2026-04-18,Juniper ,Colombia Huila,7,16
+2026-04-15,Basin Foods,Decaf Fog,13,15
+2026-04-20,Foundry Desks,Night Shift,5,13
+2026-04-06,Foundry Desks,Decaf Fog,5,15
+2026-04-03,Salt Spring,Decaf Fog,5,15
+2026-04-20,Willamette Co-op,Decaf Fog,22,15
+2026-04-23,Lantern,Ethiopia Guji,8,19
+2026-04-24,Harbor Hall,Cascade Blend,6,14.5
+2026-04-05,Harbor Hall,Night Shift,7,13
+2026-05-21,Fern & Kettle,Colombia Huila,7,16
+2026-05-13,Night Owl,Cascade Blend,13,14.5
+2026-05-21,Alder Market,Night Shift,30,13
+2026-05-06,Alder Market,Ethiopia Guji,15,19
+2026-05-27,Blue Ladder,Colombia Huila,11,16
+2026-05-06,Tidepool,Decaf Fog,11,15
+2026-05-25,Pike Provisions,Ethiopia Guji,28,19
+2026-05-07,Pike Provisions,Colombia Huila,30,16
+2026-05-01,Cedar Offices,Night Shift,7,13
+2026-05-03,Juniper,Decaf Fog,5,15
+2026-05-01,Basin Foods,Decaf Fog,6,15
+2026-05-15,Foundry Desks,Ethiopia Guji,4,19
+2026-05-08,Salt Spring,Decaf Fog,9,15
+2026-05-26,Willamette Co-op,Cascade Blend,20,14.5
+2026-05-19,Lantern,Night Shift,6,13
+2026-05-12,Harbor Hall,Ethiopia Guji,6,19
+2026-05-09,Harbor Hall,Decaf Fog,11,15
+2026-06-01,Fern & Kettle,Night Shift,18,13
+2026-06-04,Fern & Kettle,Decaf Fog,6,15
+2026-06-04,Night Owl,Decaf Fog,15,15
+2026-06-03,Alder Market,Night Shift,10,13
+2026-06-15,Blue Ladder,Night Shift,6,13
+2026-06-24,Tidepool,Colombia Huila,5,16
+2026-06-26,Pike Provisions,Colombia Huila,23,16
+2026-06-26,Pike Provisions,Colombia Huila,23,16
+2026-06-25,Cedar Offices,Cascade Blend,8,14.5
+2026-06-21,Juniper,Night Shift,11,13
+2026-06-20,Basin Foods,Decaf Fog,17,15
+2026-06-27,Foundry Desks,Night Shift,3,13
+2026-06-09,Foundry Desks,Decaf Fog,8,15
+2026-06-02,Salt Spring,Ethiopia Guji,5,19
+2026-06-22,Willamette Co-op,Decaf Fog,13,15
+2026-06-16,Lantern,Night Shift,5,13
+2026-06-17,Harbor Hall,Decaf Fog,7,15
+2026-07-17,Fern & Kettle,Colombia Huila,21,16
+2026-07-21,Night Owl,Night Shift,13,13
+2026-07-26,Alder Market,Decaf Fog,26,15
+2026-07-06,Blue Ladder,Night Shift,19,13
+2026-07-09,Blue Ladder,Decaf Fog,15,15
+2026-07-06,Tidepool,Ethiopia Guji,9,19
+2026-07-17,Pike Provisions,Colombia Huila,29,16
+2026-07-19,Cedar Offices,Night Shift,7,13
+2026-07-03,Cedar Offices,Ethiopia Guji,4,19
+2026-07-18,Juniper,Night Shift,4,13
+2026-07-21,Basin Foods,Decaf Fog,21,15
+2026-07-12,Basin Foods,Colombia Huila,17,16
+2026-07-25,Foundry Desks,Ethiopia Guji,8,19
+2026-07-05,Foundry Desks,Night Shift,6,13
+2026-07-22,Salt Spring,Cascade Blend,5,14.5
+2026-07-01,Willamette Co-op,Cascade Blend,17,14.5
+2026-07-13,Willamette Co-op,Ethiopia Guji,14,19
+2026-07-03,Lantern,Decaf Fog,6,15
+2026-07-17,Lantern,Colombia Huila,6,16
+2026-07-17,Harbor Hall,Colombia Huila,6,16
+2026-07-09,Harbor Hall,Night Shift,,13
+2026-08-16,Fern & Kettle,Night Shift,19,13
+2026-08-25,Night Owl,Night Shift,8,13
+2026-08-05,Night Owl,Colombia Huila,15,16
+2026-08-14,Alder Market,Night Shift,16,13
+2026-08-14,Blue Ladder,Decaf Fog,6,15
+2026-08-24,Blue Ladder,Colombia Huila,10,16
+2026-08-04,Tidepool,Cascade Blend,12,14.5
+2026-08-04,Tidepool,Cascade Blend,12,14.5
+2026-08-10,Tidepool,Colombia Huila,9,16
+2026-08-24,Pike Provisions,Colombia Huila,20,16
+2026-08-06,Cedar Offices,Cascade Blend,8,14.5
+2026-08-19,Juniper,Night Shift,4,13
+2026-08-17,Juniper,Cascade Blend,6,14.5
+2026-08-24,Basin Foods,Colombia Huila,14,16
+2026-08-23,Basin Foods,Night Shift,18,13
+2026-08-18,Foundry Desks,Ethiopia Guji,7,19
+2026-08-23,Foundry Desks,Decaf Fog,6,15
+2026-08-26,Salt Spring,Colombia Huila,9,16
+2026-08-21,Willamette Co-op,Night Shift,14,13
+2026-08-11,Lantern,Decaf Fog,2,15
+2026-08-26,Lantern,Cascade Blend,9,14.5
+2026-08-19,Harbor Hall,Colombia Huila,10,16
+2026-09-14,Fern & Kettle,Decaf Fog,21,15
+2026-09-02,Night Owl,Colombia Huila,6,16
+2026-09-02,Alder Market,Colombia Huila,29,16
+2026-09-27,Blue Ladder,Colombia Huila,20,16
+2026-09-19,Tidepool,Decaf Fog,5,15
+2026-09-08,Pike Provisions,Ethiopia Guji,21,19
+2026-09-13,Cedar Offices,Decaf Fog,7,15
+2026-09-04,Juniper,Decaf Fog,15,15
+2026-09-21,Basin Foods,Night Shift,9,13
+2026-09-13,Foundry Desks,Colombia Huila,9,16
+2026-09-20,Foundry Desks,Decaf Fog,3,15
+2026-09-24,Salt Spring,Ethiopia Guji,11,19
+2026-09-10,Willamette Co-op,Colombia Huila,17,16
+2026-09-15,Lantern,Colombia Huila,8,16
+2026-10-16,Fern & Kettle,Cascade Blend,33,14.5
+2026-10-04,Night Owl,Colombia Huila,22,16
+2026-10-14,Alder Market,Night Shift,17,13
+2026-10-03,Blue Ladder,Ethiopia Guji,12,19
+2026-10-17,Tidepool,Cascade Blend,10,14.5
+2026-10-26,Pike Provisions,Colombia Huila,24,16
+2026-10-11,Cedar Offices,Ethiopia Guji,10,19
+2026-10-01,Cedar Offices,Colombia Huila,4,16
+2026-10-23,Juniper,Colombia Huila,16,16
+2026-10-23,Juniper,Colombia Huila,16,16
+2026-10-14,Basin Foods,Night Shift,,13
+2026-10-20,Foundry Desks,Cascade Blend,7,14.5
+2026-10-23,Salt Spring,Night Shift,7,13
+2026-10-19,Willamette Co-op,Decaf Fog,35,15
+2026-10-23,Lantern,Ethiopia Guji,8,19
+2026-11-07,Fern & Kettle,Ethiopia Guji,12,19
+2026-11-14,Night Owl,Cascade Blend,20,14.5
+2026-11-07,Alder Market,Cascade Blend,21,14.5
+2026-11-16,Blue Ladder,Ethiopia Guji,11,19
+2026-11-10,Tidepool,Ethiopia Guji,16,19
+2026-11-06,Tidepool,Cascade Blend,8,14.5
+2026-11-20,Pike Provisions,Cascade Blend,24,14.5
+2026-11-15,Cedar Offices,Decaf Fog,,15
+2026-11-17,Cedar Offices,Ethiopia Guji,12,19
+2026-11-13,Juniper,Ethiopia Guji,14,19
+2026-11-10,Basin Foods,Night Shift,14,13
+2026-11-24,Foundry Desks,Cascade Blend,7,14.5
+2026-11-15,Salt Spring,Decaf Fog,14,15
+2026-11-27,Willamette Co-op,Night Shift,36,13
+2026-11-26,Lantern,Night Shift,11,13
+2026-12-09,Fern & Kettle,Night Shift,22,13
+2026-12-27,Night Owl,Colombia Huila,18,16
+2026-12-14,Night Owl ,Night Shift,16,13
+2026-12-24,Alder Market,Cascade Blend,29,14.5
+2026-12-18,Blue Ladder,Colombia Huila,27,16
+2026-12-11,Blue Ladder,Night Shift,33,13
+2026-12-05,Tidepool,Ethiopia Guji,6,19
+2026-12-16,Pike Provisions,Night Shift,17,13
+2026-12-14,Cedar Offices ,Decaf Fog,12,15
+2026-12-24,Juniper,Cascade Blend,18,14.5
+2026-12-09,Basin Foods,Cascade Blend,19,14.5
+2026-12-02,Basin Foods,Decaf Fog,27,15
+2026-12-06,Foundry Desks,Ethiopia Guji,11,19
+2026-12-03,Foundry Desks,Colombia Huila,,16
+2026-12-15,Salt Spring,Night Shift,16,13
+2026-12-02,Willamette Co-op,Decaf Fog,30,15
+2026-12-10,Lantern,Cascade Blend,15,14.5
+2026-12-10,Lantern,Cascade Blend,15,14.5

@@ -1,10 +1,11 @@
 # examples/gallery: the published gallery
 
-The gallery lists eight Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; the last three are the stage 2 dogfood's best legs). **The published index still shows the first five:** the three new artifacts are private until their owner shares them. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, 2026-12-08, console clean).
+The gallery lists nine Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer` and `habit-tracker` are the stage 2 dogfood's best legs). **The published index still shows the first five:** the three dogfood artifacts are private until their owner shares them, and `data-desk` is not yet published, so its `artifact` is empty and `build.js` refuses the manifest until it has a URL. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, 2026-12-08, console clean).
 
 | Entry | Source | Shows |
 |---|---|---|
 | `lens-bench` | [`examples/lens-bench/`](../lens-bench/) | The full Lens Bench: cross-section with draggable surfaces, ray fans, spots, MTF, aberrations, glass catalog, optimizer. Its five starting lenses are the Run pane's presets, not separate entries |
+| `data-desk` | [`examples/data-desk/`](../data-desk/) | The founding data workbench: CSV files cleaned, joined, grouped and charted, click to filter, a draggable cut that writes the Program |
 | `fields` | [`examples/fields-live/fields.bench`](../fields-live/fields.bench) | A GPU surface: the swirl remap, params as uniforms |
 | `fm-synth` | [`examples/fm-synth/`](../fm-synth/) | Operators, cables, envelopes, keys, live sound (click once to start it) |
 | `playground` | [`examples/playground/`](../playground/) | Six starter languages, grammar, tree, source map, stack code |
