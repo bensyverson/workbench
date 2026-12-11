@@ -10,6 +10,8 @@ The first three tasks, each a plain request with no syntax and no hint, chosen s
 
 Four more tasks are the stage 2 host dogfood (leaf `TLEmW5`; the same requests as [host-dogfood](../host-dogfood/README.md)'s paper tasks, cut to this trial's size): `csv` (non-game; the person's file), `habit` (non-game; today's date, kept values), `photo` (non-game; a picked PNG, a saved result), `chip8` (game; a picked ROM).
 
+One more is the stage 1 dogfood's remainder (leaf `fwu9UV`; stage 2's `photo` and `chip8` cover its other two): `reaction` (non-game; Gray-Scott at 256x256, a Program computing every pixel each step).
+
 ## Files
 
 | Path | What |

@@ -23,6 +23,9 @@ All three rated the task 4 of 5. `check.sh` passed two pages that show nothing: 
 3. **`.clamped()` has no compiled form**, so one use runs the code interpreted with no message from `check`,
    `run` or `bench play` (`gCkOXd`; Sonnet and Qwen).
 
+> **Same day: all three are fixed** (`fc159b56` faults 1 and 2, `9c207ee1` fault 3). Haiku's page, rebuilt
+> on `fc159b56`, draws its picture in headless WebKit. The legs were not rerun.
+
 ## Guide and docs
 
 - No page says what a step costs, so "can it step 65,536 cells a frame" is found by measuring. Qwen's
@@ -38,4 +41,4 @@ All three rated the task 4 of 5. `check.sh` passed two pages that show nothing: 
 ## Not done
 
 Nothing was timed on the M1 Air; the records were not replayed across engines; no gallery entry; the limits
-text is unchanged. Time the pages after faults 1 to 3 land: all three change what the leg's page does.
+text is unchanged. Time the legs' pages, rebuilt, now that the faults are fixed.
