@@ -34,7 +34,7 @@ Keep every word a person would change in the Program, even one that changes whil
   <workbench>.bench              only to compose packages (guide/topics/composing.md)
 ```
 
-**Copy `guide/skeleton/` to start** and rename every name to your domain's. Edit package files freely: a stale hash is only a K006 warning, and `wb package hash packages/<package>` clears it. One file also works, every declaration `pub` (`export` is A054), but the editor then shows the machinery: prefer the package.
+**Copy `guide/skeleton/` to start** and rename every name to your domain's. A stale hash is a K006 warning: `wb package hash packages/<package>`. One file also works, every declaration `pub` (`export` is A054), but the editor then shows the machinery: prefer the package.
 
 ```bench-shape
 export builder <B> {
@@ -119,5 +119,6 @@ pub fn demo(xs: [f64]) -> String {
     a Quick Start or book that teaches the page        guide/topics/book.md
     a person's file, today, memory, saving, CSV, JSON  guide/topics/host.md
     a catalog or data files the package ships          guide/topics/data-files.md
+    no page: a sweep, a render, a file out             guide/topics/batch.md
 
 If you need more than a few lines of a reference, say so in your report: the guide is missing something.

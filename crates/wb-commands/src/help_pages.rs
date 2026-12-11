@@ -102,6 +102,11 @@ pub(crate) const PAGES: &[Page] = &[
         "topics/data-files.md",
         "a catalog, data files, a button that saves a file"
     ),
+    page!(
+        "batch",
+        "topics/batch.md",
+        "headless work, no page: a sweep, a render, a long run; the C engine; a result to a file"
+    ),
 ];
 
 /// The topics, one row each.

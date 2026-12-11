@@ -41,6 +41,8 @@ With `topics/host.md` (leaf `jvniew`, 2026-12-10), by the test's estimate: `topi
 
 With `topics/limits.md` (leaf `fwu9UV`, 2026-12-11), by the test's estimate: `topics/limits.md` about 710, `start.md` 2,859 (it gained the one-page-per-person sentence and gave up the `ui` bullet and the two topic rows its header already names), and the first read 8,036 (`places/shell.md` had grown to 1,834).
 
+With `topics/batch.md` (leaf `qxWfzS`, 2026-12-11), by the test's estimate: `topics/batch.md` about 1,190 (under target, not the largest topic page), and the first read stayed under 8,100: the new `start.md` row cost about 26 tokens, paid for by tightening the stale-hash sentence (`shell.md` says it too). The test warns today for `shell.md`, `audio.md`, `host.md`, `recipes.md`, `testing.md` and `views-and-controls.md` over their targets. Not measured by the API counter.
+
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
 With the csv ceiling and the book's stdin rule (leaves `6DNYEg`, `WAImmx`, 2026-12-10), by the test's estimate: `topics/host.md` 2,895 — under `views-and-controls.md`, so the first read did not move: the csv ceiling (about 2 MB, cells) and the sliced reader went into the `csv` row, paid for by merging the headless script's general verb lines into one pointer and tightening four clauses. `start.md` 2,910 (`int(<f>)` wants `floor()` first; the duplicate "fix the first finding" clause and the trap-title pointer gave it back), `topics/book.md` 2,138 (the empty-page Quick Start rule, `--book`'s stdin), and the first read 8,089. Not measured by the API counter.
