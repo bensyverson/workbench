@@ -18,10 +18,15 @@
 //! duplicate map key or set member, a list longer than its `max`, an integer that is not whole
 //! or does not fit, and an `f32` outside the `f32` range are all errors, each naming where
 //! (`$.rays[3].dir: expected f64, got "x"`).
+//!
+//! A record read for a builder type carries the three hidden parts every builder value has
+//! (bench/MODULES.md `[value.name]`): JSON makes no Program and runs no chain, so they read as a
+//! run-time chain without a Program does (bench-eval's `chain.rs`): the empty name, the site that
+//! names none, and no item site.
 
 use crate::num;
 use crate::value::{Key, Rec, Val};
-use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, FloatTy, TyId, TyKind};
+use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, FloatTy, StepForm, TyId, TyKind};
 use bench_syntax::ast::ExprId;
 use std::rc::Rc;
 use wb_base::{OrderedMap, Value};
@@ -446,7 +451,30 @@ impl Reader<'_, '_> {
                 Ok(Val::Map(Rc::new(m)))
             }
             (TyKind::Record(d), Value::Object(o)) => match ck.decl(*d) {
-                Some(DeclInfo::Record { fields }) => self.record(*d, 0, fields, o).map(|r| Val::Record(Rc::new(r))),
+                Some(DeclInfo::Record { fields }) => {
+                    let mut rec = self.record(*d, 0, fields, o)?;
+                    // A builder value carries three hidden fields after its declared ones (bench-eval's
+                    // chain.rs `empty_builder`): the Program's name (`[value.name]`), the site of the
+                    // whole chain, and a tuple of each field's item site. JSON makes no Program and runs
+                    // no chain, so a record read for a builder type gets the parts a run-time chain with
+                    // no Program gets (leaf MOnZjl): the empty name, the site `-1` that names none, and
+                    // the empty per-field item sites. Without them a read of `.name` or of a site
+                    // indexes past the record's fields and panics.
+                    if let Some(steps) = ck.builders.get(d) {
+                        let mut sites = Vec::with_capacity(fields.len());
+                        for sig in steps {
+                            sites.push(match sig.form {
+                                StepForm::Map => Val::Map(Rc::new(OrderedMap::new())),
+                                StepForm::Once | StepForm::Lambda => Val::None,
+                                _ => Val::List(Rc::new(Vec::new())),
+                            });
+                        }
+                        rec.fields.push(Val::str(""));
+                        rec.fields.push(Val::Int(-1));
+                        rec.fields.push(Val::Tuple(Rc::new(sites)));
+                    }
+                    Ok(Val::Record(Rc::new(rec)))
+                }
                 _ => Err(self.wrong(ty, j)),
             },
             (TyKind::NameKind(d) | TyKind::TypedName(d, _), Value::String(s)) => {

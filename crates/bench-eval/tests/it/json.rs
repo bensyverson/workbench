@@ -108,3 +108,42 @@ fn a_record_missing_a_field_without_a_default_is_refused() {
     let err = json_to_val(&c, params[0].1, &json).unwrap_err();
     assert!(err.contains("y"), "{err}");
 }
+
+// A builder value passed as JSON has no Program behind it: the record JSON reads for a builder
+// type carries the same hidden parts a run-time chain without a Program carries (the empty name,
+// the site that names none), so `.name` reads like it does on a chain instead of indexing past
+// the record's fields (leaf MOnZjl: it panicked, "index out of bounds").
+
+#[test]
+fn a_json_builder_record_reads_its_name_as_empty() {
+    let src = "pub builder Pt { x: f64 }\nfn main(p: Pt) -> String { return p.name }";
+    assert_eq!(through(src, r#"[{"x": 1.0}]"#).unwrap(), r#""""#);
+}
+
+#[test]
+fn a_json_builder_record_reads_its_fields_and_a_chain_keeps_its_name() {
+    let src = "pub builder Pt { x: f64, tag: String = \"t\" }\npub let origin = Pt().x(1.0)\nfn main(p: Pt) -> (f64, String, String) { return (p.x, p.tag, origin.name) }";
+    assert_eq!(through(src, r#"[{"x": 2.5}]"#).unwrap(), r#"[2.5,"t","origin"]"#);
+}
+
+#[test]
+fn a_json_builder_record_fills_nested_builder_values_too() {
+    let src = "pub builder Inner { v: f64 }\npub builder Outer { inner: Inner, items: [Inner] }\nfn main(o: Outer) -> (String, String, int) { return (o.inner.name, o.name, o.items.count) }";
+    assert_eq!(
+        through(src, r#"[{"inner": {"v": 1.0}, "items": []}]"#).unwrap(),
+        r#"["","",0]"#
+    );
+}
+
+#[test]
+fn a_json_builder_record_may_leave_out_what_is_optional_or_defaulted() {
+    let src = "pub builder Q { a: f64, b: f64?, c: String = \"d\" }\nfn main(q: Q) -> (f64?, String, String) { return (q.b, q.c, q.name) }";
+    assert_eq!(through(src, r#"[{"a": 1.0}]"#).unwrap(), r#"[null,"d",""]"#);
+}
+
+#[test]
+fn a_json_builder_record_still_refuses_a_missing_or_unknown_field() {
+    let src = "pub builder Pt { x: f64, y: f64 }\nfn main(p: Pt) -> String { return p.name }";
+    assert!(through(src, "[{}]").is_err());
+    assert!(through(src, r#"[{"x": 1.0, "y": 2.0, "z": 3.0}]"#).is_err());
+}
