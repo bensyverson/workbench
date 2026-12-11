@@ -113,7 +113,7 @@ fn to_json(ck: &Checked, ty: TyId, v: &Val, depth: usize) -> Result<Value, Strin
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::Array)
         }
-        (TyKind::Map(k, vt), Val::Map(m)) => {
+        (TyKind::Map(k, vt, _), Val::Map(m)) => {
             let d = room(2)?;
             let mut out = Vec::new();
             for (key, val) in m.iter() {
@@ -402,7 +402,7 @@ impl Reader<'_, '_> {
                 }
                 Ok(Val::VecF(*n, Rc::new(a)))
             }
-            (TyKind::Map(k, v), Value::Array(pairs)) => {
+            (TyKind::Map(k, v, max), Value::Array(pairs)) => {
                 let mut m: OrderedMap<Key, Val> = OrderedMap::new();
                 for (i, p) in pairs.iter().enumerate() {
                     let Some([key, val]) = p.as_array() else {
@@ -416,9 +416,28 @@ impl Reader<'_, '_> {
                         return self.at(&format!("[{i}]"), |r| Err(r.fail("a duplicate map key")));
                     }
                 }
+                // Counted once the keys are known to be distinct: a repeated one is its own refusal.
+                if let Some(n) = max
+                    && m.len() as u64 > *n
+                {
+                    return Err(self.fail(format!(
+                        "{} holds at most {n} entries, got {}",
+                        ck.types.show(ty),
+                        m.len()
+                    )));
+                }
                 Ok(Val::Map(Rc::new(m)))
             }
-            (TyKind::Map(k, v), Value::Object(o)) if self.file && *k == bench_check::ty::STRING => {
+            (TyKind::Map(k, v, max), Value::Object(o)) if self.file && *k == bench_check::ty::STRING => {
+                if let Some(m) = max
+                    && o.len() as u64 > *m
+                {
+                    return Err(self.fail(format!(
+                        "{} holds at most {m} entries, got {}",
+                        ck.types.show(ty),
+                        o.len()
+                    )));
+                }
                 let mut m: OrderedMap<Key, Val> = OrderedMap::new();
                 for (key, val) in o.iter() {
                     let val = self.at(&format!("[\"{key}\"]"), |r| r.read(*v, val))?;

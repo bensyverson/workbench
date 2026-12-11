@@ -51,7 +51,7 @@ impl Lays {
                 Ty::List { elem, .. } => {
                     l.items.insert(t, layout(types, *elem).ok()?);
                 }
-                Ty::Map { key, val } => {
+                Ty::Map { key, val, .. } => {
                     l.items.insert(t, entry_layout(types, *key, Some(*val)).ok()?);
                 }
                 Ty::Set { elem } => {
@@ -390,7 +390,7 @@ impl<'a> LayoutReader<'a> {
     }
 
     fn entry_at(&self, v: Item<'a>, i: usize) -> Option<(Item<'a>, Item<'a>)> {
-        let Ty::Map { key, val } = self.ty(v)? else {
+        let Ty::Map { key, val, .. } = self.ty(v)? else {
             return None;
         };
         let l = self.lays.items.get(&v.ty)?;

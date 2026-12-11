@@ -519,3 +519,93 @@ fn a_declared_keys_read_is_the_value_not_an_optional() {
         same(&format!("{builder}{body}"));
     }
 }
+
+/// bench-eval, the IR interpreter and the LIR on `src`: they agree, and the account starts with
+/// `want` (`trap capacity`, or `value`).
+fn map_max(src: &str, want: &str) {
+    let account = same(src);
+    assert!(account.starts_with(want), "{src}\n  {account}");
+    let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
+    let p = lowered(&c, "main").unwrap_or_else(|e| panic!("{src}: {e}"));
+    let t = run_common::tree(&c, "main", Vec::new(), B);
+    let i = run_common::ir(&c, &p, "main", Vec::new(), B);
+    assert_eq!(run_common::account(&t), run_common::account(&i), "{src}");
+}
+
+#[test]
+fn a_new_key_past_a_maps_max_traps_capacity() {
+    for src in [
+        // a plain store, and one through a constant `max`
+        "fn main() -> int { var m: [String: int max 2] = []\nm[\"a\"] = 1\nm[\"b\"] = 2\nm[\"c\"] = 3\nreturn m.count }",
+        "let CAP: int = 1\nfn main() -> int { var m: [int: int max CAP] = [0: 0]\nm[1] = 1\nreturn m.count }",
+        "fn main() -> int { var m: [int: int max 0] = []\nm[1] = 1\nreturn m.count }",
+        // an entry added by `default:`, through `+=`, `push` and `inout`
+        "fn main() -> int { var m: [String: int max 1] = [\"a\": 1]\nm[\"b\", default: 0] += 1\nreturn m.count }",
+        "fn main() -> int { var m: [String: [int] max 1] = [\"a\": [1]]\nm[\"b\", default: []].push(2)\nreturn m.count }",
+        "fn up(n: inout int) { n += 1 }\nfn main() -> int { var m: [String: int max 1] = [\"a\": 1]\nup(&m[\"b\", default: 0])\nreturn m.count }",
+        // inside another map, a record and a list, and through an `inout` parameter
+        "fn main() -> int { var m: [String: [String: int max 1] max 4] = []\nm[\"a\", default: []][\"b\"] = 1\nm[\"a\", default: []][\"c\"] = 1\nreturn m.count }",
+        "fn main() -> int { var m: [String: [String: int] max 1] = []\nm[\"a\", default: []][\"b\"] = 1\nm[\"z\", default: []][\"c\"] = 1\nreturn m.count }",
+        "record R { m: [int: int max 2] }\nfn main() -> int { var r = R(m: [])\nfor i in 0 ..< 5 { r.m[i] = i }\nreturn r.m.count }",
+        "fn main() -> int { var xs: [[int: int max 1]] = [[1: 1]]\nxs[0][2] = 2\nreturn xs.count }",
+        "fn put(m: inout [int: int max 2], k: int) { m[k] = k }\nfn main() -> int { var m: [int: int max 2] = []\nfor i in 0 ..< 3 { put(&m, i) }\nreturn m.count }",
+        // past the size where lookups go through the index
+        "fn main() -> int { var m: [int: int max 40] = []\nfor i in 0 ..< 50 { m[i] = i }\nreturn m.count }",
+        // the same key walked twice in one loop body
+        "fn main() -> int { var m: [int: int max 3] = []\nfor i in 0 ..< 9 { m[i, default: 0] += 1\nm[i, default: 0] += 1 }\nreturn m.count }",
+    ] {
+        map_max(src, "trap capacity");
+    }
+}
+
+#[test]
+fn a_full_map_still_changes_its_entries_and_takes_a_key_after_a_removal() {
+    for src in [
+        "fn main() -> int { var m: [String: int max 2] = [\"a\": 1, \"b\": 2]\nm[\"a\"] = 7\nm[\"b\", default: 0] += 1\nreturn m[\"a\", default: 0] * 10 + m[\"b\", default: 0] }",
+        "fn main() -> [int] { var m: [int: int max 2] = [1: 1, 2: 2]\nm.remove(1)\nm[3] = 3\nreturn m.keys }",
+        "fn main() -> int { var m: [int: int max 50] = []\nfor i in 0 ..< 50 { m[i] = i }\nfor i in 0 ..< 50 { m[i, default: 0] += 1 }\nreturn m.count }",
+        // a smaller `max` widens, and the widened copy takes more
+        "fn main() -> (int, int) { let a: [int: int max 1] = [1: 1]\nvar b: [int: int max 3] = a\nb[2] = 2\nvar c: [int: int] = a\nfor i in 0 ..< 9 { c[i] = i }\nreturn (b.count, c.count) }",
+        "fn main() -> (bool, bool) { let a: [int: int max 1] = [1: 1]\nlet b: [int: int] = [1: 1]\nreturn (a == b, b != a) }",
+        // lists that differ only in `max` compare, and join with `+`
+        "fn main() -> (bool, bool, [int max 4], [int]) { let a: [int max 4] = [1]\nlet b: [int] = [1]\nlet c: [int max 2] = [1]\nreturn (a == b, c != a, a + b, b + c) }",
+        // a `max` past 32 bits does not wrap round to a small one
+        "fn main() -> int { var m: [int: int max 4294967296] = []\nm[1] = 1\nvar xs: [int max 4294967296] = []\nxs.push(1)\nreturn m.count + xs.count }",
+    ] {
+        map_max(src, "value");
+    }
+}
+
+#[test]
+fn equality_ignores_a_max_at_every_depth() {
+    for (a, ta, b, tb) in [
+        ("[1: 1]", "[int: int max 1]", "[1: 1]", "[int: int]?"),
+        ("[1: 1]", "[int: int max 1]?", "[1: 1]", "[int: int max 2]?"),
+        (
+            "([1: 1], 1)",
+            "([int: int max 1], int)",
+            "([1: 1], 1)",
+            "([int: int], int)",
+        ),
+        ("([1], 1)", "([int max 1], int)", "([1], 1)", "([int], int)?"),
+        ("[[1]]", "[[int max 1]]", "[[1]]", "[[int]]"),
+        (
+            "[1: [2: 3]]",
+            "[int: [int: int max 1] max 2]",
+            "[1: [2: 3]]",
+            "[int: [int: int]]",
+        ),
+        (
+            "[1: [(1, [1])]]",
+            "[int: [(int, [int max 4])] max 2]",
+            "[1: [(1, [1])]]",
+            "[int: [(int, [int])]]",
+        ),
+        ("Set([[1]])", "Set<[int max 1]>", "Set([[1]])", "Set<[int]>"),
+    ] {
+        let src = format!(
+            "fn main() -> (bool, bool, bool) {{ let a: {ta} = {a}\nlet b: {tb} = {b}\nreturn (a == b, b == a, a != b) }}"
+        );
+        map_max(&src, "value (true, true, false)");
+    }
+}

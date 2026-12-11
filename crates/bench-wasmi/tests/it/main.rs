@@ -42,5 +42,6 @@ mod parity_runs;
 mod ported;
 mod review_probes;
 mod review_probes2;
+mod session_memory;
 mod sessions;
 mod workbenches;

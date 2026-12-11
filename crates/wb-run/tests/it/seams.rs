@@ -112,6 +112,9 @@ const TABLE: &[(&str, &str, &[&str])] = &[
     ("[f64 max 8]", "[f64 max 4]", &[S204]),
     ("[f64 max 4]", "[f64 max 8]", &[S204]),
     ("[f64]", "[f64 max 4]", &[S204]),
+    ("[String: f64 max 4]", "[String: f64 max 4]", &[]),
+    ("[String: f64 max 4]", "[String: f64 max 8]", &[S204]),
+    ("[String: f64]", "[String: f64 max 4]", &[S204]),
     ("[f64 max 4]", "[f64 max 4]", &[]),
     ("[Pa max 4]", "[Pb max 4]", &[]),
     // S209: ranges, exactly

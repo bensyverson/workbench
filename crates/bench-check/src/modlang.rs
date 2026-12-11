@@ -98,6 +98,7 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
             .map_or(before, |i| before + i);
         infos.push(HookInfo {
             name: name.to_string(),
+            span: f.head.span,
             index: index as u32,
             sig: sig.clone(),
             first_local: first_local as u32,

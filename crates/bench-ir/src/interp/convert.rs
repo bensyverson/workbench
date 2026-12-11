@@ -51,7 +51,7 @@ pub fn kinds(types: &TypeTable) -> Vec<TyKind> {
                 elem: id(elem),
                 max: max.map(u64::from),
             },
-            Ty::Map { key, val } => TyKind::Map(id(key), id(val)),
+            Ty::Map { key, val, max } => TyKind::Map(id(key), id(val), max.map(u64::from)),
             Ty::Set { elem } => TyKind::Set(id(elem)),
             Ty::Tuple(items) => TyKind::Tuple(items.iter().map(id).collect()),
             Ty::Opt(t) => TyKind::Optional(id(t)),
@@ -112,7 +112,7 @@ fn value(types: &TypeTable, ty: TypeId, v: &Value, depth: u32) -> Option<Val> {
                 .map(|(t, x)| sub(*t, x))
                 .collect::<Option<Vec<_>>>()?,
         )),
-        (Ty::Map { key, val }, Value::Map(es)) => {
+        (Ty::Map { key, val, .. }, Value::Map(es)) => {
             let mut m = OrderedMap::new();
             for (k, x) in es {
                 m.insert(Key(sub(*key, k)?), sub(*val, x)?);

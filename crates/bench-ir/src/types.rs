@@ -171,6 +171,7 @@ pub enum Ty {
     Map {
         key: TypeId,
         val: TypeId,
+        max: Option<u32>,
     },
     Set {
         elem: TypeId,
@@ -248,7 +249,7 @@ impl Ty {
     pub fn children(&self) -> Vec<TypeId> {
         match self {
             Ty::List { elem, .. } | Ty::Set { elem } => vec![*elem],
-            Ty::Map { key, val } => vec![*key, *val],
+            Ty::Map { key, val, .. } => vec![*key, *val],
             Ty::Tuple(items) => items.clone(),
             Ty::Opt(t) => vec![*t],
             Ty::Record { fields, .. } => fields.iter().map(|f| f.ty).collect(),
@@ -314,7 +315,7 @@ impl TypeTable {
                 Ty::Str => {
                     self.intern(Ty::Char);
                 }
-                Ty::Map { key, val } => {
+                Ty::Map { key, val, .. } => {
                     self.intern(Ty::Tuple(vec![*key, *val]));
                 }
                 _ => {}
@@ -326,6 +327,34 @@ impl TypeTable {
         }
         self.types.push(ty);
         id
+    }
+
+    /// `t` with no `max` at any depth: what two values that differ only in their `max`es both are
+    /// (`==` compares them). A record or union keeps its fields' types: it is nominal.
+    pub fn unbounded(&mut self, t: TypeId) -> TypeId {
+        match self.get(t).cloned() {
+            Some(Ty::List { elem, .. }) => {
+                let e = self.unbounded(elem);
+                self.list(e, None)
+            }
+            Some(Ty::Map { key, val, .. }) => {
+                let (k, v) = (self.unbounded(key), self.unbounded(val));
+                self.map(k, v)
+            }
+            Some(Ty::Set { elem }) => {
+                let e = self.unbounded(elem);
+                self.set(e)
+            }
+            Some(Ty::Tuple(items)) => {
+                let items = items.into_iter().map(|i| self.unbounded(i)).collect();
+                self.tuple(items)
+            }
+            Some(Ty::Opt(inner)) => {
+                let i = self.unbounded(inner);
+                self.opt(i)
+            }
+            _ => t,
+        }
     }
 
     pub fn int(&mut self, t: IntTy) -> TypeId {
@@ -356,7 +385,10 @@ impl TypeTable {
         self.intern(Ty::List { elem, max })
     }
     pub fn map(&mut self, key: TypeId, val: TypeId) -> TypeId {
-        self.intern(Ty::Map { key, val })
+        self.map_max(key, val, None)
+    }
+    pub fn map_max(&mut self, key: TypeId, val: TypeId, max: Option<u32>) -> TypeId {
+        self.intern(Ty::Map { key, val, max })
     }
     pub fn set(&mut self, elem: TypeId) -> TypeId {
         self.intern(Ty::Set { elem })
@@ -486,7 +518,11 @@ impl TypeTable {
                 Ty::List { elem, max: Some(m) } => {
                     vec![text("["), below(*elem), Piece::Text(format!(" max {m}]"))]
                 }
-                Ty::Map { key, val } => vec![text("["), below(*key), text(": "), below(*val), text("]")],
+                Ty::Map { key, val, max: None } => vec![text("["), below(*key), text(": "), below(*val), text("]")],
+                Ty::Map { key, val, max: Some(m) } => {
+                    let end = Piece::Text(format!(" max {m}]"));
+                    vec![text("["), below(*key), text(": "), below(*val), end]
+                }
                 Ty::Set { elem } => vec![text("set<"), below(*elem), text(">")],
                 Ty::Tuple(items) => {
                     let mut seq = vec![text("(")];

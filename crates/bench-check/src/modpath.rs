@@ -172,7 +172,7 @@ fn holds_path(src: &crate::source::Sources, sema: &mut crate::sema::Sema, t: TyI
     match sema.types.kind(t).clone() {
         TyKind::Path(_) => true,
         TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => holds_path(src, sema, elem, seen),
-        TyKind::Map(k, v) => holds_path(src, sema, k, seen) || holds_path(src, sema, v, seen),
+        TyKind::Map(k, v, _) => holds_path(src, sema, k, seen) || holds_path(src, sema, v, seen),
         TyKind::Tuple(items) => items.iter().any(|i| holds_path(src, sema, *i, seen)),
         TyKind::Record(d) | TyKind::Union(d) if d.file != sema.core_file && !seen.contains(&d) => {
             seen.push(d);

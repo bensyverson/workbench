@@ -178,7 +178,7 @@ pub(crate) fn check_ports(
                 case_limits(src, sema, file, p, node, &item);
                 Port::EventIn
             }
-        } else if let TyKind::Map(k, v) = sema.types.kind(ps.ty).clone()
+        } else if let TyKind::Map(k, v, _) = sema.types.kind(ps.ty).clone()
             && matches!(sema.types.kind(k), TyKind::NameKind(_))
         {
             // `[port.each]`: a port per declared name.

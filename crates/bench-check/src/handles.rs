@@ -94,7 +94,7 @@ pub(crate) fn language_ports(src: &Sources, sema: &Sema, lang: &LanguageInfo) ->
                 TyKind::List { elem, .. } if matches!(sema.types.kind(elem), TyKind::Record(_) | TyKind::Union(_)) => {
                     (PortShape::Event, elem)
                 }
-                TyKind::Map(k, v) if each_kind(src, sema, k).is_some() => {
+                TyKind::Map(k, v, _) if each_kind(src, sema, k).is_some() => {
                     let kind = each_kind(src, sema, k).unwrap_or(lang.root);
                     let inner = sema.types.optional_inner(v).unwrap_or(v);
                     match sema.types.kind(inner).clone() {
@@ -270,7 +270,7 @@ impl Cx<'_> {
         let local = &self.locals[id.0 as usize];
         self.sema.current_hook == Some("step")
             && local.kind == LocalKind::Param
-            && matches!(self.sema.types.kind(local.ty), TyKind::Map(k, _) if each_kind(self.src, self.sema, *k).is_some())
+            && matches!(self.sema.types.kind(local.ty), TyKind::Map(k, _, _) if each_kind(self.src, self.sema, *k).is_some())
     }
 
     /// The top-level `let` of a Program that `e` names, when it does: a part (`[wb.part-let]`).

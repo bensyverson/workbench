@@ -17,7 +17,7 @@
 //!   Bench type: a Bench `vec2` carries no frame. "Frame conversion" here is the record
 //!   conversion across a seam. Frame math is not ported; it waits for a Bench way to tag a
 //!   field with a frame (stage 4's workbench files).
-//! - **Lists** match only the same `max`, or both none. **Ranges** match only the same bounds
+//! - **Lists** and **maps** match only the same `max`, or both none. **Ranges** match only the same bounds
 //!   (compared as numbers, so `-0` and `0` are one bound). **Optionals** match only optionals.
 //!   Fields keep their optional or plain type: `T?` against `T` is S202.
 //! - **Unions** match by case name in any order, each case's fields as a record's. A case one side
@@ -52,7 +52,7 @@ pub const S201: &str = "S201";
 pub const S202: &str = "S202";
 /// Enums or unions differ: the members or cases are not the same names.
 pub const S203: &str = "S203";
-/// Lists differ in their `max`, or one has none.
+/// Lists or maps differ in their `max`, or one has none.
 pub const S204: &str = "S204";
 /// Ranges differ: other bounds, or a ranged number against a plain one.
 pub const S209: &str = "S209";
@@ -83,7 +83,10 @@ pub const SEAM_CODES: &[Code] = &[
         S203,
         "Two enums or unions do not connect: their member or case names differ, or only one side is an enum",
     ),
-    error(S204, "Two lists do not connect: their `max` differs, or one has none"),
+    error(
+        S204,
+        "Two lists or maps do not connect: their `max` differs, or one has none",
+    ),
     error(
         S209,
         "Two ranged numbers do not connect: other bounds, or a range against a plain number",
@@ -294,7 +297,17 @@ impl Cmp<'_> {
                 self.ty(*x, *y, &join(path, "[]"));
             }
             (TyKind::Set(x), TyKind::Set(y)) => self.ty(*x, *y, &join(path, "[]")),
-            (TyKind::Map(k, v), TyKind::Map(k2, v2)) => {
+            (TyKind::Map(k, v, m), TyKind::Map(k2, v2, n)) => {
+                if m != n {
+                    let side = |m: &Option<u64>| m.map_or("no max".to_string(), |m| format!("max {m}"));
+                    let msg = format!(
+                        "{at}: {}: a map has {} in the producer and {} in the consumer, and maps match only the same max",
+                        self.show(a, b),
+                        side(m),
+                        side(n)
+                    );
+                    self.push(S204, path, msg);
+                }
                 self.ty(*k, *k2, &join(path, "[key]"));
                 self.ty(*v, *v2, &join(path, "[value]"));
             }

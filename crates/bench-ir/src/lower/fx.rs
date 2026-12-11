@@ -447,7 +447,7 @@ impl<'l, 'a> Fx<'l, 'a> {
 
     // ---- coercions the checker allows implicitly ----
 
-    /// `e` where a `to` is wanted: a `T` into a `T?`, a list into a wider max.
+    /// `e` where a `to` is wanted: a `T` into a `T?`, a list or map into a wider max.
     pub fn coerce(&mut self, e: ExprId, to: TypeId) -> ExprId {
         let from = self.ety(e);
         if from == to {
@@ -459,6 +459,9 @@ impl<'l, 'a> Fx<'l, 'a> {
         match (self.kind(to), self.kind(from)) {
             (Ty::Opt(inner), _) if inner == from => self.e(to, ExprKind::Wrap(e)),
             (Ty::List { elem: a, .. }, Ty::List { elem: b, .. }) if a == b => self.e(to, ExprKind::Retype(e)),
+            (Ty::Map { key: k, val: v, .. }, Ty::Map { key: k2, val: v2, .. }) if k == k2 && v == v2 => {
+                self.e(to, ExprKind::Retype(e))
+            }
             _ => e,
         }
     }

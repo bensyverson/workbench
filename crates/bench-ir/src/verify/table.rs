@@ -258,7 +258,12 @@ pub(super) fn value_matches(types: &TypeTable, value: &Value, ty: TypeId) -> Res
                 stack.extend(xs.iter().map(|x| (x, *elem)));
             }
             (Value::Set(xs), Ty::Set { elem }) => stack.extend(xs.iter().map(|x| (x, *elem))),
-            (Value::Map(es), Ty::Map { key, val }) => {
+            (Value::Map(es), Ty::Map { key, val, max }) => {
+                if let Some(m) = max
+                    && es.len() > *m as usize
+                {
+                    return Err(format!("{} entries in a map of max {m}", es.len()));
+                }
                 for (k, x) in es {
                     stack.push((k, *key));
                     stack.push((x, *val));

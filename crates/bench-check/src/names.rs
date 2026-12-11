@@ -201,7 +201,7 @@ impl Cx<'_> {
                 TyKind::NameKind(d) | TyKind::TypedName(d, _) => Some(*d),
                 _ => None,
             },
-            TyKind::Map(key, _) => match types.kind(*key) {
+            TyKind::Map(key, _, _) => match types.kind(*key) {
                 TyKind::NameKind(d) => Some(*d),
                 _ => None,
             },

@@ -341,7 +341,7 @@ impl Fx<'_, '_> {
 
     fn map_lit(&mut self, entries: &[(AExpr, AExpr)], ty: Option<TypeId>, sp: Span) -> R<ExprId> {
         let t = self.need(ty, sp)?;
-        let Ty::Map { key, val } = self.kind(t) else {
+        let Ty::Map { key, val, .. } = self.kind(t) else {
             return Err(self.internal(sp, "a map expression of another type"));
         };
         let flat: Vec<(AExpr, TypeId)> = entries.iter().flat_map(|(k, v)| [(*k, key), (*v, val)]).collect();
@@ -632,6 +632,13 @@ impl Fx<'_, '_> {
             let is = self.e(t, ExprKind::IsNone(other));
             return Ok(if op == B::Eq { is } else { self.e(t, ExprKind::Not(is)) });
         }
+        // Values that differ only in a `max`, at any depth, compare as unbounded ones (`[decide.bytes-lists]`).
+        let (a, b) = if matches!(op, B::Eq | B::Ne) && ta != tb {
+            (self.unmaxed(a), self.unmaxed(b))
+        } else {
+            (a, b)
+        };
+        let (ta, tb) = (self.ety(a), self.ety(b));
         // A `T` against a `T?` compares as an optional.
         let (a, b) = match (self.kind(ta), self.kind(tb)) {
             (Ty::Opt(i), _) if i == tb => (a, self.coerce(b, ta)),
@@ -651,6 +658,13 @@ impl Fx<'_, '_> {
             B::Ne => self.e(t, ExprKind::Ne(a, b)),
             _ => self.e(t, ExprKind::Cmp { op: cmp, a, b }),
         })
+    }
+
+    /// `e` retyped to its type with no `max` anywhere.
+    fn unmaxed(&mut self, e: ExprId) -> ExprId {
+        let t = self.ety(e);
+        let to = self.tys().unbounded(t);
+        if to == t { e } else { self.e(to, ExprKind::Retype(e)) }
     }
 
     pub(crate) fn arith(&mut self, op: BinaryOp, a: ExprId, b: ExprId, t: TypeId, sp: Span) -> R<ExprId> {
@@ -957,7 +971,7 @@ impl Fx<'_, '_> {
     /// missing (`[decide.map-default-lazy]`).
     fn map_read(&mut self, m: ExprId, k: ExprId, default: Option<AExpr>, t: TypeId, sp: Span) -> R<ExprId> {
         let mt = self.ety(m);
-        let Ty::Map { key, val } = self.kind(mt) else {
+        let Ty::Map { key, val, .. } = self.kind(mt) else {
             return Err(self.internal(sp, "a map read of a non-map"));
         };
         // The checker wraps a `T` given to a `T?` key; the primitive takes the key as the map has it.

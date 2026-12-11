@@ -494,7 +494,7 @@ fn carry(src: &Sources, sema: &Sema, ty: TyId, seen: &mut Vec<DeclRef>, allowed:
                 }
             }
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => stack.push(elem),
-            TyKind::Map(k, v) => stack.extend([k, v]),
+            TyKind::Map(k, v, _) => stack.extend([k, v]),
             TyKind::Tuple(items) => stack.extend(items),
             TyKind::Range { base, .. } => stack.push(base),
             _ => {}

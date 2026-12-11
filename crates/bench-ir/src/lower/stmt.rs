@@ -348,7 +348,7 @@ impl Fx<'_, '_> {
         let elem = match self.kind(st) {
             Ty::List { elem, .. } | Ty::Set { elem } => elem,
             Ty::Bytes => self.tys().int(crate::types::IntTy::U8),
-            Ty::Map { key, val } => self.tys().tuple(vec![key, val]),
+            Ty::Map { key, val, .. } => self.tys().tuple(vec![key, val]),
             _ => return Err(self.internal(sp, "a for over a type that cannot be looped over")),
         };
         let (bind, prelude) = match binding {

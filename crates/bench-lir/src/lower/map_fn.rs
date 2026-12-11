@@ -54,6 +54,8 @@ pub(super) struct MapInfo {
     pub key: TypeId,
     /// `None` for a set.
     pub val: Option<TypeId>,
+    /// The most entries a map may hold.
+    pub max: Option<u32>,
     /// The entry: a map's `(key, value)` tuple, a set's key. Its flat slots are the key's, then the
     /// value's.
     pub entry: Rc<Layout>,
@@ -127,9 +129,9 @@ impl Lowerer<'_> {
         if let Some(i) = self.maps.get(&ty) {
             return Ok(i.clone());
         }
-        let (key, val) = match self.ir.types.get(ty) {
-            Some(Ty::Map { key, val }) => (*key, Some(*val)),
-            Some(Ty::Set { elem }) => (*elem, None),
+        let (key, val, max) = match self.ir.types.get(ty) {
+            Some(Ty::Map { key, val, max }) => (*key, Some(*val), *max),
+            Some(Ty::Set { elem }) => (*elem, None, None),
             _ => return Err(NotCompiled::new("map of a non-map", at)),
         };
         let entry =
@@ -144,6 +146,7 @@ impl Lowerer<'_> {
             ty,
             key,
             val,
+            max,
             items_at: align_up(MAP_HEADER, entry.align),
             stride: entry.size,
             entry: Rc::new(entry),

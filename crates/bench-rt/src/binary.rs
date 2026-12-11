@@ -25,6 +25,7 @@
 //! Schema entries are a tag byte and: `0` unit; `1` int (width tag: 0 `int`, 1 `u8`, 2 `u16`,
 //! 3 `i16`, 4 `u32`); `2` float (0 `f64`, 1 `f32`); `3` bool; `4` String; `5` Char; `6` Bytes;
 //! `7` vec (size byte); `16` vecf (size byte); `8` list (element id, `max + 1` or 0); `9` map (key id, value id);
+//! `20` map with a `max` (key id, value id, the max);
 //! `10` set (element id); `11` tuple (count, ids); `12` optional (inner id); `13` record (name,
 //! count, then name and id of each field); `14` enum (name, count, member names); `15` union
 //! (name, count, then each case's name, field count, and fields); `17` a name (the kind's name, always written
@@ -77,6 +78,7 @@ mod tag {
     pub const NAME: u8 = 17;
     pub const NAME_VALUE: u8 = 18;
     pub const RANGE: u8 = 19;
+    pub const MAP_MAX: u8 = 20;
 }
 
 /// The run-time form of a `<Name>.Value` or per-entry `<T>` (`tag::NAME_VALUE`'s payload byte).
@@ -136,7 +138,7 @@ fn kind_name(ck: &Checked, d: DeclRef) -> String {
 fn children(ck: &Checked, ty: TyId) -> Result<Vec<TyId>, String> {
     Ok(match ck.types.kind(ty) {
         TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => vec![*elem],
-        TyKind::Map(k, v) => vec![*k, *v],
+        TyKind::Map(k, v, _) => vec![*k, *v],
         TyKind::Tuple(ts) => ts.clone(),
         TyKind::Range { base, .. } => vec![*base],
         TyKind::Record(d) => match ck.decl(*d) {
@@ -185,10 +187,13 @@ pub fn schema(ck: &Checked, ty: TyId) -> Result<Vec<u8>, String> {
                 leb(&mut out, id(elem));
                 leb(&mut out, max.map_or(0, |m| m + 1));
             }
-            TyKind::Map(k, v) => {
-                out.push(tag::MAP);
+            TyKind::Map(k, v, max) => {
+                out.push(if max.is_some() { tag::MAP_MAX } else { tag::MAP });
                 leb(&mut out, id(k));
                 leb(&mut out, id(v));
+                if let Some(m) = max {
+                    leb(&mut out, *m);
+                }
             }
             TyKind::Set(e) => {
                 out.push(tag::SET);
@@ -343,8 +348,13 @@ pub fn encode_with<R: ValueReader>(ck: &Checked, ty: TyId, r: &R, v: R::Item) ->
                 leb(&mut out, n as u64);
                 work.extend((0..n).rev().map(|i| (*elem, r.item(v, Shape::Set, i))));
             }
-            TyKind::Map(k, vt) => {
+            TyKind::Map(k, vt, max) => {
                 let n = r.len(v, Shape::Map).ok_or_else(|| wrong(ty, v))?;
+                if let Some(m) = max
+                    && n as u64 > *m
+                {
+                    return Err(format!("a map of {n} entries is past its max {m}"));
+                }
                 leb(&mut out, n as u64);
                 for i in (0..n).rev() {
                     let (key, val) = r.entry(v, i);
@@ -650,9 +660,14 @@ impl Reader<'_> {
                 }
                 Val::Set(Rc::new(s))
             }
-            TyKind::Map(k, vt) => {
+            TyKind::Map(k, vt, max) => {
                 let n = self.count(0)?;
                 self.charge(n as u64)?;
+                if let Some(m) = max
+                    && n as u64 > m
+                {
+                    return Err(self.err(&format!("a map of {n} entries is past its max {m}")));
+                }
                 let mut m: OrderedMap<Key, Val> = OrderedMap::new();
                 for _ in 0..n {
                     let key = self.value(k, d)?;

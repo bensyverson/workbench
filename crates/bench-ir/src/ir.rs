@@ -188,6 +188,9 @@ pub struct Program {
     /// function of the entry file; a hook's is its `language` block's file). An entry beyond the
     /// list is file 0.
     pub entry_files: Vec<u32>,
+    /// Per entry (same order): the declaration a host's call enters, a hook's or a function's, for
+    /// a finding or a trap that has no place of its own. An entry beyond the list has none.
+    pub entry_spans: Vec<SrcSpan>,
     /// Per entry (same order), per parameter: an uncounted function with no parameters that
     /// computes the parameter's default, or `None`. A host may leave off the trailing arguments
     /// that have one; the engine runs these in order, before the entry call is charged.

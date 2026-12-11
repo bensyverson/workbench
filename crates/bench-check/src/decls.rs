@@ -485,7 +485,7 @@ fn case_field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field
             _ => {
                 let t = crate::typeres::resolve_type(src, sema, file, &binders, f.field_type);
                 let by_name = matches!(ast[f.field_type].kind, TypeKind::Map { .. })
-                    && matches!(sema.types.kind(t), TyKind::Map(k, _) if matches!(sema.types.kind(*k), TyKind::NameKind(_) | TyKind::TypedName(..)));
+                    && matches!(sema.types.kind(t), TyKind::Map(k, _, _) if matches!(sema.types.kind(*k), TyKind::NameKind(_) | TyKind::TypedName(..)));
                 (by_name, t)
             }
         };
@@ -688,7 +688,7 @@ fn held_decls(sema: &Sema, ty: TyId, out: &mut Vec<DeclRef>) {
     match sema.types.kind(ty).clone() {
         TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => held_decls(sema, elem, out),
         TyKind::Range { base, .. } => held_decls(sema, base, out),
-        TyKind::Map(k, v) => {
+        TyKind::Map(k, v, _) => {
             held_decls(sema, k, out);
             held_decls(sema, v, out);
         }

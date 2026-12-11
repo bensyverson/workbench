@@ -315,6 +315,20 @@ impl Cx<'_> {
                 {
                     let span = self.span(a.expr);
                     self.mismatch(span, want, got);
+                } else if !opts.core && got != ERROR && want != ERROR && self.max_differs(got, want) {
+                    // The callee stores under the parameter's type, so it would run past a smaller
+                    // `max`, or trap on one the variable does not have (`[decide.capacity]`).
+                    let span = self.span(a.expr);
+                    let (g, w) = (self.show(got), self.show(want));
+                    self.err(
+                        span,
+                        codes::MISMATCH,
+                        format!(
+                            "`{}` changes a `{w}`, and this is a `{g}`: an `inout` argument has the parameter's `max`.",
+                            p.name
+                        ),
+                        &format!("Give both the same `max`: declare the parameter `inout {g}`, or the variable `{w}`."),
+                    );
                 }
             }
         }
@@ -393,12 +407,26 @@ impl Cx<'_> {
             (TyKind::Optional(x), TyKind::Optional(y)) | (TyKind::Set(x), TyKind::Set(y)) => {
                 self.same_shape(*x, *y, bytes)
             }
-            (TyKind::Map(k1, v1), TyKind::Map(k2, v2)) => {
+            (TyKind::Map(k1, v1, _), TyKind::Map(k2, v2, _)) => {
                 self.same_shape(*k1, *k2, bytes) && self.same_shape(*v1, *v2, bytes)
             }
             (TyKind::Tuple(xs), TyKind::Tuple(ys)) => {
                 xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.same_shape(*x, *y, bytes))
             }
+            _ => false,
+        }
+    }
+
+    /// Whether two types of one shape name different `max`es, at any depth.
+    fn max_differs(&self, a: TyId, b: TyId) -> bool {
+        let ty = &self.sema.types;
+        match (ty.kind(a), ty.kind(b)) {
+            (TyKind::List { elem: x, max: m }, TyKind::List { elem: y, max: n }) => m != n || self.max_differs(*x, *y),
+            (TyKind::Map(k1, v1, m), TyKind::Map(k2, v2, n)) => {
+                m != n || self.max_differs(*k1, *k2) || self.max_differs(*v1, *v2)
+            }
+            (TyKind::Optional(x), TyKind::Optional(y)) | (TyKind::Set(x), TyKind::Set(y)) => self.max_differs(*x, *y),
+            (TyKind::Tuple(xs), TyKind::Tuple(ys)) => xs.iter().zip(ys).any(|(x, y)| self.max_differs(*x, *y)),
             _ => false,
         }
     }

@@ -45,7 +45,7 @@ pub(crate) fn check_file_decl(
     }
     if glob {
         let ok = match sema.types.kind(ty).clone() {
-            TyKind::Map(k, v) => k == STRING && (json || v == STRING),
+            TyKind::Map(k, v, _) => k == STRING && (json || v == STRING),
             _ => false,
         };
         if !ok {
@@ -96,7 +96,7 @@ fn read_glob(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, p
         return;
     };
     let json = path.ends_with(".json");
-    let TyKind::Map(_, v) = sema.types.kind(ty).clone() else {
+    let TyKind::Map(_, v, max) = sema.types.kind(ty).clone() else {
         return;
     };
     let mut values = wb_base::OrderedMap::new();
@@ -130,6 +130,21 @@ fn read_glob(src: &Sources, sema: &mut Sema, d: DeclRef, head: Span, ty: TyId, p
         }
     }
     sema.data_globs.insert(d, found.clone());
+    if let Some(m) = max
+        && found.len() as u64 > m
+    {
+        let shown = sema.types.show(ty);
+        sema.err(
+            d.file,
+            codes::FILE_DATA,
+            head,
+            format!(
+                "`{path}` matches {} files, but {shown} holds at most {m} entries.",
+                found.len()
+            ),
+            "Raise the `max`, or match fewer files.",
+        );
+    }
     if served {
         sema.data_glob_files.insert(d, values);
     }
@@ -222,7 +237,7 @@ fn undecodable(sema: &Sema, ty: TyId, depth: u32) -> Option<String> {
         TyKind::Bytes => Some("`Bytes`".to_string()),
         TyKind::Func { .. } => Some("a function".to_string()),
         TyKind::Optional(i) | TyKind::List { elem: i, .. } => undecodable(sema, i, depth + 1),
-        TyKind::Map(k, v) => {
+        TyKind::Map(k, v, _) => {
             if k != STRING {
                 Some(format!(
                     "a map keyed by `{}` (a file's maps are keyed by `String`)",

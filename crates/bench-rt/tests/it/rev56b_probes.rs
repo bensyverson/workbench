@@ -119,7 +119,7 @@ impl G<'_> {
                 }
                 Val::Set(Rc::new(s))
             }
-            TyKind::Map(k, v) => {
+            TyKind::Map(k, v, _) => {
                 let mut m: OrderedMap<Key, Val> = OrderedMap::new();
                 for _ in 0..self.len(depth) {
                     let key = self.value(k, depth + 1);

@@ -78,7 +78,7 @@ fn go(cx: Cx, a: TyId, b: TyId, v: &Val, path: &str, depth: usize) -> Result<Val
         (TyKind::List { elem: x, .. }, TyKind::List { elem: y, .. }) => list(cx, *x, *y, v, path, next),
         (TyKind::Tuple(xs), TyKind::Tuple(ys)) => tuple(cx, xs, ys, v, path, next),
         (TyKind::Set(x), TyKind::Set(y)) => set(cx, *x, *y, v, path, next),
-        (TyKind::Map(k, x), TyKind::Map(k2, y)) => map(cx, (*k, *k2), (*x, *y), v, path, next),
+        (TyKind::Map(k, x, _), TyKind::Map(k2, y, _)) => map(cx, (*k, *k2), (*x, *y), v, path, next),
         // Scalars, vectors, bytes and names: the same bits on both sides.
         _ => Ok(v.clone()),
     }
@@ -378,7 +378,7 @@ impl Enc<'_> {
                 let at = join(path, "[]");
                 s.keys().try_for_each(|k| self.val(*elem, &k.0, &at, next))
             }
-            (TyKind::Map(kt, vt), Val::Map(m)) => {
+            (TyKind::Map(kt, vt, _), Val::Map(m)) => {
                 self.out.push(9);
                 self.len(m.len());
                 for (k, x) in m.iter() {

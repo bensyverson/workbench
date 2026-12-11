@@ -91,7 +91,7 @@ impl Fx<'_, '_> {
             return Ok(p.with(Step::Index(key)));
         }
         let mt = self.place_type(&p, sp)?;
-        let Ty::Map { key: key_ty, val } = self.kind(mt) else {
+        let Ty::Map { key: key_ty, val, .. } = self.kind(mt) else {
             return Err(self.internal(sp, "a map index into a non-map"));
         };
         // The checker wraps a `T` given to a `T?` key; the local holds the key as the map has it.

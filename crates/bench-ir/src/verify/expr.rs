@@ -8,6 +8,20 @@ use super::{Node, Rule};
 use crate::ir::*;
 use crate::types::{FloatTy, IntTy, Ty, TypeId};
 
+/// What a `Retype` does to a type, worst last.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Widening {
+    Wider,
+    Narrower,
+    Differs,
+}
+
+impl Widening {
+    fn and(self, other: Widening) -> Widening {
+        self.max(other)
+    }
+}
+
 impl<'a> Walk<'a> {
     /// Checks the expression tree under `root` and returns the root's type. `failing_ok` says the
     /// root may be a call of a failing function (the `call` of a `TryCall`); no other node may.
@@ -303,7 +317,7 @@ impl<'a> Walk<'a> {
                 _ => self.not_a(at, "MakeSet", "a set", t),
             },
             ExprKind::MakeMap(entries) => match ty {
-                Some(Ty::Map { key, val }) => {
+                Some(Ty::Map { key, val, .. }) => {
                     for (k, v) in entries {
                         if let Some(tk) = self.child_ty(*k) {
                             self.same(at, "a key", tk, *key);
@@ -503,27 +517,67 @@ impl<'a> Walk<'a> {
 
     fn retype(&mut self, at: Node, a: ExprId, t: TypeId) {
         let Some(ta) = self.child_ty(a) else { return };
-        match (self.ty(ta), self.ty(t)) {
+        let holds_max = |ty: Option<&Ty>| {
+            matches!(
+                ty,
+                Some(Ty::List { .. } | Ty::Map { .. } | Ty::Set { .. } | Ty::Tuple(_) | Ty::Opt(_))
+            )
+        };
+        if !holds_max(self.ty(ta)) || !holds_max(self.ty(t)) {
+            let msg = format!(
+                "Retype from {} to {}: neither holds a `max`",
+                self.show(ta),
+                self.show(t)
+            );
+            self.report(Rule::BadOperand, at, msg);
+            return;
+        }
+        match self.widening(ta, t) {
+            Widening::Wider => {}
+            Widening::Narrower => {
+                let msg = format!("Retype from {} to {} narrows the max", self.show(ta), self.show(t));
+                self.report(Rule::RetypeNotWider, at, msg);
+            }
+            Widening::Differs => {
+                let msg = format!("Retype changes the item type, {} to {}", self.show(ta), self.show(t));
+                self.report(Rule::TypeMismatch, at, msg);
+            }
+        }
+    }
+
+    /// Whether `to` is `from` with some `max`es wider or gone, at any depth.
+    fn widening(&self, from: TypeId, to: TypeId) -> Widening {
+        if from == to {
+            return Widening::Wider;
+        }
+        let max = |m1: &Option<u32>, m2: &Option<u32>| match (m1, m2) {
+            (_, None) => Widening::Wider,
+            (Some(n), Some(m)) if m >= n => Widening::Wider,
+            _ => Widening::Narrower,
+        };
+        match (self.ty(from), self.ty(to)) {
             (Some(Ty::List { elem: e1, max: m1 }), Some(Ty::List { elem: e2, max: m2 })) => {
-                if e1 != e2 {
-                    let msg = format!("Retype changes the item type, {} to {}", self.show(ta), self.show(t));
-                    self.report(Rule::TypeMismatch, at, msg);
-                    return;
-                }
-                let wider = match (m1, m2) {
-                    (_, None) => true,
-                    (None, Some(_)) => false,
-                    (Some(n), Some(m)) => m >= n,
-                };
-                if !wider {
-                    let msg = format!("Retype from {} to {} narrows the max", self.show(ta), self.show(t));
-                    self.report(Rule::RetypeNotWider, at, msg);
-                }
+                self.widening(*e1, *e2).and(max(m1, m2))
             }
-            _ => {
-                let msg = format!("Retype from {} to {}: both must be lists", self.show(ta), self.show(t));
-                self.report(Rule::BadOperand, at, msg);
-            }
+            (
+                Some(Ty::Map {
+                    key: k1,
+                    val: v1,
+                    max: m1,
+                }),
+                Some(Ty::Map {
+                    key: k2,
+                    val: v2,
+                    max: m2,
+                }),
+            ) => self.widening(*k1, *k2).and(self.widening(*v1, *v2)).and(max(m1, m2)),
+            (Some(Ty::Set { elem: e1 }), Some(Ty::Set { elem: e2 })) => self.widening(*e1, *e2),
+            (Some(Ty::Opt(a)), Some(Ty::Opt(b))) => self.widening(*a, *b),
+            (Some(Ty::Tuple(a)), Some(Ty::Tuple(b))) if a.len() == b.len() => a
+                .iter()
+                .zip(b)
+                .fold(Widening::Wider, |w, (a, b)| w.and(self.widening(*a, *b))),
+            _ => Widening::Differs,
         }
     }
 
@@ -599,7 +653,7 @@ impl<'a> Walk<'a> {
                     self.find(&Ty::Int(IntTy::U8))
                 }
                 (Step::Unwrap, Some(Ty::Opt(inner))) => Some(*inner),
-                (Step::Entry(key), Some(Ty::Map { key: kt, val })) => {
+                (Step::Entry(key), Some(Ty::Map { key: kt, val, .. })) => {
                     self.local_ty(*key).is_none_or(|lt| lt == *kt).then_some(*val)
                 }
                 _ => None,

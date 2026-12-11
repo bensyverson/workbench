@@ -281,11 +281,12 @@ fn lower_for<'a>(
         // For a Program the entries are its hooks, so a hook wins over a function of the entry file
         // with its name (`fn text` beside `text` in a block); without one, a function does.
         if (program.is_some() || lw.find_fn(FileId(0), name).is_none())
-            && let Some((lang, h)) = lw.find_hook(name)
+            && let Some((lang, h, at)) = lw.find_hook(name)
         {
             let id = lw.instance_of(Src::User, lang, Vec::new(), Vec::new(), None, Some(h));
             lw.prog.entries.push((name.to_string(), id));
             lw.prog.entry_files.push(lang.file.0);
+            lw.prog.entry_spans.push(src_span(lang.file, at));
             lw.prog.entry_defaults.push(Vec::new());
             continue;
         }
@@ -308,6 +309,8 @@ fn lower_for<'a>(
         let id = lw.instance(Src::User, decl, Vec::new(), Vec::new(), None);
         lw.prog.entries.push((name.to_string(), id));
         lw.prog.entry_files.push(0);
+        let head = c.file(decl.file).parsed.file.decls[decl.index as usize].head().span;
+        lw.prog.entry_spans.push(src_span(decl.file, head));
         let defaults = lw.lower_entry_defaults(decl, name)?;
         lw.prog.entry_defaults.push(defaults);
     }
@@ -362,7 +365,7 @@ impl<'a> Lowerer<'a> {
     /// The hook called `name`: of a Program's own language when one is being lowered (as
     /// `bench_eval::Program::hook_of` finds it), else the first `language` block with it
     /// (`Program::hook`). The block and the hook's index in it.
-    fn find_hook(&self, name: &str) -> Option<(DeclRef, u32)> {
+    fn find_hook(&self, name: &str) -> Option<(DeclRef, u32, Span)> {
         // A Program's own language comes first (`Program::hook_of`): files that hold several
         // languages, as a workbench's parts do, give each part its own hooks.
         let own = self.program.and_then(|d| match self.c.decl(d) {
@@ -373,7 +376,10 @@ impl<'a> Lowerer<'a> {
             _ => None,
         });
         let mut langs = self.c.languages.iter().filter(|l| own.is_none_or(|o| o.decl == l.decl));
-        langs.find_map(|l| l.hooks.iter().find(|h| h.name == name).map(|h| (l.decl, h.index)))
+        langs.find_map(|l| {
+            let h = l.hooks.iter().find(|h| h.name == name)?;
+            Some((l.decl, h.index, h.span))
+        })
     }
 
     pub fn decl_name(&self, d: DeclRef) -> &str {
@@ -507,11 +513,11 @@ impl<'a> Lowerer<'a> {
             TyKind::VecF(n) => self.prog.types.vec(n, FloatTy::F32),
             TyKind::List { elem, max } => {
                 let e = self.ir_ty_in(c, elem, subst, at)?;
-                self.prog.types.list(e, max.map(|m| m as u32))
+                self.prog.types.list(e, max.map(saturated))
             }
-            TyKind::Map(k, v) => {
+            TyKind::Map(k, v, max) => {
                 let (k, v) = (self.ir_ty_in(c, k, subst, at)?, self.ir_ty_in(c, v, subst, at)?);
-                self.prog.types.map(k, v)
+                self.prog.types.map_max(k, v, max.map(saturated))
             }
             TyKind::Set(e) => {
                 let e = self.ir_ty_in(c, e, subst, at)?;
@@ -671,6 +677,11 @@ fn int_ty(i: ty::IntTy) -> IntTy {
         ty::IntTy::I64 => IntTy::I64,
         ty::IntTy::U64 => IntTy::U64,
     }
+}
+
+/// A `max` as the IR holds it: one past 32 bits is no limit a value can reach, not a smaller one.
+fn saturated(max: u64) -> u32 {
+    u32::try_from(max).unwrap_or(u32::MAX)
 }
 
 fn float_ty(f: ty::FloatTy) -> FloatTy {

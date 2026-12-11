@@ -171,7 +171,7 @@ fn record_of(ck: &Checked, t: TyId) -> Option<DeclRef> {
     match ck.types.kind(t) {
         TyKind::Record(d) => Some(*d),
         TyKind::List { elem, .. } | TyKind::Optional(elem) => record_of(ck, *elem),
-        TyKind::Map(_, v) => record_of(ck, *v),
+        TyKind::Map(_, v, _) => record_of(ck, *v),
         _ => None,
     }
 }

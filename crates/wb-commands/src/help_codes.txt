@@ -29,7 +29,7 @@ A024 | a generic function called with arguments that do not fix every type param
 A025 | arithmetic or ordering on a type parameter `T` that only allows moving and `==` | use a concrete type, or restructure so the operation is on a known type
 A026 | assigning to a `let`, a parameter that is not `inout`, or a value that is no place | declare it with `var`, or make the parameter `inout`
 A027 | `for x in <value>` over a number, string or record | loop over a list, map, or a range `0 ..< <n>`
-A028 | a list type `[T max <n>]` whose `max` is not a literal or a top-level constant, or a larger list put into a smaller place | write a literal or constant `max`; match the capacity of source and place
+A028 | a `max` on a list or map type that is not a literal or a top-level constant, or a literal with more items or entries than its place allows | write a literal or constant `max`; match the capacity of source and place
 A029 | `x ** -1` with an `int` base | use an `f64`, or a non-negative literal exponent
 A030 | a record whose field has its own type, directly or through others | store a list with a `max` or an index instead of a value of the same type
 A031 | a top-level `let` that reads itself or calls a failing function, or a default that breaks a rule | break the cycle; use plain constants and non-failing functions at top level
@@ -198,7 +198,7 @@ S130 | a page wire that repeats the automatic one | delete the wire | A warning:
 S201 | wired ports of different kinds, or a type the other side does not carry, both printed | make both sides one type; the message prints them | Wired ports of different kinds, both sides printed in Bench's type syntax
 S202 | a record field one side has and the other lacks, or of another type | add or remove the field, or `.rename` / `.set` on the wire | A field one side has and the other lacks, or of another type
 S203 | enums or unions whose case names differ | make the cases match, or map with a part in between | Enums or unions whose member or case names differ
-S204 | lists whose `max` differs, or one with none | make the `max` of both sides equal, or the consumer's larger | Lists whose `max` differs, or one with none
+S204 | lists or maps whose `max` differs, or one with none | make the `max` of both sides equal, or the consumer's larger | Lists or maps whose `max` differs, or one with none
 S205 | a `.rename` on no wire, two renames into one field, or one into a field the producer already sends | rename onto a field the consumer has and the producer does not send | A `.rename` that does not fit its wire
 S207 | a `.set` on an input no wire feeds, an output's field, or a list's items | `.set` only a field of a wired input the producer does not send | A `.set` that does not fit its wire
 S208 | a `.set` constant that does not fit the field | give a constant of the field's type | A `.set` constant of the wrong type for its field

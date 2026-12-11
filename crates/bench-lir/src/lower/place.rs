@@ -245,6 +245,7 @@ impl Fx<'_, '_> {
                         self.em.set(now, Op::Move(c32(0)));
                         let missing = self.em.tmp(I32, Op::Bin(BinKind::LtS, I32, Operand::Local(kp), c32(0)));
                         self.em.open();
+                        self.refuse_past_max(&info, q, &key, span)?;
                         let (m2, p2, added_now) = self.map_slot(mt, q, &key, span)?;
                         self.em.set(m, Op::Move(m2));
                         self.em.set(kp, Op::Move(p2));
@@ -277,6 +278,7 @@ impl Fx<'_, '_> {
                         // The map is made unique; a missing key is added with a zero value, a
                         // cell each, charged once the whole walk is done.
                         let q = self.unique(ptr, info.heap);
+                        self.refuse_past_max(&info, q, &key, span)?;
                         let (m2, p, now) = self.map_slot(mt, q, &key, span)?;
                         self.target_set_ptr(&t, m2);
                         let total = *added.get_or_insert_with(|| self.em.local(I32));

@@ -99,12 +99,12 @@ fn reshape(ck: &Checked, ty: TyId, v: &Value, dir: Dir) -> Value {
             Value::Array(xs.iter().map(|x| rs(*elem, x)).collect())
         }
         (TyKind::Tuple(ts), Value::Array(xs)) => Value::Array(xs.iter().zip(ts).map(|(x, t)| rs(*t, x)).collect()),
-        (TyKind::Map(k, vt), Value::Object(o)) if dir == Dir::In => Value::Array(
+        (TyKind::Map(k, vt, _), Value::Object(o)) if dir == Dir::In => Value::Array(
             o.iter()
                 .map(|(key, x)| Value::Array(vec![Value::string(key.clone()), rs(*vt, x)]))
                 .collect(),
         ),
-        (TyKind::Map(k, vt), Value::Array(pairs)) => {
+        (TyKind::Map(k, vt, _), Value::Array(pairs)) => {
             let string_keys = matches!(ck.types.kind(*k), TyKind::String);
             if dir == Dir::Out && string_keys {
                 let mut o = OrderedMap::new();

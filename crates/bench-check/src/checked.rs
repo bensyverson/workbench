@@ -696,6 +696,8 @@ pub struct LanguageInfo {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HookInfo {
     pub name: String,
+    /// The hook's declaration, in its `language` block's file.
+    pub span: Span,
     pub index: u32,
     pub sig: FnSig,
     pub first_local: u32,

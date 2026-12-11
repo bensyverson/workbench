@@ -5,6 +5,7 @@
 use super::Interp;
 use super::Tracer;
 use crate::ir::{Place, Step};
+use crate::types::{Ty, TypeId, TypeTable};
 use bench_rt::{Flow, Key, ParamId, R, TrapKind, Val};
 use std::rc::Rc;
 
@@ -13,25 +14,49 @@ pub(super) enum Seg {
     Item(usize),
     Comp(usize),
     Index(i64),
-    Key(Val),
+    /// A map's key, and the map's `max`.
+    Key(Val, Option<u32>),
     Unwrap,
 }
 
 pub(super) enum PlaceErr {
     Index,
+    /// A new key past the map's `max`.
+    Capacity,
     Bad,
 }
 
-/// The place's path with its locals read.
-fn resolve(locals: &[Val], place: &Place, out: &mut Vec<Seg>) -> Result<(), PlaceErr> {
+/// The place's path with its locals read, `ty` the root local's type (a map step takes its `max`).
+fn resolve(
+    types: &TypeTable,
+    mut ty: Option<TypeId>,
+    locals: &[Val],
+    place: &Place,
+    out: &mut Vec<Seg>,
+) -> Result<(), PlaceErr> {
     let get = |l: crate::ir::LocalId| locals.get(l.index()).ok_or(PlaceErr::Bad);
     for step in &place.path {
+        let at = ty.and_then(|t| types.get(t));
+        ty = match (step, at) {
+            (Step::Field(i), Some(Ty::Record { fields, .. })) => fields.get(*i as usize).map(|f| f.ty),
+            (Step::Item(i), Some(Ty::Tuple(items))) => items.get(*i as usize).copied(),
+            (Step::Index(_), Some(Ty::List { elem, .. })) => Some(*elem),
+            (Step::Entry(_), Some(Ty::Map { val, .. })) => Some(*val),
+            (Step::Unwrap, Some(Ty::Opt(inner))) => Some(*inner),
+            _ => None,
+        };
         out.push(match step {
             Step::Field(i) => Seg::Field(*i as usize),
             Step::Item(i) => Seg::Item(*i as usize),
             Step::Comp(i) => Seg::Comp(*i as usize),
             Step::Index(l) => Seg::Index(get(*l)?.as_int()),
-            Step::Entry(key) => Seg::Key(get(*key)?.clone()),
+            Step::Entry(key) => {
+                let max = match at {
+                    Some(Ty::Map { max, .. }) => *max,
+                    _ => None,
+                };
+                Seg::Key(get(*key)?.clone(), max)
+            }
             Step::Unwrap => Seg::Unwrap,
         });
     }
@@ -71,7 +96,7 @@ pub(super) fn read(root: &Val, path: &[Seg], live: Live) -> Result<Val, PlaceErr
                     None => Err(PlaceErr::Index),
                 };
             }
-            (Seg::Key(k), Val::Map(m)) => m.get(&Key(k.clone())).ok_or(PlaceErr::Bad)?,
+            (Seg::Key(k, _), Val::Map(m)) => m.get(&Key(k.clone())).ok_or(PlaceErr::Bad)?,
             (Seg::Unwrap, v) if !matches!(v, Val::None) => v,
             _ => return Err(PlaceErr::Bad),
         };
@@ -87,7 +112,7 @@ pub(super) fn key_missing(root: &Val, path: &[Seg], key: &Val) -> bool {
             (Seg::Field(k), Val::Record(r)) => r.fields.get(*k),
             (Seg::Item(k), Val::Tuple(t)) => t.get(*k),
             (Seg::Index(k), Val::List(xs)) => usize::try_from(*k).ok().and_then(|k| xs.get(k)),
-            (Seg::Key(k), Val::Map(m)) => m.get(&Key(k.clone())),
+            (Seg::Key(k, _), Val::Map(m)) => m.get(&Key(k.clone())),
             (Seg::Unwrap, v) if !matches!(v, Val::None) => Some(v),
             _ => None,
         };
@@ -137,10 +162,13 @@ fn step<'a>(seg: &Seg, cur: &'a mut Val, cost: &mut Cost, live: Live) -> Result<
             let k = usize::try_from(*k).ok().filter(|k| *k < n).ok_or(PlaceErr::Index)?;
             own(xs, cost).get_mut(k).ok_or(PlaceErr::Bad)?
         }
-        (Seg::Key(k), Val::Map(m)) => {
+        (Seg::Key(k, max), Val::Map(m)) => {
             let m = own(m, cost);
             let key = Key(k.clone());
             if !m.contains_key(&key) {
+                if max.is_some_and(|n| m.len() >= n as usize) {
+                    return Err(PlaceErr::Capacity);
+                }
                 m.insert(key.clone(), Val::Unit);
                 cost.added += 1;
             }
@@ -186,6 +214,7 @@ impl<T: Tracer> Interp<'_, T> {
     fn place_err(&self, e: PlaceErr) -> Flow {
         match e {
             PlaceErr::Index => self.trap(TrapKind::Index),
+            PlaceErr::Capacity => self.trap(TrapKind::Capacity),
             PlaceErr::Bad => self.internal_here(),
         }
     }
@@ -197,7 +226,13 @@ impl<T: Tracer> Interp<'_, T> {
         let Some(fr) = self.frames.last() else {
             return Err(self.internal_here());
         };
-        resolve(&fr.locals, place, &mut segs).map_err(|e| self.place_err(e))?;
+        let root = self
+            .prog
+            .funcs
+            .get(fr.func.index())
+            .and_then(|f| f.locals.get(place.local.index()))
+            .map(|l| l.ty);
+        resolve(&self.prog.types, root, &fr.locals, place, &mut segs).map_err(|e| self.place_err(e))?;
         Ok(segs)
     }
 

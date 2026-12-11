@@ -472,7 +472,7 @@ pub fn heap_table(types: &TypeTable, roots: &[TypeId]) -> Result<Vec<Heap>, Layo
                     item: l.shape,
                 }
             }
-            Ty::Map { key, val } => {
+            Ty::Map { key, val, .. } => {
                 let l = entry_layout(types, *key, Some(*val))?;
                 HeapKind::Map {
                     items_at: align_up(MAP_HEADER, l.align),

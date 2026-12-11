@@ -184,7 +184,7 @@ pub struct ProfileFinding {
     /// The first cause of the need, in the source (the site's own span when the cause is in the
     /// core library, which has no text of the author's).
     pub span: SrcSpan,
-    /// The function value in a `gpu` place, or the hook's file, where the check began.
+    /// The function value in a `gpu` place, or the hook's declaration, where the check began.
     pub site: SrcSpan,
     /// The functions between the site and the cause, nearest first, by name.
     pub via: Vec<String>,
@@ -224,7 +224,8 @@ pub fn check_hooks(c: &Checked, p: &Program, profile: &Profile) -> Vec<ProfileFi
     let mut out: Vec<ProfileFinding> = Vec::new();
     for (i, (_, func)) in p.entries.iter().enumerate() {
         let file = p.entry_files.get(i).copied().unwrap_or(0);
-        let site = SrcSpan::new(file, 0, 0);
+        // The hook's declaration: where a cause with no text of the author's is shown.
+        let site = p.entry_spans.get(i).copied().unwrap_or(SrcSpan::new(file, 0, 0));
         for f in check_function(c, p, *func, site, profile, profile.subject) {
             // A need keeps its first cause; each trap is its own finding.
             let held = out
@@ -247,7 +248,13 @@ fn finding(
     subject: &str,
     emulated: Option<&Emulated>,
 ) -> ProfileFinding {
-    let core = n.span.file == c.core_file || (n.span.range.start == 0 && n.span.range.end == 0);
+    // A core body's spans are offsets into the core's text, whatever file they are filed under.
+    let in_core_body = n
+        .via
+        .last()
+        .and_then(|f| p.funcs.get(f.index()))
+        .is_some_and(|f| f.core);
+    let core = in_core_body || n.span.file == c.core_file || (n.span.range.start == 0 && n.span.range.end == 0);
     let span = if core { site } else { n.span };
     let text = c
         .files

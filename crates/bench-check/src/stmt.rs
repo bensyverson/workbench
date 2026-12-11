@@ -353,7 +353,7 @@ impl Cx<'_> {
             match self.kind(t).clone() {
                 TyKind::List { elem, .. } => (elem, ForSource::List),
                 TyKind::Bytes => (U8, ForSource::Bytes),
-                TyKind::Map(k, v) => {
+                TyKind::Map(k, v, _) => {
                     // A name and its value that come out together keep their type (`[typed.together]`).
                     // A bare value of a bag is a `<Name>.Value`, as `.values` gives (`[settle.typed-values]`).
                     let mut v = v;

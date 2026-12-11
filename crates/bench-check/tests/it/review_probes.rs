@@ -72,12 +72,20 @@ bad!(
     codes::MISMATCH,
     "fn g(x: inout int?) { x = none }\nfn f() -> int { var a = 1\ng(&a)\nreturn a }"
 );
-// An optional var may still be passed where the parameter is the plain type (flow checks it
-// is narrowed), and a list with a `max` where the parameter is a plain list (`push` traps).
+// A narrowable optional stands for its plain type (a store keeps it present once it
+// is narrowed).
 ok!(
-    inout_narrowable_optional_and_max_list_ok,
+    inout_narrowable_optional_ok,
     "inout.syntax",
-    "fn g(x: inout int) { x = 1 }\nfn p(xs: inout [int]) { xs.push(1) }\nfn f() -> int { var a: int? = 1\nif a != none { g(&a) }\nvar ys: [int max 4] = []\np(&ys)\nreturn 1 }"
+    "fn g(x: inout int) { x = 1 }\nfn f() -> int { var a: int? = 1\nif a != none { g(&a) }\nreturn 1 }"
+);
+// The callee stores into the caller's place under the parameter's type, so a list's `max` is the
+// same on both sides: a `[int max 4]` passed as `inout [int]` ran past its max.
+bad!(
+    inout_max_list_for_plain_param_bad,
+    "inout.syntax",
+    codes::MISMATCH,
+    "fn p(xs: inout [int]) { xs.push(1) }\nfn f() -> int { var ys: [int max 4] = []\np(&ys)\nreturn 1 }"
 );
 // `[T]` never fits `[T max 4]`, in a generic call as anywhere else.
 bad!(

@@ -67,16 +67,21 @@ impl Emit {
                 }
         );
         if allocates && let Some(at) = self.op_at {
-            let k = match self.op_sites.last() {
-                Some(last) if *last == at => self.op_sites.len() - 1,
-                _ => {
-                    self.op_sites.push(at);
-                    self.op_sites.len() - 1
-                }
-            };
-            self.push(Stmt::Site(SiteId(k as u32)));
+            self.mark_site(at);
         }
         self.push(s);
+    }
+
+    /// Appends the `Site` of `at`: for allocations [`Emit::emit`] does not see, a drop's.
+    pub fn mark_site(&mut self, at: bench_ir::SrcSpan) {
+        let k = match self.op_sites.last() {
+            Some(last) if *last == at => self.op_sites.len() - 1,
+            _ => {
+                self.op_sites.push(at);
+                self.op_sites.len() - 1
+            }
+        };
+        self.push(Stmt::Site(SiteId(k as u32)));
     }
 
     /// Appends a call of a Bench function: no `Site` before it.

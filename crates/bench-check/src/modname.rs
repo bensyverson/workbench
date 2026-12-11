@@ -103,7 +103,7 @@ fn check_data_source(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, fr
     sema.data_sources.insert(d, c);
     if path.contains('*') {
         // A glob's names are file names; `.entry` is that file's value.
-        if let TyKind::Map(_, v) = sema.types.kind(ty).clone() {
+        if let TyKind::Map(_, v, _) = sema.types.kind(ty).clone() {
             sema.data_entry.insert(d, v);
         }
         if let Some(found) = sema.data_globs.get(&c).cloned() {

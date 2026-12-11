@@ -60,7 +60,7 @@ impl TrapKind {
             TrapKind::Overflow => "an integer result does not fit its type",
             TrapKind::DivisionByZero => "an integer division by zero",
             TrapKind::Conversion => "a conversion of a value that is not whole or does not fit",
-            TrapKind::Capacity => "a list grew past its max",
+            TrapKind::Capacity => "a list or map grew past its max",
             TrapKind::NegativeExponent => "an integer `**` with a negative exponent",
             TrapKind::Steps => "the step budget ran out",
             TrapKind::Depth => "calls nested past the depth budget",

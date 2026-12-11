@@ -174,7 +174,7 @@ impl<'a> Machine<'a> {
                 let name = self.eval(fr, e)?;
                 self.learn(Some(d), &name, None);
             }
-            (TyKind::Map(k, _), ExprKind::Map(items)) => {
+            (TyKind::Map(k, _, _), ExprKind::Map(items)) => {
                 let kind = self.kind_decl(k);
                 let fixed = match self.ck.types.kind(k) {
                     TyKind::TypedName(_, x) => self.carried(*x),
@@ -228,7 +228,7 @@ impl<'a> Machine<'a> {
         if !matches!(fr.info(*index).map(|i| ck.types.kind(i.ty)), Some(TyKind::NameKind(_))) {
             return Ok(());
         }
-        let Some(Proj::Key(Val::Str(name), _)) = place.path.last() else {
+        let Some(Proj::Key(Val::Str(name), ..)) = place.path.last() else {
             return Ok(());
         };
         let Some(declared) = self.name_types.get(&(*kind, name.to_string())) else {

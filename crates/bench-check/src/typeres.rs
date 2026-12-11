@@ -204,23 +204,7 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
         }
         TypeKind::List { elem, max, .. } => {
             let e = resolve_type(src, sema, file, tparams, *elem);
-            let m = match max {
-                None => None,
-                Some(m) => match const_int(src, file, *m, 0) {
-                    Some(n) => Some(n),
-                    None => {
-                        let sp = ast[*m].span;
-                        sema.err(
-                            file,
-                            codes::CAPACITY,
-                            sp,
-                            "A list's `max` is a literal or a constant whole number.".to_string(),
-                            "Write a number, or a constant: `let CAP: int = 8`.",
-                        );
-                        None
-                    }
-                },
-            };
+            let m = resolve_max(src, sema, file, *max, "list");
             if e == ERROR {
                 return ERROR;
             }
@@ -229,8 +213,9 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             }
             sema.types.intern(TyKind::List { elem: e, max: m })
         }
-        TypeKind::Map { key, value, .. } => {
+        TypeKind::Map { key, value, max, .. } => {
             let (k, v) = resolve_map_parts(src, sema, file, tparams, *key, *value);
+            let m = resolve_max(src, sema, file, *max, "map");
             if k == ERROR || v == ERROR {
                 return ERROR;
             }
@@ -242,7 +227,7 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             {
                 return func_stored(sema, file, span);
             }
-            sema.types.map(k, v)
+            sema.types.map_max(k, v, m)
         }
         TypeKind::Path(_) => {
             sema.err(
@@ -342,7 +327,7 @@ fn holds_in(src: &Sources, sema: &mut Sema, t: TyId, seen: &mut Vec<DeclRef>, no
         TyKind::Func { .. } => true,
         TyKind::Optional(i) | TyKind::Set(i) => holds_in(src, sema, i, seen, node_holds),
         TyKind::List { elem, .. } => holds_in(src, sema, elem, seen, node_holds),
-        TyKind::Map(_, v) => holds_in(src, sema, v, seen, node_holds),
+        TyKind::Map(_, v, _) => holds_in(src, sema, v, seen, node_holds),
         TyKind::Tuple(items) => items.into_iter().any(|i| holds_in(src, sema, i, seen, node_holds)),
         TyKind::Union(u) => {
             // The view package's `Node` is the one union that may hold a function (its `surface` case's `gpu`
@@ -914,6 +899,23 @@ fn resolve_generic(
         }
     }
     sema.types.intern(TyKind::TypedName(d, xty))
+}
+
+/// A list's or map's `max <n>`: a literal or a constant whole number (`[decide.capacity]`).
+fn resolve_max(src: &Sources, sema: &mut Sema, file: FileId, max: Option<ExprId>, what: &str) -> Option<u64> {
+    let m = max?;
+    let n = const_int(src, file, m, 0);
+    if n.is_none() {
+        let sp = src.files[file.0 as usize].parsed.ast[m].span;
+        sema.err(
+            file,
+            codes::CAPACITY,
+            sp,
+            format!("A {what}'s `max` is a literal or a constant whole number."),
+            "Write a number, or a constant: `let CAP: int = 8`.",
+        );
+    }
+    n
 }
 
 /// The key and value types of `[<K>: <V>]`. `[<Name><T>: <V>]` makes `<T>` the per-entry binder of

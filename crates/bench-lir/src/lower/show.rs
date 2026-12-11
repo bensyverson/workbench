@@ -527,7 +527,7 @@ impl Lowerer<'_> {
                 let l = self.lay(*elem, at)?;
                 (crate::layout::align_up(12, l.align), l.size, l, vec![(*elem, None)])
             }
-            Some(Ty::Map { key, val }) => {
+            Some(Ty::Map { key, val, .. }) => {
                 let (key, value) = (*key, *val);
                 let m = self.map_info(ty, at)?;
                 (

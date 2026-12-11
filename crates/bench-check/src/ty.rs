@@ -119,7 +119,8 @@ pub enum TyKind {
         elem: TyId,
         max: Option<u64>,
     },
-    Map(TyId, TyId),
+    /// Key, value, and the most entries it may hold (`[decide.capacity]`).
+    Map(TyId, TyId, Option<u64>),
     Set(TyId),
     Tuple(Vec<TyId>),
     Optional(TyId),
@@ -298,7 +299,10 @@ impl Types {
         self.intern(TyKind::List { elem, max: None })
     }
     pub fn map(&mut self, k: TyId, v: TyId) -> TyId {
-        self.intern(TyKind::Map(k, v))
+        self.map_max(k, v, None)
+    }
+    pub fn map_max(&mut self, k: TyId, v: TyId, max: Option<u64>) -> TyId {
+        self.intern(TyKind::Map(k, v, max))
     }
     pub fn set(&mut self, t: TyId) -> TyId {
         self.intern(TyKind::Set(t))
@@ -401,7 +405,7 @@ impl Types {
                 self.any_param(*x, which)
             }
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.any_param(*elem, which),
-            TyKind::Map(k, v) => self.any_param(*k, which) || self.any_param(*v, which),
+            TyKind::Map(k, v, _) => self.any_param(*k, which) || self.any_param(*v, which),
             TyKind::Tuple(items) => items.iter().any(|i| self.any_param(*i, which)),
             TyKind::Func { params, ret, fails, .. } => {
                 params.iter().any(|p| self.any_param(*p, which))
@@ -430,9 +434,9 @@ impl Types {
                 let e = self.replace_params(e, with);
                 self.optional(e).unwrap_or(e)
             }
-            TyKind::Map(a, b) => {
+            TyKind::Map(a, b, max) => {
                 let (a, b) = (self.replace_params(a, with), self.replace_params(b, with));
-                self.map(a, b)
+                self.map_max(a, b, max)
             }
             TyKind::Tuple(items) => {
                 let items = items.iter().map(|i| self.replace_params(*i, with)).collect();
@@ -473,9 +477,9 @@ impl Types {
                 let e = self.subst_entry(e, d, with);
                 self.intern(TyKind::Optional(e))
             }
-            TyKind::Map(a, b) => {
+            TyKind::Map(a, b, max) => {
                 let (a, b) = (self.subst_entry(a, d, with), self.subst_entry(b, d, with));
-                self.map(a, b)
+                self.map_max(a, b, max)
             }
             TyKind::Tuple(items) => {
                 let items = items.iter().map(|i| self.subst_entry(*i, d, with)).collect();
@@ -501,7 +505,7 @@ impl Types {
         match self.kind(t) {
             TyKind::TypedName(d, x) if *x == p => Some(*d),
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.typed_name_of(*elem, p),
-            TyKind::Map(a, b) => self.typed_name_of(*a, p).or_else(|| self.typed_name_of(*b, p)),
+            TyKind::Map(a, b, _) => self.typed_name_of(*a, p).or_else(|| self.typed_name_of(*b, p)),
             TyKind::Tuple(items) => items.iter().find_map(|i| self.typed_name_of(*i, p)),
             _ => None,
         }
@@ -512,7 +516,7 @@ impl Types {
         match self.kind(t) {
             TyKind::Entry(e) => *e == d,
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.has_entry(*elem, d),
-            TyKind::Map(a, b) => self.has_entry(*a, d) || self.has_entry(*b, d),
+            TyKind::Map(a, b, _) => self.has_entry(*a, d) || self.has_entry(*b, d),
             TyKind::Tuple(items) => items.iter().any(|i| self.has_entry(*i, d)),
             TyKind::Func { params, ret, .. } => params.iter().any(|p| self.has_entry(*p, d)) || self.has_entry(*ret, d),
             _ => false,
@@ -536,7 +540,8 @@ impl Types {
             TyKind::VecF(n) => format!("vec{n}f"),
             TyKind::List { elem, max: None } => format!("[{}]", self.show(*elem)),
             TyKind::List { elem, max: Some(m) } => format!("[{} max {m}]", self.show(*elem)),
-            TyKind::Map(k, v) => format!("[{}: {}]", self.show(*k), self.show(*v)),
+            TyKind::Map(k, v, None) => format!("[{}: {}]", self.show(*k), self.show(*v)),
+            TyKind::Map(k, v, Some(m)) => format!("[{}: {} max {m}]", self.show(*k), self.show(*v)),
             TyKind::Set(e) => format!("Set<{}>", self.show(*e)),
             TyKind::Tuple(items) => {
                 let parts: Vec<String> = items.iter().map(|i| self.show(*i)).collect();

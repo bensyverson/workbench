@@ -459,8 +459,8 @@ impl Cx<'_> {
             (TyKind::String, "chars") => (ty.list(CHAR), Prop::Chars),
             (TyKind::String, "units") => (ty.list(U16), Prop::Units),
             (TyKind::String, "utf8") => (BYTES, Prop::Utf8),
-            (TyKind::Map(kk, _), "keys") => (ty.list(*kk), Prop::Keys),
-            (TyKind::Map(k, v), "values") => {
+            (TyKind::Map(kk, _, _), "keys") => (ty.list(*kk), Prop::Keys),
+            (TyKind::Map(k, v, _), "values") => {
                 let v = match ty.kind(*k).clone() {
                     TyKind::NameKind(d) if ty.has_entry(*v, d) => {
                         let with = ty.intern(TyKind::NameValue(d));
@@ -516,7 +516,7 @@ impl Cx<'_> {
             TyKind::Bytes => (U8, IndexKind::Bytes),
             TyKind::Vec(_) => (F64, IndexKind::Vec),
             TyKind::VecF(_) => (F32, IndexKind::Vec),
-            TyKind::Map(k, v) => {
+            TyKind::Map(k, v, _) => {
                 let it = self.expr(index, Some(k));
                 let v = self.entry_read(k, v, it);
                 self.coerce(index, it, k);

@@ -373,3 +373,30 @@ fn a_files_map_is_a_source_provider_for_files_and_data() {
     let c = check("main.bench", &bad, &files);
     assert!(c.codes().contains(&codes::NAME_UNKNOWN), "{:?}", c.codes());
 }
+
+// ---- a map's `max` holds a data file's entries, as a list's holds its items ([decide.capacity]) ----
+bad_data!(
+    data_map_past_max_bad,
+    "file.missing",
+    codes::FILE_DATA,
+    "record Rec { m: [String: int max 1] }\nfile R: Rec = \"r.json\"",
+    &[],
+    &[("r.json", "{\"m\": {\"x\": 1, \"y\": 2}}")],
+    "at most 1"
+);
+ok_data!(
+    data_map_at_max_ok,
+    "file.missing",
+    "record Rec { m: [String: int max 2] }\nfile R: Rec = \"r.json\"",
+    &[],
+    &[("r.json", "{\"m\": {\"x\": 1, \"y\": 2}}")]
+);
+bad_data!(
+    data_glob_past_max_bad,
+    "file.missing",
+    codes::FILE_DATA,
+    "file CSVS: [String: String max 1] = \"data/*.csv\"",
+    &[],
+    &[("data/a.csv", "x"), ("data/b.csv", "y")],
+    "at most 1"
+);

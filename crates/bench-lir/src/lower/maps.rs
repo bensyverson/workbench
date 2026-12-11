@@ -59,6 +59,27 @@ impl Fx<'_, '_> {
         Ok((r[0], r[1], r[2]))
     }
 
+    /// The `capacity` trap when `key` is not in the map `m` and adding it would take `m` past its
+    /// `max`; before [`Fx::map_slot`], so a map never holds more.
+    pub fn refuse_past_max(&mut self, info: &MapInfo, m: Operand, key: &[Operand], span: SrcSpan) -> R<()> {
+        let Some(max) = info.max else {
+            return Ok(());
+        };
+        let count = self.load_u32(m, 4);
+        let full = self.bin32(BinKind::GeU, count, c32(max as i32));
+        self.em.open();
+        let pos = self.map_find(info.ty, m, key, span)?;
+        let missing = self.bin32(BinKind::LtS, pos, c32(0));
+        self.trap_if(missing, TrapKind::Capacity, span);
+        let then = self.em.close();
+        self.em.emit(Stmt::If {
+            cond: full,
+            then,
+            els: None,
+        });
+        Ok(())
+    }
+
     /// The map's entry `pos` as a place: its value, in memory.
     pub fn entry_target(&mut self, info: &Rc<MapInfo>, m: Operand, pos: Operand) -> Option<Target> {
         let addr = entry_addr(&mut self.em, m, pos, info.stride);

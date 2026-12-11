@@ -256,6 +256,22 @@ impl Fx<'_, '_> {
         Ok(out)
     }
 
+    /// The site of the drops that end the function (a drop may allocate): the statement that
+    /// returns, or the body's last where it ends without one.
+    fn site_of_the_end(&mut self) {
+        if self.scopes.iter().all(Vec::is_empty) {
+            return;
+        }
+        let f = self.f;
+        let last = || {
+            let s = f.blocks.get(f.body.index())?.last()?;
+            f.stmt(*s).map(|st| self.at(st.span))
+        };
+        if let Some(at) = self.em.op_at.or_else(last) {
+            self.em.mark_site(at);
+        }
+    }
+
     /// Returns `value` (or fails with `fail`): the result's slots, the failure's, the inouts'.
     pub fn ret(&mut self, value: Vals, fail: Option<Vals>) -> R<()> {
         let sig_fail = match self.f.fails {
@@ -271,6 +287,7 @@ impl Fx<'_, '_> {
             }
         }
         ops.extend(self.inout_now()?);
+        self.site_of_the_end();
         self.drop_scopes(0, false, none_span());
         if fail.is_some() {
             // The result part is zero on a failure.

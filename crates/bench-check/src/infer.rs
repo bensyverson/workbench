@@ -96,10 +96,10 @@ impl Cx<'_> {
                 let e = self.apply(s, e, nested);
                 self.sema.types.set(e)
             }
-            TyKind::Map(a, b) => {
+            TyKind::Map(a, b, max) => {
                 let a = self.apply(s, a, nested);
                 let b = self.apply(s, b, nested);
-                self.sema.types.map(a, b)
+                self.sema.types.map_max(a, b, max)
             }
             TyKind::Tuple(items) => {
                 let v: Vec<TyId> = items.iter().map(|i| self.apply(s, *i, nested)).collect();
@@ -197,7 +197,7 @@ impl Cx<'_> {
             }
             (TyKind::List { elem: pe, max: None }, TyKind::Bytes) => self.unify_in(pe, U8, s, true),
             (TyKind::Set(pe), TyKind::Set(ae)) => self.unify_in(pe, ae, s, true),
-            (TyKind::Map(pk, pv), TyKind::Map(ak, av)) => {
+            (TyKind::Map(pk, pv, _), TyKind::Map(ak, av, _)) => {
                 self.unify_in(pk, ak, s, true) && self.unify_in(pv, av, s, true)
             }
             (TyKind::Tuple(ps), TyKind::Tuple(as_)) => {

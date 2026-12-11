@@ -185,3 +185,37 @@ fn the_fm_voice_agrees_at_a_short_duration() {
         }
     }
 }
+
+/// A drop may allocate (the drop loop's pending stack), so the drops that end a function have a
+/// site of their own: without one, a `memory` trap there names the last site set at run time,
+/// which may be in a callee.
+#[test]
+fn the_drops_that_end_a_function_name_a_site_of_that_function() {
+    use bench_lir::{Callee, Stmt};
+    for (body, written) in [
+        ("let xs = make()\nreturn 7", "return 7"),
+        ("let xs = make()", "let xs = make()"),
+    ] {
+        let ty = if written == "return 7" { " -> int" } else { "" };
+        let full = format!(
+            "bench 1\nfn make() -> [[int]] {{ var a: [[int]] = []\na.push([1])\nreturn a }}\nfn main(){ty} {{ {body} }}\n"
+        );
+        let c = bench_check::check_source(&full);
+        assert!(c.ok(), "{full}: {:?}", c.diagnostics);
+        let p = lowered(&c, "main").expect("lowers");
+        let lir = bench_lir::lower::lower(&p, &["main"]).expect("compiled");
+        let main = lir.funcs.iter().find(|f| f.name.starts_with("main#")).expect("main");
+        let top = &main.blocks[main.body.0 as usize];
+        let called = top
+            .iter()
+            .position(|s| matches!(s, Stmt::Call { callee: Callee::Func(f), .. } if lir.funcs[f.0 as usize].name.starts_with("make#")))
+            .expect("main calls make");
+        let site = top[called + 1..].iter().find_map(|s| match s {
+            Stmt::Site(k) => Some(&lir.sites[k.0 as usize]),
+            _ => None,
+        });
+        let site = site.unwrap_or_else(|| panic!("no site after the call, so a drop names make's: {top:#?}"));
+        assert_eq!(&full[site.at.range.start..site.at.range.end], written);
+        assert_eq!(site.function, "main");
+    }
+}

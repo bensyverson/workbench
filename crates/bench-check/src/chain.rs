@@ -410,7 +410,7 @@ impl<'a> Cx<'a> {
                             }
                         }
                     }
-                    (TyKind::Map(k, v), ExprKind::Map(items)) => {
+                    (TyKind::Map(k, v, _), ExprKind::Map(items)) => {
                         let typed = match self.kind(k).clone() {
                             TyKind::TypedName(d, x) => Some((d, Some(x))),
                             TyKind::NameKind(d) => Some((d, None)),
@@ -556,7 +556,7 @@ impl<'a> Cx<'a> {
                     self.declare_name(elem, None, &it);
                 }
             }
-            (TyKind::Map(k, v), ExprKind::Map(items)) => {
+            (TyKind::Map(k, v, _), ExprKind::Map(items)) => {
                 self.record(e, f.ty, Res::None);
                 for &(key, value) in items {
                     let ka = Arg {

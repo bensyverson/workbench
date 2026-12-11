@@ -276,7 +276,7 @@ fn step_ports(ck: &Checked, program: &Program, decl: DeclRef, info: &LanguageInf
                 }
             };
             (kind, *elem)
-        } else if let TyKind::Map(k, v) = ck.types.kind(ps.ty)
+        } else if let TyKind::Map(k, v, _) = ck.types.kind(ps.ty)
             && let TyKind::NameKind(kd) = ck.types.kind(*k)
             && !matches!(
                 ck.file(kd.file).parsed.file.decls.get(kd.index as usize),

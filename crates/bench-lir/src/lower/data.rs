@@ -88,7 +88,7 @@ impl Lowerer<'_> {
                 self.out.data[at as usize + 12..at as usize + 12 + bs.len()].copy_from_slice(bs);
                 Some(self.data_base + at)
             }
-            (Ty::Map { key, val }, Value::Map(es)) => {
+            (Ty::Map { key, val, .. }, Value::Map(es)) => {
                 let l = crate::layout::entry_layout(&ir.types, *key, Some(*val)).ok()?;
                 let Shape::Fields(parts) = &l.shape else { return None };
                 let items_at = align_up(crate::layout::MAP_HEADER, l.align);

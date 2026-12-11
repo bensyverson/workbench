@@ -187,7 +187,7 @@ impl<'a> Walk<'a> {
             Some(Ty::List { elem, .. }) | Some(Ty::Set { elem }) => Some(*elem),
             Some(Ty::Bytes) => self.find(&Ty::Int(crate::types::IntTy::U8)),
             Some(Ty::Str) => self.find(&Ty::Char),
-            Some(Ty::Map { key, val }) => self.find(&Ty::Tuple(vec![*key, *val])),
+            Some(Ty::Map { key, val, .. }) => self.find(&Ty::Tuple(vec![*key, *val])),
             _ => {
                 let msg = format!("cannot loop over {}", self.show(st));
                 self.report(Rule::BadOperand, at, msg);

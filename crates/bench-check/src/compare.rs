@@ -125,7 +125,7 @@ impl Cx<'_> {
             }
             TyKind::Optional(i) | TyKind::Set(i) => self.mixed_in(i, seen),
             TyKind::List { elem, .. } => self.mixed_in(elem, seen),
-            TyKind::Map(k, v) => self.mixed_in(k, seen).or_else(|| self.mixed_in(v, seen)),
+            TyKind::Map(k, v, _) => self.mixed_in(k, seen).or_else(|| self.mixed_in(v, seen)),
             TyKind::Tuple(items) => items.into_iter().find_map(|i| self.mixed_in(i, seen)),
             TyKind::Record(d) | TyKind::Union(d) => {
                 if seen.contains(&d) {

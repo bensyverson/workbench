@@ -518,7 +518,7 @@ impl Codec<'_> {
                 m.write_bytes(p + 12, bytes)?;
                 m.store(Mem::I32, at + offset, u64::from(p))
             }
-            (Ty::Map { key, val }, Shape::Pointer { offset, .. }) => {
+            (Ty::Map { key, val, .. }, Shape::Pointer { offset, .. }) => {
                 let Val::Map(map) = v else { return None };
                 if pending.share(m, ty, v, at + offset)? {
                     return Some(());
@@ -690,7 +690,7 @@ impl Codec<'_> {
                 let (_, bytes) = m.read_block(p, 12, 1)?;
                 Val::Bytes(Rc::new(bytes))
             }
-            (Ty::Map { key, val }, Shape::Pointer { offset, .. }) => {
+            (Ty::Map { key, val, .. }, Shape::Pointer { offset, .. }) => {
                 let p = m.load(Mem::I32, at + offset)? as u32;
                 let n = m.load(Mem::I32, p + 4)? as u32;
                 let l = entry_layout(self.types, *key, Some(*val)).ok()?;

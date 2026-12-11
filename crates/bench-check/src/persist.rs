@@ -10,7 +10,7 @@ use crate::codes;
 use crate::sema::{Sema, decl_of};
 use crate::source::Sources;
 use crate::ty::*;
-use bench_syntax::ast::{Decl, Field, TypeId, TypeKind};
+use bench_syntax::ast::{Decl, Field};
 
 /// The most bytes of JSON a Program's `persist` fields may write together: well under the 137 KB an artifact's `db`
 /// was seen to accept.
@@ -59,9 +59,6 @@ enum Why {
     /// A101: nothing bounds it, with what is missing.
     Unbounded(String),
 }
-
-/// The syntax of a type, where there is any: the file and node, which carry a map's `max`.
-type Node = Option<(FileId, TypeId)>;
 
 pub(crate) fn check(src: &Sources, sema: &mut Sema) {
     let states = state_records(sema);
@@ -198,7 +195,7 @@ fn holds_kept(src: &Sources, sema: &Sema, t: TyId, seen: &mut Vec<DeclRef>) -> O
                 .find_map(|f| holds_kept(src, sema, f.ty, seen))
         }
         TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => holds_kept(src, sema, *elem, seen),
-        TyKind::Map(k, v) => holds_kept(src, sema, *k, seen).or_else(|| holds_kept(src, sema, *v, seen)),
+        TyKind::Map(k, v, _) => holds_kept(src, sema, *k, seen).or_else(|| holds_kept(src, sema, *v, seen)),
         TyKind::Tuple(items) => items.iter().find_map(|i| holds_kept(src, sema, *i, seen)),
         _ => None,
     }
@@ -215,7 +212,7 @@ fn bounded(src: &Sources, sema: &mut Sema, d: DeclRef, fields: &[Field]) {
         if s.ty == ERROR {
             continue;
         }
-        match size(src, sema, s.ty, Some((d.file, f.field_type)), &mut Vec::new()) {
+        match size(src, sema, s.ty, &mut Vec::new()) {
             Ok(n) => kept.push((f, n)),
             Err(why) => {
                 refused = true;
@@ -277,28 +274,8 @@ fn bounded(src: &Sources, sema: &mut Sema, d: DeclRef, fields: &[Field]) {
     }
 }
 
-/// The node an alias stands for, followed to the end.
-fn unaliased(src: &Sources, sema: &Sema, mut node: Node) -> Node {
-    for _ in 0..16 {
-        let (file, id) = node?;
-        let Some((_, d)) = sema.files[file.0 as usize].aliases.iter().find(|(n, _)| *n == id) else {
-            break;
-        };
-        let Decl::Alias { alias_of, .. } = decl_of(src, *d) else {
-            break;
-        };
-        node = Some((d.file, *alias_of));
-    }
-    node
-}
-
-fn kind_of(src: &Sources, node: Node) -> Option<(FileId, &TypeKind)> {
-    node.map(|(f, id)| (f, &src.files[f.0 as usize].parsed.ast[id].kind))
-}
-
 /// The most bytes of JSON a value of `t` can be; `seen` is the records and unions on the way down.
-fn size(src: &Sources, sema: &mut Sema, t: TyId, node: Node, seen: &mut Vec<DeclRef>) -> Result<u64, Why> {
-    let node = unaliased(src, sema, node);
+fn size(src: &Sources, sema: &mut Sema, t: TyId, seen: &mut Vec<DeclRef>) -> Result<u64, Why> {
     let plain = |what: &str| Err(Why::Plain(what.to_string()));
     let unbounded = |what: &str| Err(Why::Unbounded(what.to_string()));
     Ok(match sema.types.kind(t).clone() {
@@ -312,48 +289,30 @@ fn size(src: &Sources, sema: &mut Sema, t: TyId, node: Node, seen: &mut Vec<Decl
         TyKind::Char => 8,
         TyKind::String => PERSIST_TEXT + 2,
         TyKind::Vec(n) | TyKind::VecF(n) => 2 + u64::from(n) * 26,
-        TyKind::Range { base, .. } => size(src, sema, base, None, seen)?,
-        TyKind::Optional(inner) => {
-            let node = match kind_of(src, node) {
-                Some((f, TypeKind::Optional(i))) => Some((f, *i)),
-                _ => None,
-            };
-            size(src, sema, inner, node, seen)?.max(4)
-        }
+        TyKind::Range { base, .. } => size(src, sema, base, seen)?,
+        TyKind::Optional(inner) => size(src, sema, inner, seen)?.max(4),
         TyKind::List { elem, max } => {
             let Some(max) = max else {
                 return unbounded("a list without a `max`");
             };
-            let node = match kind_of(src, node) {
-                Some((f, TypeKind::List { elem, .. })) => Some((f, *elem)),
-                _ => None,
-            };
-            let each = size(src, sema, elem, node, seen)?;
+            let each = size(src, sema, elem, seen)?;
             each.saturating_add(1).saturating_mul(max).saturating_add(2)
         }
-        TyKind::Map(k, v) => {
-            let Some((f, TypeKind::Map { key, value, max, .. })) = kind_of(src, node) else {
+        TyKind::Map(k, v, max) => {
+            let Some(max) = max else {
                 return unbounded("a map without a `max`");
             };
-            let (key, value) = (*key, *value);
-            let Some(max) = max.and_then(|m| crate::typeres::const_int(src, f, m, 0)) else {
-                return unbounded("a map without a `max`");
-            };
-            let k = size(src, sema, k, Some((f, key)), seen)?;
-            let v = size(src, sema, v, Some((f, value)), seen)?;
+            let k = size(src, sema, k, seen)?;
+            let v = size(src, sema, v, seen)?;
             k.saturating_add(v)
                 .saturating_add(4)
                 .saturating_mul(max)
                 .saturating_add(2)
         }
         TyKind::Tuple(items) => {
-            let nodes = match kind_of(src, node) {
-                Some((f, TypeKind::Tuple(ns))) => ns.iter().map(|n| Some((f, *n))).collect(),
-                _ => vec![None; items.len()],
-            };
             let mut n = 2u64;
-            for (item, node) in items.into_iter().zip(nodes) {
-                n = n.saturating_add(size(src, sema, item, node, seen)?).saturating_add(1);
+            for item in items {
+                n = n.saturating_add(size(src, sema, item, seen)?).saturating_add(1);
             }
             n
         }
@@ -386,7 +345,7 @@ fn size(src: &Sources, sema: &mut Sema, t: TyId, node: Node, seen: &mut Vec<Decl
                 if s.derived.is_some() {
                     continue;
                 }
-                let field = size(src, sema, s.ty, Some((d.file, f.field_type)), seen)?;
+                let field = size(src, sema, s.ty, seen)?;
                 n = n.saturating_add(f.name.len() as u64 + 4).saturating_add(field);
             }
             seen.pop();
@@ -412,8 +371,8 @@ fn size(src: &Sources, sema: &mut Sema, t: TyId, node: Node, seen: &mut Vec<Decl
                 let mut n = c.name.len() as u64 + 2;
                 if !s.fields.is_empty() {
                     n = n.saturating_add(5);
-                    for (f, fs) in c.fields.iter().zip(&s.fields) {
-                        let field = size(src, sema, fs.ty, Some((d.file, f.field_type)), seen)?;
+                    for fs in &s.fields {
+                        let field = size(src, sema, fs.ty, seen)?;
                         n = n.saturating_add(fs.name.len() as u64 + 4).saturating_add(field);
                     }
                 }

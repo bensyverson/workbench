@@ -678,10 +678,20 @@ impl Cx<'_> {
 
     fn map_literal(&mut self, items: &[(ExprId, ExprId)], span: wb_base::Span, exp: Option<TyId>) -> Out {
         let target = strip_optional(self, exp);
-        let (kexp, vexp) = match target.map(|t| self.kind(t).clone()) {
-            Some(TyKind::Map(k, v)) => (Some(k), Some(v)),
-            _ => (None, None),
+        let (kexp, vexp, max) = match target.map(|t| self.kind(t).clone()) {
+            Some(TyKind::Map(k, v, max)) => (Some(k), Some(v), max),
+            _ => (None, None, None),
         };
+        if let Some(m) = max
+            && items.len() as u64 > m
+        {
+            self.err(
+                span,
+                codes::CAPACITY,
+                format!("This map has {} entries but its place allows at most {m}.", items.len()),
+                "Raise the `max`, or write fewer entries.",
+            );
+        }
         let keys: Vec<ExprId> = items.iter().map(|(k, _)| *k).collect();
         let vals: Vec<ExprId> = items.iter().map(|(_, v)| *v).collect();
         let k = self.join_exprs(&keys, kexp);

@@ -46,7 +46,7 @@ impl Machine<'_> {
                     None => "the host did not list the files this glob matches".to_string(),
                 });
             };
-            let TyKind::Map(_, vt) = ck.types.kind(ty).clone() else {
+            let TyKind::Map(_, vt, _) = ck.types.kind(ty).clone() else {
                 return Err("a glob is not a map".to_string());
             };
             let mut m: OrderedMap<Key, Val> = OrderedMap::new();

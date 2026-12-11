@@ -38,7 +38,7 @@ fn plain_data_of_every_kind_is_kept() {
          union Pick { none, one(index: int) }",
         "persist a: int = 0, persist b: f64 = 0.5, persist c: String = \"\", persist d: bool = false,\n\
          persist e: Mode = .calm, persist f: Pick = .none, persist g: [Habit max 20] = [],\n\
-         persist h: [String: int max 30] = [String: int](), persist i: i64 = 0, persist j: (int, String) = (0, \"\"),\n\
+         persist h: [String: int max 30] = [], persist i: i64 = 0, persist j: (int, String) = (0, \"\"),\n\
          persist k: Habit? = none, persist l: f64 in 0.0...1.0 = 0.5",
     );
 }

@@ -6,13 +6,13 @@
 //! list for every call.
 
 use crate::interp::{Frame, Machine};
-use bench_check::{FileId, IndexKind, LocalId, Res};
+use bench_check::{FileId, IndexKind, LocalId, Res, TyKind};
 use bench_rt::CoreHost;
 use bench_rt::value::{Key, Val};
 use bench_rt::{Flow, R, TrapKind};
 use bench_syntax::ast::{ExprId, ExprKind};
 use std::rc::Rc;
-use wb_base::Span;
+use wb_base::{OrderedMap, Span};
 
 #[derive(Clone, Debug)]
 pub(crate) enum Proj {
@@ -20,7 +20,8 @@ pub(crate) enum Proj {
     Tuple(usize),
     /// A list or bytes element, or a vector component.
     Index(i64),
-    Key(Val, Option<Val>),
+    /// A map's key, the `default:` for a missing one, and the map's `max`.
+    Key(Val, Option<Val>, Option<u64>),
 }
 
 #[derive(Clone, Debug)]
@@ -74,7 +75,13 @@ impl<'a> Machine<'a> {
                     _ => None,
                 };
                 match fr.info(id).map(|i| &i.res) {
-                    Some(Res::Index(IndexKind::Map)) => p.path.push(Proj::Key(k, d)),
+                    Some(Res::Index(IndexKind::Map)) => {
+                        let max = match fr.info(*object).map(|i| self.kind(i.ty)) {
+                            Some(TyKind::Map(_, _, max)) => *max,
+                            _ => None,
+                        };
+                        p.path.push(Proj::Key(k, d, max));
+                    }
                     Some(Res::Index(_)) => p.path.push(Proj::Index(k.as_int())),
                     _ => return unsupported(self),
                 }
@@ -97,7 +104,7 @@ impl<'a> Machine<'a> {
                 (Proj::Field(i), Val::Record(r)) => r.fields.get(*i),
                 (Proj::Tuple(i), Val::Tuple(t)) => t.get(*i),
                 (Proj::Index(i), Val::List(xs)) => usize::try_from(*i).ok().and_then(|k| xs.get(k)),
-                (Proj::Key(k, d), Val::Map(m)) => m.get(&Key(k.clone())).or(d.as_ref()),
+                (Proj::Key(k, d, _), Val::Map(m)) => m.get(&Key(k.clone())).or(d.as_ref()),
                 _ => None,
             };
             match next {
@@ -174,9 +181,14 @@ impl<'a> Machine<'a> {
                     None => Err(bad()),
                 }
             }
-            (Proj::Key(k, d), Val::Map(m)) => {
+            (Proj::Key(k, d, max), Val::Map(m)) => {
                 let m = Rc::make_mut(m);
                 let key = Key(k.clone());
+                // A store or a take adds a missing key: not past the map's `max` (`[decide.capacity]`).
+                if !matches!(op, Op::Get) && is_full(m, &key, *max) {
+                    let t = bench_rt::Trap::new(TrapKind::Capacity, fid, place.span);
+                    return Err(Flow::Trap(Box::new(t)));
+                }
                 match op {
                     Op::Get => Ok(m.get(&key).cloned().or_else(|| d.clone()).unwrap_or(Val::None)),
                     Op::Put(v) => {
@@ -208,7 +220,7 @@ fn refresh_along(v: &mut Val, path: &[Proj], ck: &bench_check::Checked) {
             (Proj::Field(i), Val::Record(r)) => Rc::make_mut(r).fields.get_mut(*i),
             (Proj::Tuple(i), Val::Tuple(t)) => Rc::make_mut(t).get_mut(*i),
             (Proj::Index(i), Val::List(xs)) => usize::try_from(*i).ok().and_then(|k| Rc::make_mut(xs).get_mut(k)),
-            (Proj::Key(k, _), Val::Map(m)) => Rc::make_mut(m).get_mut(&Key(k.clone())),
+            (Proj::Key(k, ..), Val::Map(m)) => Rc::make_mut(m).get_mut(&Key(k.clone())),
             _ => None,
         };
         if let Some(n) = next {
@@ -230,6 +242,11 @@ fn apply(slot: &mut Val, op: Op) -> Val {
     }
 }
 
+/// Whether adding `key` would take `m` past its `max`.
+fn is_full(m: &OrderedMap<Key, Val>, key: &Key, max: Option<u64>) -> bool {
+    max.is_some_and(|n| m.len() as u64 >= n) && !m.contains_key(key)
+}
+
 /// Walks `path` from `v`, copying each shared level (`Rc::make_mut`) so the change is private.
 fn nav<'v>(v: &'v mut Val, path: &[Proj], fid: FileId, span: Span, added: &mut usize) -> R<&'v mut Val> {
     let Some((p, rest)) = path.split_first() else {
@@ -243,9 +260,12 @@ fn nav<'v>(v: &'v mut Val, path: &[Proj], fid: FileId, span: Span, added: &mut u
             Some(k) => &mut Rc::make_mut(xs)[k],
             None => return Err(bad(TrapKind::Index)),
         },
-        (Proj::Key(k, d), Val::Map(m)) => {
+        (Proj::Key(k, d, max), Val::Map(m)) => {
             let m = Rc::make_mut(m);
             let key = Key(k.clone());
+            if is_full(m, &key, *max) {
+                return Err(bad(TrapKind::Capacity));
+            }
             if !m.contains_key(&key) {
                 m.insert(key.clone(), d.clone().unwrap_or(Val::None));
                 *added += 1;

@@ -36,6 +36,10 @@ pub const PENDING_CAP: u32 = 64;
 /// The site the next allocation's `memory` trap is reported at, plus one (`u32`; 0 while none):
 /// `Stmt::Site` sets it before a Bench operation allocates.
 pub const ALLOC_SITE: u32 = 68;
+/// What a resident session puts in [`ALLOC_SITE`] before a call: an allocation no Bench operation
+/// asked for (the host writing a port) is no earlier step's, and its `memory` trap says so by
+/// recording the site `HOST_ALLOC_SITE - 1`, which the session reads as the hook's declaration.
+pub const HOST_ALLOC_SITE: u32 = u32::MAX;
 /// The free-list heads, one `u32` per size class ([`CLASSES`] of them).
 pub const FREE: u32 = 72;
 /// Size classes: class `c` holds blocks of `16 << c` bytes, so the largest is 2 GiB.

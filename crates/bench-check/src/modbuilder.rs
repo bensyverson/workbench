@@ -164,7 +164,7 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
             step.item = Some(v);
             // The map reads with the declaring field's typed key, so a loop over it hands out typed names
             // (`[typed.declaring-field]`).
-            (sema.types.map(k, v), step)
+            (sema.types.map_max(k, v, step.max), step)
         }
         TypeKind::Func { .. } => {
             let t = resolve_type(src, sema, file, &[], node);

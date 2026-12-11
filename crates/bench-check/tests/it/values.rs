@@ -78,6 +78,105 @@ bad!(
     &g("let e: [int max 1] = [1, 2]")
 );
 
+// ---- [decide.capacity] on maps: a `max` is part of the type, as a list's is ----
+ok!(
+    map_max_literal_and_empty_ok,
+    "decide.capacity",
+    &g(
+        "let a: [String: int max 2] = [\"a\": 1, \"b\": 2]\nvar c2: [String: int max 2] = []\nlet c = [String: int max 2]()"
+    )
+);
+ok!(
+    map_max_smaller_into_larger_ok,
+    "decide.capacity",
+    "fn f(m: [String: int max 4]) -> [String: int max 8] { return m }\nfn g(m: [String: int max 4]) -> [String: int] { return m }\nfn h(a: [String: int max 4], b: [String: int]) -> bool { return a == b && b == a }\nfn n(a: [[String: int max 4]], b: [String: [String: int max 1]]) -> [String: int max 1]? { return b[\"x\"] }"
+);
+bad!(
+    map_max_larger_into_smaller_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn f(m: [String: int max 8]) -> [String: int max 4] { return m }"
+);
+bad!(
+    map_unbounded_into_max_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn f(m: [String: int]) -> [String: int max 4] { return m }"
+);
+bad!(
+    map_unbounded_constructor_into_max_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    &g("var m: [String: int max 4] = [String: int]()")
+);
+bad!(
+    map_max_literal_too_long_bad,
+    "decide.capacity",
+    codes::CAPACITY,
+    &g("let e: [String: int max 1] = [\"a\": 1, \"b\": 2]")
+);
+bad!(
+    map_max_variable_bad,
+    "decide.capacity",
+    codes::CAPACITY,
+    &g("let k = 3\nlet e: [String: int max k] = []")
+);
+
+// ---- [inout.max]: the callee stores into the caller's place, so the `max` must be the same ----
+ok!(
+    inout_same_max_ok,
+    "decide.capacity",
+    "fn put(m: inout [int: int max 2], xs: inout [[int] max 2]) {}\nfn each<V>(m: inout [int: V]) {}\nfn any<T>(x: inout T) {}\nfn f() { var m: [int: int max 2] = []\nvar xs: [[int] max 2] = []\nput(&m, &xs)\nany(&m)\nvar u: [int: int] = []\neach(&u) }"
+);
+bad!(
+    inout_map_max_into_unbounded_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn put(m: inout [int: int]) { m[2] = 2 }\nfn f() { var m: [int: int max 1] = [1: 1]\nput(&m) }"
+);
+bad!(
+    inout_map_max_generic_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn put<V>(m: inout [int: V]) {}\nfn f() { var m: [int: int max 1] = [1: 1]\nput(&m) }"
+);
+bad!(
+    inout_list_max_into_unbounded_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn put(xs: inout [int]) { xs.push(2) }\nfn f() { var xs: [int max 1] = [1]\nput(&xs) }"
+);
+bad!(
+    inout_unbounded_into_max_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn put(m: inout [int: int max 1]) {}\nfn f() { var m: [int: int] = []\nput(&m) }"
+);
+bad!(
+    inout_other_max_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn put(xs: inout [int max 4]) {}\nfn f() { var xs: [int max 8] = []\nput(&xs) }"
+);
+bad!(
+    inout_nested_max_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn put(xs: inout [[int]]) {}\nfn f() { var xs: [[int max 1]] = []\nput(&xs) }"
+);
+bad!(
+    inout_map_max_through_a_generic_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn put<W>(m: inout [int: W]) {}\nfn f<V>(m: inout [int: V max 1]) { put(&m) }"
+);
+bad!(
+    inout_optional_place_max_bad,
+    "decide.capacity",
+    codes::MISMATCH,
+    "fn put(xs: inout [int]) {}\nfn f(o: [int max 1]?) { var x = o\nif x != none { put(&x) } }"
+);
+
 // ---- [list.empty-literal] ----
 ok!(
     empty_literal_ok,

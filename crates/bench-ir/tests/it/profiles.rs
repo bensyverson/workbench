@@ -326,3 +326,27 @@ fn a_memory_limit_that_is_only_a_report_refuses_nothing() {
     };
     assert!(check_memory(&REPORTED, 1_000_000, SrcSpan::new(1, 0, 0)).is_none());
 }
+
+/// A cause in the core library has no author text: it is shown at the hook that reaches it.
+#[test]
+fn a_core_library_cause_in_a_hook_is_shown_at_that_hook() {
+    let src = "record State { n: int }\npub builder B { k: int = 1 }\n\
+pub language B {\n  fn init(p: B) -> State { return State(n: 0) }\n  \
+fn step(st: inout State, p: B) { st.n = [p.k, 2].sorted((a, b) => a < b).count }\n}\npub let b = B()\n";
+    let c = checked(src);
+    let p = bench_ir::lower_program(&c, "b", &["init", "step"]).expect("lowers");
+    let found = check_hooks(&c, &p, profile("gpu").unwrap());
+    let text = &c.files[0].text;
+    for f in &found {
+        assert!(f.span.file.0 == 0 && f.span.range.end <= text.len(), "{f:#?}");
+        let shown = &text[f.span.range.start..f.span.range.end];
+        assert!(!shown.is_empty(), "shown at line 1 of the file: {f:#?}");
+    }
+    let looped = found
+        .iter()
+        .find(|f| f.need == Some(Need::Loop))
+        .unwrap_or_else(|| panic!("{found:#?}"));
+    let line = text[..looped.span.range.start].matches('\n').count();
+    let written = text.lines().nth(line).unwrap_or_default();
+    assert!(written.contains("fn step"), "{looped:#?}");
+}

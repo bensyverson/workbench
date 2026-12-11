@@ -331,13 +331,9 @@ impl<'a> Cx<'a> {
                 !matches!(ty.kind(from), TyKind::Optional(_)) && self.assignable(from, *inner)
             }
             (TyKind::List { elem: e1, max: m1 }, TyKind::List { elem: e2, max: m2 }) => {
-                (e1 == e2 || ty.decay(*e1) == *e2)
-                    && match (m1, m2) {
-                        (_, None) => true,
-                        (Some(a), Some(b)) => a <= b,
-                        (None, Some(_)) => false,
-                    }
+                (e1 == e2 || ty.decay(*e1) == *e2) && fits_max(*m1, *m2)
             }
+            (TyKind::Map(k1, v1, m1), TyKind::Map(k2, v2, m2)) => k1 == k2 && v1 == v2 && fits_max(*m1, *m2),
             (
                 TyKind::Func {
                     params: p1,
@@ -409,6 +405,9 @@ impl<'a> Cx<'a> {
         }
         if matches!(ty.kind(expected), TyKind::List { max: Some(_), .. }) {
             return "A list without a `max` (or with a larger one) never fits a place with a smaller `max`.".into();
+        }
+        if matches!(ty.kind(expected), TyKind::Map(_, _, Some(_))) {
+            return "A map without a `max` (or with a larger one) never fits a place with a smaller `max`.".into();
         }
         let want = ty.optional_inner(expected).unwrap_or(expected);
         if let TyKind::Func { params, ret, .. } = ty.kind(want)
@@ -635,6 +634,15 @@ impl<'a> Cx<'a> {
 
 /// The integer literals of a number written as a literal, maybe negated or in parentheses: where
 /// each is and its value.
+/// Whether a value that holds at most `from` fits a place that holds at most `to` (`[decide.capacity]`).
+fn fits_max(from: Option<u64>, to: Option<u64>) -> bool {
+    match (from, to) {
+        (_, None) => true,
+        (Some(a), Some(b)) => a <= b,
+        (None, Some(_)) => false,
+    }
+}
+
 fn int_literals(ast: &Ast, e: ExprId, out: &mut Vec<(Span, f64)>) {
     match &ast[e].kind {
         ExprKind::Int { value, .. } => out.push((ast[e].span, *value)),

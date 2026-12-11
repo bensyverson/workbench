@@ -21,7 +21,7 @@ use crate::reader::{LayoutReader, Lays};
 use crate::run_block as rb;
 use bench_check::{Checked, FileId, TyId};
 use bench_ir::{Program, TypeId};
-use bench_rt::{Budget, Counts, Internal, ParamId, RunError, Trap, Val};
+use bench_rt::{Budget, Counts, Internal, ParamId, RunError, Trap, TrapKind, Val};
 use std::rc::Rc;
 use wb_base::Span;
 
@@ -464,6 +464,17 @@ impl Resident {
         }
     }
 
+    /// A trap of the hook `i` itself, at its declaration: for an allocation no Bench operation
+    /// asked for.
+    fn hook_trap(&self, i: usize, kind: TrapKind) -> Option<Trap> {
+        let name = &self.hooks.get(i)?.name;
+        let idx = self.ir.entries.iter().position(|(n, _)| n == name)?;
+        let at = self.ir.entry_spans.get(idx)?;
+        let mut t = Trap::new(kind, at.file, at.range);
+        t.function.clone_from(name);
+        Some(t)
+    }
+
     /// The call itself; `Err` is a host failure (memory refused an access), which discards.
     fn run<H: ResidentHost>(
         &mut self,
@@ -486,6 +497,7 @@ impl Resident {
             (rb::HELD, u64::from(u32::MAX)),
             (rb::TRAP_KIND, 0),
             (rb::TRAP_SITE, 0),
+            (rb::ALLOC_SITE, u64::from(rb::HOST_ALLOC_SITE)),
         ] {
             h.store(Mem::I32, block + at, v).ok_or(())?;
         }
@@ -509,7 +521,19 @@ impl Resident {
         self.copy(h, self.p_home, args_at + poff, self.size_of(pty)).ok_or(())?;
         self.lend(h, pty, self.p_home).ok_or(())?;
         for (v, (ty, off)) in ports.iter().zip(&abi.params[p_pos + 1..]) {
-            c.write(h, *ty, v, args_at + off).ok_or(())?;
+            if c.write(h, *ty, v, args_at + off).is_none() {
+                // The memory ran out under the host's own write, or the write failed some other way.
+                let kind = CodecMem::load(h, Mem::I32, block + rb::TRAP_KIND).ok_or(())?;
+                if rb::trap_kind(kind as u32) != Some(TrapKind::Memory) {
+                    return Err(());
+                }
+                let t = self.hook_trap(i, TrapKind::Memory).ok_or(())?;
+                self.discard(h);
+                return Ok(Called {
+                    result: Err(CallError::Run(RunError::Trap(t))),
+                    counts: Counts::default(),
+                });
+            }
         }
         let ended = h.call_hook(i, args_at, res_at);
         let field = |h: &H, at: u32, mem: Mem| CodecMem::load(h, mem, block + at).unwrap_or(0);
@@ -531,7 +555,9 @@ impl Resident {
         if status == rb::STATUS_TRAPPED {
             let kind = rb::trap_kind(field(h, rb::TRAP_KIND, Mem::I32) as u32);
             let site = field(h, rb::TRAP_SITE, Mem::I32) as usize;
+            let unsited = site == (rb::HOST_ALLOC_SITE - 1) as usize;
             let e = match (kind, self.lir.sites.get(site)) {
+                (Some(kind), None) if unsited => self.hook_trap(i, kind).map_or_else(internal, RunError::Trap),
                 (Some(kind), Some(s)) => {
                     let mut t = Trap::new(kind, s.at.file, s.at.range);
                     t.function = s.function.clone();

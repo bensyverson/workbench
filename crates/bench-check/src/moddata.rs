@@ -128,7 +128,15 @@ fn walk(src: &Sources, sema: &mut Sema, ty: TyId, j: &Value, path: &mut String, 
             }
             Ok(())
         }
-        (TyKind::Map(_, v), Value::Object(o)) => {
+        (TyKind::Map(_, v, max), Value::Object(o)) => {
+            if let Some(m) = max
+                && o.len() as u64 > m
+            {
+                return fail(
+                    path,
+                    format!("{} holds at most {m} entries, got {}", sema.types.show(ty), o.len()),
+                );
+            }
             for (k, x) in o.iter() {
                 at(sema, &format!("[\"{k}\"]"), v, x, path)?;
             }

@@ -239,7 +239,7 @@ impl<'a> Lowerer<'a> {
                 }
                 Value::Set(out)
             }
-            (Ty::Map { key, val }, Val::Map(m)) => {
+            (Ty::Map { key, val, .. }, Val::Map(m)) => {
                 let mut out = Vec::with_capacity(m.len());
                 for (Key(k), x) in m.iter() {
                     out.push((self.value_of(k, *key, at)?, self.value_of(x, *val, at)?));

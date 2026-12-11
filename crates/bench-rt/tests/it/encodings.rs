@@ -566,3 +566,34 @@ fn json_reading_of_a_64_bit_integer_refuses_a_number_that_is_not_exact() {
         assert!(read(src, bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_map_past_its_max_is_refused_by_both_readers_and_the_encoder() {
+    let c = checked("record S { m: [String: int max 1] }\nfn probe(x: S) -> S { return x }");
+    let s = param_ty(&c, "probe");
+    let two = parse(r#"{"m": [["a", 1], ["b", 2]]}"#).unwrap();
+    let err = from_json(&c, s, &two).unwrap_err();
+    assert!(err.contains("at most 1"), "{err}");
+
+    let one = from_json(&c, s, &parse(r#"{"m": [["a", 1]]}"#).unwrap()).unwrap();
+    let bytes = encode(&c, s, &one).unwrap();
+    assert!(decode(&c, s, &bytes).is_ok());
+    let mut over = one;
+    if let Val::Record(rec) = &mut over {
+        let mut m = OrderedMap::new();
+        m.insert(Key(Val::str("a")), Val::Int(1));
+        m.insert(Key(Val::str("b")), Val::Int(2));
+        Rc::make_mut(rec).fields[0] = Val::Map(Rc::new(m));
+    }
+    let err = encode(&c, s, &over).unwrap_err();
+    assert!(err.contains("past its max"), "{err}");
+}
+
+/// A map's `max` bounds its entries, so a repeated key is reported as that, not as one too many.
+#[test]
+fn a_maps_max_counts_distinct_keys() {
+    let c = checked("record S { m: [String: int max 1] }\nfn probe(x: S) -> S { return x }");
+    let s = param_ty(&c, "probe");
+    let err = from_json(&c, s, &parse(r#"{"m": [["a", 1], ["a", 2]]}"#).unwrap()).unwrap_err();
+    assert!(err.contains("duplicate map key"), "{err}");
+}
