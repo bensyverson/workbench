@@ -289,6 +289,214 @@ fn a_block_lambda_in_a_call_hugs_the_parentheses() {
     );
 }
 
+// ---- call chains ----
+
+#[test]
+fn a_call_chain_too_long_for_the_width_breaks_one_step_per_line() {
+    // The Grotesk Program's builder chain: the head keeps the first line, each `.step(args)` the
+    // one more, indented one level ([lines.statements] lets a line start with `.`).
+    let src = "bench 1\n\nlet p = Face().xHeight(500.0).capHeight(700.0).ascender(750.0).descender(-200.0).stem(84.0).contrast(0.12).roundness(0.7).width(1.0).slant(0.0).overshoot(12.0).serif(0.0).bearing(50.0).tracking(0.0)\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nlet p = Face()\n  .xHeight(500.0)\n  .capHeight(700.0)\n  .ascender(750.0)\n  .descender(-200.0)\n  .stem(84.0)\n  .contrast(0.12)\n  .roundness(0.7)\n  .width(1.0)\n  .slant(0.0)\n  .overshoot(12.0)\n  .serif(0.0)\n  .bearing(50.0)\n  .tracking(0.0)\n"
+    );
+}
+
+#[test]
+fn a_call_chain_that_fits_stays_on_one_line() {
+    let src = "bench 1\n\nlet p = Face().xHeight(500.0).capHeight(700.0).ascender(750.0)\n";
+    assert_eq!(fmt(src), src);
+}
+
+#[test]
+fn formatting_a_broken_chain_twice_changes_nothing() {
+    let src = "bench 1\n\nlet p = Face().xHeight(500.0).capHeight(700.0).ascender(750.0).descender(-200.0).stem(84.0).contrast(0.12).roundness(0.7).width(1.0)\n";
+    let once = fmt(src);
+    assert!(once.contains("let p = Face()\n  .xHeight(500.0)\n"), "{once}");
+    assert_eq!(fmt(&once), once);
+}
+
+#[test]
+fn a_comment_between_steps_keeps_its_place_and_one_after_the_last_trails_it() {
+    // A `//` comment runs to the line's end, so a comment between two steps breaks the chain;
+    // the comment stays between the steps it was written between.
+    let src = "bench 1\n\nlet p = Face()\n  .alpha(1)\n  // why\n  .beta(2) // and why\n";
+    assert_eq!(fmt(src), src);
+    assert!(holds("a commented chain", src).is_ok());
+}
+
+#[test]
+fn a_comment_between_the_head_and_the_first_step_keeps_its_place() {
+    let src = "bench 1\n\nlet p = Face()\n  // about the head\n  .alpha(1).beta(2)\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nlet p = Face()\n  // about the head\n  .alpha(1)\n  .beta(2)\n"
+    );
+}
+
+#[test]
+fn a_demoted_doc_comment_between_steps_stays_a_comment_and_the_tree_is_the_same() {
+    // `///` after a token is a plain comment; on a line of its own between steps it documents
+    // nothing (a step is no declaration), and the tree is the same tree.
+    let src = "bench 1\n\nlet p = Face().alpha(1) /// why\n  .beta(2)\n";
+    let out = fmt(src);
+    assert!(
+        out.contains("  /// why\n  .beta(2)\n"),
+        "the comment lost its place between the steps:\n{out}"
+    );
+    assert_eq!(fmt(&out), out);
+    assert!(bench_syntax::format::same_tree(src, &out));
+}
+
+#[test]
+fn a_chain_as_a_call_argument_breaks_inside_the_hugging_parentheses() {
+    let src = "bench 1\n\nlet p = draw(Face().alphaValue(11).betaValue(22).gammaValue(33).deltaValue(44).epsilonValue(55).zetaValue(66).thetaValue(77))\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nlet p = draw(Face()\n  .alphaValue(11)\n  .betaValue(22)\n  .gammaValue(33)\n  .deltaValue(44)\n  .epsilonValue(55)\n  .zetaValue(66)\n  .thetaValue(77))\n"
+    );
+}
+
+#[test]
+fn a_chain_in_a_return_breaks_at_the_steps() {
+    let src = "bench 1\n\nfn f() -> Face {\n  return Face().alphaValue(11).betaValue(22).gammaValue(33).deltaValue(44).epsilonValue(55).zetaValue(66).thetaValue(77).iotaValue(88)\n}\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nfn f() -> Face {\n  return Face()\n    .alphaValue(11)\n    .betaValue(22)\n    .gammaValue(33)\n    .deltaValue(44)\n    .epsilonValue(55)\n    .zetaValue(66)\n    .thetaValue(77)\n    .iotaValue(88)\n}\n"
+    );
+}
+
+#[test]
+fn a_chain_in_a_one_line_block_breaks_the_block() {
+    let src = "bench 1\nfn f() {\n  if c { return Face().alphaValue(11).betaValue(22).gammaValue(33).deltaValue(44).epsilonValue(55).zetaValue(66).thetaValue(77) }\n}\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nfn f() {\n  if c {\n    return Face()\n      .alphaValue(11)\n      .betaValue(22)\n      .gammaValue(33)\n      .deltaValue(44)\n      .epsilonValue(55)\n      .zetaValue(66)\n      .thetaValue(77)\n  }\n}\n"
+    );
+}
+
+#[test]
+fn a_single_call_with_no_chain_is_unchanged() {
+    // A call alone, and a call whose callee is a member of a name rather than of a call: neither
+    // is a chain. A long one still breaks its argument list, as before.
+    let src = "bench 1\n\nlet f = Face()\nlet g = shape.mesh(1)\n";
+    assert_eq!(fmt(src), src);
+    let src = "bench 1\n\nlet g = shapeMeshMethodName(argumentNumberOne, argumentNumberTwo, argumentNumberThree, argumentNumberFour, argumentNumberFive, argumentNumberSix)\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nlet g = shapeMeshMethodName(\n  argumentNumberOne,\n  argumentNumberTwo,\n  argumentNumberThree,\n  argumentNumberFour,\n  argumentNumberFive,\n  argumentNumberSix,\n)\n"
+    );
+}
+
+#[test]
+fn a_chain_breaks_from_its_innermost_call_and_a_member_callee_alone_is_not_a_chain() {
+    // `a.b()` is a call on a member of a name: not a chain. `a.b().c()...` is a chain whose head
+    // is the innermost call, `a.b()`.
+    assert_eq!(fmt("bench 1\n\nlet x = a.b()\n"), "bench 1\n\nlet x = a.b()\n");
+    let src = "bench 1\n\nlet x = a.b().alphaValue(11).betaValue(22).gammaValue(33).deltaValue(44).epsilonValue(55).zetaValue(66).thetaValue(77).iotaValue(88)\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nlet x = a.b()\n  .alphaValue(11)\n  .betaValue(22)\n  .gammaValue(33)\n  .deltaValue(44)\n  .epsilonValue(55)\n  .zetaValue(66)\n  .thetaValue(77)\n  .iotaValue(88)\n"
+    );
+}
+
+#[test]
+fn optional_chain_steps_break_like_plain_ones() {
+    // [lines.statements] continues a statement at a line starting with `.` or `?.`.
+    let src = "bench 1\n\nlet p = a?.alphaValue(11)?.betaValue(22)?.gammaValue(33)?.deltaValue(44)?.epsilonValue(55)?.zetaValue(66)?.thetaValue(77)\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nlet p = a?.alphaValue(11)\n  ?.betaValue(22)\n  ?.gammaValue(33)\n  ?.deltaValue(44)\n  ?.epsilonValue(55)\n  ?.zetaValue(66)\n  ?.thetaValue(77)\n"
+    );
+}
+
+#[test]
+fn a_chain_in_a_match_arm_breaks_and_the_next_arm_stays_an_arm() {
+    // A line starting with `.` in a match body is a new arm only when its pattern is followed by
+    // `=>` or `,` ([settle.lex-arms]); a step line continues the chain.
+    let src = "bench 1\n\nfn f(r: Face) -> int {\n  return match r {\n    .ok(v) => Face().alphaValue(11).betaValue(22).gammaValue(33).deltaValue(44).epsilonValue(55).zetaValue(66).thetaValue(77)\n    .failed(e) => 0\n  }\n}\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nfn f(r: Face) -> int {\n  return match r {\n    .ok(v) => Face()\n      .alphaValue(11)\n      .betaValue(22)\n      .gammaValue(33)\n      .deltaValue(44)\n      .epsilonValue(55)\n      .zetaValue(66)\n      .thetaValue(77)\n    .failed(e) => 0\n  }\n}\n"
+    );
+}
+
+#[test]
+fn a_step_with_a_long_argument_list_breaks_inside_its_parentheses() {
+    let src = format!(
+        "bench 1\n\nlet p = Face().kern(pair: \"AV\", value: {})
+\n",
+        "x".repeat(100)
+    );
+    assert_eq!(
+        fmt(&src),
+        format!(
+            "bench 1\n\nlet p = Face()\n  .kern(\n    pair: \"AV\",\n    value: {},\n  )\n",
+            "x".repeat(100)
+        )
+    );
+}
+
+#[test]
+fn a_step_with_a_block_lambda_keeps_the_first_line_deciding() {
+    // A block lambda has lines of its own however the chain is laid out: the chain stays flat up
+    // to the lambda's first line, as a call's argument list does; a step with lines of its own
+    // from a broken list takes its own line.
+    let src = "bench 1\n\nlet p = Face().each((x) => {\nreturn x + 1\nreturn x\n}).next(2)\n";
+    assert_eq!(
+        fmt(src),
+        "bench 1\n\nlet p = Face().each((x) => {\n  return x + 1\n  return x\n}).next(2)\n"
+    );
+}
+
+#[test]
+fn a_chain_of_exactly_the_width_stays_on_one_line_and_one_column_over_breaks() {
+    // `let p = Face().<name>(1)` is 21 columns plus the name; at 120 the chain fits, at 121 it
+    // breaks and the step's own line has room.
+    let name = "s".repeat(102);
+    let fits = format!("bench 1\n\nlet p = Face().{name}(1)\n");
+    assert_eq!(fits.len(), "bench 1\n\n".len() + 120 + 1);
+    assert_eq!(fmt(&fits), fits);
+    let over = format!("bench 1\n\nlet p = Face().{name}s(1)\n");
+    assert_eq!(fmt(&over), format!("bench 1\n\nlet p = Face()\n  .{name}s(1)\n"));
+}
+
+#[test]
+fn a_fifty_step_chain_breaks_one_step_per_line_and_formats_to_itself() {
+    let steps: String = (1..=49).map(|i| format!(".step{i}({i})")).collect();
+    let src = format!("bench 1\n\nlet p = Face(){steps}\n");
+    let once = fmt(&src);
+    assert!(once.starts_with("bench 1\n\nlet p = Face()\n  .step1(1)\n"), "{once}");
+    assert_eq!(once.lines().count(), 52, "{once}");
+    assert_eq!(fmt(&once), once);
+    assert!(holds("a fifty step chain", &src).is_ok());
+}
+
+#[test]
+fn field_and_index_chains_are_not_call_chains_and_stay_on_one_line() {
+    // The rule is for call chains; other left-nested postfix forms keep the old layout.
+    let src = format!("bench 1\n\nlet x = a.{}\n", "fieldWithALongName".repeat(8));
+    assert_eq!(fmt(&src), src);
+    let src = format!("bench 1\n\nlet x = a{}\n", "[0]".repeat(30));
+    assert_eq!(fmt(&src), src);
+}
+
+#[test]
+fn the_grotesk_chains_written_one_step_per_line_format_to_themselves() {
+    // The bar: a file whose chains were written one step per line gives back the same text.
+    let mut files = files_under("examples/grotesk/packages/grotesk/refusals");
+    files.push((
+        "examples/grotesk/grotesk.bench".to_string(),
+        std::fs::read_to_string(goldens::repo_root().join("examples/grotesk/grotesk.bench"))
+            .expect("read grotesk.bench"),
+    ));
+    assert!(files.len() >= 7, "only {} files", files.len());
+    for (name, src) in &files {
+        assert_eq!(fmt(src), src.as_str(), "{name} does not format to itself");
+        assert!(holds(name, src).is_ok(), "{name}");
+    }
+}
+
 #[test]
 fn match_arms_each_take_a_line_and_a_binder_that_repeats_its_field_is_shortened() {
     assert_eq!(

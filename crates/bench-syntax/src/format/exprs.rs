@@ -3,6 +3,7 @@
 use super::doc::{Doc, concat, group, indent, text};
 use super::{Fmt, Style};
 use crate::ast::*;
+use crate::lexer::TokenKind;
 
 impl Fmt<'_> {
     fn raw(&self, span: wb_base::Span) -> String {
@@ -82,6 +83,9 @@ impl Fmt<'_> {
                 text(format!("{}{name}", if *optional { "?." } else { "." })),
             ]),
             ExprKind::Call { callee, args } => {
+                if let Some(d) = self.chain(id) {
+                    return d;
+                }
                 let c = self.expr(*callee);
                 concat(vec![c, self.args(args, e.span.end)])
             }
@@ -104,6 +108,86 @@ impl Fmt<'_> {
             ExprKind::Range { start, end } => concat(vec![self.expr(*start), text(" ..< "), self.expr(*end)]),
             ExprKind::Bounds { lo, hi } => concat(vec![self.expr(*lo), text("..."), self.expr(*hi)]),
         }
+    }
+
+    /// A builder chain: the head call with the `.step(args)` calls stacked on it, each step a
+    /// call whose callee is a `.name` (or `?.name`) access on a call. One line when it fits, else
+    /// the head keeps the first line and each step a line of its own, one indent deeper; the
+    /// grammar continues a statement at a line starting with `.` or `?.` ([lines.statements]), so
+    /// the broken form parses back to the same tree. A comment written between two steps keeps its
+    /// place between them, which breaks the chain (a `//` runs to the line's end).
+    fn chain(&mut self, id: ExprId) -> Option<Doc> {
+        let ast = self.ast;
+        // Peel the spine, outermost step first: a step needs a call under it, so `a.b()` is the
+        // head of `a.b().c()`, not a step of it.
+        let mut steps: Vec<(&str, bool, &[Arg], usize)> = Vec::new();
+        let mut cur = id;
+        while let ExprKind::Call { callee, args } = &ast[cur].kind {
+            let ExprKind::Member { object, name, optional } = &ast[*callee].kind else {
+                break;
+            };
+            if !matches!(ast[*object].kind, ExprKind::Call { .. }) {
+                break;
+            }
+            steps.push((name.as_str(), *optional, args.as_slice(), ast[cur].span.end));
+            cur = *object;
+        }
+        if steps.is_empty() {
+            return None;
+        }
+        steps.reverse();
+        // Where each step's `.` stands: a postfix node's span starts at the head, so a step's own
+        // span does not say; the separators are the `.` and `?.` tokens at depth 0 of the chain,
+        // after the head's own separators (`a.b().c()`: the head `a.b()` has one).
+        let head = cur;
+        let head_end = ast[head].span.end;
+        let mut seps: Vec<usize> = Vec::new();
+        let mut depth = 0usize;
+        for t in self.tokens {
+            if t.start < ast[head].span.start {
+                continue;
+            }
+            if t.end > ast[id].span.end {
+                break;
+            }
+            if matches!(t.kind, TokenKind::Comment | TokenKind::DocComment) {
+                continue;
+            }
+            match &self.src[t.start..t.end] {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                "." | "?." if depth == 0 => seps.push(t.start),
+                _ => {}
+            }
+        }
+        let head_seps = seps.iter().filter(|s| **s < head_end).count();
+        let mut parts = vec![self.expr(head)];
+        let mut forced = false;
+        for (j, (name, optional, args, end)) in steps.into_iter().enumerate() {
+            let mut inner = vec![Doc::SoftLine];
+            // The comments written between the previous step and this step's `.`; the step's own
+            // argument list takes only what stands inside its parentheses.
+            if let Some(&sep) = seps.get(head_seps + j) {
+                while let Some(c) = self.take_before(sep) {
+                    inner.push(text(c.text.clone()));
+                    inner.push(Doc::HardLine);
+                    forced = true;
+                }
+            }
+            let mut step = text(if optional {
+                format!("?.{name}")
+            } else {
+                format!(".{name}")
+            });
+            step = concat(vec![step, self.args(args, end)]);
+            inner.push(step);
+            parts.push(indent(concat(inner)));
+        }
+        Some(if forced {
+            Doc::Group(Box::new(concat(parts)), true)
+        } else {
+            group(concat(parts))
+        })
     }
 
     /// Whether the expression is a call or a literal that has brackets to break at.

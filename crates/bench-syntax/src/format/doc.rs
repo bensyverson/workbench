@@ -144,7 +144,8 @@ fn fits(room: isize, first: Cmd<'_>, rest: &[Cmd<'_>]) -> bool {
             Some(c) => c,
             None => {
                 if rest_at == 0 {
-                    return true;
+                    // Nothing follows: the last line's own width still has to fit.
+                    return room >= 0;
                 }
                 rest_at -= 1;
                 rest[rest_at]
