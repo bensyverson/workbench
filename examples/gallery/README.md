@@ -14,7 +14,7 @@ The gallery lists eleven Bench workbenches, each its own artifact, behind one in
 | `habit-tracker` | [`examples/habit-tracker/`](../habit-tracker/) | Today from the clock and a list kept between visits |
 | `chip8` | [`examples/chip8/`](../chip8/) | A game: a CHIP-8 machine that runs a ROM the person picks |
 | `reaction-diffusion` | [`examples/reaction-diffusion/`](../reaction-diffusion/) | Gray-Scott chemistry on 65,536 cells: paint seeds, move the rates, pick a named pattern (the stage 1 dogfood's Sonnet leg, rewritten, [findings](../../project/2026-12-10-stage-1-dogfood-findings.md)) |
-| `grotesk` | [`examples/grotesk/`](../grotesk/) | A parametric sans: fifteen numbers draw 70 glyphs, dragged on the typed text, with kerning, metrics, ten faces and a `.glyphs` export. Spec: [`grotesk/COMPLETE.md`](grotesk/COMPLETE.md). |
+| `grotesk` | [`examples/grotesk/`](../grotesk/) | A parametric sans: nineteen numbers draw 70 glyphs, dragged on the typed text, with kerning, metrics, ten faces and a `.glyphs` export. Spec: [`grotesk/COMPLETE.md`](grotesk/COMPLETE.md). |
 
 ## Serving it
 

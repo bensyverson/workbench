@@ -1,0 +1,288 @@
+bench 1
+
+// The letters drawn from straight strokes, each as one outline: the corners are where the strokes' edges meet, so
+// each crotch is a corner of the outline (and can take an ink trap) rather than two shapes overlapping. A stroke
+// falling to the right is the thick diagonal, one rising to the right the thin one, as a pen would make them.
+
+use "geometry.bench" { Pt, poly, hole }
+use "curves.bench" { meet }
+use "parts.bench" { Dims, KLeg, Stroke, stroke, leftAt, rightAt, edges, edgeAtX }
+
+/// A stroke between two center points, whose edge (left or right) passes through `x` on the first point's height:
+/// the stroke is placed by its outside edge, as a letter's width is.
+fn hung(xa: f64, ya: f64, xb: f64, yb: f64, d: f64, edgeLeft: bool) -> Stroke {
+  let first = stroke(xa, ya, xb, yb, d)
+  let shift = if edgeLeft { first.hw / 2.0 } else { -first.hw / 2.0 }
+  return stroke(xa + shift, ya, xb, yb, d)
+}
+
+/// A stroke from height `ya` to `yb` whose edges touch `xa` and `xb`: its left edge at `xa` when `aLeft` (and its
+/// right edge at `xb`), else the other way round.
+fn span(xa: f64, ya: f64, xb: f64, yb: f64, d: f64, aLeft: bool) -> Stroke {
+  let side = if aLeft { 1.0 } else { -1.0 }
+  var hw = d
+  for _ in 0 ..< 3 { hw = stroke(xa + side * hw / 2.0, ya, xb - side * hw / 2.0, yb, d).hw }
+  return stroke(xa + side * hw / 2.0, ya, xb - side * hw / 2.0, yb, d)
+}
+
+/// V and v: strokes from the top corners `x0` and `x1` to a flat vertex on the baseline.
+pub fn vee(f: Dims, x0: f64, x1: f64, top: f64) -> [[Pt]] {
+  let vx = (x0 + x1) / 2.0
+  let a = hung(x0, top, vx, 0.0, f.dk, true)
+  let b = hung(x1, top, vx, 0.0, f.dn, false)
+  return [poly([leftAt(a, top), rightAt(a, top), edges(a, true, b, false), leftAt(b, top), rightAt(b, top), rightAt(b, 0.0), leftAt(a, 0.0)])]
+}
+
+/// W and w: two Vs sharing a middle apex that reaches the top.
+pub fn doubleVee(f: Dims, x0: f64, x1: f64, top: f64) -> [[Pt]] {
+  let w = x1 - x0
+  let v1 = x0 + w * 0.26
+  let v2 = x1 - w * 0.26
+  let xm = (x0 + x1) / 2.0
+  let a = hung(x0, top, v1, 0.0, f.dk, true)
+  let b = stroke(v1, 0.0, xm, top, f.dn)
+  let c = stroke(xm, top, v2, 0.0, f.dk)
+  let d = hung(x1, top, v2, 0.0, f.dn, false)
+  return [
+    poly([
+      leftAt(a, top),
+      rightAt(a, top),
+      edges(a, true, b, false),
+      leftAt(b, top),
+      rightAt(c, top),
+      edges(c, true, d, false),
+      leftAt(d, top),
+      rightAt(d, top),
+      rightAt(d, 0.0),
+      leftAt(c, 0.0),
+      edges(c, false, b, true),
+      rightAt(b, 0.0),
+      leftAt(a, 0.0),
+    ]),
+  ]
+}
+
+/// A: a thin stroke up and a thick one down, meeting flat at the top, with a bar at `bar` (its bottom edge).
+pub fn apex(f: Dims, x0: f64, x1: f64, top: f64, bar: f64) -> [[Pt]] {
+  let ax = (x0 + x1) / 2.0
+  let a = hung(x0, 0.0, ax, top, f.dn, true)
+  let b = hung(x1, 0.0, ax, top, f.dk, false)
+  let up = bar + f.t
+  let outer = poly([
+    leftAt(a, 0.0),
+    rightAt(a, 0.0),
+    rightAt(a, bar),
+    leftAt(b, bar),
+    leftAt(b, 0.0),
+    rightAt(b, 0.0),
+    rightAt(b, top),
+    leftAt(a, top),
+  ])
+  let crotch = edges(a, true, b, false)
+  if crotch.y <= up + 2.0 { return [outer] }
+  return [outer, hole(poly([rightAt(a, up), leftAt(b, up), crotch]))]
+}
+
+/// X and x: two strokes crossing, their tops at `x0` and `x1`.
+pub fn cross(f: Dims, x0: f64, x1: f64, top: f64) -> [[Pt]] {
+  let down = span(x0, top, x1, 0.0, f.dk, true)
+  let b = span(x0, 0.0, x1, top, f.dn, true)
+  return [
+    poly([
+      leftAt(down, top),
+      rightAt(down, top),
+      edges(down, true, b, false),
+      leftAt(b, top),
+      rightAt(b, top),
+      edges(b, true, down, true),
+      rightAt(down, 0.0),
+      leftAt(down, 0.0),
+      edges(down, false, b, true),
+      rightAt(b, 0.0),
+      leftAt(b, 0.0),
+      edges(b, false, down, false),
+    ]),
+  ]
+}
+
+/// Y: two arms meeting on a stem whose left edge is `xs`, at height `join`.
+pub fn wye(f: Dims, x0: f64, x1: f64, xs: f64, top: f64, join: f64) -> [[Pt]] {
+  let cx = xs + f.s / 2.0
+  let a = hung(x0, top, cx, join, f.dk, true)
+  let b = hung(x1, top, cx, join, f.dn, false)
+  return [
+    poly([
+      vec2(xs, 0.0),
+      vec2(xs + f.s, 0.0),
+      edgeAtX(b, true, xs + f.s),
+      rightAt(b, top),
+      leftAt(b, top),
+      edges(b, false, a, true),
+      rightAt(a, top),
+      leftAt(a, top),
+      edgeAtX(a, false, xs),
+    ]),
+  ]
+}
+
+/// y: a V whose thin stroke runs on down to the descender.
+pub fn lowerWye(f: Dims, x0: f64, x1: f64, top: f64, bottom: f64) -> [[Pt]] {
+  let w = x1 - x0
+  let tail = x0 + w * 0.22
+  let b = hung(x1, top, tail, bottom, f.dn, false)
+  let vx = rightAt(b, 0.0).x - b.hw * 0.5
+  let a = hung(x0, top, vx, 0.0, f.dk, true)
+  return [
+    poly([
+      leftAt(a, top),
+      rightAt(a, top),
+      edges(a, true, b, false),
+      leftAt(b, top),
+      rightAt(b, top),
+      rightAt(b, bottom),
+      leftAt(b, bottom),
+      edges(b, false, a, false),
+    ]),
+  ]
+}
+
+/// K and k: a stem (left edge 0) from the baseline to `stemTop`, an arm up to `top` at `x1`, and a leg to the
+/// baseline at `x1`: both at the stem, or the leg springing from the arm.
+pub fn kay(f: Dims, x1: f64, top: f64, stemTop: f64) -> [[Pt]] {
+  let xs = f.s
+  let armFoot = if f.kLeg == .stem { top * 0.4 } else { top * 0.3 }
+  let first = hung(x1, top, xs + f.dn * 0.2, armFoot, f.dn, false)
+  let rise = min(max(f.t * 1.5 - edgeAtX(first, true, xs).y, 0.0), (top - armFoot) * 0.35)
+  let arm = hung(x1, top, xs + f.dn * 0.2, armFoot + rise, f.dn, false)
+  let legTop = if f.kLeg == .stem { vec2(xs + f.dk * 0.25, armFoot + rise) } else { meetArm(arm, 0.4) }
+  let leg = hung(x1 + f.s * 0.05, 0.0, legTop.x, legTop.y, f.dk, false)
+  let start = [vec2(0.0, 0.0), vec2(xs, 0.0)]
+  let end = [
+    edges(arm, true, leg, true),
+    rightAt(arm, top),
+    leftAt(arm, top),
+    edgeAtX(arm, false, xs),
+    vec2(xs, stemTop),
+    vec2(0.0, stemTop),
+  ]
+  if f.kLeg == .stem {
+    return [poly(start + [edgeAtX(leg, false, xs), leftAt(leg, 0.0), rightAt(leg, 0.0)] + end)]
+  }
+  return [poly(start + [edgeAtX(arm, true, xs), edges(arm, true, leg, false), leftAt(leg, 0.0), rightAt(leg, 0.0)] + end)]
+}
+
+fn meetArm(arm: Stroke, along: f64) -> vec2 {
+  let base = vec2((arm.l0.x + arm.r0.x) / 2.0, arm.l0.y)
+  return base + arm.along * along
+}
+
+/// N: two stems and a thick diagonal from the top left to the bottom right.
+pub fn en(f: Dims, x1: f64, top: f64) -> [[Pt]] {
+  let mid = span(0.0, top, x1, 0.0, f.dk, true)
+  return [
+    poly([
+      vec2(0.0, 0.0),
+      vec2(f.s, 0.0),
+      edgeAtX(mid, false, f.s),
+      leftAt(mid, 0.0),
+      vec2(x1, 0.0),
+      vec2(x1, top),
+      vec2(x1 - f.s, top),
+      edgeAtX(mid, true, x1 - f.s),
+      rightAt(mid, top),
+      vec2(0.0, top),
+    ]),
+  ]
+}
+
+/// M: two stems and two diagonals meeting on the baseline.
+pub fn em(f: Dims, x1: f64, top: f64) -> [[Pt]] {
+  let vx = x1 / 2.0
+  let a = hung(0.0, top, vx, 0.0, f.dk, true)
+  let b = hung(x1, top, vx, 0.0, f.dn, false)
+  return [
+    poly([
+      vec2(0.0, 0.0),
+      vec2(f.s, 0.0),
+      edgeAtX(a, false, f.s),
+      leftAt(a, 0.0),
+      rightAt(b, 0.0),
+      edgeAtX(b, true, x1 - f.s),
+      vec2(x1 - f.s, 0.0),
+      vec2(x1, 0.0),
+      vec2(x1, top),
+      leftAt(b, top),
+      edges(b, false, a, true),
+      rightAt(a, top),
+      vec2(0.0, top),
+    ]),
+  ]
+}
+
+/// Z and z: two bars and the thick diagonal between them.
+pub fn zed(f: Dims, x0: f64, x1: f64, top: f64, bottomWide: f64) -> [[Pt]] {
+  let mid = span(x1, top - f.t, x0, f.t, f.dk, false)
+  return [
+    poly([
+      vec2(x0, 0.0),
+      vec2(x1 + bottomWide, 0.0),
+      vec2(x1 + bottomWide, f.t),
+      rightAt(mid, f.t),
+      rightAt(mid, top - f.t),
+      vec2(x1, top),
+      vec2(x0, top),
+      vec2(x0, top - f.t),
+      leftAt(mid, top - f.t),
+      leftAt(mid, f.t),
+    ]),
+  ]
+}
+
+/// 7: a bar and a diagonal falling from its right end to `foot` on the baseline.
+pub fn seven(f: Dims, x1: f64, top: f64, foot: f64) -> [[Pt]] {
+  let d = hung(x1, top, foot, 0.0, f.dk, false)
+  return [poly([vec2(0.0, top), vec2(x1, top), rightAt(d, 0.0), leftAt(d, 0.0), leftAt(d, top - f.t), vec2(0.0, top - f.t)])]
+}
+
+/// 4: a stem (left edge `xs`), a bar at `bar` across to `x1`, and a thin diagonal from the stem's top to the bar's
+/// left end.
+pub fn four(f: Dims, xs: f64, x1: f64, top: f64, bar: f64) -> [[Pt]] {
+  let up = bar + f.t
+  let d = hung(xs, top, 0.0, up, f.dn, true)
+  let outer = poly([
+    vec2(xs, 0.0),
+    vec2(xs + f.s, 0.0),
+    vec2(xs + f.s, bar),
+    vec2(x1, bar),
+    vec2(x1, up),
+    vec2(xs + f.s, up),
+    vec2(xs + f.s, top),
+    leftAt(d, top),
+    leftAt(d, up),
+    leftAt(d, bar),
+    vec2(xs, bar),
+  ])
+  let inner = edgeAtX(d, true, xs)
+  if inner.y <= up + 2.0 { return [outer] }
+  return [outer, hole(poly([vec2(xs, up), inner, rightAt(d, up)]))]
+}
+
+/// 1: a stem (left edge `xs`) and a flag falling to the left from its top.
+pub fn one(f: Dims, xs: f64, top: f64) -> [[Pt]] {
+  let reach = xs
+  let drop = f.s * 0.9 + 60.0
+  let thick = f.t * 1.05
+  let edge = vec2(-reach, -drop)
+  let low = meet(vec2(0.0, top - drop - thick), edge, vec2(xs, 0.0), vec2(0.0, 1.0))
+  return [
+    poly([
+      vec2(xs, 0.0),
+      vec2(xs + f.s, 0.0),
+      vec2(xs + f.s, top),
+      vec2(xs, top),
+      vec2(0.0, top - drop),
+      vec2(0.0, top - drop - thick),
+      low,
+    ]),
+  ]
+}

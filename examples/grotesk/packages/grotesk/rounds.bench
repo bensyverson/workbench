@@ -1,0 +1,54 @@
+bench 1
+
+// The S of s and S: a smaller upper bowl, a spine falling from the upper bowl's left to the lower bowl's right, and
+// level-cut terminals.
+
+use "geometry.bench" { Pt, from, line, curve, closed, solid }
+use "curves.bench" { quarter, bend, back, at, piece, tAt }
+use "parts.bench" { Dims }
+
+/// An S filling the box `x0` to `x1`, `y0` to `y1` (overshoot included).
+pub fn esse(f: Dims, x0: f64, x1: f64, y0: f64, y1: f64) -> [[Pt]] {
+  let tall = y1 - y0
+  let w = x1 - x0
+  let xu0 = x0 + w * 0.05
+  let xu1 = x1 - w * 0.06
+  let cxu = (xu0 + xu1) / 2.0
+  let cxl = (x0 + x1) / 2.0 + w * 0.01
+  // The spine's middle sits a little above center; it is the S's heaviest stroke, so it is given a thick stem's
+  // height where it leaves each bowl. Each outer extreme sits at the middle of its bowl, each inner one at the middle
+  // of its counter.
+  let ym = y0 + tall * 0.515
+  let half = f.s * 0.62
+  let yu = (y1 + ym - half) / 2.0
+  let yl = (y0 + ym + half) / 2.0
+  let lift = max((y1 - f.t + ym + half) / 2.0 - yu, 0.0)
+  let sp = f.r * 0.98
+  let tu = vec2(cxu, y1)
+  let tui = vec2(cxu, y1 - f.t)
+  let lu = vec2(xu0, yu)
+  let lui = vec2(xu0 + sp, yu + lift)
+  let rl = vec2(x1, yl)
+  let rli = vec2(x1 - sp, yl - lift)
+  let bl = vec2(cxl, y0)
+  let bli = vec2(cxl, y0 + f.t)
+  let qU = quarter(vec2(xu1, yu), tu, false, f.h)
+  let qUi = quarter(tui, vec2(xu1 - f.r, yu + lift), true, f.hi)
+  let qL = quarter(bl, vec2(x0, yl), true, f.h)
+  let qLi = quarter(bli, vec2(x0 + f.r, yl - lift), true, f.hi)
+  let cutU = yu + lift + (tui.y - yu - lift) * 0.22
+  let cutL = yl - lift - (yl - lift - bli.y) * 0.22
+  let tuo = tAt(qU, cutU, false)
+  let tun = tAt(qUi, cutU, false)
+  let tlo = tAt(qL, cutL, false)
+  let tln = tAt(qLi, cutL, false)
+  let drop = yu - yl
+  let p = from(at(qU, tuo)).curve(piece(qU, tuo, 1.0)).curve(quarter(tu, lu, true, f.h)).curve(
+    bend(lu, vec2(0.0, -1.0), drop * 0.56, rli, vec2(0.0, -1.0), drop * 0.56),
+  ).curve(quarter(rli, bli, false, f.hi)).curve(piece(qLi, 0.0, tln)).line(at(qL, tlo)).curve(
+    back(piece(qL, 0.0, tlo)),
+  ).curve(quarter(bl, rl, true, f.h)).curve(bend(rl, vec2(0.0, 1.0), drop * 0.56, lui, vec2(0.0, 1.0), drop * 0.56)).curve(
+    quarter(lui, tui, false, f.hi),
+  ).curve(piece(qUi, 0.0, tun))
+  return [solid(closed(p))]
+}

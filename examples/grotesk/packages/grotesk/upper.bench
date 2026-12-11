@@ -1,129 +1,186 @@
 bench 1
 
-// Capital recipes (see lower.bench). Heights come from the cap height; widths scale with the width factor.
+// Capital recipes (see lower.bench). Heights come from the cap height; a width is the face's width factor times a
+// counter, plus the strokes around it.
 
-use "geometry.bench" { Pt }
-use "parts.bench" { Dims, Shape, vs, barTop, barBottom, barMid, oval, arcBand, dg, halfBowl, spine }
+use "geometry.bench" { Pt, path, from, line, lineTo, curve, closed, solid, hole, rect }
+use "curves.bench" { Q, quarter, back, at, piece, tAt, tCross }
+use "parts.bench" {
+  Dims,
+  Shape,
+  RLeg,
+  vs,
+  slabs,
+  beak,
+  barTop,
+  barBottom,
+  barMid,
+  oval,
+  outerLoop,
+  innerLoop,
+  loopThrough,
+  openRound,
+  hook,
+  dg,
+  slabLength,
+}
+use "diagonals.bench" { vee, doubleVee, apex, cross, wye, kay, en, em, zed }
+use "rounds.bench" { esse }
 
 fn shape(c: [[Pt]], l: f64, r: f64) -> Shape {
   return Shape(c: c, l: l, r: r)
 }
 
+fn oWidth(f: Dims) -> f64 {
+  return 2.0 * f.r + 452.0 * f.w + f.s * 0.2
+}
+
+/// How wide a bar's beak is in a face with serifs: a vertical stroke at the bar's end.
+fn beakWidth(f: Dims) -> f64 {
+  return f.s * 0.8
+}
+
 pub fn upper(ch: String, f: Dims) -> Shape? {
+  let s = f.s
+  let cap = f.cap
   return match ch {
-    "A" => upperA(f)
+    "A" => shape(apex(f, 0.0, 500.0 * f.w + s * 1.3, cap, cap * 0.22), 0.2, 0.2)
     "B" => upperB(f)
-    "C" => shape(arcBand(f, 310.0 * f.w, f.cap / 2.0, 310.0 * f.w, f.cap / 2.0 + f.o, pi * 0.25, pi * 1.75), 0.7, 0.9)
-    "D" => shape(vs(f, 0.0, 0.0, f.cap, .both) + halfBowl(f, 0.0, 570.0 * f.w, 0.0, f.cap), 1.0, 0.7)
+    "C" => upperC(f)
+    "D" => upperD(f)
     "E" => upperE(f)
-    "F" => shape(
-      vs(f, 0.0, 0.0, f.cap, .both) + barTop(f, 0.0, 440.0 * f.w, f.cap) + barMid(
-        f,
-        0.0,
-        440.0 * f.w * 0.88,
-        f.cap * 0.5,
-      ),
-      1.0,
-      0.4,
-    )
+    "F" => upperF(f)
     "G" => upperG(f)
     "H" => upperH(f)
-    "I" => shape(vs(f, 0.0, 0.0, f.cap, .both), 1.0, 1.0)
+    "I" => shape(vs(f, 0.0, 0.0, cap, .both), 1.0, 1.0)
     "J" => upperJ(f)
-    "K" => upperK(f)
-    "L" => shape(vs(f, 0.0, 0.0, f.cap, .both) + barBottom(f, 0.0, 420.0 * f.w, 0.0), 1.0, 0.4)
-    "M" => upperM(f)
-    "N" => upperN(f)
-    "O" => shape(oval(f, 0.0, 640.0 * f.w, -f.o, f.cap + f.o), 0.7, 0.7)
-    "P" => shape(vs(f, 0.0, 0.0, f.cap, .both) + halfBowl(f, 0.0, 510.0 * f.w, f.cap * 0.42, f.cap), 1.0, 0.6)
-    "Q" => shape(
-      oval(f, 0.0, 640.0 * f.w, -f.o, f.cap + f.o) + dg(
-        f,
-        640.0 * f.w * 0.62,
-        f.cap * 0.14,
-        640.0 * f.w * 0.9,
-        -f.cap * 0.08,
-        1.0,
-      ),
-      0.7,
-      0.7,
-    )
+    "K" => shape(kay(f, 440.0 * f.w + s * 1.25 + max(s - 100.0, 0.0) * 0.8, cap, cap) + slabs(f, 0.0, 0.0, cap, .both), 1.0, 0.4)
+    "L" => upperL(f)
+    "M" => shape(em(f, 560.0 * f.w + s * 2.4, cap) + slabs(f, 0.0, 0.0, cap, .footed) + slabs(f, 560.0 * f.w + s * 1.4, 0.0, cap, .footed), 1.0, 1.0)
+    "N" => shape(en(f, 400.0 * f.w + s * 2.1, cap) + slabs(f, 0.0, 0.0, cap, .footed) + slabs(f, 400.0 * f.w + s * 1.1, 0.0, cap, .headed), 1.0, 1.0)
+    "O" => shape(oval(f, 0.0, oWidth(f), -f.o, cap + f.o), 0.7, 0.7)
+    "P" => upperP(f)
+    "Q" => upperQ(f)
     "R" => upperR(f)
-    "S" => upperS(f)
-    "T" => shape(barTop(f, 0.0, 560.0 * f.w, f.cap) + vs(f, 280.0 * f.w - f.s / 2.0, 0.0, f.cap, .footed), 0.3, 0.3)
+    "S" => shape(esse(f, 0.0, 444.0 * f.w + s * 1.05, -f.o, cap + f.o), 0.8, 0.8)
+    "T" => upperT(f)
     "U" => upperU(f)
-    "V" => shape(
-      dg(f, f.wd / 2.0, f.cap, 310.0 * f.w, 0.0, 1.0) + dg(f, 620.0 * f.w - f.wd / 2.0, f.cap, 310.0 * f.w, 0.0, 1.0),
-      0.2,
-      0.2,
-    )
-    "W" => upperW(f)
-    "X" => shape(
-      dg(f, f.wd / 2.0, f.cap, 620.0 * f.w - f.wd / 2.0, 0.0, 1.0) + dg(
-        f,
-        620.0 * f.w - f.wd / 2.0,
-        f.cap,
-        f.wd / 2.0,
-        0.0,
-        1.0,
-      ),
-      0.2,
-      0.2,
-    )
+    "V" => shape(vee(f, 0.0, 530.0 * f.w + s * 1.3, cap), 0.2, 0.2)
+    "W" => shape(doubleVee(f, 0.0, 790.0 * f.w + s * 2.6, cap), 0.2, 0.2)
+    "X" => shape(cross(f, 0.0, 500.0 * f.w + s * 1.25, cap), 0.2, 0.2)
     "Y" => upperY(f)
-    "Z" => upperZ(f)
+    "Z" => shape(zed(f, 0.0, 450.0 * f.w + s * 0.9, cap, 0.0), 0.6, 0.6)
     _ => none
   }
 }
 
-fn upperA(f: Dims) -> Shape {
-  let w = 640.0 * f.w
-  let by = f.cap * 0.28
-  let xl = f.wd / 2.0 + (w / 2.0 - f.wd / 2.0) * by / f.cap
-  return shape(
-    dg(f, f.wd / 2.0, 0.0, w / 2.0, f.cap, 1.0) + dg(f, w - f.wd / 2.0, 0.0, w / 2.0, f.cap, 1.0) + barMid(
-      f,
-      xl,
-      w - xl,
-      by,
-    ),
-    0.2,
-    0.2,
+/// A flat-sided bowl to the right of a stem (left edge 0), from `y0` (its bottom edge) to `y1` (its top edge),
+/// its right extreme at `xr`: the outer curves from the bottom bar round to the top bar, and the counter.
+record FlatBowl { start: vec2, low: Q, high: Q, counter: [Pt] }
+
+fn flatBowl(f: Dims, xr: f64, y0: f64, y1: f64) -> FlatBowl {
+  let cy = (y0 + y1) / 2.0
+  let rx = max(min(xr - f.s - 8.0, (y1 - y0) * 0.5), f.r + 12.0)
+  let xa = max(xr - rx, f.s + 2.0)
+  let counter = path(f.s, y0 + f.t).lineTo(xa, y0 + f.t).curve(
+    quarter(vec2(xa, y0 + f.t), vec2(xr - f.r, cy), true, f.hi),
+  ).curve(quarter(vec2(xr - f.r, cy), vec2(xa, y1 - f.t), false, f.hi)).lineTo(f.s, y1 - f.t)
+  return FlatBowl(
+    start: vec2(xa, y0),
+    low: quarter(vec2(xa, y0), vec2(xr, cy), true, f.h),
+    high: quarter(vec2(xr, cy), vec2(xa, y1), false, f.h),
+    counter: hole(closed(counter)),
   )
 }
 
 fn upperB(f: Dims) -> Shape {
-  let w = 520.0 * f.w
-  let y = f.cap * 0.52
-  return shape(
-    vs(f, 0.0, 0.0, f.cap, .both) + halfBowl(f, 0.0, w, 0.0, y) + halfBowl(f, 0.0, w * 0.94, y - f.t, f.cap),
-    1.0,
-    0.8,
-  )
+  let s = f.s
+  let cap = f.cap
+  let r1 = 400.0 * f.w + s * 1.5
+  let r2 = r1 - 26.0 * f.w - s * 0.1
+  let mid = cap * 0.53
+  let low = flatBowl(f, r1, 0.0, mid + f.t / 2.0)
+  let high = flatBowl(f, r2, mid - f.t / 2.0, cap)
+  let tc = tCross(low.high, high.low)
+  let outer = path(0.0, 0.0).line(low.start).curve(low.low).curve(piece(low.high, 0.0, tc.x)).curve(
+    piece(high.low, tc.y, 1.0),
+  ).curve(high.high).lineTo(0.0, cap)
+  return shape([solid(closed(outer)), low.counter, high.counter] + slabs(f, 0.0, 0.0, cap, .both), 1.0, 0.8)
+}
+
+fn upperC(f: Dims) -> Shape {
+  let w = oWidth(f) * 0.95
+  let o = outerLoop(f, 0.0, w, -f.o, f.cap + f.o)
+  let i = innerLoop(f, 0.0, w, -f.o, f.cap + f.o)
+  return shape([openRound(f, o, i, f.cap * 0.68, f.cap * 0.3)], 0.7, 0.9)
+}
+
+fn upperD(f: Dims) -> Shape {
+  let b = flatBowl(f, 450.0 * f.w + f.s * 1.55, 0.0, f.cap)
+  let outer = path(0.0, 0.0).line(b.start).curve(b.low).curve(b.high).lineTo(0.0, f.cap)
+  return shape([solid(closed(outer)), b.counter] + slabs(f, 0.0, 0.0, f.cap, .both), 1.0, 0.7)
 }
 
 fn upperE(f: Dims) -> Shape {
-  let w = 470.0 * f.w
+  let w = 380.0 * f.w + f.s * 1.1
+  let bw = beakWidth(f)
   return shape(
-    vs(f, 0.0, 0.0, f.cap, .both) + barTop(f, 0.0, w, f.cap) + barBottom(f, 0.0, w, 0.0) + barMid(
+    vs(f, 0.0, 0.0, f.cap, .both) + barTop(f, 0.0, w, f.cap) + barBottom(f, 0.0, w * 1.02, 0.0) + barMid(
       f,
       0.0,
-      w * 0.88,
-      f.cap * 0.5,
-    ),
+      w * 0.9,
+      f.cap * 0.51,
+    ) + beak(f, w - bw, w, f.cap, true) + beak(f, w * 1.02 - bw, w * 1.02, 0.0, false),
     1.0,
     0.5,
   )
 }
 
+fn upperF(f: Dims) -> Shape {
+  let w = 360.0 * f.w + f.s * 1.05
+  return shape(
+    vs(f, 0.0, 0.0, f.cap, .both) + barTop(f, 0.0, w, f.cap) + barMid(f, 0.0, w * 0.9, f.cap * 0.49) + beak(
+      f,
+      w - beakWidth(f),
+      w,
+      f.cap,
+      true,
+    ),
+    1.0,
+    0.4,
+  )
+}
+
 fn upperG(f: Dims) -> Shape {
-  let rx = 320.0 * f.w
-  let cy = f.cap / 2.0
-  return shape(arcBand(f, rx, cy, rx, cy + f.o, pi * 0.27, pi * 2.0) + barTop(f, rx * 0.95, 2.0 * rx, cy), 0.7, 1.0)
+  let w = oWidth(f) * 0.98
+  let cx = w / 2.0
+  let mid = f.cap / 2.0
+  let barY = f.cap * 0.47
+  let low = min(f.cap * 0.36, barY - f.t - f.cap * 0.08)
+  let o = loopThrough(vec2(w, mid), vec2(cx, f.cap + f.o), vec2(0.0, mid), vec2(cx, -f.o), vec2(w, low), f.h)
+  let i = loopThrough(
+    vec2(w - f.r, mid),
+    vec2(cx, f.cap + f.o - f.t),
+    vec2(f.r, mid),
+    vec2(cx, -f.o + f.t),
+    vec2(w - f.s, low),
+    f.hi,
+  )
+  let cut = f.cap * 0.69
+  let tuo = tAt(o.q0, cut, false)
+  let tui = tAt(i.q0, cut, false)
+  let barLeft = w * 0.54
+  let p = from(at(o.q0, tuo)).curve(piece(o.q0, tuo, 1.0)).curve(o.q1).curve(o.q2).curve(o.q3).lineTo(w, barY).lineTo(
+    barLeft,
+    barY,
+  ).lineTo(barLeft, barY - f.t).lineTo(w - f.s, barY - f.t).line(i.q3.d).curve(back(i.q3)).curve(back(i.q2)).curve(
+    back(i.q1),
+  ).curve(back(piece(i.q0, tui, 1.0)))
+  return shape([solid(closed(p))], 0.7, 1.0)
 }
 
 fn upperH(f: Dims) -> Shape {
-  let w = 560.0 * f.w
+  let w = 2.0 * f.s + 400.0 * f.w + f.s * 0.2
   return shape(
     vs(f, 0.0, 0.0, f.cap, .both) + vs(f, w - f.s, 0.0, f.cap, .both) + barMid(f, 0.0, w, f.cap * 0.52),
     1.0,
@@ -132,157 +189,107 @@ fn upperH(f: Dims) -> Shape {
 }
 
 fn upperJ(f: Dims) -> Shape {
-  let w = 420.0 * f.w
-  let radius = max(w / 2.0, f.s + 30.0)
-  let cy = radius - f.o
-  return shape(
-    vs(f, w - f.s, cy, f.cap, .headed) + arcBand(f, w - radius, cy, radius, radius, 0.0, -pi * 0.88),
-    0.6,
-    1.0,
-  )
+  let reach = 300.0 * f.w + f.s * 1.0
+  let xs = reach - f.s
+  let cut = -f.o + reach * 0.5 * 0.62
+  return shape([hook(f, xs, f.cap, -f.o, reach, -1.0, cut)] + slabs(f, xs, 0.0, f.cap, .headed), 0.6, 1.0)
 }
 
-fn upperK(f: Dims) -> Shape {
-  let w = 560.0 * f.w
-  let jx = f.s + f.wd * 0.4
-  let jy = f.cap * 0.42
+fn upperL(f: Dims) -> Shape {
+  let w = 340.0 * f.w + f.s * 1.05
   return shape(
-    vs(f, 0.0, 0.0, f.cap, .both) + dg(f, w - f.wd / 2.0, f.cap, jx, jy, 1.0) + dg(
-      f,
-      w - f.wd / 2.0 + 8.0,
-      0.0,
-      jx,
-      jy,
-      1.2,
-    ),
+    vs(f, 0.0, 0.0, f.cap, .both) + barBottom(f, 0.0, w, 0.0) + beak(f, w - beakWidth(f), w, 0.0, false),
     1.0,
     0.4,
   )
 }
 
-fn upperM(f: Dims) -> Shape {
-  let w = 760.0 * f.w
+/// The upper bowl of P and R: the stem, its bowl from `y0` (the bowl's bottom edge) to the cap height.
+fn pea(f: Dims, xr: f64, y0: f64) -> [[Pt]] {
+  let b = flatBowl(f, xr, y0, f.cap)
+  let outer = path(0.0, 0.0).lineTo(f.s, 0.0).lineTo(f.s, y0).line(b.start).curve(b.low).curve(b.high).lineTo(
+    0.0,
+    f.cap,
+  )
+  return [solid(closed(outer)), b.counter]
+}
+
+fn upperP(f: Dims) -> Shape {
+  let xr = 410.0 * f.w + f.s * 1.45
+  return shape(pea(f, xr, f.cap * 0.44 - f.t / 2.0) + slabs(f, 0.0, 0.0, f.cap, .both), 1.0, 0.6)
+}
+
+fn upperQ(f: Dims) -> Shape {
+  let w = oWidth(f)
   return shape(
-    vs(f, 0.0, 0.0, f.cap, .both) + vs(f, w - f.s, 0.0, f.cap, .both) + dg(
-      f,
-      f.wd / 2.0,
-      f.cap,
-      w / 2.0,
-      0.0,
-      1.0,
-    ) + dg(f, w - f.wd / 2.0, f.cap, w / 2.0, 0.0, 1.0),
-    1.0,
-    1.0,
+    oval(f, 0.0, w, -f.o, f.cap + f.o) + dg(f, w * 0.6, f.cap * 0.2, w * 0.96, -f.cap * 0.07, f.dk),
+    0.7,
+    0.7,
   )
 }
 
-fn upperN(f: Dims) -> Shape {
-  let w = 580.0 * f.w
-  return shape(
-    vs(f, 0.0, 0.0, f.cap, .both) + vs(f, w - f.s, 0.0, f.cap, .both) + dg(
-      f,
-      f.wd / 2.0,
-      f.cap,
-      w - f.wd / 2.0,
-      0.0,
-      1.0,
-    ),
-    1.0,
-    1.0,
-  )
-}
-
+/// R: the bowl of P and one of three legs. The diagonal leg (Akzidenz, Univers) springs from where the bowl turns
+/// back to the stem; the stem leg (Futura, Avenir) from the stem itself, so the R reads as a P and a K's leg; the
+/// curved leg (Helvetica) leaves the bowl level and bends down to stand straight on the baseline.
 fn upperR(f: Dims) -> Shape {
-  let w = 540.0 * f.w
-  let bw = 510.0 * f.w
-  return shape(
-    vs(f, 0.0, 0.0, f.cap, .both) + halfBowl(f, 0.0, bw, f.cap * 0.42, f.cap) + dg(
-      f,
-      bw * 0.52,
-      f.cap * 0.46,
-      w - f.wd / 2.0,
-      0.0,
-      1.0,
-    ),
-    1.0,
-    0.6,
-  )
+  let s = f.s
+  let xr = 420.0 * f.w + s * 1.45
+  let y0 = f.cap * 0.43 - f.t / 2.0
+  let foot = 470.0 * f.w + s * 1.55
+  let top = y0 + f.t * 0.6
+  let bowlTurn = max(xr - max(min(xr - s - 8.0, (f.cap - y0) * 0.5), f.r + 12.0), s + 2.0)
+  let leg = match f.rLeg {
+    .diagonal => legFrom(f, bowlTurn - s * 0.2, top, foot)
+    .stem => legFrom(f, s + f.dk * 0.3, top, foot)
+    .curved => curvedLeg(f, (s + bowlTurn) / 2.0, y0, foot)
+  }
+  return shape(pea(f, xr, y0) + leg + slabs(f, 0.0, 0.0, f.cap, .both), 1.0, 0.5)
 }
 
-fn upperS(f: Dims) -> Shape {
-  let rx = 290.0 * f.w
-  let p = spine(f, f.cap, f.cap * 0.5)
+fn legFrom(f: Dims, x: f64, y: f64, foot: f64) -> [[Pt]] {
+  return dg(f, x, y, foot - f.dk * 0.65, 0.0, f.dk)
+}
+
+fn curvedLeg(f: Dims, xk: f64, y0: f64, foot: f64) -> [[Pt]] {
+  let xl = foot - f.s / 2.0
+  let yv = y0 * 0.45
+  let inner = quarter(vec2(xk, y0), vec2(xl - f.s / 2.0, yv), true, f.hi)
+  let outer = quarter(vec2(foot, yv), vec2(xk, y0 + f.t), false, f.h)
+  return [solid(closed(from(inner.a).curve(inner).lineTo(xl - f.s / 2.0, 0.0).lineTo(foot, 0.0).line(outer.a).curve(outer)))]
+}
+
+fn upperT(f: Dims) -> Shape {
+  let e = slabLength(f)
+  let w = max(460.0 * f.w + f.s * 1.1, f.s * 2.6 + 2.0 * e)
+  let bw = beakWidth(f)
   return shape(
-    arcBand(f, rx, p.upper, rx, p.upperHeight, pi * 0.14, pi * 1.5) + arcBand(
+    barTop(f, 0.0, w, f.cap) + vs(f, w / 2.0 - f.s / 2.0, 0.0, f.cap, .footed) + beak(f, 0.0, bw, f.cap, true) + beak(
       f,
-      rx,
-      p.lower,
-      rx,
-      p.lowerHeight,
-      pi * 0.5,
-      -pi * 0.86,
+      w - bw,
+      w,
+      f.cap,
+      true,
     ),
-    0.8,
-    0.8,
+    0.3,
+    0.3,
   )
 }
 
 fn upperU(f: Dims) -> Shape {
-  let w = 560.0 * f.w
-  let ry = min(w / 2.0, f.cap * 0.45)
-  let cy = ry - f.o
-  return shape(
-    vs(f, 0.0, cy, f.cap, .headed) + vs(f, w - f.s, cy, f.cap, .headed) + arcBand(
-      f,
-      w / 2.0,
-      cy,
-      w / 2.0,
-      ry,
-      pi,
-      pi * 2.0,
-    ),
-    1.0,
-    1.0,
-  )
-}
-
-fn upperW(f: Dims) -> Shape {
-  let w = 900.0 * f.w
-  return shape(
-    dg(f, f.wd / 2.0, f.cap, w * 0.25, 0.0, 1.0) + dg(f, w / 2.0, f.cap, w * 0.25, 0.0, 1.0) + dg(
-      f,
-      w / 2.0,
-      f.cap,
-      w * 0.75,
-      0.0,
-      1.0,
-    ) + dg(f, w - f.wd / 2.0, f.cap, w * 0.75, 0.0, 1.0),
-    0.2,
-    0.2,
-  )
+  let s = f.s
+  let w = 2.0 * s + 380.0 * f.w + s * 0.2
+  let spring = min(w * 0.5, f.cap * 0.4)
+  let cx = w / 2.0
+  let p = path(0.0, f.cap).lineTo(0.0, spring).curve(quarter(vec2(0.0, spring), vec2(cx, -f.o), false, f.h)).curve(
+    quarter(vec2(cx, -f.o), vec2(w, spring), true, f.h),
+  ).lineTo(w, f.cap).lineTo(w - s, f.cap).lineTo(w - s, spring).curve(
+    quarter(vec2(w - s, spring), vec2(cx, -f.o + f.t), false, f.hi),
+  ).curve(quarter(vec2(cx, -f.o + f.t), vec2(s, spring), true, f.hi)).lineTo(s, f.cap)
+  return shape([solid(closed(p))] + slabs(f, 0.0, 0.0, f.cap, .headed) + slabs(f, w - s, 0.0, f.cap, .headed), 1.0, 1.0)
 }
 
 fn upperY(f: Dims) -> Shape {
-  let w = 620.0 * f.w
-  let jy = f.cap * 0.45
-  return shape(
-    dg(f, f.wd / 2.0, f.cap, w / 2.0, jy, 1.0) + dg(f, w - f.wd / 2.0, f.cap, w / 2.0, jy, 1.0) + vs(
-      f,
-      w / 2.0 - f.s / 2.0,
-      0.0,
-      jy + f.t,
-      .footed,
-    ),
-    0.2,
-    0.2,
-  )
-}
-
-fn upperZ(f: Dims) -> Shape {
-  let w = 540.0 * f.w
-  return shape(
-    barTop(f, 0.0, w, f.cap) + barBottom(f, 0.0, w, 0.0) + dg(f, w - f.wd / 2.0, f.cap - f.t, f.wd / 2.0, f.t, 1.0),
-    0.6,
-    0.6,
-  )
+  let w = 530.0 * f.w + f.s * 1.3
+  let xs = w / 2.0 - f.s / 2.0
+  return shape(wye(f, 0.0, w, xs, f.cap, f.cap * 0.42) + slabs(f, xs, 0.0, f.cap, .footed), 0.2, 0.2)
 }

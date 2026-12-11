@@ -2,7 +2,7 @@ bench 1
 
 // Making a drawing into a glyph, and setting text in glyphs. Nothing here reads the Program, only a face's dimensions.
 
-use "geometry.bench" { Pt, Box, shifted, sheared, bounds, pathData }
+use "geometry.bench" { Pt, Box, shifted, sheared, trapped, bounds, pathData }
 use "parts.bench" { Dims, Shape }
 use "lower.bench" { lower }
 use "upper.bench" { upper }
@@ -52,9 +52,10 @@ pub fn nameOf(ch: String) -> String {
   }
 }
 
-/// A drawing made into a glyph: slanted, then moved so its side bearings are the face's.
+/// A drawing made into a glyph: ink traps cut, then slanted, then moved so its side bearings are the face's. The
+/// traps are cut upright, so the slant carries them over as it carries every other point.
 pub fn finish(f: Dims, ch: String, name: String, code: int, s: Shape) -> Outline {
-  var c = s.c
+  var c = s.c.map((contour) => trapped(contour, f.trap))
   if f.slope != 0.0 { c = sheared(c, f.slope) }
   var adv = s.adv
   var lsb = 0.0

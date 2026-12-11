@@ -9,13 +9,31 @@ use wb_core::live::Live;
 
 const PROBE: &str = r#"bench 1
 
-use "geometry.bench" { Pt, Seg, path, lineTo, arcTo, closed, rect }
+use "geometry.bench" { Pt, Seg, path, lineTo, closed, rect }
 use "curvature.bench" { Segment, segments, curvatureAt, joins, seams, teeth, band }
 use view { Node, View, el, text }
 
 export builder Probe {}
 
 record Said { out: String }
+
+/// An elliptic arc about (cx, cy) from angle `a0` to `a1` (radians); `h` 0.5523 is a circle.
+fn arcTo(p: [Pt], cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64, h: f64) -> [Pt] {
+  var out = p
+  let pieces = max(1, int(ceil(abs(a1 - a0) / (pi / 2.0) - 0.000000001)))
+  let step = (a1 - a0) / f64(pieces)
+  let k = (4.0 / 3.0) * tan(step / 4.0) * (h / 0.5523)
+  for i in 0 ..< pieces {
+    let t0 = a0 + f64(i) * step
+    let t1 = t0 + step
+    let x1 = cx + rx * cos(t1)
+    let y1 = cy + ry * sin(t1)
+    out.push(Pt(x: cx + rx * cos(t0) - k * rx * sin(t0), y: cy + ry * sin(t0) + k * ry * cos(t0), s: .off))
+    out.push(Pt(x: x1 + k * rx * sin(t1), y: y1 - k * ry * cos(t1), s: .off))
+    out.push(Pt(x: x1, y: y1, s: .curve))
+  }
+  return out
+}
 
 fn circle(r: f64, a0: f64, a1: f64) -> [Pt] {
   return closed(arcTo(path(r * cos(a0), r * sin(a0)), 0.0, 0.0, r, r, a0, a1, 0.5523))
@@ -120,7 +138,7 @@ fn dir() -> PathBuf {
 
 /// What the probe prints, one `key=value` entry per list item.
 fn report() -> Vec<(String, String)> {
-    let mut files: Vec<(String, String)> = ["geometry.bench", "curvature.bench"]
+    let mut files: Vec<(String, String)> = ["geometry.bench", "curves.bench", "curvature.bench"]
         .iter()
         .map(|n| {
             let path = dir().join(n);
@@ -284,7 +302,7 @@ fn page(look: &str) -> String {
 
 #[test]
 fn the_comb_is_drawn_only_when_it_is_on() {
-    // COMPLETE 27
+    // COMPLETE 32
     let off = page(".look(chars: \"nu\")");
     assert!(
         !off.contains(EDGE) && !off.contains("curvature jumps"),
@@ -296,7 +314,7 @@ fn the_comb_is_drawn_only_when_it_is_on() {
 
 #[test]
 fn an_arch_that_runs_into_its_stem_is_ringed_and_a_straight_letter_is_not() {
-    // COMPLETE 28
+    // COMPLETE 33
     let arch = page(".look(chars: \"n\", comb: true)");
     assert!(arch.contains("curvature jumps: radius ") || arch.contains("curvature jumps: straight to radius "));
     let straight = page(".look(chars: \"l\", comb: true)");
@@ -305,7 +323,7 @@ fn an_arch_that_runs_into_its_stem_is_ringed_and_a_straight_letter_is_not() {
 
 #[test]
 fn zoom_says_how_far_in_it_is() {
-    // COMPLETE 26
+    // COMPLETE 31
     assert!(page(".look(chars: \"a\")").contains("x1.0"));
     assert!(page(".look(chars: \"a\", zoom: 4.0, x: 300.0)").contains("x4.0"));
 }

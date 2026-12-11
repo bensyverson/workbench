@@ -4,7 +4,7 @@ bench 1
 // The run is one set-up of the whole face from the Program (every edit runs it again).
 
 use "geometry.bench" { Pt }
-use "parts.bench" { Dims, Shape, vs, barMid, oval, shoulder }
+use "parts.bench" { Dims, Shape, KLeg, RLeg, vs, barMid, oval, stemArch }
 use "others.bench" { notdef }
 use "build.bench" { Drawn, Outline, Placed, nameOf, finish, recipe, textOf, glyphIndex, setText }
 use "closeup.bench" { Look, Closeup, closeup }
@@ -65,10 +65,18 @@ export builder Face {
   bearing: f64 in 10...160,
   /// Space added between every pair.
   tracking: f64 in -60...120,
+  /// How deep an ink trap is cut into each sharp inside corner, as a share of the stem; 0 cuts none.
+  inkTrap: f64 in 0...0.5,
+  /// How much a stroke thins where it joins a stem, as the bowl of b meets its stem: 0 keeps it whole.
+  joinContrast: f64 in 0...0.6,
   aStorey: Storey,
   gStorey: Storey,
   /// What the Close up shows.
   look: Look = Look(),
+  /// The leg of k and K: from the stem with the arm, or springing from the arm.
+  kLeg: KLeg,
+  /// The leg of R: straight from the bowl, straight from the stem, or curved out of the bowl.
+  rLeg: RLeg,
   /// The text the page sets in the face.
   sample: String = "",
   kern: [Kern max 128],
@@ -80,6 +88,8 @@ let CHARSET: String = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 
 pub fn dimensions(p: Face) -> Dims {
   let s = p.stem
+  let h = 0.9 - 0.35 * p.roundness
+  let dk = s * 0.94
   return Dims(
     x: p.xHeight,
     cap: p.capHeight,
@@ -87,16 +97,24 @@ pub fn dimensions(p: Face) -> Dims {
     desc: p.descender,
     s: s,
     t: max(s * (1.0 - p.contrast), 6.0),
-    wd: s * (1.0 - 0.35 * p.contrast),
+    r: s * 1.05,
+    dk: dk,
+    dn: dk * (1.0 - 0.45 * p.contrast),
     o: p.overshoot,
-    w: p.width,
-    h: 0.9 - 0.35 * p.roundness,
+    // Counters close up as the stem grows, as a family's heavier weights do, so a black face does not sprawl.
+    w: p.width * max(1.0 - 0.0028 * (s - 84.0), 0.55),
+    h: h,
+    hi: h + (1.0 - h) * 0.12,
     serif: p.serif,
     sb: p.bearing,
     track: p.tracking,
     a2: p.aStorey == .double,
     g2: p.gStorey == .double,
     slope: tan(p.slant * pi / 180.0),
+    trap: p.inkTrap * s,
+    join: 1.0 - p.joinContrast,
+    kLeg: p.kLeg,
+    rLeg: p.rLeg,
   )
 }
 
@@ -117,7 +135,7 @@ fn custom(f: Dims, g: Glyph) -> Shape {
   for s in g.stem { c = c + vs(f, s.x * f.w, heightOf(f, s.from), heightOf(f, s.to), .bare) }
   for b in g.bar { c = c + barMid(f, b.x0 * f.w, b.x1 * f.w, heightOf(f, b.at)) }
   for r in g.ring { c = c + oval(f, r.x0 * f.w, r.x1 * f.w, heightOf(f, r.from), heightOf(f, r.to)) }
-  for a in g.arch { c = c + shoulder(f, a.x0 * f.w, a.x1 * f.w) }
+  for a in g.arch { c = c + [stemArch(f, a.x0 * f.w, a.x1 * f.w, 0.0, f.x)] }
   return Shape(c: c)
 }
 

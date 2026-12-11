@@ -1,0 +1,102 @@
+bench 1
+
+// Curves and lines as values, before they are written into a contour. A quarter runs from one extreme of a round
+// form to the next, so its handles lie along the axes; a piece of one is cut where a stem or a terminal meets it.
+
+/// A cubic: its start, two handles and end.
+pub record Q { a: vec2, b: vec2, c: vec2, d: vec2 }
+
+/// The quarter from `p` to `e`: it leaves `p` horizontally when `flat` (else vertically) and arrives at `e` the
+/// other way. `k` is its handle ratio: 0.5523 draws a quarter circle, more a squarer one.
+pub fn quarter(p: vec2, e: vec2, flat: bool, k: f64) -> Q {
+  if flat {
+    return Q(a: p, b: vec2(p.x + (e.x - p.x) * k, p.y), c: vec2(e.x, e.y + (p.y - e.y) * k), d: e)
+  }
+  return Q(a: p, b: vec2(p.x, p.y + (e.y - p.y) * k), c: vec2(e.x + (p.x - e.x) * k, e.y), d: e)
+}
+
+/// A curve from `p` to `e` that leaves along `u` and arrives travelling along `v` (unit vectors), its handles `m`
+/// and `n` long.
+pub fn bend(p: vec2, u: vec2, m: f64, e: vec2, v: vec2, n: f64) -> Q {
+  return Q(a: p, b: p + u * m, c: e - v * n, d: e)
+}
+
+/// The same curve run the other way.
+pub fn back(q: Q) -> Q {
+  return Q(a: q.d, b: q.c, c: q.b, d: q.a)
+}
+
+pub fn at(q: Q, t: f64) -> vec2 {
+  let s = 1.0 - t
+  return q.a * (s * s * s) + q.b * (3.0 * s * s * t) + q.c * (3.0 * s * t * t) + q.d * (t * t * t)
+}
+
+fn velocity(q: Q, t: f64) -> vec2 {
+  let s = 1.0 - t
+  return (q.b - q.a) * (3.0 * s * s) + (q.c - q.b) * (6.0 * s * t) + (q.d - q.c) * (3.0 * t * t)
+}
+
+/// The cubic's blossom at (u, v, w): with three equal arguments it is the point at that t.
+fn blossom(q: Q, u: f64, v: f64, w: f64) -> vec2 {
+  let a1 = mix(q.a, q.b, u)
+  let b1 = mix(q.b, q.c, u)
+  let c1 = mix(q.c, q.d, u)
+  return mix(mix(a1, b1, v), mix(b1, c1, v), w)
+}
+
+/// The part of `q` from t0 to t1, itself a cubic with handles along the same tangents.
+pub fn piece(q: Q, t0: f64, t1: f64) -> Q {
+  return Q(a: blossom(q, t0, t0, t0), b: blossom(q, t0, t0, t1), c: blossom(q, t0, t1, t1), d: blossom(q, t1, t1, t1))
+}
+
+fn coord(v: vec2, onX: bool) -> f64 {
+  return if onX { v.x } else { v.y }
+}
+
+/// Where a curve that only rises or only falls along one axis reaches `value` on it (x when `onX`, else y).
+pub fn tAt(q: Q, value: f64, onX: bool) -> f64 {
+  var lo = 0.0
+  var hi = 1.0
+  let rising = coord(q.d, onX) > coord(q.a, onX)
+  for _ in 0 ..< 5 {
+    let mid = (lo + hi) / 2.0
+    if (coord(at(q, mid), onX) < value) == rising { lo = mid } else { hi = mid }
+  }
+  var t = (lo + hi) / 2.0
+  for _ in 0 ..< 3 {
+    let d = coord(velocity(q, t), onX)
+    if abs(d) > 0.000001 { t = min(max(t - (coord(at(q, t), onX) - value) / d, lo), hi) }
+  }
+  return t
+}
+
+fn cross2(u: vec2, v: vec2) -> f64 {
+  return u.x * v.y - u.y * v.x
+}
+
+/// Where two curves that both run one way in y cross, as (t on `p`, t on `q`), found on the heights they share.
+pub fn tCross(p: Q, q: Q) -> vec2 {
+  var lo = max(min(p.a.y, p.d.y), min(q.a.y, q.d.y))
+  var hi = min(max(p.a.y, p.d.y), max(q.a.y, q.d.y))
+  let first = coord(at(p, tAt(p, lo, false)), true) > coord(at(q, tAt(q, lo, false)), true)
+  for _ in 0 ..< 12 {
+    let mid = (lo + hi) / 2.0
+    let ahead = at(p, tAt(p, mid, false)).x > at(q, tAt(q, mid, false)).x
+    if ahead == first { lo = mid } else { hi = mid }
+  }
+  let y = (lo + hi) / 2.0
+  return vec2(tAt(p, y, false), tAt(q, y, false))
+}
+
+/// The point where the line through `p` along `u` meets the line through `q` along `v`.
+pub fn meet(p: vec2, u: vec2, q: vec2, v: vec2) -> vec2 {
+  let den = cross2(u, v)
+  if abs(den) < 0.000000001 { return mix(p, q, 0.5) }
+  return p + u * (cross2(q - p, v) / den)
+}
+
+/// The unit vector at `deg` degrees from the x axis.
+pub fn dir(deg: f64) -> vec2 {
+  let r = deg * pi / 180.0
+  return vec2(cos(r), sin(r))
+}

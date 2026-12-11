@@ -1,9 +1,19 @@
 bench 1
 
-// The parts a glyph is drawn from. Each takes the face's dimensions and returns contours, so a recipe is a sum of
-// parts and holds no number that a face-level setting could own.
+// The parts a glyph is drawn from. Each takes the face's dimensions and returns contours or the curves of one, so a
+// recipe is a sum of parts and holds no number that a face-level setting could own. Every round part puts its points
+// on the extremes, with handles along the axes; joins and terminals are cut from those curves, so a cut keeps the
+// curve's tangent.
 
-use "geometry.bench" { Pt, path, lineTo, arcTo, closed, rect, diag }
+use "geometry.bench" { Pt, path, from, line, lineTo, curve, closed, solid, hole, rect, poly }
+use "curves.bench" { Q, quarter, bend, back, at, piece, tAt, meet, dir }
+
+/// How the leg of k and K meets the rest: at the stem with the arm, or springing from the arm.
+export enum KLeg { stem, arm }
+
+/// The leg of R: a straight diagonal from the bowl, a diagonal from the stem where the bowl joins it, or a curve
+/// out of the bowl that drops straight to the baseline.
+export enum RLeg { diagonal, stem, curved }
 
 /// Every face-level number, worked out once from the Program and handed to every glyph recipe: one number moves every
 /// glyph that reads it.
@@ -13,14 +23,19 @@ export record Dims {
   cap: f64,
   asc: f64,
   desc: f64,
-  /// The stem, the horizontal stroke, and the diagonal stroke's width.
+  /// The stem, the horizontal stroke, and the side of a round form (a little heavier, so it looks as heavy).
   s: f64,
   t: f64,
-  wd: f64,
-  /// Overshoot, width factor, handle ratio of a quarter curve (0.5523 is a circle), serif length factor.
+  r: f64,
+  /// The thick and the thin diagonal, measured square to the stroke.
+  dk: f64,
+  dn: f64,
+  /// Overshoot, width factor, the handle ratio of an outer quarter (0.5523 is a circle) and of a counter's.
   o: f64,
   w: f64,
   h: f64,
+  hi: f64,
+  /// Serif length factor.
   serif: f64,
   /// Side bearing and tracking.
   sb: f64,
@@ -30,6 +45,12 @@ export record Dims {
   g2: bool,
   /// The tangent of the slant.
   slope: f64,
+  /// How deep an ink trap is cut into each sharp inside corner (0 cuts none).
+  trap: f64,
+  /// What is left of a stroke where it joins a stem: 1 keeps it whole, less thins it.
+  join: f64,
+  kLeg: KLeg,
+  rLeg: RLeg,
 }
 
 /// A drawing before it is slanted and spaced: `l` and `r` scale the side bearings (round sides sit closer to their
@@ -39,10 +60,15 @@ export record Shape { c: [[Pt]], l: f64 = 1.0, r: f64 = 1.0, adv: f64 = 0.0 }
 /// Which ends of a stem carry a slab.
 export enum Ends { bare, footed, headed, both }
 
-/// A vertical stem with its left edge at `x`.
-pub fn vs(f: Dims, x: f64, y0: f64, y1: f64, ends: Ends) -> [[Pt]] {
-  var out = [rect(x, y0, x + f.s, y1)]
-  let e = f.serif * f.s * 1.2
+/// How far a slab reaches past each side of its stem.
+pub fn slabLength(f: Dims) -> f64 {
+  return f.serif * f.s * 1.2
+}
+
+/// The slabs of a stem with its left edge at `x`, from `y0` to `y1` (nothing in a face without serifs).
+pub fn slabs(f: Dims, x: f64, y0: f64, y1: f64, ends: Ends) -> [[Pt]] {
+  let e = slabLength(f)
+  var out: [[Pt]] = []
   if e > 1.0 {
     if ends == .footed || ends == .both { out.push(rect(x - e, y0, x + f.s + e, y0 + f.t)) }
     if ends == .headed || ends == .both { out.push(rect(x - e, y1 - f.t, x + f.s + e, y1)) }
@@ -50,87 +76,249 @@ pub fn vs(f: Dims, x: f64, y0: f64, y1: f64, ends: Ends) -> [[Pt]] {
   return out
 }
 
-/// A slab foot under a stem whose left edge is at `x` (nothing in a face without serifs).
-pub fn foot(f: Dims, x: f64) -> [[Pt]] {
-  let e = f.serif * f.s * 1.2
-  return if e > 1.0 { [rect(x - e, 0.0, x + f.s + e, f.t)] } else { [] }
+/// The slabs of a lowercase stem: a foot reaching both ways, and a head reaching one way only (left, or right when
+/// `toRight`), as a slab face's lowercase has them.
+pub fn lowSlabs(f: Dims, x: f64, y0: f64, y1: f64, ends: Ends, toRight: bool) -> [[Pt]] {
+  let e = slabLength(f)
+  var out: [[Pt]] = []
+  if e > 1.0 {
+    if ends == .footed || ends == .both { out.push(rect(x - e, y0, x + f.s + e, y0 + f.t)) }
+    if ends == .headed || ends == .both {
+      out.push(if toRight { rect(x, y1 - f.t, x + f.s + e * 1.25, y1) } else { rect(x - e * 1.25, y1 - f.t, x + f.s, y1) })
+    }
+  }
+  return out
 }
 
-/// A horizontal bar whose top edge is at `y`.
+/// A vertical stem with its left edge at `x`, and its slabs.
+pub fn vs(f: Dims, x: f64, y0: f64, y1: f64, ends: Ends) -> [[Pt]] {
+  return [rect(x, y0, x + f.s, y1)] + slabs(f, x, y0, y1, ends)
+}
+
+/// A slab foot under a stem whose left edge is at `x`.
+pub fn foot(f: Dims, x: f64) -> [[Pt]] {
+  return slabs(f, x, 0.0, 0.0, .footed)
+}
+
+/// A slab hanging down (`down`) or standing up from the end of a bar at `x`, the bar's outer edge at `y`.
+pub fn beak(f: Dims, x0: f64, x1: f64, y: f64, down: bool) -> [[Pt]] {
+  let e = slabLength(f)
+  if e <= 1.0 { return [] }
+  let len = f.t + e * 0.9
+  return [if down { rect(x0, y - len, x1, y) } else { rect(x0, y, x1, y + len) }]
+}
+
 pub fn barTop(f: Dims, x0: f64, x1: f64, y: f64) -> [[Pt]] {
   return [rect(x0, y - f.t, x1, y)]
 }
 
-/// A horizontal bar standing on `y`.
 pub fn barBottom(f: Dims, x0: f64, x1: f64, y: f64) -> [[Pt]] {
   return [rect(x0, y, x1, y + f.t)]
 }
 
-/// A horizontal bar centered on `y`.
 pub fn barMid(f: Dims, x0: f64, x1: f64, y: f64) -> [[Pt]] {
   return [rect(x0, y - f.t / 2.0, x1, y + f.t / 2.0)]
 }
 
-/// An elliptic ring: stems at the sides, thin strokes top and bottom. The outline, then its counter.
-pub fn ring(f: Dims, cx: f64, cy: f64, rx: f64, ry: f64) -> [[Pt]] {
-  let irx = max(rx - f.s, 2.0)
-  let iry = max(ry - f.t, 2.0)
-  return [
-    closed(path(cx + rx, cy).arcTo(cx, cy, rx, ry, 0.0, 2.0 * pi, f.h)),
-    closed(path(cx + irx, cy).arcTo(cx, cy, irx, iry, 0.0, -2.0 * pi, f.h)),
-  ]
+/// The four quarters of a loop through its extremes, counter-clockwise from the right: right, top, left, bottom, and
+/// back to `r1` (the right again, or a second right extreme lower down).
+pub record Loop { q0: Q, q1: Q, q2: Q, q3: Q }
+
+pub fn loopThrough(r: vec2, t: vec2, l: vec2, b: vec2, r1: vec2, k: f64) -> Loop {
+  return Loop(q0: quarter(r, t, false, k), q1: quarter(t, l, true, k), q2: quarter(l, b, false, k), q3: quarter(b, r1, true, k))
 }
 
-/// The ring filling the box x0 to x1, y0 to y1.
+/// The loop filling a box, its top and bottom extremes at `xt` and `xb`.
+pub fn boxLoop(x0: f64, x1: f64, y0: f64, y1: f64, xt: f64, xb: f64, k: f64) -> Loop {
+  let cy = (y0 + y1) / 2.0
+  return loopThrough(vec2(x1, cy), vec2(xt, y1), vec2(x0, cy), vec2(xb, y0), vec2(x1, cy), k)
+}
+
+/// The outer loop of a round form in a box, and the counter inside it: sides `f.r`, top and bottom `f.t`.
+pub fn outerLoop(f: Dims, x0: f64, x1: f64, y0: f64, y1: f64) -> Loop {
+  let cx = (x0 + x1) / 2.0
+  return boxLoop(x0, x1, y0, y1, cx, cx, f.h)
+}
+
+pub fn innerLoop(f: Dims, x0: f64, x1: f64, y0: f64, y1: f64) -> Loop {
+  let cx = (x0 + x1) / 2.0
+  let ix0 = min(x0 + f.r, cx - 2.0)
+  let ix1 = max(x1 - f.r, cx + 2.0)
+  let iy0 = min(y0 + f.t, (y0 + y1) / 2.0 - 2.0)
+  let iy1 = max(y1 - f.t, (y0 + y1) / 2.0 + 2.0)
+  return boxLoop(ix0, ix1, iy0, iy1, cx, cx, f.hi)
+}
+
+pub fn loopContour(l: Loop) -> [Pt] {
+  return closed(from(l.q0.a).curve(l.q0).curve(l.q1).curve(l.q2).curve(l.q3))
+}
+
+/// A ring: the round form filling the box, with its counter.
 pub fn oval(f: Dims, x0: f64, x1: f64, y0: f64, y1: f64) -> [[Pt]] {
-  return ring(f, (x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0) / 2.0, (y1 - y0) / 2.0)
+  return [solid(loopContour(outerLoop(f, x0, x1, y0, y1))), hole(loopContour(innerLoop(f, x0, x1, y0, y1)))]
 }
 
-/// A stroke along an ellipse from angle `a0` to `a1` (radians); it ends square to the curve.
-pub fn band(f: Dims, cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64) -> [Pt] {
-  let irx = max(rx - f.s, 2.0)
-  let iry = max(ry - f.t, 2.0)
-  if a1 > a0 {
-    let outer = path(cx + rx * cos(a0), cy + ry * sin(a0)).arcTo(cx, cy, rx, ry, a0, a1, f.h)
-    return closed(outer.lineTo(cx + irx * cos(a1), cy + iry * sin(a1)).arcTo(cx, cy, irx, iry, a1, a0, f.h))
-  }
-  let inner = path(cx + irx * cos(a0), cy + iry * sin(a0)).arcTo(cx, cy, irx, iry, a0, a1, f.h)
-  return closed(inner.lineTo(cx + rx * cos(a1), cy + ry * sin(a1)).arcTo(cx, cy, rx, ry, a1, a0, f.h))
+/// How far apart, along a stem, the outer and inner edges of a stroke land where it joins that stem: the stroke's
+/// own weight `wt`, thinned by the face's join contrast, measured along the stem for a stroke leaving at `deg`.
+fn joinGap(f: Dims, wt: f64, deg: f64) -> f64 {
+  return wt * f.join / max(cos(deg * pi / 180.0), 0.3)
 }
 
-/// One stroke along an ellipse, as a list of contours.
-pub fn arcBand(f: Dims, cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64) -> [[Pt]] {
-  return [band(f, cx, cy, rx, ry, a0, a1)]
+/// The curves of an arch over from a stem's right edge `xs` to a leg whose right edge is `xr`, the leg's straight
+/// part ending at `spring`: from the crotch on the stem up and over and down the leg's inside (`inner`, then
+/// `innerDown`), and back up the leg's outside, over the top and down to the join on the stem (`outerUp`, `outer`).
+pub record Arch { inner: Q, innerDown: Q, outerUp: Q, outer: Q }
+
+pub fn arch(f: Dims, xs: f64, xr: f64, top: f64, spring: f64) -> Arch {
+  let xi = xr - f.s
+  let ti = vec2(xs + (xi - xs) * 0.55, top + f.o - f.t)
+  let to = vec2(xs - f.s + (xr - xs + f.s) * 0.52, top + f.o)
+  let crotch = vec2(xs, spring + (ti.y - spring) * 0.3)
+  let leave = 62.0
+  let land = 58.0
+  let gap = joinGap(f, (f.s + f.t) / 2.0, (leave + land) / 2.0)
+  let jy = min(crotch.y + gap, top - f.t * 0.2)
+  let j = vec2(xs, max(jy, crotch.y + 2.0))
+  let inner = bend(crotch, dir(leave), (ti.y - crotch.y) * 0.55, ti, vec2(1.0, 0.0), (ti.x - xs) * 0.55)
+  let outer = bend(to, vec2(-1.0, 0.0), (to.x - xs) * 0.62, j, dir(180.0 + land), (to.y - j.y) * 0.45)
+  return Arch(
+    inner: inner,
+    innerDown: quarter(ti, vec2(xi, spring), true, f.hi),
+    outerUp: quarter(vec2(xr, spring), to, false, f.h),
+    outer: outer,
+  )
 }
 
-/// A shoulder from a stem at `x0` over to a leg at `x1`, down to the baseline.
-pub fn shoulder(f: Dims, x0: f64, x1: f64) -> [[Pt]] {
-  let spring = f.x * 0.55
-  return [
-    band(f, (x0 + x1) / 2.0, spring, (x1 - x0) / 2.0, f.x + f.o - spring, pi, 0.0),
-    rect(x1 - f.s, 0.0, x1, spring),
-  ]
+/// A stem from `y0` to `y1` (left edge `x`) with an arch over to a leg whose right edge is `xr`: n, h, and turned
+/// round, u.
+pub fn stemArch(f: Dims, x: f64, xr: f64, y0: f64, y1: f64) -> [Pt] {
+  let xs = x + f.s
+  let a = arch(f, xs, xr, f.x, f.x * 0.5)
+  return closed(
+    path(x, y0).lineTo(xs, y0).line(a.inner.a).curve(a.inner).curve(a.innerDown).lineTo(xr - f.s, 0.0).lineTo(
+      xr,
+      0.0,
+    ).line(a.outerUp.a).curve(a.outerUp).curve(a.outer).lineTo(xs, y1).lineTo(x, y1),
+  )
 }
 
-/// A diagonal stroke between two center points; `k` widens a shallow one so it keeps the weight of a steep one.
-pub fn dg(f: Dims, xa: f64, ya: f64, xb: f64, yb: f64, k: f64) -> [[Pt]] {
-  return [diag(xa, ya, xb, yb, f.wd * k)]
+/// The curves of a bowl to the right of a stem edge `xs`, its outer right extreme at `xr`, from `y0` (bottom, with
+/// overshoot) to `y1` (top): the outer edge from the lower join round to the upper join, and the counter.
+pub record Bowl { lower: Q, right0: Q, right1: Q, upper: Q, counter: [Pt] }
+
+pub fn bowl(f: Dims, xs: f64, xr: f64, y0: f64, y1: f64) -> Bowl {
+  let cy = (y0 + y1) / 2.0
+  let xir = xr - f.r
+  let bo = vec2(xs + (xr - xs) * 0.47, y0)
+  let to = vec2(xs + (xr - xs) * 0.47, y1)
+  let bi = vec2(xs + (xir - xs) * 0.45, y0 + f.t)
+  let ti = vec2(xs + (xir - xs) * 0.45, y1 - f.t)
+  let leave = 62.0
+  let land = 28.0
+  let ct = vec2(xs, cy + (ti.y - cy) * 0.68)
+  let cb = vec2(xs, cy - (cy - bi.y) * 0.68)
+  let gap = joinGap(f, (f.s + f.t) / 2.0, (leave + land) / 2.0)
+  let jt = vec2(xs, max(min(ct.y + gap, y1 - f.t * 0.3), ct.y + 2.0))
+  let jb = vec2(xs, min(max(cb.y - gap, y0 + f.t * 0.3), cb.y - 2.0))
+  let counter = from(ct).line(cb).curve(
+    bend(cb, dir(-leave), (cb.y - bi.y) * 0.62, bi, vec2(1.0, 0.0), (bi.x - xs) * 0.5),
+  ).curve(quarter(bi, vec2(xir, cy), true, f.hi)).curve(quarter(vec2(xir, cy), ti, false, f.hi)).curve(
+    bend(ti, vec2(-1.0, 0.0), (ti.x - xs) * 0.5, ct, dir(180.0 + leave), (ti.y - ct.y) * 0.62),
+  )
+  return Bowl(
+    lower: bend(jb, dir(-land), (jb.y - bo.y) * 0.55, bo, vec2(1.0, 0.0), (bo.x - xs) * 0.55),
+    right0: quarter(bo, vec2(xr, cy), true, f.h),
+    right1: quarter(vec2(xr, cy), to, false, f.h),
+    upper: bend(to, vec2(-1.0, 0.0), (to.x - xs) * 0.55, jt, dir(180.0 + land), (to.y - jt.y) * 0.55),
+    counter: hole(closed(counter)),
+  )
 }
 
-/// The bowl of a D, B, P or R: bars along the top and bottom, a half ring on the right.
-pub fn halfBowl(f: Dims, x0: f64, x1: f64, y0: f64, y1: f64) -> [[Pt]] {
-  let ry = (y1 - y0) / 2.0
-  let rx = min((x1 - x0) * 0.62, ry * 1.1)
-  let cx = x1 - rx
-  return barBottom(f, x0, cx, y0) + barTop(f, x0, cx, y1) + arcBand(f, cx, (y0 + y1) / 2.0, rx, ry, pi / 2.0, -pi / 2.0)
+/// A stem from `y0` to `y1` with a bowl to its right: b, p, and mirrored, d and q.
+pub fn stemBowl(f: Dims, x: f64, xr: f64, y0: f64, y1: f64) -> [[Pt]] {
+  let xs = x + f.s
+  let b = bowl(f, xs, xr, -f.o, f.x + f.o)
+  let outer = path(x, y0).lineTo(xs, y0).line(b.lower.a).curve(b.lower).curve(b.right0).curve(b.right1).curve(
+    b.upper,
+  ).lineTo(xs, y1).lineTo(x, y1)
+  return [solid(closed(outer)), b.counter]
 }
 
-/// The two bowls of an S (and the 3), the spine's center line at `mid`: the upper and lower centers and heights.
-export record Spine { upper: f64, upperHeight: f64, lower: f64, lowerHeight: f64 }
+/// A hook: a stem whose left edge is `x`, from `top` down into a curve that turns toward `side` (1 right, -1 left)
+/// and ends in a level cut at `cut`; `reach` is how far the curve's far end would be from the stem's outer edge.
+pub fn hook(f: Dims, x: f64, top: f64, bottom: f64, reach: f64, side: f64, cut: f64) -> [Pt] {
+  let near = if side > 0.0 { x } else { x + f.s }
+  let inner = if side > 0.0 { x + f.s } else { x }
+  let far = near + side * reach
+  let spring = bottom + (reach * 0.5)
+  let bo = vec2(near + side * reach * 0.52, bottom)
+  let bi = vec2(inner + side * (reach - f.s) * 0.5, bottom + f.t)
+  let qo = quarter(vec2(near, spring), bo, false, f.h)
+  let qi = quarter(vec2(inner, spring), bi, false, f.hi)
+  let ro = quarter(bo, vec2(far, spring), true, f.h)
+  let ri = quarter(bi, vec2(far - side * f.r, spring), true, f.hi)
+  let cutAt = min(max(cut, bottom + f.t + (spring - bottom - f.t) * 0.3), spring - 2.0)
+  let to = tAt(ro, cutAt, false)
+  let ti = tAt(ri, cutAt, false)
+  let p = path(near, top).line(qo.a).curve(qo).curve(piece(ro, 0.0, to)).line(at(ri, ti)).curve(
+    back(piece(ri, 0.0, ti)),
+  ).curve(back(qi)).lineTo(inner, top)
+  return solid(closed(p))
+}
 
-pub fn spine(f: Dims, top: f64, mid: f64) -> Spine {
-  let m = mid - f.t / 2.0
-  let ryU = (top + f.o - m) / 2.0
-  let ryL = (m + f.t + f.o) / 2.0
-  return Spine(upper: m + ryU, upperHeight: ryU, lower: -f.o + ryL, lowerHeight: ryL)
+/// The curves of a C-like open round form: the outer and inner loops, cut level at `upper` on the right of the top
+/// and at `lower` on the right of the bottom.
+pub fn openRound(f: Dims, o: Loop, i: Loop, upper: f64, lower: f64) -> [Pt] {
+  let tuo = tAt(o.q0, upper, false)
+  let tui = tAt(i.q0, upper, false)
+  let tlo = tAt(o.q3, lower, false)
+  let tli = tAt(i.q3, lower, false)
+  let p = from(at(o.q0, tuo)).curve(piece(o.q0, tuo, 1.0)).curve(o.q1).curve(o.q2).curve(piece(o.q3, 0.0, tlo)).line(
+    at(i.q3, tli),
+  ).curve(back(piece(i.q3, 0.0, tli))).curve(back(i.q2)).curve(back(i.q1)).curve(back(piece(i.q0, tui, 1.0)))
+  return solid(closed(p))
+}
+
+/// A diagonal stroke between two center points with level ends, `d` thick measured square to it: its edges as lines.
+pub record Stroke { l0: vec2, r0: vec2, along: vec2, hw: f64 }
+
+pub fn stroke(xa: f64, ya: f64, xb: f64, yb: f64, d: f64) -> Stroke {
+  let along = vec2(xb - xa, yb - ya)
+  let hw = d * length(along) / max(abs(along.y), 1.0)
+  return Stroke(l0: vec2(xa - hw / 2.0, ya), r0: vec2(xa + hw / 2.0, ya), along: along, hw: hw)
+}
+
+/// Where a stroke's left or right edge reaches height `y`.
+pub fn leftAt(s: Stroke, y: f64) -> vec2 {
+  return meet(s.l0, s.along, vec2(0.0, y), vec2(1.0, 0.0))
+}
+
+pub fn rightAt(s: Stroke, y: f64) -> vec2 {
+  return meet(s.r0, s.along, vec2(0.0, y), vec2(1.0, 0.0))
+}
+
+/// Where one stroke's edge crosses another's (`lr` picks the edges: left of `a` is false, right is true).
+pub fn edges(a: Stroke, ra: bool, b: Stroke, rb: bool) -> vec2 {
+  return meet(if ra { a.r0 } else { a.l0 }, a.along, if rb { b.r0 } else { b.l0 }, b.along)
+}
+
+/// Where a stroke's edge crosses the vertical line at `x`.
+pub fn edgeAtX(a: Stroke, right: bool, x: f64) -> vec2 {
+  return meet(if right { a.r0 } else { a.l0 }, a.along, vec2(x, 0.0), vec2(0.0, 1.0))
+}
+
+/// A lone diagonal stroke as a contour.
+pub fn dg(f: Dims, xa: f64, ya: f64, xb: f64, yb: f64, d: f64) -> [[Pt]] {
+  let s = stroke(xa, ya, xb, yb, d)
+  return [poly([s.l0, s.r0, rightAt(s, yb), leftAt(s, yb)])]
+}
+
+/// A V (or, turned over, the apex of an A): two strokes from the top corners of `x0` to `x1` meeting at `vx` on
+/// height `y1`, the first `d0` thick, the second `d1`.
+pub fn vee(f: Dims, x0: f64, x1: f64, y0: f64, vx: f64, y1: f64, d0: f64, d1: f64) -> [[Pt]] {
+  let a = stroke(x0 + d0 / 2.0, y0, vx, y1, d0)
+  let a2 = stroke(x0 + a.hw / 2.0, y0, vx, y1, d0)
+  let b = stroke(x1 - d1 / 2.0, y0, vx, y1, d1)
+  let b2 = stroke(x1 - b.hw / 2.0, y0, vx, y1, d1)
+  return [poly([a2.l0, a2.r0, edges(a2, true, b2, false), b2.l0, b2.r0, rightAt(b2, y1), leftAt(a2, y1)])]
 }

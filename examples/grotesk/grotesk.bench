@@ -2,7 +2,7 @@ bench 1
 
 use grotesk { Face, Glyph }
 
-// Grotesk: a sans drawn from fifteen numbers. Change a number here, with a slider, or by dragging its dot on the text,
+// Grotesk: a sans drawn from nineteen numbers. Change a number here, with a slider, or by dragging its dot on the text,
 // and every glyph that reads it moves. `.sample` is the text set above the specimen.
 
 pub let regular = Face()
@@ -19,8 +19,12 @@ pub let regular = Face()
   .serif(0.0)
   .bearing(50.0)
   .tracking(0.0)
+  .inkTrap(0.0)
+  .joinContrast(0.25)
   .aStorey(.double)
   .gStorey(.single)
+  .kLeg(.arm)
+  .rLeg(.diagonal)
   .sample("Hamburgefonstiv")
   .look(chars: "Rag")
   .kern(pair: "AV", value: -70)

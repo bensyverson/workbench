@@ -16,12 +16,14 @@ fn quoted(t: String) -> String {
   return if plain { t } else { "\"" + t.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" }
 }
 
+/// A node's type, and SMOOTH where its two segments share a tangent (Glyphs keeps the handles in line as it is edited).
 fn segment(p: Pt) -> String {
-  return match p.s {
+  let kind = match p.s {
     .line => "LINE"
     .off => "OFFCURVE"
     .curve => "CURVE"
   }
+  return if p.smooth { kind + " SMOOTH" } else { kind }
 }
 
 fn glyphBlock(o: Outline) -> String {

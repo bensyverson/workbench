@@ -1,254 +1,269 @@
 bench 1
 
-// Lowercase recipes. Widths scale with the face's width factor; heights come from its dimensions.
+// Lowercase recipes. A width is a counter that scales with the face's width factor plus the strokes around it, so a
+// heavier face grows wider instead of closing up; heights come from the face's dimensions.
 
-use "geometry.bench" { Pt, rect }
-use "parts.bench" { Dims, Shape, vs, foot, barTop, barMid, oval, arcBand, shoulder, dg, ring }
+use "geometry.bench" { Pt, path, from, line, lineTo, curve, closed, solid, hole, rect, flipX, flipY, halfTurn }
+use "curves.bench" { quarter, back, at, piece, tAt }
+use "parts.bench" {
+  Dims,
+  Shape,
+  Arch,
+  arch,
+  stemArch,
+  stemBowl,
+  bowl,
+  hook,
+  lowSlabs,
+  vs,
+  foot,
+  barTop,
+  oval,
+  outerLoop,
+  innerLoop,
+  loopThrough,
+  openRound,
+  slabLength,
+}
+use "diagonals.bench" { vee, doubleVee, cross, lowerWye, kay, zed }
+use "rounds.bench" { esse }
 
 fn shape(c: [[Pt]], l: f64, r: f64) -> Shape {
   return Shape(c: c, l: l, r: r)
 }
 
-fn dot(f: Dims, x: f64) -> [[Pt]] {
-  return [rect(x, f.x + f.s * 0.45, x + f.s, f.x + f.s * 1.45)]
+/// The counter of n, and the right edge of an n whose stem starts at 0.
+fn nCounter(f: Dims) -> f64 {
+  return 236.0 * f.w + f.s * 0.12
 }
 
-/// The round letters share one bowl: o's width, the x-height plus overshoot above and below.
-fn bowl(f: Dims, x0: f64, x1: f64) -> [[Pt]] {
-  return oval(f, x0, x1, -f.o, f.x + f.o)
+fn nRight(f: Dims) -> f64 {
+  return 2.0 * f.s + nCounter(f)
+}
+
+/// The width of o, and of the bowls of b, d, p and q.
+fn oWidth(f: Dims) -> f64 {
+  return 2.0 * f.r + 258.0 * f.w + f.s * 0.12
+}
+
+fn bowlRight(f: Dims) -> f64 {
+  return f.s + f.r + 250.0 * f.w + f.s * 0.12
+}
+
+/// The dot of i and j, centered over a stem whose left edge is `x`.
+fn dot(f: Dims, x: f64) -> [[Pt]] {
+  let size = f.s * 1.1
+  let gap = max(min(f.s * 0.45 + 24.0, (f.asc - f.x - size) * 0.6), 8.0)
+  let x0 = x + (f.s - size) / 2.0
+  return [rect(x0, f.x + gap, x0 + size, f.x + gap + size)]
 }
 
 pub fn lower(ch: String, f: Dims) -> Shape? {
+  let br = bowlRight(f)
   return match ch {
     "a" => lowerA(f)
-    "b" => shape(vs(f, 0.0, 0.0, f.asc, .both) + bowl(f, 0.0, 440.0 * f.w), 1.0, 0.8)
-    "c" => shape(arcBand(f, 220.0 * f.w, f.x / 2.0, 220.0 * f.w, f.x / 2.0 + f.o, pi * 0.28, pi * 1.72), 0.8, 0.9)
-    "d" => shape(bowl(f, 0.0, 440.0 * f.w) + vs(f, 440.0 * f.w - f.s, 0.0, f.asc, .both), 0.8, 1.0)
+    "b" => shape(stemBowl(f, 0.0, br, 0.0, f.asc) + lowSlabs(f, 0.0, 0.0, f.asc, .headed, false), 1.0, 0.8)
+    "c" => lowerC(f)
+    "d" => shape(flipX(stemBowl(f, 0.0, br, 0.0, f.asc) + lowSlabs(f, 0.0, 0.0, f.asc, .both, true), br / 2.0), 0.8, 1.0)
     "e" => lowerE(f)
     "f" => lowerF(f)
     "g" => lowerG(f)
-    "h" => shape(vs(f, 0.0, 0.0, f.asc, .both) + shoulder(f, 0.0, 410.0 * f.w) + foot(f, 410.0 * f.w - f.s), 1.0, 1.0)
-    "i" => shape(vs(f, 0.0, 0.0, f.x, .both) + dot(f, 0.0), 1.0, 1.0)
+    "h" => shape([stemArch(f, 0.0, nRight(f), 0.0, f.asc)] + lowSlabs(f, 0.0, 0.0, f.asc, .both, false) + foot(f, nRight(f) - f.s), 1.0, 1.0)
+    "i" => shape([rect(0.0, 0.0, f.s, f.x)] + lowSlabs(f, 0.0, 0.0, f.x, .both, false) + dot(f, 0.0), 1.0, 1.0)
     "j" => lowerJ(f)
-    "k" => lowerK(f)
-    "l" => shape(vs(f, 0.0, 0.0, f.asc, .both), 1.0, 1.0)
+    "k" => shape(kay(f, 300.0 * f.w + f.s * 1.1 + max(f.s - 100.0, 0.0) * 0.8, f.x, f.asc) + lowSlabs(f, 0.0, 0.0, f.asc, .both, false), 1.0, 0.5)
+    "l" => shape([rect(0.0, 0.0, f.s, f.asc)] + lowSlabs(f, 0.0, 0.0, f.asc, .both, false), 1.0, 1.0)
     "m" => lowerM(f)
-    "n" => shape(vs(f, 0.0, 0.0, f.x, .both) + shoulder(f, 0.0, 410.0 * f.w) + foot(f, 410.0 * f.w - f.s), 1.0, 1.0)
-    "o" => shape(bowl(f, 0.0, 440.0 * f.w), 0.8, 0.8)
-    "p" => shape(vs(f, 0.0, f.desc, f.x, .both) + bowl(f, 0.0, 440.0 * f.w), 1.0, 0.8)
-    "q" => shape(bowl(f, 0.0, 440.0 * f.w) + vs(f, 440.0 * f.w - f.s, f.desc, f.x, .both), 0.8, 1.0)
+    "n" => shape([stemArch(f, 0.0, nRight(f), 0.0, f.x)] + lowSlabs(f, 0.0, 0.0, f.x, .both, false) + foot(f, nRight(f) - f.s), 1.0, 1.0)
+    "o" => shape(oval(f, 0.0, oWidth(f), -f.o, f.x + f.o), 0.8, 0.8)
+    "p" => shape(stemBowl(f, 0.0, br, f.desc, f.x) + lowSlabs(f, 0.0, f.desc, f.x, .both, false), 1.0, 0.8)
+    "q" => shape(flipX(stemBowl(f, 0.0, br, f.desc, f.x) + lowSlabs(f, 0.0, f.desc, f.x, .both, false), br / 2.0), 0.8, 1.0)
     "r" => lowerR(f)
-    "s" => lowerS(f)
+    "s" => shape(esse(f, 0.0, oWidth(f) * 0.86, -f.o, f.x + f.o), 0.8, 0.8)
     "t" => lowerT(f)
     "u" => lowerU(f)
-    "v" => lowerV(f)
-    "w" => lowerW(f)
-    "x" => lowerX(f)
-    "y" => lowerY(f)
-    "z" => lowerZ(f)
+    "v" => shape(vee(f, 0.0, 330.0 * f.w + f.s * 1.05, f.x), 0.3, 0.3)
+    "w" => shape(doubleVee(f, 0.0, 500.0 * f.w + f.s * 2.0, f.x), 0.3, 0.3)
+    "x" => shape(cross(f, 0.0, 320.0 * f.w + f.s * 1.1, f.x), 0.3, 0.3)
+    "y" => shape(lowerWye(f, 0.0, 330.0 * f.w + f.s * 1.05, f.x, f.desc), 0.3, 0.3)
+    "z" => shape(zed(f, 0.0, 290.0 * f.w + f.s * 0.9, f.x, 0.0), 0.6, 0.6)
     _ => none
   }
 }
 
 fn lowerA(f: Dims) -> Shape {
-  let w = 420.0 * f.w
-  if !f.a2 { return shape(bowl(f, 0.0, w) + vs(f, w - f.s, 0.0, f.x, .footed), 0.8, 1.0) }
-  let cy = f.x * 0.7
-  return shape(
-    arcBand(f, w / 2.0, cy, w / 2.0, f.x + f.o - cy, pi * 0.87, 0.0) + oval(f, w * 0.04, w, -f.o, f.x * 0.54) + vs(
-      f,
-      w - f.s,
-      0.0,
-      cy,
-      .footed,
-    ),
-    0.9,
-    1.0,
+  let w = 2.0 * f.s + 214.0 * f.w + f.s * 0.12
+  if !f.a2 { return shape(flipX(stemBowl(f, 0.0, w, 0.0, f.x) + lowSlabs(f, 0.0, 0.0, f.x, .footed, false), w / 2.0), 0.8, 1.0) }
+  // Drawn mirrored (stem on the left), then turned the right way round.
+  let s = f.s
+  let bowlTop = f.x * 0.56
+  let spring = f.x * 0.62
+  let b = bowl(f, s, w, -f.o, bowlTop)
+  let reach = w + f.s * 0.05
+  let o0 = quarter(vec2(0.0, spring), vec2(reach * 0.5, f.x + f.o), false, f.h)
+  let o1 = quarter(vec2(reach * 0.5, f.x + f.o), vec2(reach, spring), true, f.h)
+  let i0 = quarter(vec2(s, spring), vec2(s + (reach - f.r - s) * 0.5, f.x + f.o - f.t), false, f.hi)
+  let i1 = quarter(i0.d, vec2(reach - f.r, spring), true, f.hi)
+  let cut = f.x * 0.72
+  let to = tAt(o1, cut, false)
+  let ti = tAt(i1, cut, false)
+  let outer = path(0.0, 0.0).lineTo(s, 0.0).line(b.lower.a).curve(b.lower).curve(b.right0).curve(b.right1).curve(
+    b.upper,
+  ).lineTo(s, spring).curve(i0).curve(piece(i1, 0.0, ti)).line(at(o1, to)).curve(back(piece(o1, 0.0, to))).curve(
+    back(o0),
   )
+  return shape(flipX([solid(closed(outer)), b.counter] + lowSlabs(f, 0.0, 0.0, 0.0, .footed, false), w / 2.0), 0.9, 1.0)
+}
+
+fn lowerC(f: Dims) -> Shape {
+  let w = oWidth(f) * 0.96
+  let o = outerLoop(f, 0.0, w, -f.o, f.x + f.o)
+  let i = innerLoop(f, 0.0, w, -f.o, f.x + f.o)
+  return shape([openRound(f, o, i, f.x * 0.66, f.x * 0.31)], 0.8, 0.9)
 }
 
 fn lowerE(f: Dims) -> Shape {
-  let rx = 225.0 * f.w
-  return shape(
-    arcBand(f, rx, f.x / 2.0, rx, f.x / 2.0 + f.o, 0.0, pi * 1.72) + barMid(f, 0.0, 2.0 * rx, f.x / 2.0),
-    0.8,
-    0.9,
+  let w = oWidth(f)
+  let cx = w / 2.0
+  // The bar stands a little above the middle, leaving the eye at least a fifth of the x-height; the counter's
+  // left extreme sits clear below it, so the bar meets the curve, not the extreme.
+  let barLow = min(f.x * 0.54, f.x + f.o - f.t - f.x * 0.2 - f.t)
+  let barTopY = barLow + f.t
+  let mid = min(f.x / 2.0, barLow - f.x * 0.06)
+  let o = loopThrough(vec2(w, barTopY), vec2(cx, f.x + f.o), vec2(0.0, mid), vec2(cx, -f.o), vec2(w, mid), f.h)
+  let i = loopThrough(
+    vec2(w - f.r, barTopY),
+    vec2(cx, f.x + f.o - f.t),
+    vec2(f.r, mid),
+    vec2(cx, -f.o + f.t),
+    vec2(w - f.r, mid),
+    f.hi,
   )
+  let lowCut = f.x * 0.27
+  let tlo = tAt(o.q3, lowCut, false)
+  let tli = tAt(i.q3, lowCut, false)
+  let tb = tAt(i.q1, barLow, false)
+  let tt = tAt(i.q1, barTopY, false)
+  let body = path(w, barLow).lineTo(w, barTopY).curve(o.q0).curve(o.q1).curve(o.q2).curve(piece(o.q3, 0.0, tlo)).line(
+    at(i.q3, tli),
+  ).curve(back(piece(i.q3, 0.0, tli))).curve(back(i.q2)).curve(back(piece(i.q1, tb, 1.0)))
+  let eye = from(i.q0.a).curve(i.q0).curve(piece(i.q1, 0.0, tt))
+  return shape([solid(closed(body)), hole(closed(eye))], 0.8, 0.9)
 }
 
 fn lowerF(f: Dims) -> Shape {
-  let rx = 150.0 * f.w
-  let ry = 140.0
-  return shape(
-    vs(f, 0.0, 0.0, f.asc - ry, .footed) + arcBand(f, rx, f.asc - ry, rx, ry, pi, pi * 0.2) + barTop(
-      f,
-      -70.0 * f.w,
-      f.s + 160.0 * f.w,
-      f.x,
-    ),
-    0.7,
-    0.5,
-  )
+  let reach = 150.0 * f.w + f.s * 0.9
+  let bottom = -(f.asc + f.o * 0.5)
+  let cut = bottom + reach * 0.5 * 0.55
+  let up = flipY([hook(f, 0.0, 0.0, bottom, reach, 1.0, cut)], 0.0)
+  let left = 64.0 * f.w + f.s * 0.35
+  return shape(up + barTop(f, -left, f.s + 128.0 * f.w + f.s * 0.3, f.x) + lowSlabs(f, 0.0, 0.0, 0.0, .footed, false), 0.7, 0.5)
 }
 
 fn lowerG(f: Dims) -> Shape {
-  let w = 440.0 * f.w
-  if !f.g2 {
-    let yh = f.desc * 0.35
-    return shape(
-      bowl(f, 0.0, w) + vs(f, w - f.s, yh, f.x, .bare) + arcBand(f, w / 2.0, yh, w / 2.0, yh - f.desc, 0.0, -pi * 0.86),
-      0.8,
-      1.0,
-    )
-  }
-  return shape(
-    oval(f, 0.0, w * 0.95, f.x * 0.3, f.x + f.o) + oval(f, w * 0.04, w * 0.9, f.desc, f.x * 0.12) + vs(
-      f,
-      w * 0.95 - f.s,
-      f.x * 0.1,
-      f.x * 0.5,
-      .bare,
-    ),
-    0.8,
-    0.9,
-  )
+  let w = bowlRight(f)
+  if f.g2 { return lowerG2(f) }
+  // Drawn mirrored (stem on the left, hook turning right), then turned the right way round.
+  let s = f.s
+  let b = bowl(f, s, w, -f.o, f.x + f.o)
+  let bottom = f.desc - f.o
+  let reach = w * 0.94
+  let spring = bottom + reach * 0.5
+  let qo = quarter(vec2(0.0, spring), vec2(reach * 0.52, bottom), false, f.h)
+  let ro = quarter(qo.d, vec2(reach, spring), true, f.h)
+  let qi = quarter(vec2(s, spring), vec2(s + (reach - s) * 0.5, bottom + f.t), false, f.hi)
+  let ri = quarter(qi.d, vec2(reach - f.r, spring), true, f.hi)
+  let cut = bottom + (spring - bottom) * 0.62
+  let to = tAt(ro, cut, false)
+  let ti = tAt(ri, cut, false)
+  let outer = path(0.0, f.x).lineTo(0.0, spring).curve(qo).curve(piece(ro, 0.0, to)).line(at(ri, ti)).curve(
+    back(piece(ri, 0.0, ti)),
+  ).curve(back(qi)).line(b.lower.a).curve(b.lower).curve(b.right0).curve(b.right1).curve(b.upper).lineTo(s, f.x)
+  return shape(flipX([solid(closed(outer)), b.counter] + lowSlabs(f, 0.0, 0.0, f.x, .headed, false), w / 2.0), 0.8, 1.0)
+}
+
+/// The two-storey g: a small upper bowl with an ear, a link down its left, and an open-topped loop below.
+fn lowerG2(f: Dims) -> Shape {
+  let w = oWidth(f) * 1.02
+  let ringLow = f.x * 0.3
+  let ringRight = w * 0.86
+  let upper = oval(f, w * 0.06, ringRight, ringLow, f.x + f.o)
+  let earX = (w * 0.06 + ringRight) / 2.0
+  let ear = [rect(earX, f.x - f.t, w * 1.0, f.x)]
+  let loopTop = f.x * 0.17
+  let lower = oval(f, 0.0, w, f.desc - f.o, loopTop)
+  let left = w * 0.12
+  let top = ringLow + f.t
+  let low = loopTop - f.t
+  let mid = (top + low) / 2.0
+  let ax = (w * 0.06 + ringRight) / 2.0
+  let o0 = quarter(vec2(ax, top), vec2(left, mid), true, f.h)
+  let o1 = quarter(vec2(left, mid), vec2(w * 0.5, low), false, f.h)
+  let i0 = quarter(vec2(ax, top - f.t), vec2(left + f.s * 0.9, mid), true, f.hi)
+  let i1 = quarter(i0.d, vec2(w * 0.5, low + f.t), false, f.hi)
+  let link = from(o0.a).curve(o0).curve(o1).line(i1.d).curve(back(i1)).curve(back(i0))
+  return shape(upper + ear + lower + [solid(closed(link))], 0.8, 0.8)
 }
 
 fn lowerJ(f: Dims) -> Shape {
-  let radius = max(min(150.0, -f.desc * 0.6), f.s + 30.0)
-  let cy = f.desc + radius
-  let cx = 0.9 * radius
-  let xs = cx + radius - f.s
-  return shape(vs(f, xs, cy, f.x, .headed) + dot(f, xs) + arcBand(f, cx, cy, radius, radius, 0.0, -pi * 0.85), 0.5, 1.0)
-}
-
-fn lowerK(f: Dims) -> Shape {
-  let w = 400.0 * f.w
-  let jx = f.s + f.wd * 0.4
-  return shape(
-    vs(f, 0.0, 0.0, f.asc, .both) + dg(f, w - f.wd / 2.0, f.x, jx, f.x * 0.36, 1.0) + dg(
-      f,
-      w - f.wd / 2.0 + 6.0,
-      0.0,
-      jx,
-      f.x * 0.36,
-      1.2,
-    ),
-    1.0,
-    0.6,
-  )
+  let reach = 150.0 * f.w + f.s * 1.3
+  let xs = reach - f.s
+  let bottom = f.desc - f.o
+  let cut = bottom + reach * 0.5 * 0.4
+  return shape([hook(f, xs, f.x, bottom, reach, -1.0, cut)] + lowSlabs(f, xs, 0.0, f.x, .headed, false) + dot(f, xs), 0.5, 1.0)
 }
 
 fn lowerM(f: Dims) -> Shape {
-  let w = 400.0 * f.w
+  let s = f.s
+  let c = 226.0 * f.w + f.s * 0.1
+  let xm = s + c
+  let xs2 = xm + s
+  let xr = xs2 + c + s
+  let a1 = arch(f, s, xs2, f.x, f.x * 0.5)
+  let a2 = arch(f, xs2, xr, f.x, f.x * 0.5)
+  let tj = tAt(a1.outerUp, a2.outer.d.y, false)
+  let j = at(a1.outerUp, tj)
+  let moved = a2.outer.with(c: a2.outer.c + (j - a2.outer.d), d: j)
+  let p = path(0.0, 0.0).lineTo(s, 0.0).line(a1.inner.a).curve(a1.inner).curve(a1.innerDown).lineTo(xm, 0.0).lineTo(
+    xs2,
+    0.0,
+  ).line(a2.inner.a).curve(a2.inner).curve(a2.innerDown).lineTo(xr - s, 0.0).lineTo(xr, 0.0).line(a2.outerUp.a).curve(
+    a2.outerUp,
+  ).curve(moved).curve(piece(a1.outerUp, tj, 1.0)).curve(a1.outer).lineTo(s, f.x).lineTo(0.0, f.x)
   return shape(
-    vs(f, 0.0, 0.0, f.x, .both) + shoulder(f, 0.0, w) + shoulder(f, w - f.s, 2.0 * w - f.s) + foot(f, w - f.s) + foot(
-      f,
-      2.0 * w - 2.0 * f.s,
-    ),
+    [solid(closed(p))] + lowSlabs(f, 0.0, 0.0, f.x, .both, false) + foot(f, xm) + foot(f, xr - s),
     1.0,
     1.0,
   )
 }
 
 fn lowerR(f: Dims) -> Shape {
-  let w = 340.0 * f.w
-  let spring = f.x * 0.55
-  return shape(
-    vs(f, 0.0, 0.0, f.x, .both) + arcBand(f, w / 2.0, spring, w / 2.0, f.x + f.o - spring, pi, pi * 0.36),
-    1.0,
-    0.4,
-  )
-}
-
-fn lowerS(f: Dims) -> Shape {
-  let rx = 210.0 * f.w
-  let m = f.x / 2.0 - f.t / 2.0
-  let ryU = (f.x + f.o - m) / 2.0
-  let ryL = (m + f.t + f.o) / 2.0
-  return shape(
-    arcBand(f, rx, m + ryU, rx, ryU, pi * 0.14, pi * 1.5) + arcBand(f, rx, -f.o + ryL, rx, ryL, pi * 0.5, -pi * 0.86),
-    0.8,
-    0.8,
-  )
+  let s = f.s
+  let xr = 2.0 * s + 176.0 * f.w + f.s * 0.1
+  let a = arch(f, s, xr, f.x, f.x * 0.5)
+  let xc = a.innerDown.a.x + (a.innerDown.d.x - a.innerDown.a.x) * 0.78
+  let ti = tAt(a.innerDown, xc, true)
+  let to = tAt(a.outerUp, xc, true)
+  let p = path(0.0, 0.0).lineTo(s, 0.0).line(a.inner.a).curve(a.inner).curve(piece(a.innerDown, 0.0, ti)).line(
+    at(a.outerUp, to),
+  ).curve(piece(a.outerUp, to, 1.0)).curve(a.outer).lineTo(s, f.x).lineTo(0.0, f.x)
+  return shape([solid(closed(p))] + lowSlabs(f, 0.0, 0.0, f.x, .both, false), 1.0, 0.4)
 }
 
 fn lowerT(f: Dims) -> Shape {
-  let top = f.x + (f.asc - f.x) * 0.6
-  let radius = 150.0
-  let rx = 150.0 * f.w
+  let top = f.x + (f.asc - f.x) * 0.55
+  let reach = 110.0 * f.w + f.s * 1.2
+  let cut = -f.o + reach * 0.5 * 0.5
+  let left = 64.0 * f.w + f.s * 0.35
   return shape(
-    vs(f, 0.0, radius * 0.9 - f.o, top, .headed) + arcBand(f, rx, radius - f.o, rx, radius, pi, pi * 1.78) + barTop(
-      f,
-      -70.0 * f.w,
-      f.s + 190.0 * f.w,
-      f.x,
-    ),
+    [hook(f, 0.0, top, -f.o, reach, 1.0, cut)] + barTop(f, -left, f.s + 118.0 * f.w + f.s * 0.3, f.x),
     0.6,
     0.5,
   )
 }
 
 fn lowerU(f: Dims) -> Shape {
-  let w = 410.0 * f.w
-  let cy = f.x * 0.45
-  return shape(
-    vs(f, 0.0, cy, f.x, .headed) + vs(f, w - f.s, 0.0, f.x, .both) + arcBand(
-      f,
-      w / 2.0,
-      cy,
-      w / 2.0,
-      cy + f.o,
-      pi,
-      pi * 2.0,
-    ),
-    1.0,
-    1.0,
-  )
-}
-
-fn lowerV(f: Dims) -> Shape {
-  let w = 440.0 * f.w
-  return shape(dg(f, f.wd / 2.0, f.x, w / 2.0, 0.0, 1.0) + dg(f, w - f.wd / 2.0, f.x, w / 2.0, 0.0, 1.0), 0.3, 0.3)
-}
-
-fn lowerW(f: Dims) -> Shape {
-  let w = 680.0 * f.w
-  return shape(
-    dg(f, f.wd / 2.0, f.x, w * 0.25, 0.0, 1.0) + dg(f, w / 2.0, f.x, w * 0.25, 0.0, 1.0) + dg(
-      f,
-      w / 2.0,
-      f.x,
-      w * 0.75,
-      0.0,
-      1.0,
-    ) + dg(f, w - f.wd / 2.0, f.x, w * 0.75, 0.0, 1.0),
-    0.3,
-    0.3,
-  )
-}
-
-fn lowerX(f: Dims) -> Shape {
-  let w = 440.0 * f.w
-  return shape(
-    dg(f, f.wd / 2.0, f.x, w - f.wd / 2.0, 0.0, 1.0) + dg(f, w - f.wd / 2.0, f.x, f.wd / 2.0, 0.0, 1.0),
-    0.3,
-    0.3,
-  )
-}
-
-fn lowerY(f: Dims) -> Shape {
-  let w = 440.0 * f.w
-  let tail = w * 0.3
-  let xr = w - f.wd / 2.0 + (tail - (w - f.wd / 2.0)) * f.x / (f.x - f.desc)
-  return shape(dg(f, w - f.wd / 2.0, f.x, tail, f.desc, 1.0) + dg(f, f.wd / 2.0, f.x, xr, 0.0, 1.0), 0.3, 0.3)
-}
-
-fn lowerZ(f: Dims) -> Shape {
-  let w = 400.0 * f.w
-  return shape(
-    barTop(f, 0.0, w, f.x) + barTop(f, 0.0, w, f.t) + dg(f, w - f.wd / 2.0, f.x - f.t, f.wd / 2.0, f.t, 1.0),
-    0.6,
-    0.6,
-  )
+  let xr = nRight(f)
+  let turned = halfTurn([stemArch(f, 0.0, xr, 0.0, f.x)], xr / 2.0, f.x / 2.0)
+  return shape(turned + lowSlabs(f, 0.0, 0.0, f.x, .headed, false) + lowSlabs(f, xr - f.s, 0.0, f.x, .both, false), 1.0, 1.0)
 }
