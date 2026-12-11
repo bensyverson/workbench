@@ -162,6 +162,32 @@ fn a_replay_of_a_trapped_run_names_the_stopped_part_in_text_and_json_and_exits_0
     assert!(j.contains("\"diverged\":null") && j.contains("\"stopped\":[{"), "{j}");
 }
 
+/// q93trap: the play of a run in which a part trapped names the source line the trap is at, in the
+/// part's own package file, not only the hook and the instant.
+#[test]
+fn a_play_of_a_trapped_run_names_the_source_line() {
+    let (file, dir) = trapped("trapline");
+    let log = dir.join("log.json").to_string_lossy().into_owned();
+    let o = wb(&["play", &file, &log]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let scene = std::fs::read_to_string(dir.join("packages/scene/scene.bench")).expect("read");
+    let want = format!(
+        "scene/scene.bench:{}",
+        super::play::place_of(&scene, "1 / (p.shape.count - 3)")
+    );
+    assert!(
+        err(&o).contains(&want),
+        "the trap row names no source line: {}",
+        err(&o)
+    );
+    // and what must still work: the row names the part and the code as before
+    assert!(
+        err(&o).contains("N015") && err(&o).contains("part `stage`"),
+        "{}",
+        err(&o)
+    );
+}
+
 /// Ntx2TB: a repeated flag is a usage error naming it (the last one used to win silently).
 #[test]
 fn a_repeated_flag_is_a_usage_error() {

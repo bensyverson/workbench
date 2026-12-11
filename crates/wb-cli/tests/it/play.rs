@@ -24,6 +24,15 @@ pub(super) fn all(o: &Output) -> String {
     format!("{}{}", out(o), err(o))
 }
 
+/// The `line:column` (both 1-based) of `marker`'s first occurrence in `text`: how a run's trap
+/// row names the source line it is at (leaf q93trap).
+pub(super) fn place_of(text: &str, marker: &str) -> String {
+    let start = text.find(marker).expect("the marker");
+    let line = 1 + text[..start].matches('\n').count();
+    let col = start - text[..start].rfind('\n').map_or(0, |i| i + 1);
+    format!("{}:{}", line, col + 1)
+}
+
 pub(super) fn playground() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../scripts/bench-pkg-dogfood/legs/langplay-sonnet/playground.bench")
@@ -440,6 +449,13 @@ pub let b = B()
         out(&o)
     );
     assert!(err(&o).contains("N015") && err(&o).contains("2/1"), "{}", err(&o));
+    // q93trap: the trap row names the source line, not only the hook and the instant
+    let want = format!("main.bench:{}", place_of(src, "st.xs[7]"));
+    assert!(
+        err(&o).contains(&want),
+        "the trap row names no source line: {}",
+        err(&o)
+    );
     let r = wb(&["bench", "play", &f, "--replay", &rec]);
     assert_eq!(code(&r), 0, "a stop replays: {}", all(&r));
 }

@@ -6,7 +6,9 @@ use wb_abi::RunDiag;
 use wb_abi::schema::severity;
 use wb_run::RunError;
 
-/// A range in no text, so the row names the file and claims no line: a run's error carries no source place.
+/// A range in no text: a halt's row names its source place in its own message (`RunError::at`, as
+/// `halt` says it), because the range a page maps against is the open document's, and a part's trap
+/// lies in another file, where the same range would land elsewhere or nowhere.
 const NOWHERE: u32 = u32::MAX;
 
 fn halt(whose: &str, e: &RunError) -> RunDiag {

@@ -224,7 +224,7 @@ pub(super) fn build_epoch<'a>(
     let clock = if lang.has_clock {
         let v = program
             .with(|p| engine.clock(p))
-            .map_err(|f| fault_error(f, None, "`clock`"))?;
+            .map_err(|f| fault_error(&ck, f, None, "`clock`"))?;
         clock_of(&ck, &v)?
     } else {
         Clock::Demand
@@ -271,7 +271,7 @@ pub(super) fn build_epoch<'a>(
             crate::first::counted();
             program
                 .with(|p| engine.init(p))
-                .map_err(|f| fault_error(f, None, "`init`"))?;
+                .map_err(|f| fault_error(&ck, f, None, "`init`"))?;
             engine.hash().map_err(|why| hash_error(why, None))?
         }
     };
@@ -314,7 +314,7 @@ fn stage_on<'l>(
 ) -> Result<(Program<'l>, Language), RunError> {
     let built = Program::build_with_params(ck, budget, overrides).map_err(|e| match e {
         BuildError::Run(e) => {
-            let mut r = super::eval_error(e, None, "the build");
+            let mut r = super::eval_error(ck, e, None, "the build");
             r.code = N022;
             r
         }

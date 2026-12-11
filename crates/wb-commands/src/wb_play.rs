@@ -205,6 +205,7 @@ fn replay_record(
                 i.name
             ),
             t: Some(i.t),
+            at: None,
         };
         let remedy = format!(
             "The record was written before records carried the package files they rebuild on: write it again (`record file=` in `wb run {file}`), or play its log with `wb play {file} <log.json>`."
@@ -390,6 +391,7 @@ fn compose_rebuilt(
         code: wb_run::codes::N005,
         message,
         t: None,
+        at: None,
     };
     let on = if version.is_empty() {
         String::new()

@@ -254,7 +254,7 @@ The run calls `clock`, `init`, `step` and `text` through `Hooks`, a trait it own
 | N009 | no Program of that name; in a workbench's log, no part of that name |
 | N011 | an input naming no input of that kind (an event to a value input, anything to an output, `t` or `rng`, no such param); in a workbench's log, an input or slider a wire feeds, or a frame or rebuild |
 | N012 | an input's value does not read as the input's type; noted, not refused, for what a wire delivered (a name the consumer did not declare) |
-| N015 | a hook trapped, or a value input's default did; the run stops at that instant |
+| N015 | a hook trapped, or a value input's default did; the run stops at that instant. The message and `RunError::at` (`TrapAt`: the file — a package file as `<package>/<path>` — and the 1-based line and column) name the source line, wherever the row is shown (the page's Diagnostics list, `wb run`, `wb bench play`, `wb play`); a span not in the text it was checked from leaves the row without a line, as before |
 | N016 | a Program whose clock is a tick or a frame in a run with no clock (`Pacing::None`) |
 | N017 | a param input whose value the build refuses (a constant that reads it traps, or the Program no longer builds): refused as it is logged when settled, else noted as it applies |
 | N021 | an input stamped at or before the last instant run |

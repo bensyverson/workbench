@@ -407,6 +407,7 @@ impl<'a> Run<'a> {
             code: N004,
             message: "a checkpoint could not be restored: the engine could not write its state back".to_string(),
             t: self.checkpoints[i].at,
+            at: None,
         };
         self.stopped = Some(err.clone());
         Err(err)

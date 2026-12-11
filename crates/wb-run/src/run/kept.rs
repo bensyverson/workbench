@@ -180,6 +180,7 @@ impl<'a> Run<'a> {
                     code: N004,
                     message: why,
                     t: Some(Seconds::ZERO),
+                    at: None,
                 });
             }
         }

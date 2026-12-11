@@ -248,6 +248,7 @@ impl Driver {
                 code: N011,
                 message: "a headless run (`Pacing::Nominal`) has no display frames to drive".to_string(),
                 t: None,
+                at: None,
             });
         }
         if self.paused || wall.is_nan() || wall <= 0.0 {

@@ -11,10 +11,11 @@ use crate::seconds::Seconds;
 use crate::source::Source;
 use bench_check::{Checked, DeclInfo, TyId, TyKind};
 use bench_eval::{Budget, Rec, RunError as EvalError};
-use bench_rt::Val;
+use bench_rt::{Trap, Val};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::rc::Rc;
+use wb_base::OffsetMap;
 
 mod audio;
 mod debug;
@@ -142,6 +143,23 @@ fn nominal_frame() -> Seconds {
     Seconds::new(1, 60).unwrap_or(Seconds::MILLI)
 }
 
+/// Where a run's trap is in the source: the file it is in — an entry file by its path, a package
+/// file as `<package>/<path>`, the way the run's own file table names it — and the 1-based line
+/// and column of the trap's span.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrapAt {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+impl TrapAt {
+    /// The place as it reads: `<path>:<line>:<column>`.
+    pub fn text(&self) -> String {
+        format!("{}:{}:{}", self.path, self.line, self.column)
+    }
+}
+
 /// Why the run refused something or stopped: a code of [`crate::CODES`], what happened, and the
 /// instant it happened at, when it happened while running.
 #[derive(Clone, Debug, PartialEq)]
@@ -149,6 +167,10 @@ pub struct RunError {
     pub code: &'static str,
     pub message: String,
     pub t: Option<Seconds>,
+    /// Where a trap is in the source (`TrapAt`), when the stop is a trap with a place in a text
+    /// the run checked it from; `None` for any other refusal, and for a trap whose span is not in
+    /// the text (its message then names no line, as it always did).
+    pub at: Option<TrapAt>,
 }
 
 /// The up-front decision of `[host.refuse-up-front]`: N026 when the Program makes a call the place does not offer. A
@@ -175,6 +197,7 @@ pub(super) fn refuse(code: &'static str, message: impl Into<String>) -> RunError
         code,
         message: message.into(),
         t: None,
+        at: None,
     }
 }
 
@@ -311,26 +334,49 @@ pub struct Run<'a> {
     effects: crate::effects::Effects,
 }
 
-pub(super) fn eval_error(e: EvalError, t: Option<Seconds>, what: &str) -> RunError {
+/// A trap's span as a place in the source: the file's path and the span's line and column (1-based).
+/// `None` when the span is not in the text the run checked (a span past its end), so the row names
+/// no line rather than a wrong one.
+fn trap_place(ck: &Checked, trap: &Trap) -> Option<TrapAt> {
+    let f = ck.files.get(trap.file.0 as usize)?;
+    let path = match &f.pkg {
+        Some(pkg) => format!("{pkg}/{}", f.path),
+        None => f.path.clone(),
+    };
+    let pos = OffsetMap::new(&f.text).position(trap.span.start)?;
+    Some(TrapAt {
+        path,
+        line: pos.line,
+        column: pos.column + 1,
+    })
+}
+
+pub(super) fn eval_error(ck: &Checked, e: EvalError, t: Option<Seconds>, what: &str) -> RunError {
     match e {
-        EvalError::Trap(trap) => RunError {
-            code: N015,
-            message: format!(
-                "{what} trapped: {} ({}){}",
-                trap.kind.code(),
-                trap.kind.message(),
-                if trap.function.is_empty() {
-                    String::new()
-                } else {
-                    format!(" in {}", trap.function)
-                }
-            ),
-            t,
-        },
+        EvalError::Trap(trap) => {
+            let at = trap_place(ck, &trap);
+            RunError {
+                code: N015,
+                message: format!(
+                    "{what} trapped: {} ({}){}{}",
+                    trap.kind.code(),
+                    trap.kind.message(),
+                    if trap.function.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" in {}", trap.function)
+                    },
+                    at.as_ref().map_or(String::new(), |a| format!(" at {}", a.text()))
+                ),
+                t,
+                at,
+            }
+        }
         other => RunError {
             code: N004,
             message: format!("{what} stopped: {other:?}"),
             t,
+            at: None,
         },
     }
 }
@@ -565,19 +611,21 @@ impl<'a> Run<'a> {
 }
 
 /// A hook's fault as the run reports it: a trap (N015), or what is not one (N004).
-pub(super) fn fault_error(f: Fault, t: Option<Seconds>, what: &str) -> RunError {
+pub(super) fn fault_error(ck: &Checked, f: Fault, t: Option<Seconds>, what: &str) -> RunError {
     match f {
-        Fault::Run(e) => eval_error(e, t, what),
+        Fault::Run(e) => eval_error(ck, e, t, what),
         Fault::Engine(why) => RunError {
             code: N004,
             message: format!("{what} did not finish: {why}"),
             t,
+            at: None,
         },
         // Hooks cannot fail (`[settle.hook-shapes]`).
         Fault::Failed(v) => RunError {
             code: N004,
             message: format!("{what} failed with {}", v.show()),
             t,
+            at: None,
         },
     }
 }
@@ -646,6 +694,7 @@ pub(super) fn hash_error(why: String, t: Option<Seconds>) -> RunError {
         code: N004,
         message: format!("the state does not encode: {why}"),
         t,
+        at: None,
     }
 }
 

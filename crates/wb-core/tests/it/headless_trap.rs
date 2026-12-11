@@ -78,6 +78,15 @@ fn bench() -> Open {
 
 const SAID: &str = "`step` trapped: conversion";
 
+/// The `line:column` (both 1-based) of `marker`'s first occurrence in `text`: how a run's trap
+/// row names the source line it is at (leaf q93trap).
+fn place_of(text: &str, marker: &str) -> String {
+    let start = text.find(marker).expect("the marker");
+    let line = 1 + text[..start].matches('\n').count();
+    let col = start - text[..start].rfind('\n').map_or(0, |i| i + 1);
+    format!("{}:{}", line, col + 1)
+}
+
 fn error(b: &Batch, i: usize) -> (&str, &str) {
     match &b.blocks[i].status {
         Status::Error { code, message, .. } => (code, message),
@@ -105,10 +114,15 @@ fn the_wait_that_runs_into_a_trap_fails_and_diagnostics_lists_it() {
     let (code, _) = error(&b, 2);
     assert_eq!(code, "WB021", "{}", batch_text(&b));
     let text = batch_text(&b);
-    // the row names the file and claims no line
+    // the row names the hook, the instant and the source line the trap is at
     assert!(
         text.contains("diag main.bench N015 error: at 2/1: `step` trapped: conversion"),
         "{text}"
+    );
+    let want = format!("main.bench:{}", place_of(TICK, "int(1.5)"));
+    assert!(
+        text.contains(&want) && text.contains(&format!("at {want}")),
+        "the row names no source line:\n{text}"
     );
     // later acts and assertions cascade, as after any failed act
     assert!(matches!(b.blocks[3].status, Status::Cascaded { line: 2 }), "{text}");
@@ -167,7 +181,13 @@ fn the_frame_that_traps_sends_the_halted_slot() {
         path: "counter/counter.bench".into(),
         bytes: packaged().into_bytes(),
     };
-    for (text, files) in [(TICK, Vec::new()), (BENCH, vec![part])] {
+    // q93trap: a single Program's trap names its line in `main.bench`; a part's names its line in
+    // its own package file, the way the run's file table calls it.
+    let wants = [
+        format!("main.bench:{}", place_of(TICK, "int(1.5)")),
+        format!("counter/counter.bench:{}", place_of(&packaged(), "int(1.5)")),
+    ];
+    for ((text, files), want) in [(TICK, Vec::new()), (BENCH, vec![part])].into_iter().zip(&wants) {
         let mut s = SessionRun::new();
         let job = RunJob {
             job: 1,
@@ -191,5 +211,10 @@ fn the_frame_that_traps_sends_the_halted_slot() {
         assert_eq!(halted.len(), 1, "{halted:?}");
         assert_eq!(halted[0].code, "N015");
         assert!(halted[0].message.contains(SAID), "{}", halted[0].message);
+        assert!(
+            halted[0].message.contains(&format!("at {want}")),
+            "the row names no source line: {}",
+            halted[0].message
+        );
     }
 }

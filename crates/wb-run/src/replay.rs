@@ -134,7 +134,12 @@ fn feed(run: &mut Run, record: &RunRecord) -> Result<(), RunError> {
 }
 
 fn diverged(t: Option<crate::Seconds>, message: String) -> Option<RunError> {
-    Some(RunError { code: N005, message, t })
+    Some(RunError {
+        code: N005,
+        message,
+        t,
+        at: None,
+    })
 }
 
 fn divergence(run: &Run, record: &RunRecord) -> (Option<RunError>, Option<Interval>) {

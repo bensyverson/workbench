@@ -97,6 +97,7 @@ impl<'a> Run<'a> {
             code: N004,
             message: format!("the state a trapped step lost could not be restored: {why}"),
             t: Some(t),
+            at: None,
         };
         let Some(base) = self.redo.base.clone() else {
             return Err(internal("no base state is kept".to_string()));
@@ -118,7 +119,7 @@ impl<'a> Run<'a> {
                 self.cur.program.with(|p| self.cur.engine.set_param(p, *id, v.clone()));
             }
             if let Err(f) = self.cur.program.with(|p| self.cur.engine.step(p, again.ports.clone())) {
-                done = Err(internal(fault_error(f, Some(t), "`step`").message));
+                done = Err(internal(fault_error(&self.cur.ck, f, Some(t), "`step`").message));
                 break;
             }
             match self.cur.engine.hash() {

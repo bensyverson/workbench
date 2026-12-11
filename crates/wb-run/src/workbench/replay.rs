@@ -195,7 +195,14 @@ fn compare(now: &WorkbenchRecord, was: &WorkbenchRecord) -> (Option<RunError>, O
 }
 
 fn differ(now: &WorkbenchRecord, was: &WorkbenchRecord, interval: &mut Option<WorkbenchInterval>) -> Option<RunError> {
-    let diverged = |message: String, t: Option<Seconds>| Some(RunError { code: N005, message, t });
+    let diverged = |message: String, t: Option<Seconds>| {
+        Some(RunError {
+            code: N005,
+            message,
+            t,
+            at: None,
+        })
+    };
     // A sparse record keeps each part's final step hash (`record()` seals it); one that does not was cut or its
     // state did not encode at the end.
     if was.hash_every != crate::log::HashEvery::Step {

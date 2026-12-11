@@ -158,7 +158,7 @@ impl<'a> Run<'a> {
                 .cur
                 .program
                 .with(|p| p.default_value(d.decl, d.expr))
-                .map_err(|e| eval_error(e, Some(t), &format!("the default of `{}`", port.name))),
+                .map_err(|e| eval_error(&self.cur.ck, e, Some(t), &format!("the default of `{}`", port.name))),
             _ => Ok(make(
                 wb_host::DEFAULT_NOW_EPOCH_MS + millis(t),
                 i64::from(wb_host::DEFAULT_NOW_OFFSET_MINUTES),

@@ -217,7 +217,7 @@ impl<'a> Run<'a> {
         let outs = match ran {
             Ok(outs) => outs,
             Err(f) => {
-                let mut e = fault_error(f, Some(t), "`step`");
+                let mut e = fault_error(&self.cur.ck, f, Some(t), "`step`");
                 // A step that lost the state gives back the last good one; failing that, the
                 // internal error is what the run reports.
                 match self.recover(t) {

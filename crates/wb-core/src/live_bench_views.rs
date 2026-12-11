@@ -389,6 +389,7 @@ impl PartControls {
                     code: wb_run::codes::N012,
                     message: format!("the Control `{control}` played a value the run cannot read: {e:?}"),
                     t: None,
+                    at: None,
                 });
                 return;
             }

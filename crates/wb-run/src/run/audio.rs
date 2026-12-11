@@ -78,6 +78,7 @@ impl<'a> Run<'a> {
                         xs.len()
                     ),
                     t: Some(t),
+                    at: None,
                 };
                 self.stopped = Some(e.clone());
                 return Err(e);

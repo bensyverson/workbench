@@ -42,7 +42,7 @@ impl<'a> Run<'a> {
             .cur
             .program
             .with(|p| self.cur.engine.text(p))
-            .map_err(|f| fault_error(f, Some(t), "`text`"))?;
+            .map_err(|f| fault_error(&self.cur.ck, f, Some(t), "`text`"))?;
         Ok(v.as_str().to_string())
     }
 

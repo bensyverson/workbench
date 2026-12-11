@@ -622,3 +622,57 @@ fn a_seal_that_fails_at_a_stop_is_the_stops_error() {
     assert_eq!(e.code, N004, "{e:?}");
     assert!(e.message.contains("does not encode"), "{}", e.message);
 }
+
+/// A trap's stop names the source line its span sits at (`TrapAt` and the message, q93trap); a trap
+/// whose span is past the text it was checked from names no line, and reads as it always did.
+#[test]
+fn a_trap_names_its_source_line_and_a_placeless_one_reads_as_before() {
+    let ck = check("main.bench", TICKS, &MemorySources::new());
+    assert!(ck.ok());
+    let off = TICKS.find("st.n += 1").expect("the marker");
+    let at_off = bench_check::FileId(0);
+    let inside = eval_error(
+        &ck,
+        EvalError::Trap(Trap::new(
+            bench_rt::TrapKind::Index,
+            at_off,
+            wb_base::Span::new(off, off + 4),
+        )),
+        None,
+        "`step`",
+    );
+    assert_eq!(inside.code, N015);
+    let line_start = TICKS[..off].rfind('\n').map_or(0, |i| i + 1);
+    assert_eq!(
+        inside.at,
+        Some(TrapAt {
+            path: "main.bench".into(),
+            line: 7,
+            column: (off - line_start) as u32 + 1
+        }),
+        "{inside:?}"
+    );
+    assert!(
+        inside
+            .message
+            .ends_with(&format!(" at {}", inside.at.as_ref().unwrap().text())),
+        "{}",
+        inside.message
+    );
+    let past = eval_error(
+        &ck,
+        EvalError::Trap(Trap::new(
+            bench_rt::TrapKind::Index,
+            at_off,
+            wb_base::Span::new(usize::MAX, usize::MAX),
+        )),
+        None,
+        "`step`",
+    );
+    assert_eq!(past.at, None, "{past:?}");
+    assert_eq!(
+        past.message, "`step` trapped: index (an index is out of range)",
+        "{}",
+        past.message
+    );
+}

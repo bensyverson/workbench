@@ -120,6 +120,7 @@ impl<'a> Run<'a> {
                                         t.text()
                                     ),
                                     t: Some(t),
+                                    at: None,
                                 };
                                 return Err(e);
                             }
@@ -133,7 +134,12 @@ impl<'a> Run<'a> {
                     (None, Some(d)) => match self.cur.program.with(|p| p.default_value(d.decl, d.expr)) {
                         Ok(v) => v,
                         Err(e) => {
-                            let e = eval_error(e, Some(t), &format!("the default of the value input `{}`", port.name));
+                            let e = eval_error(
+                                &self.cur.ck,
+                                e,
+                                Some(t),
+                                &format!("the default of the value input `{}`", port.name),
+                            );
                             return Err(e);
                         }
                     },
@@ -146,6 +152,7 @@ impl<'a> Run<'a> {
                                 t.text()
                             ),
                             t: Some(t),
+                            at: None,
                         };
                         return Err(e);
                     }
