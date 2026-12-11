@@ -582,7 +582,8 @@ impl<'a> Cx<'a> {
         matches!(
             self.ast()[e].kind,
             ExprKind::Int { .. } | ExprKind::String(_) | ExprKind::Char(_) | ExprKind::Bool(_)
-        ) || self.narrowable(e)
+        ) || is_program_name(self.info(e).map(|i| &i.res), &self.ast()[e].kind)
+            || self.narrowable(e)
     }
 
     /// `e` has type `bool`.

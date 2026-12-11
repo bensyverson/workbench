@@ -428,6 +428,17 @@ pub enum Res {
     },
 }
 
+/// Whether `e` reads a Program name: a bare identifier that resolved to [`Res::Name`] (`[name.place]`).
+/// Such a name is declared once in its Program and never assigned (`[name.once]`), so a map read it
+/// keys is as unchanging as one a local or a constant keys, and a test opens it like those
+/// (`[absent.narrowing-places]`). Both the type pass (`cx.rs` `narrow_key`) and the flow pass
+/// (`flow/place.rs` `key_of`) gate on this, so it lives here. The syntax check matters: `Res::Name`
+/// also stands on a data kind's `<Name>.<id>` and `.<id>` (`[dataname.in-module]`), which are no
+/// Program's names and change no more than the constants they read.
+pub(crate) fn is_program_name(res: Option<&Res>, kind: &ExprKind) -> bool {
+    matches!(kind, ExprKind::Ident(_)) && matches!(res, Some(Res::Name))
+}
+
 /// What a handle is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HandleKind {

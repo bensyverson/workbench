@@ -150,6 +150,17 @@ impl super::Cx<'_> {
         if let Some(c) = self.const_key(e) {
             return Some(Key::Const(c));
         }
+        if is_program_name(self.f.expr(e).map(|i| &i.res), &self.ast()[e].kind) {
+            // A Program name ([name.once]): declared once in its Program and never assigned, so it
+            // is a key that never changes, as constant as a literal. The spelling identifies it
+            // among the Program's names, which are unique within it; flow holds no type table and
+            // needs none: the same name read twice in one traversal is one key, and two names
+            // differ by spelling. Tagged so it collides with no literal's const_key.
+            let ExprKind::Ident(n) = &self.ast()[e].kind else {
+                return None;
+            };
+            return Some(Key::Const(format!("name:{n}")));
+        }
         match self.place_of(e, Mode::Narrowing) {
             Some(p) => Some(Key::Place(p)),
             None if mode == Mode::Change => Some(Key::Any),

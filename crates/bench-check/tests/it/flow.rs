@@ -631,13 +631,12 @@ bad!(
     "record S { m: [String: int] }\nfn rems(s: inout S) -> int {\n  s.m.remove(\"a\")\n  return 1\n}\nfn f(q: S) -> int {\n  var s = q\n  s.m[\"a\", default: 5] = rems(&s)\n  return 0\n}"
 );
 
-// ---- aBwZak probes (leaf aBwZak): a read keyed by a Program name, narrowed by `!= none` ----
+// ---- aBwZak (leaf): a read keyed by a Program name, narrowed by `!= none` ----
 //
 // [absent.narrowing-places] enumerates what a test opens on: "such names, paths or constants" —
 // a local name, a parameter, a field path, a constant. A Program name (a bare identifier that
-// resolves to `Res::Name`) is not in that enumeration, so today the read does not open: A036 at
-// the use, and the flow pass cannot build the place either. These probes pin the current behavior
-// while the main thread rules on whether the rule reaches Program names.
+// resolves to `Res::Name`) is declared once and never assigned ([name.once]), so it opens a read
+// like the others: the ruling of 2026-12-11 widened the rule to it.
 
 macro_rules! prog {
     ($tail:literal) => {
@@ -651,14 +650,16 @@ macro_rules! prog {
     };
 }
 
-// P2: the leaf's shape, minimal. Refused today with A036 (a name-keyed read does not open) and,
-// besides it, A034 on the `else { none }` (P7). If a ruling widens narrowing to Program names,
-// this becomes ok! only with P7 fixed too.
-bad!(
-    abwzak_probe_name_key_in_program,
+// P2, the leaf's shape, minimal, narrowed to a regression by the ruling of 2026-12-11: a `!= none`
+// test opens the reads keyed by the Program names `a` and `b` ([absent.narrowing-places]), and the
+// `else` branch gives a plain value, so the line checks end to end. It calls `.keep`, which the
+// builder requires (A064 without it).
+ok!(
+    abwzak_name_key_narrows_ok,
     "absent.narrowing-places",
-    codes::BAD_OPERAND,
-    prog!(".num(a, 1).num(b, 2).calc(c, (r) => if r[a] != none && r[b] != none { r[a] * r[b] } else { none })")
+    prog!(
+        ".num(a, 1).num(b, 2).keep((r) => r[a] != none).calc(c, (r) => if r[a] != none && r[b] != none { r[a] * r[b] } else { 0.0 })"
+    )
 );
 
 // P3: the same body in a module function with local keys: the key is a local, the test opens the
@@ -708,14 +709,71 @@ bad!(
     )
 );
 
-// P7 (second defect, separate from the key): a bare `none` in a `[Col<T>: (Row) -> T?]` lambda's
-// body is refused A034 whatever the key: the lambda's result type is fixed by its body, so
-// `none` has no place that says its type. The leaf's source carries this too (its `else { none }`),
-// which is why the module function the leaf compares to (a declared return type) checks and this
-// does not.
+// P7 (a second defect, separate from the key, parked): a bare `none` in a `[Col<T>: (Row) -> T?]`
+// lambda's body is refused A034 whatever the key, because the lambda's result type is fixed by its
+// body and `none` has no place that says its type. The `[typed.declaring-field]` spec says such a
+// lambda "may give nothing", so this refusal is a defect; the fix is its own leaf (ry7xe3, parked).
+// This test pins today's behavior: when ry7xe3 lands, this test changes with it.
 bad!(
     abwzak_probe_none_in_calc_lambda,
     "absent.narrowing-places",
     codes::NEEDS_TYPE,
     prog!(".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => {\nif r[a] == none { return none }\nreturn 0.0\n})")
+);
+
+// ---- the narrowing of a Program name key (leaf aBwZak): the tests above pin the rule; these
+// hold it to its edges. Each name is declared once and never assigned ([name.once]), so a test
+// opens its read like it opens a local's or a constant's.
+
+// One name tested does not open the other's read: the two reads are different places.
+bad!(
+    abwzak_name_key_one_tested_bad,
+    "absent.narrowing-places",
+    codes::NOT_NARROWED,
+    prog!(
+        ".num(a, 1).num(b, 2).keep((r) => r[a] != none).calc(c, (r) => if r[a] != none { r[a] * r[b] } else { 0.0 })"
+    )
+);
+
+// A name narrowed in one branch is not narrowed in the other, nor after the `if`.
+bad!(
+    abwzak_name_key_else_bad,
+    "absent.narrowing-places",
+    codes::NOT_NARROWED,
+    prog!(".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => if r[a] != none { r[a] * 2.0 } else { r[a] * 3.0 })")
+);
+bad!(
+    abwzak_name_key_after_if_bad,
+    "absent.narrowing-places",
+    codes::NOT_NARROWED,
+    prog!(
+        ".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => {\nif r[a] != none { return r[a] * 2.0 }\nreturn r[a] * 3.0\n})"
+    )
+);
+
+// A key that CAN change still ends the narrowing: a local re-assigned between the test and the
+// use is no [name.once] name, and the rule stops at it.
+bad!(
+    abwzak_local_key_reassigned_bad,
+    "absent.narrowing-places",
+    codes::NOT_NARROWED,
+    "fn f(m: [String: f64]) -> f64? {\nvar k = \"a\"\nif m[k] != none { k = \"b\"\nreturn m[k] * 2.0 }\nreturn 0.0\n}"
+);
+
+// A name of the wrong kind is no key of the map: the name place refuses it before any narrowing.
+bad!(
+    abwzak_name_wrong_kind_bad,
+    "absent.narrowing-places",
+    codes::NAME_UNKNOWN,
+    "name Col<T in f64, String> shared\nname Tag<T in String> shared\ntype Row = [Col<T>: T]\npub builder B { num: [Col<f64>: int], tag: [Tag<String>: int], keep: (Row) -> bool, calc: [Col<T>: (Row) -> T?] }\npub language B {}\npub let p = B().num(a, 1).tag(t, 1).keep((r) => r[a] != none).calc(c, (r) => if r[t] != none { r[a] * 2.0 } else { 0.0 })"
+);
+
+// A narrowing does not leak across lambdas: one lambda's test opens nothing in another's body.
+bad!(
+    abwzak_name_key_no_leak_bad,
+    "absent.narrowing-places",
+    codes::NOT_NARROWED,
+    prog!(
+        ".num(a, 1).num(b, 2).keep((r) => r[a] != none).calc(c, (r) => if r[a] != none { r[a] * 2.0 } else { 0.0 }).calc(d, (r) => r[a] * 2.0)"
+    )
 );

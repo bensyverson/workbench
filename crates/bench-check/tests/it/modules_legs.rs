@@ -327,8 +327,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules7/data-haiku/sales.bench",
-        &["A036"],
-        "[decide.plain-read] `r[units] >= x` after `r[units] != none`: a read is no narrowed value, so it is an `f64?` (leg bug)",
+        &[],
+        "no refusal now: `r[units] >= x` after `r[units] != none` was A036 until narrowing reached Program names (2026-12-11, [absent.narrowing-places]); the leg is sound as written",
     ),
     (
         "modules7/data-sonnet/data.bench",
