@@ -10404,3 +10404,4 @@
 {"v":1,"rep":"OddpJO","seq":10404,"ts":1796958664276,"actor":"claude","type":"done","task":"7vNjIV","data":{"note":"Landed in 02531bef. The H013 action-trap line still names no line.","cascade":false,"was_status":"claimed","was_claimed_by":"claude","was_expires_at":1796971023}}
 {"v":1,"rep":"OddpJO","seq":10405,"ts":1796958772797,"actor":"claude","type":"noted","task":"LOhQVB","data":{"text":"Waiting on Ben: the loss is the 2026-12-07 deviation (demand re-runs init on edit). project/2026-12-10-demand-file-lost-on-edit.md has the options. A rejected overturn is in worktree q93abA."}}
 {"v":1,"rep":"OddpJO","seq":10406,"ts":1796958772830,"actor":"claude","type":"released","task":"LOhQVB","data":{"was_claimed_by":"claude","was_expires_at":1796978481}}
+{"v":1,"rep":"OddpJO","seq":10407,"ts":1796959306580,"actor":"claude","type":"done","task":"LOhQVB","data":{"note":"Ben ruled: demand keeps state. Landed in 61b66f19.","cascade":false,"was_status":"available"}}
