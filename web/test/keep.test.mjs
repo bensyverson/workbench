@@ -76,7 +76,7 @@ test("a storage that refuses, or a document that does not read, is refused and n
 });
 
 /** A `claude` with `db` and `user`, over a map of documents. */
-function artifact({ docs = new Map(), id = "u1", fromCache = false, failSet = null, useNull = false } = {}) {
+function artifact({ docs = new Map(), id = "u1", fromCache = false, failSet = null, useNull = false, dbNull = false, userNull = false, reject = false } = {}) {
   const sets = [];
   const fails = [...(Array.isArray(failSet) ? failSet : [])];
   let held = 0;
@@ -107,8 +107,9 @@ function artifact({ docs = new Map(), id = "u1", fromCache = false, failSet = nu
   const claude = {
     use: async (name) => {
       if (useNull) return null;
-      if (name === "db") return { collection: col };
-      if (name === "user") return { id: async () => id };
+      if (reject) throw new Error("refused");
+      if (name === "db") return dbNull ? null : { collection: col };
+      if (name === "user") return userNull ? null : { id: async () => id };
       return null;
     },
   };
@@ -175,11 +176,56 @@ test("what is saved and not yet written is what a later load gives", async () =>
   assert.deepEqual(loaded(await k.load()), { habits: { n: 9 } }, "a replaced run worker asks again");
 });
 
-test("no db, no person, or a read the store has not confirmed is refused, never an empty store", async () => {
-  for (const options of [{ useNull: true }, { id: null }, { fromCache: true }]) {
+test("a read the store has not confirmed is refused, never an empty store", async () => {
+  const w = artifact({ fromCache: true });
+  assert.equal((await createKeeper(w.host, clock()).load()).status, STORE_STATUS.REFUSED);
+});
+
+test("a rejected call for a capability is refused, never an empty store", async () => {
+  const w = artifact({ reject: true });
+  assert.equal((await createKeeper(w.host, clock()).load()).status, STORE_STATUS.REFUSED);
+});
+
+test("an artifact with no store for this person keeps in the browser's own storage, as a plain page does", async () => {
+  const TOLD = "Your values are kept in this browser only.";
+  for (const options of [{ useNull: true }, { dbNull: true }, { userNull: true }, { id: null }]) {
+    const a = area();
     const w = artifact(options);
-    assert.equal((await createKeeper(w.host, clock()).load()).status, STORE_STATUS.REFUSED, JSON.stringify(options));
+    const host = { ...w.host, localStorage: a };
+    const said = [];
+    const options2 = { ...clock(), say: (m) => said.push(m) };
+    const first = await createKeeper(host, options2).load();
+    assert.equal(first.status, STORE_STATUS.FOUND, JSON.stringify(options));
+    assert.deepEqual(loaded(first), {}, JSON.stringify(options));
+    const k = createKeeper(host, options2);
+    assert.equal((await k.load()).status, STORE_STATUS.FOUND, JSON.stringify(options));
+    k.save("habits", enc('{"streak":3}'));
+    const again = await createKeeper(host, clock()).load();
+    assert.equal(again.status, STORE_STATUS.FOUND, JSON.stringify(options));
+    assert.deepEqual(loaded(again), { habits: { streak: 3 } }, JSON.stringify(options));
+    assert.deepEqual(said, [TOLD], JSON.stringify(options));
   }
+});
+
+test("an artifact with no store falls back to storage it cannot read by refusing, never an empty store", async () => {
+  const hosts = [
+    { claude: { use: async () => null }, location: { pathname: "/" } },
+    { claude: { use: async () => null }, get localStorage() { throw new Error("denied"); }, location: { pathname: "/" } },
+    (() => { const a = area(); a.items.set("wb.persist:/:habits", "{not json"); return { claude: { use: async () => null }, localStorage: a, location: { pathname: "/" } }; })(),
+  ];
+  for (const host of hosts) assert.equal((await createKeeper(host, clock()).load()).status, STORE_STATUS.REFUSED);
+});
+
+test("a fallback whose storage refuses a write says so and crashes nothing", async () => {
+  const a = area();
+  a.setItem = () => { throw new Error("quota"); };
+  const host = { claude: { use: async () => null }, localStorage: a, location: { pathname: "/" } };
+  const said = [];
+  const k = createKeeper(host, { ...clock(), say: (m) => said.push(m) });
+  assert.equal((await k.load()).status, STORE_STATUS.FOUND);
+  k.save("habits", enc('{"n":1}'));
+  k.save("counter", enc('{"n":2}'));
+  assert.deepEqual(said, ["Your values could not be kept (quota)."]);
 });
 
 test("a use that never answers is refused after ten seconds", async () => {
@@ -188,6 +234,23 @@ test("a use that never answers is refused after ten seconds", async () => {
   const reading = k.load();
   await c.tick(10_000);
   assert.equal((await reading).status, STORE_STATUS.REFUSED);
+});
+
+test("a null for the store that arrives after the ten seconds keeps nothing either", async () => {
+  const a = area();
+  /** @type {(v: unknown) => void} */
+  let resolveUse = () => {};
+  const host = { claude: { use: () => new Promise((r) => { resolveUse = r; }) }, localStorage: a, location: { pathname: "/" } };
+  const c = clock();
+  const k = createKeeper(host, c);
+  const reading = k.load();
+  await c.tick(10_000);
+  assert.equal((await reading).status, STORE_STATUS.REFUSED);
+  resolveUse(null);
+  await new Promise((r) => setImmediate(r));
+  k.save("habits", enc('{"n":1}'));
+  await c.tick(1000);
+  assert.equal(a.items.size, 0, "a late null does not start keeping after the visit went on");
 });
 
 test("a write the store refuses is said once", async () => {

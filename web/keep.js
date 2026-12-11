@@ -1,6 +1,7 @@
 // Where the page keeps a Program's `persist` values (bench/HOST.md `[host.store-places]`): a published artifact's `db`,
 // under the person's own path, so they follow the person across browsers; a plain page the browser's own storage, on its
-// origin. The core says what to keep and when; this holds no decision about the values, only about the browser: it reads
+// origin. An artifact with no store for this person (a null `use`, or no id) falls back to the browser's own storage and
+// says so. The core says what to keep and when; this holds no decision about the values, only about the browser: it reads
 // each document, writes them, and never takes a store it could not read for an empty one.
 import { STORE_STATUS } from "./abi.js";
 
@@ -46,6 +47,12 @@ export function createKeeper(host = globalThis, options = {}) {
    */
   const writes = new Map();
   let said = false;
+  /** Whether values are kept in the browser's own storage: a plain page from the start, or an artifact with no store for the person. */
+  let local = !host.claude;
+  /** Whether the artifact fell back to the browser's storage, so the person is told where values land. */
+  let fellBack = false;
+  let toldLocal = false;
+  let timedOut = false;
 
   const pathPrefix = () => `${KEEP_KEY}${host.location?.pathname ?? ""}:`;
 
@@ -66,9 +73,15 @@ export function createKeeper(host = globalThis, options = {}) {
   /** An artifact's documents. @returns {Promise<Record<string, unknown>>} */
   async function readArtifact() {
     const db = await host.claude.use("db");
-    const user = await host.claude.use("user");
+    const user = db ? await host.claude.use("user") : null;
     const id = user ? await user.id() : null;
-    if (!db || !id) throw new Error("no store for this person");
+    if (!db || !id) {
+      // no store for this person (a null `use`, or no id): keep in the browser's own storage, as a plain page does
+      if (timedOut) throw new Error("no store for this person");
+      local = true;
+      fellBack = true;
+      return readLocal();
+    }
     const own = db.collection(`data/users/${id}`);
     const found = await own.get();
     // "nothing found" from a cached copy does not say nothing is stored
@@ -92,7 +105,7 @@ export function createKeeper(host = globalThis, options = {}) {
       else {
         /** @type {any} */
         let late;
-        const tooLate = new Promise((_, refuse) => { late = setTimer(() => refuse(new Error("the store did not answer")), KEEP_LOAD_MS); });
+        const tooLate = new Promise((_, refuse) => { late = setTimer(() => { timedOut = true; refuse(new Error("the store did not answer")); }, KEEP_LOAD_MS); });
         try { all = await Promise.race([readArtifact(), tooLate]); }
         finally { clearTimer(late); }
       }
@@ -101,6 +114,13 @@ export function createKeeper(host = globalThis, options = {}) {
     } catch {
       return { status: STORE_STATUS.REFUSED, bytes: new Uint8Array(0) };
     }
+  }
+
+  /** Says once, to a person the artifact fell back for, that their values land in this browser. */
+  function tellLocal() {
+    if (!fellBack || toldLocal) return;
+    toldLocal = true;
+    say("Your values are kept in this browser only.");
   }
 
   /** @param {unknown} e */
@@ -164,8 +184,8 @@ export function createKeeper(host = globalThis, options = {}) {
   function save(program, bytes) {
     const text = new TextDecoder().decode(bytes);
     latest.set(program, text);
-    if (!host.claude) {
-      try { host.localStorage.setItem(pathPrefix() + program, text); }
+    if (local) {
+      try { host.localStorage.setItem(pathPrefix() + program, text); tellLocal(); }
       catch (e) { failed(e); }
       return;
     }
