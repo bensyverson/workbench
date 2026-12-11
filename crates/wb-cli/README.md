@@ -40,3 +40,5 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-cli --te
 - **A hand-written package warns K006 or K005, or fails K004 (a name `files` does not list)** → `files` needs `sha256-<base64>` of every file: run `wb package hash <dir>` (tests compute them with `wb_package::hash_bytes`). A package under the entry's folder is `Authored`, so stale, missing or extra hashes only warn; `wb bundle` rewrites them. (confirmed 2026-12-08)
 
 - **A corpus test fails after a file under `scripts/bench-lang-trial/legs` moves** → the tests read those paths from the repository; update `legs()` and the names in `tests/it/cli.rs`. (confirmed 2026-12-04)
+
+- **One integration test fails only when the suite runs whole, with "No such file or directory" for a fixture another test wrote** → `play::dir` deletes and recreates its folder, so two tests with the same name erase each other under load; give every test its own name. (confirmed 2026-12-11)

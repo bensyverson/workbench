@@ -19,6 +19,7 @@ pub(crate) struct Parsed<'a> {
     pub(crate) depth: Option<u32>,
     pub(crate) cells: Option<u64>,
     engine: Engine,
+    out: Option<&'a str>,
 }
 
 /// Which interpreter `wb bench run` uses.
@@ -47,6 +48,7 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
         depth: None,
         cells: None,
         engine: Engine::Tree,
+        out: None,
     };
     let mut it = args.iter().copied();
     while let Some(a) = it.next() {
@@ -70,6 +72,12 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
                 p.depth = Some(number("--depth")?.min(u32::MAX as u64) as u32)
             }
             "--cells" if matches!(verb, "run" | "trace") => p.cells = Some(number("--cells")?),
+            "--out" if verb == "run" => {
+                p.out = Some(
+                    it.next()
+                        .ok_or_else(|| Output::usage("`--out` needs a file. See `wb bench run --help`.\n"))?,
+                );
+            }
             "--engine" if verb == "run" => {
                 p.engine = match it.next() {
                     Some("tree") => Engine::Tree,
@@ -447,7 +455,15 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
             Err(o) => return o,
         },
     };
-    let mut out = finish(ran, &c, host, &text, func, sig.ret, &sig.fails);
+    let report = Report {
+        c: &c,
+        host,
+        text: &text,
+        func,
+        ret: sig.ret,
+        fails: &sig.fails,
+    };
+    let mut out = finish(ran, report, p.out);
     out.stderr.push_str(&note);
     out
 }
@@ -521,29 +537,45 @@ fn run_ui(c: &Checked, host: &dyn Host, text: &str, program: &mut Program, entry
         }
     }
     let ran = program.call_ui(item.root, kind, entry, args);
-    finish(ran, c, host, text, entry, ret, &fails)
+    let report = Report {
+        c,
+        host,
+        text,
+        func: entry,
+        ret,
+        fails: &fails,
+    };
+    finish(ran, report, None)
 }
 
-/// The answer for a finished call.
-fn finish(
-    ran: Result<Outcome, RunError>,
-    c: &Checked,
-    host: &dyn Host,
-    text: &str,
-    func: &str,
+/// What a finished call reports against: the checked file and its host, for places and messages.
+struct Report<'a> {
+    c: &'a Checked,
+    host: &'a dyn Host,
+    text: &'a str,
+    func: &'a str,
     ret: bench_check::ty::TyId,
-    fails: &bench_check::Fails,
-) -> Output {
+    fails: &'a bench_check::Fails,
+}
+
+/// The answer for a finished call. `out` is `--out <file>`: a `String` or `Bytes` result's raw bytes go
+/// to the file and the result is not also printed; another result type is a usage error, and a failed
+/// call or a trap writes nothing.
+fn finish(ran: Result<Outcome, RunError>, r: Report, out: Option<&str>) -> Output {
     match ran {
-        Ok(Outcome::Value(v)) => match val_to_json(c, ret, &v) {
-            Ok(j) => Output::ok(canonical(&j) + "\n"),
-            Err(e) => no_json(&e),
+        Ok(Outcome::Value(v)) => match out {
+            Some(path) => write_out(r, path, &v),
+            None => match val_to_json(r.c, r.ret, &v) {
+                Ok(j) => Output::ok(canonical(&j) + "\n"),
+                Err(e) => no_json(&e),
+            },
         },
         Ok(Outcome::Failed(v)) => {
-            let ty = fails
+            let ty = r
+                .fails
                 .payload(bench_check::ty::STRING)
                 .unwrap_or(bench_check::ty::STRING);
-            let j = match val_to_json(c, ty, &v) {
+            let j = match val_to_json(r.c, ty, &v) {
                 Ok(j) => j,
                 Err(e) => return no_json(&e),
             };
@@ -554,8 +586,27 @@ fn finish(
                 exit: Exit::No,
             }
         }
-        Err(RunError::Trap(t)) => trap_output(c, host, text, &t),
-        Err(RunError::Internal(i)) => internal_output(c, host, text, i.file, i.span),
-        Err(e) => Output::fail(Exit::Env, format!("cannot run `{func}`: {e:?}\n")),
+        Err(RunError::Trap(t)) => trap_output(r.c, r.host, r.text, &t),
+        Err(RunError::Internal(i)) => internal_output(r.c, r.host, r.text, i.file, i.span),
+        Err(e) => Output::fail(Exit::Env, format!("cannot run `{}`: {e:?}\n", r.func)),
+    }
+}
+
+/// `--out <file>`: the result's raw bytes (a `String` as its UTF-8 text, `Bytes` as itself) to the file.
+fn write_out(r: Report, path: &str, v: &bench_eval::Val) -> Output {
+    let bytes = match v {
+        bench_eval::Val::Str(s) => s.as_bytes(),
+        bench_eval::Val::Bytes(b) => b,
+        _ => {
+            return Output::usage(format!(
+                "`--out` writes the raw bytes of a `String` or `Bytes` result; `{}` returns {}. Run it without `--out`, or return `String` or `Bytes`.\n",
+                r.func,
+                r.c.types.show(r.ret)
+            ));
+        }
+    };
+    match r.host.write_file(path, bytes) {
+        Ok(()) => Output::ok(format!("wrote {path}\n")),
+        Err(e) => Output::fail(Exit::Target, format!("cannot write `{path}`: {e}.\n")),
     }
 }

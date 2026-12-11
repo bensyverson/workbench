@@ -41,7 +41,9 @@ A terminal: each line runs when typed and a failure does not end the session.
 --json           one JSON object per command (its canonical line, its rows by kind, its status), then a summary
                  object `{\"ok\", \"failed\", \"cascaded\"}`; the same result the text prints
 --engine c       play the hooks compiled: emitted C built by `cc`, `clang`, `gcc` or $WB_CC and run as a child process
-                 (exit 5 with no compiler); `tree`, the default, is the page's walker. The state hashes are the same
+                 (exit 5 with no compiler); `tree`, the default, is the page's walker. The state hashes are the same.
+                 Built binaries are cached in WB_C_CACHE, else `$XDG_CACHE_HOME/wb/c`, else `~/.cache/wb/c`; when none
+                 can be written a folder under the temporary one takes their place and stderr says so
 --diagnostics    run `diagnostics` before stdin
 --layouts        run `layouts` before stdin; with --size <w>x<h> (repeat for each), at those sizes. Findings are information
 --book           run each page of `book/` beside the file on a fresh session, its `wb:` links in order, before stdin; a link refused or trapping fails the run (exit 1) naming page and line.
@@ -253,7 +255,8 @@ it; with several, pass --workbench <name> (and --seed N, default 0). The log hol
                 record then comes from another build or edit). A record keeps no hash between its checkpoints, so
                 one engine alone cannot name the step
 --engine E      what runs each part's hooks: `tree` (bench-eval, the default), `ir`, `lir`, `wasm` or `c` (compiled, state resident; `c` builds it
-                with `cc`, `clang`, `gcc` or $WB_CC and runs it as a child process); the hashes are the same
+                with `cc`, `clang`, `gcc` or $WB_CC and runs it as a child process; its binaries are cached in WB_C_CACHE, else
+                `$XDG_CACHE_HOME/wb/c` or `~/.cache/wb/c`, and a folder under the temporary one when none can be written); the hashes are the same
                 (a part that fell back says so: a `note:` row, and "fallbacks" in --json)
 --json          one JSON line: {ok, workbench, seed, clock, engine, init, instants: [{T, parts: [{part, hash,
                 text, outputs, emitted}]}], instantCount, T, notes, stopped, capped, recorded}, plus fallbacks; with --replay
@@ -306,8 +309,9 @@ Read verbs
                                                          unit, doc, declaration, what fits there, the findings and their edits
   wb bench build <file> [--json]                         build time: run every top-level `let`, then each Program's `check`;
                                                          its problems, or `built`; exit 1 on an error problem or a trap
-  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c]
-                                                         call a function; the result is JSON on stdout
+  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c] [--out <file>]
+                                                         call a function; the result is JSON on stdout, or with --out a
+                                                         `String` or `Bytes` result's raw bytes are written to the file
   wb bench trace <file> <function> [<json args>] [--cap N]
                                                          step one call on the IR interpreter: a row per node that ran, with its
                                                          source, place and value (the debugger's rows)
@@ -363,7 +367,7 @@ example
 ";
 
 pub(crate) const RUN_HELP: &str = "\
-wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c]
+wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c] [--out <file>]
 
 Checks the file, then calls one of its functions. <json args> is a JSON array of the
 arguments, in order (omit it for a function that takes none). Records are objects, enums
@@ -375,11 +379,17 @@ A view, panel or frame of the file's `ui` block is called as a host calls it:
 `wb bench run <file> ui:<entry> <state function> <program> [<view function>]`, the state and
 the `View` from zero-argument functions of the file and the Program a `pub let` of it; the
 nodes are JSON; a frame is `ui:frame:<F>`.
+--out <file>    write the raw bytes of the result — a `String` as its UTF-8 text, `Bytes` as itself — to the file,
+                and do not print the result. Any other result type is a usage error; a failed call or a trap
+                writes nothing.
 --engine picks the interpreter: tree (the default, the reference) or ir (lowers the function and runs
 the IR on heap frames; same answers and counts; exit 5 for a form it does not lower yet), lir (the
-memory-form interpreter; any host) or wasm (the compiled module, only where the host can instantiate
-wasm: the page's core; a program it cannot compile runs on ir and stderr says why) or c (emitted C built by `cc`,
-`clang`, `gcc` or $WB_CC and run as a child process; exit 5 with no compiler).
+memory-form interpreter; any host) or wasm (the compiled module run through a wasm host: the page's core
+compiles it in the browser, the `wb` binary runs its own interpreter; a program a host cannot compile runs
+on ir and stderr says why) or c (emitted C built by `cc`, `clang`, `gcc` or $WB_CC and run as a child
+process; exit 5 with no compiler).
+The C engine caches its built binaries in WB_C_CACHE, else `$XDG_CACHE_HOME/wb/c`, else `~/.cache/wb/c`;
+when none of these can be written it uses a folder under the temporary one and says so on stderr.
 
 example
   wb bench run optics.bench sag '[50.0, 10.0]'
@@ -478,7 +488,8 @@ With no log, pass --program <name> (and --seed N, default 0).
 --engine E      what runs the hooks: `tree` (bench-eval, the default), `ir` (the IR interpreter), `lir` or `wasm`
                 (the hooks compiled, the state kept in a region and hashed there; `wasm` needs a host with a compiler) or `c`
                 (the hooks as C, built by `cc`, `clang`, `gcc` or $WB_CC and run as a child process; exit 5 with no
-                compiler). A Program an engine cannot run falls back (lir, wasm or c, then ir, then bench-eval), with a note saying why. The hashes
+                compiler; its binaries are cached in WB_C_CACHE, else `$XDG_CACHE_HOME/wb/c` or `~/.cache/wb/c`, and a
+                folder under the temporary one when none can be written). A Program an engine cannot run falls back (lir, wasm or c, then ir, then bench-eval), with a note saying why. The hashes
                 are the same on either, so a record made on one replays on the other
 --json          one JSON line: {ok, program, seed, clock, engine: {requested, used, reason}, init,
                 steps: [{T, inputs, hash, text, outputs, emitted}], stepCount, T, stopped, recorded};

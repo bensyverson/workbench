@@ -50,6 +50,7 @@ mod headless_panel_text;
 mod headless_pictures;
 mod headless_record_control;
 mod headless_record_drag;
+mod headless_record_no_view;
 mod headless_save;
 mod headless_shot;
 mod headless_shot_image;

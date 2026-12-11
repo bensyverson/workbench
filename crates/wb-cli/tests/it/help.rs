@@ -101,3 +101,26 @@ fn an_unknown_word_is_a_usage_error_that_names_the_way_on() {
     let c = wb(&["help", "Z999"]);
     assert_eq!(c.status.code(), Some(2));
 }
+
+/// K3 (project/2026-12-11-stage-3-dogfood-findings.md): the verb help names the C cache where it
+/// offers `--engine c`, and K4: `wb bench run --help` does not say wasm runs only in the page's core.
+#[test]
+fn the_help_of_each_c_engine_verb_names_the_cache_and_bench_run_does_not_misplace_wasm() {
+    let verbs: &[&[&str]] = &[
+        &["bench", "run", "--help"],
+        &["bench", "play", "--help"],
+        &["run", "--help"],
+        &["play", "--help"],
+    ];
+    for verb in verbs {
+        let o = wb(verb);
+        assert_eq!(o.status.code(), Some(0), "{verb:?}");
+        let text = out(&o);
+        assert!(text.contains("WB_C_CACHE"), "{verb:?} never names the C cache");
+    }
+    let text = out(&wb(&["bench", "run", "--help"]));
+    assert!(
+        !text.contains("only where the host can instantiate"),
+        "the native wb runs wasm itself: {text}"
+    );
+}

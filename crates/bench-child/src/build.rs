@@ -133,7 +133,7 @@ impl CEngine {
         let engine = CEngine {
             command,
             version,
-            cache: cache_dir(),
+            cache: cache_dir()?,
             timeout,
             sabotage: None,
             trips: Arc::default(),
@@ -415,11 +415,85 @@ fn limited(command: &mut Command, limit: Duration) -> std::io::Result<Ran> {
     })
 }
 
-/// `WB_C_CACHE`, else `wb/c` under the user's cache folder, else under the temporary one.
-fn cache_dir() -> PathBuf {
+/// `WB_C_CACHE`, else `wb/c` under the user's cache folder, else under the temporary one. A folder that
+/// cannot be written is dropped for the next candidate, and when the last one goes too the fallback is a
+/// folder under the temporary directory, said in one line on stderr (the K2 finding: a sandboxed agent's
+/// home is not writable, and the C engine must still run). `WB_C_CACHE`'s own folder is not probed here:
+/// the user named it, so `binary`'s error names it when it cannot be written.
+fn cache_dir() -> Result<PathBuf, Fail> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    var("WB_C_CACHE")
-        .or_else(|| var("XDG_CACHE_HOME").map(|d| d.join("wb/c")))
-        .or_else(|| var("HOME").map(|d| d.join(".cache/wb/c")))
-        .unwrap_or_else(|| std::env::temp_dir().join("wb-c"))
+    if let Some(dir) = var("WB_C_CACHE") {
+        return Ok(dir);
+    }
+    let mut why = Vec::new();
+    for base in [
+        var("XDG_CACHE_HOME").map(|d| d.join("wb/c")),
+        var("HOME").map(|d| d.join(".cache/wb/c")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        match writable(&base) {
+            Ok(()) => return Ok(base),
+            Err(e) => why.push(format!("{}: {e}", base.display())),
+        }
+    }
+    let dir = std::env::temp_dir().join("wb-c");
+    private(&dir)?;
+    if !why.is_empty() {
+        eprintln!(
+            "note: the C engine's cache cannot be written ({}); built binaries go in `{}` instead. Set WB_C_CACHE to a folder you can write.",
+            why.join("; "),
+            dir.display()
+        );
+    }
+    Ok(dir)
+}
+
+/// Whether `dir` exists (made if needed) and a file can be written in it.
+fn writable(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let probe = dir.join(format!(".wb-probe-{}", std::process::id()));
+    std::fs::write(&probe, [])?;
+    std::fs::remove_file(&probe)
+}
+
+/// The fallback cache folder under the temporary directory, which another user may share: made private
+/// (mode 0700) and one that exists but is writable by others is refused, so no planted file in it can
+/// run as this user's code.
+fn private(dir: &Path) -> Result<(), Fail> {
+    let why = |e: std::io::Error| {
+        Fail::Setup(format!(
+            "the C engine cannot use a cache folder `{}` under the temporary directory: {e}. Set WB_C_CACHE to a folder you can write.",
+            dir.display()
+        ))
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+            Ok(()) => return writable(dir).map_err(why),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(why(e)),
+        }
+        // not `metadata`: a link planted here would name a folder of the planter's choosing
+        let meta = std::fs::symlink_metadata(dir).map_err(why)?;
+        if !meta.is_dir() {
+            return Err(Fail::Setup(format!(
+                "`{}` is no folder, so the C engine cannot cache binaries in it. Set WB_C_CACHE to a folder you can write.",
+                dir.display()
+            )));
+        }
+        if meta.mode() & 0o022 != 0 {
+            return Err(Fail::Setup(format!(
+                "`{}` is a cache folder writable by others, so the programs it holds cannot be trusted. Remove it, or set WB_C_CACHE to a folder you own.",
+                dir.display()
+            )));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir).map_err(why)?;
+    }
+    writable(dir).map_err(why)
 }

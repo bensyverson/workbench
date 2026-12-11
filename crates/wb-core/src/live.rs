@@ -390,9 +390,11 @@ fn derive(ck: &bench_check::Checked, chosen: Option<&str>) -> Option<Derived> {
             params: true,
         });
     }
-    // a `ui` of Controls alone (a keyboard for a sound) opens as its generated form; one of actions alone opens with no
+    // a `ui` of Controls alone (a keyboard for a sound) opens as its generated form; one of record Controls alone, which
+    // have no form but `wb run` plays by their fields (finding K5), opens with no pane; one of actions alone opens with no
     // pane, for its Actions section; one with none of these has nothing to show
     if views.is_empty()
+        && controls.is_empty()
         && !built
             .program
             .ui_items()

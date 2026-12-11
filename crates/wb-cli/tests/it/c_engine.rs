@@ -1,7 +1,7 @@
 //! `--engine c`: the hooks as C, built by a compiler on this machine and run as a child process.
 //! A record made on it is the wasm engine's, and a host with no compiler says so.
 
-use super::play::{all, code, dir, out, put};
+use super::play::{all, code, dir, err, out, put};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -355,6 +355,84 @@ fn a_cache_that_cannot_be_written_is_named_and_no_compiler_is_asked_for() {
         all(&o)
     );
     assert!(!all(&o).contains("Install one"), "{}", all(&o));
+}
+
+/// `wb bench run f --engine c` with `WB_C_CACHE`, `XDG_CACHE_HOME` and `HOME` removed, and `TMPDIR`
+/// set to `tmp`, from the leaf qxWfzS fallback tests.
+fn run_without_cache_vars(d: &Path, tmp: &Path) -> Output {
+    let file = put(&d.join("f.bench"), F);
+    let mut c = Command::new(env!("CARGO_BIN_EXE_wb"));
+    c.args(["bench", "run", &file, "f", "--engine", "c"])
+        .env_remove("WB_C_CACHE")
+        .env_remove("XDG_CACHE_HOME")
+        .env("HOME", d.join("home").to_string_lossy().as_ref())
+        .env("TMPDIR", tmp.to_string_lossy().as_ref());
+    c.output().expect("run wb")
+}
+
+#[test]
+fn an_unwritable_default_cache_falls_back_to_the_temporary_one_saying_so() {
+    let d = dir("c-cache-fallback");
+    // `HOME` is a file, so `<HOME>/.cache/wb/c` cannot be made: the K2 case
+    put(&d.join("home"), "");
+    let tmp = d.join("tmp");
+    std::fs::create_dir_all(&tmp).expect("mkdir tmp");
+    let o = run_without_cache_vars(&d, &tmp);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert_eq!(out(&o).trim(), "42", "{}", all(&o));
+    // the run says, in one line on stderr, where its binaries went instead
+    let said = err(&o);
+    let note: Vec<&str> = said.lines().filter(|l| l.contains("wb-c")).collect();
+    assert_eq!(note.len(), 1, "{}", all(&o));
+    assert!(note[0].contains("WB_C_CACHE"), "{}", all(&o));
+    // the fallback folder holds the built binary, and no other user can write in it
+    let cache = tmp.join("wb-c");
+    let entries: Vec<_> = std::fs::read_dir(&cache)
+        .expect("the fallback cache")
+        .map(|e| e.expect("entry").path())
+        .collect();
+    assert!(!entries.is_empty(), "the binary is cached in the fallback folder");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&cache).expect("stat").permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "the fallback cache is private: {mode:o}");
+    }
+}
+
+#[test]
+fn a_shared_fallback_folder_writable_by_others_is_refused() {
+    let d = dir("c-cache-fallback-unsafe");
+    put(&d.join("home"), "");
+    let tmp = d.join("tmp");
+    std::fs::create_dir_all(tmp.join("wb-c")).expect("mkdir tmp/wb-c");
+    // planted by another user: a shared folder in the temporary directory
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(tmp.join("wb-c"), std::fs::Permissions::from_mode(0o777)).expect("chmod");
+    }
+    let o = run_without_cache_vars(&d, &tmp);
+    assert_eq!(code(&o), 5, "{}", all(&o));
+    let said = all(&o);
+    assert!(said.contains("writable"), "{said}");
+    assert!(said.contains("WB_C_CACHE"), "{said}");
+    // nothing ran from it: the file a program would print never appears
+    assert_ne!(out(&o).trim(), "42", "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fallback_folder_that_is_a_link_is_refused() {
+    let d = dir("c-cache-fallback-link");
+    put(&d.join("home"), "");
+    let tmp = d.join("tmp");
+    // planted by another user: a link to a folder they choose
+    std::fs::create_dir_all(tmp.join("elsewhere")).expect("mkdir");
+    std::os::unix::fs::symlink(tmp.join("elsewhere"), tmp.join("wb-c")).expect("symlink");
+    let o = run_without_cache_vars(&d, &tmp);
+    assert_eq!(code(&o), 5, "{}", all(&o));
+    assert!(all(&o).contains("WB_C_CACHE"), "{}", all(&o));
 }
 
 #[test]
