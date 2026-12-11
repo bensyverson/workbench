@@ -1,0 +1,26 @@
+bench 1
+
+use grotesk { Face, Glyph }
+
+// Refused: a glyph the Program draws takes a name the face already gives another glyph.
+pub let dupname = Face()
+  .xHeight(500.0)
+  .capHeight(700.0)
+  .ascender(750.0)
+  .descender(-200.0)
+  .stem(84.0)
+  .contrast(0.12)
+  .roundness(0.7)
+  .width(1.0)
+  .slant(0.0)
+  .overshoot(12.0)
+  .serif(0.0)
+  .bearing(50.0)
+  .tracking(0.0)
+  .inkTrap(0.0)
+  .joinContrast(0.25)
+  .aStorey(.double)
+  .gStorey(.single)
+  .kLeg(.arm)
+  .rLeg(.diagonal)
+  .glyph(Glyph().code(183).named("period").stem(x: 0.0, from: .baseline, to: .capHeight))

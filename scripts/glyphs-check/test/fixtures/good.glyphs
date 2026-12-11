@@ -1,0 +1,65 @@
+{
+.appVersion = "1361";
+.formatVersion = 2;
+familyName = Fixture;
+fontMaster = (
+{
+ascender = 750;
+capHeight = 700;
+descender = -200;
+id = m01;
+name = "Regular";
+xHeight = 500;
+}
+);
+glyphs = (
+{
+glyphname = ".notdef";
+layers = (
+{
+layerId = m01;
+paths = (
+{
+closed = 1;
+nodes = (
+"50 0 LINE",
+"50 700 LINE",
+"550 700 LINE",
+"550 0 LINE"
+);
+}
+);
+width = 600;
+}
+);
+},
+{
+glyphname = period;
+layers = (
+{
+layerId = m01;
+paths = (
+{
+closed = 1;
+nodes = (
+"100 0 LINE",
+"100 100 LINE",
+"200 100 LINE",
+"200 0 LINE"
+);
+}
+);
+width = 300;
+unicode = 002E;
+}
+);
+},
+);
+kerning = {
+m01 = {
+};
+};
+unitsPerEm = 1000;
+versionMajor = 1;
+versionMinor = 0;
+}

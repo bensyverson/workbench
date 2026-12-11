@@ -268,6 +268,7 @@ union Problem {
   repeatedKernPair(at: Site, pair: String),
   ascenderBelowCap(at: Site, ascender: f64, capHeight: f64),
   closedCounters(at: Site, stem: f64, width: f64),
+  duplicateGlyphName(at: Site, name: String, first: int, second: int),
 }
 
 pub language Face {
@@ -291,6 +292,43 @@ pub language Face {
       seen[k.pair] = true
     }
     if p.stem * 2.4 > 440.0 * p.width { found.push(.closedCounters(at: site(p.stem), stem: p.stem, width: p.width)) }
+    // The names as outlines gives them: .notdef, the charset's, then each Program glyph taking its
+    // character's place or joining. A name taken twice is one a font editor refuses or merges.
+    var slot: [String: int] = []
+    var names: [String] = [".notdef"]
+    var codes: [int] = [0]
+    var owners: [int] = [-1]
+    for c in CHARSET.chars {
+      let ch = "{c}"
+      slot[ch] = names.count
+      names.push(nameOf(ch))
+      codes.push(c.code)
+      owners.push(-1)
+    }
+    for (i, g) in p.glyph.indexed() {
+      let ch = textOf(g.code)
+      let name = if g.named == "" { nameOf(ch) } else { g.named }
+      let k = slot[ch] ?? -1
+      if k >= 0 {
+        names[k] = name
+        codes[k] = g.code
+        owners[k] = i
+      } else {
+        slot[ch] = names.count
+        names.push(name)
+        codes.push(g.code)
+        owners.push(i)
+      }
+    }
+    var taken: [String: int] = []
+    for (i, n) in names.indexed() {
+      let prev = taken[n]
+      if prev != none {
+        found.push(.duplicateGlyphName(at: site(p.glyph[owners[i]].named), name: n, first: prev, second: codes[i]))
+      } else {
+        taken[n] = codes[i]
+      }
+    }
     return found
   }
 
@@ -321,6 +359,11 @@ pub language Face {
         level: .warning,
         message: "the ascender {ascender} is below the cap height {capHeight}",
         tip: "an ascender usually stands at or above the cap height",
+        at: at,
+      )
+      .duplicateGlyphName(at, name, first, second) => Report(
+        message: "two glyphs are named \"{name}\": the one at code point {first} and the one at {second}",
+        tip: "a glyph's .named() is its name in the .glyphs file, and a font editor refuses or merges two glyphs with one name: give each glyph its own",
         at: at,
       )
       .closedCounters(at, stem, width) => Report(

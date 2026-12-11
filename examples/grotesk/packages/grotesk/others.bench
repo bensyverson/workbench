@@ -3,7 +3,7 @@ bench 1
 // Digits (lining: cap height tall), the few marks the face covers, and the box drawn for a character it lacks.
 
 use "geometry.bench" { Pt, path, from, line, lineTo, curve, closed, solid, hole, rect, poly, halfTurn }
-use "curves.bench" { quarter, bend, back, at, piece, tAt, tCross, dir }
+use "curves.bench" { Q, quarter, bend, back, at, piece, tAt, tCross, dir }
 use "parts.bench" { Dims, Shape, vs, foot, barMid, oval, outerLoop, innerLoop, loopContour, dg }
 use "diagonals.bench" { seven, four, one }
 
@@ -32,10 +32,26 @@ pub fn other(ch: String, f: Dims) -> Shape? {
     "9" => shape(halfTurn(six(f, w), w / 2.0, f.cap / 2.0), 0.8, 0.8)
     " " => Shape(c: [], adv: 230.0 * f.w + f.s * 0.3)
     "." => shape([rect(0.0, 0.0, dot, dot)], 1.2, 1.2)
-    "," => shape([rect(0.0, 0.0, dot, dot), poly([vec2(dot * 0.35, dot * 0.5), vec2(dot, dot * 0.5), vec2(dot * 0.55, -dot * 1.05), vec2(dot * 0.05, -dot * 1.05)])], 1.2, 1.2)
+    "," => shape(
+      [
+        rect(0.0, 0.0, dot, dot),
+        poly([
+          vec2(dot * 0.35, dot * 0.5),
+          vec2(dot, dot * 0.5),
+          vec2(dot * 0.55, -dot * 1.05),
+          vec2(dot * 0.05, -dot * 1.05),
+        ]),
+      ],
+      1.2,
+      1.2,
+    )
     "-" => shape(barMid(f, 0.0, 200.0 * f.w + f.s * 0.6, f.x * 0.47), 1.0, 1.0)
     ":" => shape([rect(0.0, 0.0, dot, dot), rect(0.0, f.x - dot, dot, f.x)], 1.2, 1.2)
-    "!" => shape(vs(f, (dot - f.s) / 2.0, dot + max(f.s * 0.6, 50.0), f.cap, .bare) + [rect(0.0, 0.0, dot, dot)], 1.2, 1.2)
+    "!" => shape(
+      vs(f, (dot - f.s) / 2.0, dot + max(f.s * 0.6, 50.0), f.cap, .bare) + [rect(0.0, 0.0, dot, dot)],
+      1.2,
+      1.2,
+    )
     "'" => shape(vs(f, 0.0, f.cap * 0.64, f.cap, .bare), 1.2, 1.2)
     _ => none
   }
@@ -54,11 +70,21 @@ fn two(f: Dims, w: f64) -> Shape {
   let ti = tAt(qli, cut, false)
   let foot = f.dk * 1.45
   let rise = yr - f.t
-  let p = path(0.0, 0.0).lineTo(w, 0.0).lineTo(w, f.t).lineTo(foot, f.t).curve(
-    bend(vec2(foot, f.t), dir(48.0), rise * 0.42, vec2(w, yr), vec2(0.0, 1.0), rise * 0.5),
-  ).curve(qt).curve(piece(ql, 0.0, to)).line(at(qli, ti)).curve(back(piece(qli, 0.0, ti))).curve(back(qti)).curve(
-    bend(vec2(w - f.r, yr), vec2(0.0, -1.0), rise * 0.5, vec2(0.0, f.t), dir(228.0), rise * 0.42),
-  )
+  let p = path(0.0, 0.0).lineTo(w, 0.0).lineTo(w, f.t).lineTo(foot, f.t).curve(bend(
+    vec2(foot, f.t),
+    dir(48.0),
+    rise * 0.42,
+    vec2(w, yr),
+    vec2(0.0, 1.0),
+    rise * 0.5,
+  )).curve(qt).curve(piece(ql, 0.0, to)).line(at(qli, ti)).curve(back(piece(qli, 0.0, ti))).curve(back(qti)).curve(bend(
+    vec2(w - f.r, yr),
+    vec2(0.0, -1.0),
+    rise * 0.5,
+    vec2(0.0, f.t),
+    dir(228.0),
+    rise * 0.42,
+  ))
   return shape([solid(closed(p))], 0.8, 0.8)
 }
 
@@ -95,12 +121,13 @@ fn three(f: Dims, w: f64) -> Shape {
   let ai = tAt(tli, cutU, false)
   let b = tAt(bl, cutL, false)
   let bi = tAt(bli, cutL, false)
-  let p = from(at(tl, a)).curve(back(piece(tl, 0.0, a))).curve(back(tr)).curve(piece(ud, 0.0, tc.x)).curve(
-    back(piece(lu, 0.0, tc.y)),
-  ).curve(lb).curve(piece(bl, 0.0, b)).line(at(bli, bi)).curve(back(piece(bli, 0.0, bi))).curve(back(lbi)).curve(lui).lineTo(
-    xw,
-    mb,
-  ).lineTo(xw, mt).lineTo(xm, mt).curve(back(udi)).curve(tri).curve(piece(tli, 0.0, ai))
+  let p = from(at(tl, a)).curve(back(piece(tl, 0.0, a))).curve(back(tr)).curve(piece(ud, 0.0, tc.x)).curve(back(piece(
+    lu,
+    0.0,
+    tc.y,
+  ))).curve(lb).curve(piece(bl, 0.0, b)).line(at(bli, bi)).curve(back(piece(bli, 0.0, bi))).curve(back(lbi)).curve(
+    lui,
+  ).lineTo(xw, mb).lineTo(xw, mt).lineTo(xm, mt).curve(back(udi)).curve(tri).curve(piece(tli, 0.0, ai))
   return shape([solid(closed(p))], 0.8, 0.8)
 }
 
@@ -121,13 +148,22 @@ fn five(f: Dims, w: f64) -> Shape {
   let cut = -f.o + (yc + f.o) * 0.55
   let to = tAt(qbo, cut, false)
   let tn = tAt(qbi, cut, false)
-  let p = path(xs, f.cap).lineTo(xs, ysb).curve(
-    bend(vec2(xs, ysb), dir(58.0), (ti.y - ysb) * 0.6, ti, vec2(1.0, 0.0), (ti.x - xs) * 0.45),
-  ).curve(quarter(ti, ri, true, f.hi)).curve(quarter(ri, bi, false, f.hi)).curve(piece(qbi, 0.0, tn)).line(
-    at(qbo, to),
-  ).curve(back(piece(qbo, 0.0, to))).curve(quarter(vec2(w * 0.5, -f.o), vec2(w, yc), true, f.h)).curve(
-    quarter(vec2(w, yc), t0, false, f.h),
-  ).curve(bend(t0, vec2(-1.0, 0.0), (cx - xs - s) * 0.55, vec2(xs + s, yj), dir(212.0), (yt - yj) * 0.6)).lineTo(
+  let p = path(xs, f.cap).lineTo(xs, ysb).curve(bend(
+    vec2(xs, ysb),
+    dir(58.0),
+    (ti.y - ysb) * 0.6,
+    ti,
+    vec2(1.0, 0.0),
+    (ti.x - xs) * 0.45,
+  )).curve(quarter(ti, ri, true, f.hi)).curve(quarter(ri, bi, false, f.hi)).curve(piece(qbi, 0.0, tn)).line(at(
+    qbo,
+    to,
+  )).curve(back(piece(qbo, 0.0, to))).curve(quarter(vec2(w * 0.5, -f.o), vec2(w, yc), true, f.h)).curve(quarter(
+    vec2(w, yc),
+    t0,
+    false,
+    f.h,
+  )).curve(bend(t0, vec2(-1.0, 0.0), (cx - xs - s) * 0.55, vec2(xs + s, yj), dir(212.0), (yt - yj) * 0.6)).lineTo(
     xs + s,
     f.cap - f.t,
   ).lineTo(w * 0.93, f.cap - f.t).lineTo(w * 0.93, f.cap)
@@ -151,9 +187,11 @@ fn six(f: Dims, w: f64) -> [[Pt]] {
   let cut = min(top - (top - yb) * 0.42, top - f.t - 8.0)
   let to = tAt(br, cut, false)
   let ti = tAt(bri, cut, false)
-  let p = from(at(br, to)).curve(piece(br, to, 1.0)).curve(bl).curve(ring.q2).curve(ring.q3).curve(ring.q0).curve(
-    piece(ring.q1, 0.0, tc.x),
-  ).curve(back(piece(bli, 0.0, tc.y))).curve(back(piece(bri, ti, 1.0)))
+  let p = from(at(br, to)).curve(piece(br, to, 1.0)).curve(bl).curve(ring.q2).curve(ring.q3).curve(ring.q0).curve(piece(
+    ring.q1,
+    0.0,
+    tc.x,
+  )).curve(back(piece(bli, 0.0, tc.y))).curve(back(piece(bri, ti, 1.0)))
   return [solid(closed(p)), hole(loopContour(innerLoop(f, 0.0, w, -f.o, ringTop)))]
 }
 
@@ -164,9 +202,16 @@ fn eight(f: Dims, w: f64) -> [[Pt]] {
   let high = outerLoop(f, w * 0.06, w * 0.94, mid - f.t / 2.0, f.cap + f.o)
   let right = tCross(low.q0, high.q3)
   let left = tCross(high.q2, low.q1)
-  let p = from(at(high.q3, right.y)).curve(piece(high.q3, right.y, 1.0)).curve(high.q0).curve(high.q1).curve(
-    piece(high.q2, 0.0, left.x),
-  ).curve(piece(low.q1, left.y, 1.0)).curve(low.q2).curve(low.q3).curve(piece(low.q0, 0.0, right.x))
+  // Each crossing is found as a parameter on each of the two curves, so the point at high.q3's
+  // parameter and the one at low.q0's miss each other by more than closed's tolerance: the
+  // contour closes on its start, the last curve's end moved onto it (a hundredth of a unit).
+  let seam = at(high.q3, right.y)
+  let last = piece(low.q0, 0.0, right.x)
+  let p = from(seam).curve(piece(high.q3, right.y, 1.0)).curve(high.q0).curve(high.q1).curve(piece(
+    high.q2,
+    0.0,
+    left.x,
+  )).curve(piece(low.q1, left.y, 1.0)).curve(low.q2).curve(low.q3).curve(Q(a: last.a, b: last.b, c: last.c, d: seam))
   let li = innerLoop(f, 0.0, w, -f.o, mid + f.t / 2.0)
   let hi = innerLoop(f, w * 0.06, w * 0.94, mid - f.t / 2.0, f.cap + f.o)
   return [solid(closed(p)), hole(loopContour(li)), hole(loopContour(hi))]

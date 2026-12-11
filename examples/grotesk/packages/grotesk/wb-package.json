@@ -28,6 +28,10 @@
     {
       "module": "refusals/nocode.bench",
       "code": "A064"
+    },
+    {
+      "module": "refusals/dupname.bench",
+      "code": "duplicateGlyphName"
     }
   ],
   "files": {
@@ -49,13 +53,14 @@
     "examples/wide.bench": "sha256-HhzXINyqwis7My7IlHVgekJCSy3YzC5PQLtfJfEUmCc=",
     "export.bench": "sha256-67x/OwZZmHeqksalNtAEpRwc/qzemXk1fFO2zk2Tgsc=",
     "geometry.bench": "sha256-P+v3FANNq9FNNBoz0w/UwfFKF6B9eXxYD4uW0Q9/r6U=",
-    "grotesk.bench": "sha256-kZj9w40pV+3EW7IBg1qG0snhlWFaqrQ28AVqcFLekss=",
+    "grotesk.bench": "sha256-eZueo4mMBRNimvd/3+myEtce3jIBu3KWfI8osnB9P10=",
     "lower.bench": "sha256-t6tkBKx81lHG/eIHn+PQJdar5VwtrouBWjM8W4oNeJk=",
-    "others.bench": "sha256-ZpzJwyFMx2EKPADsJMFr9WYh6c2CE1XHqbKrZUgrZa4=",
+    "others.bench": "sha256-DLyAAP/L3sbY9BpQGEww/h/6dObE0Ca6/ZNeTyPTi/k=",
     "parts.bench": "sha256-fTCso/EbwQ5GFA5UzxOjXKrelK87t3h0BTpp4IOdmDU=",
     "refusals/ascender.bench": "sha256-35oVXE9/II+94816Ih0p7CFOHtAGQkBpJXvITyUyGHY=",
     "refusals/badkern.bench": "sha256-X3Q22FonYo6kx4M6rTwxiC4xVXPVFVzRC5mqg1vQXJI=",
     "refusals/descender.bench": "sha256-ZJ1fUAtMi+CBwGkDHNjrBFxl83tmpNrFGbbFckhddj0=",
+    "refusals/dupname.bench": "sha256-bBUNwuZvUIBIWfvXhdnVhAM+Y0Htk3WuHh+CQdd6Ij0=",
     "refusals/nocode.bench": "sha256-Jt2q6tJvHnV+cbxkQ0HhazPHLRj/HAUn01JVD7OC+8U=",
     "refusals/noparam.bench": "sha256-EujDHVAsOkAqlwMymCygUXMznaViLTGa0jObLy3TgUo=",
     "refusals/xheight.bench": "sha256-+8TLqXcLOV3iOsG+HgomQZNGhMVO7v21HsdNqi7D/RA=",

@@ -38,7 +38,7 @@ Written before the build (2026-12-02), from the domain (a parametric grotesque s
 ## Looking close (Ben, 2026-12-11)
 
 ## Errors and edges
-24. **A mistake in the Program is refused with a message and a fix**: x-height above cap height, a descender at or above the baseline, a kerning pair that is not two characters, a missing param, a custom glyph with no code point. Check: `refusals/*.js`.
+24. **A mistake in the Program is refused with a message and a fix**: x-height above cap height, a descender at or above the baseline, a kerning pair that is not two characters, a missing param, a custom glyph with no code point, two glyphs sharing one name. Check: `refusals/*.bench`.
 25. **Extremes behave**: stem weight at its limits, contrast at 0 and at its maximum, a very wide or narrow face, a slant of 20 degrees, a long text, an empty text. No glyph turns inside out or leaves the page.
 
 ## Drawn as a type designer draws (added 2026-12-11, from the owner's review)
