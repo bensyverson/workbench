@@ -787,6 +787,22 @@ impl Cx<'_> {
 
     /// `join_exprs` where the `i`th expression sees the names `scopes[i]` holds.
     pub fn join_scoped(&mut self, es: &[ExprId], scopes: &[Vec<(String, LocalId)>], exp: Option<TyId>) -> TyId {
+        self.join_at(es, scopes, exp, false)
+    }
+
+    /// `join_scoped` for the branches of an `if` or a `match` expression: in a lambda whose return
+    /// may give `none` (`[typed.declaring-field]`), a branch that is a bare `none` gives nothing,
+    /// and the join widens to the optional.
+    pub(crate) fn join_branches(
+        &mut self,
+        es: &[ExprId],
+        scopes: &[Vec<(String, LocalId)>],
+        exp: Option<TyId>,
+    ) -> TyId {
+        self.join_at(es, scopes, exp, true)
+    }
+
+    fn join_at(&mut self, es: &[ExprId], scopes: &[Vec<(String, LocalId)>], exp: Option<TyId>, branches: bool) -> TyId {
         if let Some(t) = exp
             && !self.sema.types.has_param(t)
         {
@@ -831,9 +847,17 @@ impl Cx<'_> {
                 None
             }
         });
+        // A bare `none` branch of an `if` or `match` in a lambda whose return may give `none` takes
+        // the place made optional: it gives nothing, and the join widens to the optional.
+        let maybe = if branches { self.cur_giving_maybe() } else { None };
         for (i, e) in es.iter().enumerate() {
             if self.is_waiting(*e) {
-                let t = self.expr_in(scopes, i, *e, place);
+                let bare_none = matches!(self.ast()[*e].kind, ExprKind::None);
+                let at = match (place, maybe) {
+                    (Some(p), Some(_)) if bare_none => self.sema.types.optional(p).or(place),
+                    _ => place,
+                };
+                let t = self.expr_in(scopes, i, *e, at);
                 if t == ERROR {
                     bad = true;
                     continue;
@@ -841,6 +865,7 @@ impl Cx<'_> {
                 match joined {
                     None => joined = Some(t),
                     Some(j) if self.assignable(t, j) => {}
+                    Some(j) if at != place && self.assignable(j, t) => joined = Some(t),
                     Some(j) => {
                         let span = self.span(*e);
                         self.mismatch(span, j, t);
@@ -883,7 +908,7 @@ impl Cx<'_> {
 
     fn if_expr(&mut self, cond: ExprId, then: ExprId, otherwise: ExprId, exp: Option<TyId>) -> Out {
         self.expect_bool(cond);
-        let t = self.join_exprs(&[then, otherwise], exp);
+        let t = self.join_branches(&[then, otherwise], &[], exp);
         Out::plain(t)
     }
 

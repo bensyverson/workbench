@@ -332,9 +332,23 @@ impl Cx<'_> {
                 }
             }
             (None, Some(v)) => {
-                let t = self.expr(v, None);
-                let t = if t == NEVER { ERROR } else { t };
-                self.cur_fn().ret = Some(t);
+                // A lambda whose return is still being inferred may give nothing: a bare
+                // `return none` is that giving nothing, and the name's type comes from the
+                // lambda's other results (`[typed.declaring-field]`).
+                let giving = self.cur_fn().giving;
+                let mut inner = v;
+                while let ExprKind::Paren(i) = &self.ast()[inner].kind {
+                    inner = *i;
+                }
+                if matches!(self.ast()[inner].kind, ExprKind::None)
+                    && giving.is_some_and(|g| matches!(self.kind(g), TyKind::Optional(_)))
+                {
+                    self.expr_as(v, giving.unwrap());
+                } else {
+                    let t = self.expr(v, None);
+                    let t = if t == NEVER { ERROR } else { t };
+                    self.cur_fn().ret = Some(t);
+                }
             }
             (None, None) => self.cur_fn().ret = Some(UNIT),
         }

@@ -21,6 +21,10 @@ pub(crate) enum Ctx {
 pub(crate) struct FnCtx {
     /// The declared or expected return type; `None` while a lambda's is still unknown.
     pub ret: Option<TyId>,
+    /// The expected return of a lambda whose type parameter is still being inferred: its shape says
+    /// what the body may do — a `none` branch may stand where the return is optional — while the
+    /// type itself is settled by the body's results (`[typed.declaring-field]`).
+    pub giving: Option<TyId>,
     pub fails: Fails,
     /// A lambda passed to a core function that passes failures through: its failure type is
     /// whatever its body's `fail` and `try` say.
@@ -130,6 +134,7 @@ impl<'a> Cx<'a> {
             frames: vec![Frame { names: Vec::new() }],
             fns: vec![FnCtx {
                 ret: None,
+                giving: None,
                 fails: Fails::No,
                 infer_fails: false,
                 captures: Vec::new(),
@@ -216,6 +221,14 @@ impl<'a> Cx<'a> {
     pub fn cur_fn(&mut self) -> &mut FnCtx {
         let n = self.fns.len() - 1;
         &mut self.fns[n]
+    }
+
+    /// The expected return of the lambda being checked when it may give `none`: a return whose type
+    /// parameter is still being inferred, but whose shape is known (`[typed.declaring-field]`).
+    pub fn cur_giving_maybe(&self) -> Option<TyId> {
+        let n = self.fns.len() - 1;
+        let g = self.fns[n].giving?;
+        matches!(self.kind(g), TyKind::Optional(_)).then_some(g)
     }
 
     // ---- locals ----

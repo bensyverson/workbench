@@ -193,7 +193,7 @@ impl Cx<'_> {
         }
         self.match_cover(&subj, &cov, span);
         let t = if bodies.len() == arms.len() {
-            self.join_scoped(&bodies, &scopes, exp)
+            self.join_branches(&bodies, &scopes, exp)
         } else {
             ERROR
         };

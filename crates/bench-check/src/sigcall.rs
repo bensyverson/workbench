@@ -722,11 +722,16 @@ impl Cx<'_> {
             ptys.push(ty);
         }
         let declared_ret = ret.map(|t| self.resolve_type_ret(t));
-        let want_ret = expected
-            .as_ref()
-            .map(|(_, r, _)| *r)
-            .filter(|r| !self.has_free_param(*r));
-        let ret_known = declared_ret.or(want_ret);
+        let want_ret = expected.as_ref().map(|(_, r, _)| *r);
+        let ret_known = declared_ret.or(want_ret.filter(|r| !self.has_free_param(*r)));
+        // A lambda whose expected return still holds an inferred type parameter is checked against
+        // the return's shape: a `none` branch may stand where the return is optional, while the
+        // body's results settle the type itself (`[typed.declaring-field]`).
+        let giving = if declared_ret.is_none() {
+            want_ret.filter(|r| self.has_free_param(*r))
+        } else {
+            None
+        };
         let (fails, infer) = match &expected {
             Some((_, _, f)) if *f != Fails::No => (*f, false),
             Some(_) => (Fails::No, passthrough),
@@ -739,6 +744,7 @@ impl Cx<'_> {
         }
         self.fns.push(FnCtx {
             ret: ret_known,
+            giving,
             fails,
             infer_fails: infer,
             captures: Vec::new(),
@@ -776,6 +782,7 @@ impl Cx<'_> {
         self.sema.program_lambda = was_program_lambda;
         let f = self.fns.pop().unwrap_or(FnCtx {
             ret: None,
+            giving: None,
             fails: Fails::No,
             infer_fails: false,
             captures: Vec::new(),

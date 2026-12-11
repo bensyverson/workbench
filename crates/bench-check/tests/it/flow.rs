@@ -709,16 +709,80 @@ bad!(
     )
 );
 
-// P7 (a second defect, separate from the key, parked): a bare `none` in a `[Col<T>: (Row) -> T?]`
-// lambda's body is refused A034 whatever the key, because the lambda's result type is fixed by its
-// body and `none` has no place that says its type. The `[typed.declaring-field]` spec says such a
-// lambda "may give nothing", so this refusal is a defect; the fix is its own leaf (ry7xe3, parked).
-// This test pins today's behavior: when ry7xe3 lands, this test changes with it.
-bad!(
+// P7 (leaf ry7xe3, now fixed): a bare `none` in a `[Col<T>: (Row) -> T?]` lambda's body is the
+// step's declared return type giving it a place ([typed.declaring-field]: such a lambda "may give
+// nothing"), so the body is checked against it: `return none` gives nothing, and the name's type
+// comes from the lambda's other results. This test pinned the old A034 refusal; ry7xe3 changes it
+// on purpose.
+ok!(
     abwzak_probe_none_in_calc_lambda,
     "absent.narrowing-places",
-    codes::NEEDS_TYPE,
     prog!(".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => {\nif r[a] == none { return none }\nreturn 0.0\n})")
+);
+
+// ---- ry7xe3 (leaf): a bare `none` in a `(Row) -> T?` Program lambda ----
+//
+// The lambda body is checked against the step's declared return type when the step declares one
+// ([typed.declaring-field]): a `none` branch gives nothing, the join of the branches widens to the
+// optional, and the name takes the inner type. A `none` where the step's return is no optional, or
+// in a lambda no place types, is still refused.
+
+// The aBwZak leaf's own line: an `if` with a value in one branch and `none` in the other.
+ok!(
+    ry7xe3_else_none_ok,
+    "decide.inference",
+    prog!(
+        ".num(bags, 1).num(price, 2).keep((r) => r[bags] != none && r[price] != none).calc(c, (r) => if r[bags] != none && r[price] != none { r[bags] * r[price] } else { none })"
+    )
+);
+
+// A `match` arm giving `none` joins like an `if` branch does.
+ok!(
+    ry7xe3_match_arm_none_ok,
+    "decide.inference",
+    "name Tag<T in String> shared\ntype Row2 = [Tag<T>: T]\npub builder S { str: [Tag<String>: String], keep: (Row2) -> bool, calc: [Tag<T>: (Row2) -> T?] }\npub language S {}\npub let p = S().str(s, \"x\").keep((r) => r[s] != none).calc(c, (r) => if r[s] != none { match r[s] {\n\"x\" => \"x\"\n_ => none\n} } else { none })"
+);
+
+// A `return` through parentheses gives nothing too, as the branches' `(none)` does.
+ok!(
+    ry7xe3_paren_return_none_ok,
+    "decide.inference",
+    prog!(".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => {\nif r[a] == none { return (none) }\nreturn 0.0\n})")
+);
+
+// The same join reaches a `let` inside the lambda: the `none` branch makes the local optional.
+ok!(
+    ry7xe3_let_none_branch_ok,
+    "decide.inference",
+    prog!(
+        ".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => {\nlet y = if r[a] != none { 0.0 } else { none }\nreturn y ?? 0.0\n})"
+    )
+);
+
+// A bare `none` where the step declares a non-optional return is still refused: the declared
+// return says nothing may give nothing.
+bad!(
+    ry7xe3_non_optional_return_none_bad,
+    "decide.inference",
+    codes::NEEDS_TYPE,
+    "name Col<T in f64, String> shared\ntype Row = [Col<T>: T]\npub builder D { num: [Col<f64>: int], calc2: [Col<T>: (Row) -> T] }\npub language D {}\npub let q = D().num(a, 1).calc2(c, (r) => {\nif r[a] == none { return none }\nreturn 0.0\n})"
+);
+
+// The giving does not leak into a nested lambda no place types: a `map` lambda inside a calc
+// lambda still finds its `none` with no place (and `map` still cannot tell its result).
+bad!(
+    ry7xe3_inner_map_lambda_bad,
+    "decide.inference",
+    codes::MISMATCH,
+    prog!(".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => [1, 2].map((x) => if x > 1 { x } else { none }))")
+);
+
+// A lambda whose place says a plain (non-optional) return still refuses `none` in its branches.
+bad!(
+    ry7xe3_keep_lambda_none_bad,
+    "decide.inference",
+    codes::MISMATCH,
+    prog!(".num(a, 1).keep((r) => if r[a] != none { true } else { none })")
 );
 
 // ---- the narrowing of a Program name key (leaf aBwZak): the tests above pin the rule; these
