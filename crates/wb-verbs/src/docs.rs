@@ -47,7 +47,7 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     arg(
         &[Verb::Pick, Verb::Drop],
         "path",
-        "the file to give, or several with `multiple: true`, as `<file>,<file>`; read relative to where `wb run` runs",
+        "the file to give, or several with `multiple: true`, as `<file>,<file>`; a comma in a name is written `\\,`; read relative to where `wb run` runs",
     ),
     arg(
         &[Verb::Pick, Verb::Drop],

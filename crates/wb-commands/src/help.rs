@@ -55,7 +55,8 @@ A terminal: each line runs when typed and a failure does not end the session.
 --store <file>   what a Program's `persist` fields keep between runs: a JSON object by field, read at the start (a missing
                  file is empty; one that is not an object is refused) and written when a command changes one (a `store` row
                  says which). `expect store=<field>` reads it. Without it nothing is kept
---out <dir>      where a `Save` writes its files (the folder is made; a file of the same name is replaced), and where the files a command makes (`record file=`, `shot file=`) land. Without it a save
+--out <dir>      where a `Save` writes its files (the folder is made; the first save of a name replaces a file of that name from before the run, and a second save of one name within the run is numbered —
+                 `report-2.csv`, then `report-3.csv`, skipping a number the run has used — so a run's own output is never lost), and where the files a command makes (`record file=`, `shot file=`) land. Without it a save
                  is listed (an `effect` row) and answered `done`, and nothing is written. `respond` answers otherwise;
                  `expect saved=<name>` reads what was saved
 Each verb's arguments, units and windows (what `press` and `hold` hold, `within=`, which audio an `expect` reads): `wb help run-verbs`.

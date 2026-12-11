@@ -1,0 +1,23 @@
+bench 1
+use host { File, asBytes }
+use view { Node, View, el, text }
+
+record State { total: int, name: String, files: int }
+pub builder Multi { stepf: f64 in 0...1 = 0.5 }
+pub language Multi {
+  fn clock(p: Multi) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Multi) -> State { return State(total: 0, name: "", files: 0) }
+  fn step(st: inout State, p: Multi, rom: [File max 4]) {
+    for f in rom {
+      st.files += 1
+      st.name = f.name
+      for x in f.blob.asBytes() { st.total += int(x) }
+    }
+  }
+}
+pub let multi = Multi()
+
+pub ui Multi {
+  control rom = .file(accept: [".txt"], multiple: true)
+  fn board(st: State, p: Multi, v: View) -> Node { return el(.div, .(), [text("files={st.files}")]) }
+}

@@ -1,8 +1,8 @@
 //! `pick input=<control> path=<file>[,<file>] [media=<type>]` and `drop <element> path=<file> [media=<type>]`
 //! (bench/HOST.md "`wb run`'s host verbs"): play a `.file` Control as if the person picked the file, or dropped it on an
 //! element, through the call the page makes (`SessionRun::give_files`): `accept` and `multiple` hold, and a file they
-//! refuse plays nothing. The bytes are held by the blob store, the played record names them by hash, and the run record
-//! stores them (`wb-run`'s `blobs`), so a pick replays anywhere.
+//! refuse plays nothing. A comma in a name is written `\,`. The bytes are held by the blob store, the played record
+//! names them by hash, and the run record stores them (`wb-run`'s `blobs`), so a pick replays anywhere.
 
 use super::Status;
 use super::codes::UNRESOLVED;
@@ -55,14 +55,17 @@ pub(crate) fn drop(host: &mut Host, cmd: &Command) -> Status {
 /// The files `path=` names, given to `input` as the element at `node` would.
 fn give(host: &mut Host, cmd: &Command, node: u32, input: &str) -> Status {
     let mut files = Vec::new();
-    for path in cmd.get("path").unwrap_or_default().split(',') {
-        let Some(bytes) = host.files.as_ref().and_then(|read| read(path)) else {
+    for path in split_paths(cmd.get("path").unwrap_or_default()) {
+        let Some(bytes) = host.files.as_ref().and_then(|read| read(&path)) else {
             return refuse(
                 format!("cannot read `{path}`"),
                 "give a path to a file `wb run` can read",
             );
         };
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
+        // a name's folder is what precedes its last separator: `/` everywhere, and `\` too where a `\` is
+        // one (windows); on unix a `\` is a character of the name
+        let seps: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+        let name = path.rsplit(seps).next().unwrap_or(&path).to_string();
         // what the place reports of the type; without one the extension names it
         let media = cmd.get("media").unwrap_or_default().to_string();
         files.push(GivenFile { name, media, bytes });
@@ -73,4 +76,24 @@ fn give(host: &mut Host, cmd: &Command, node: u32, input: &str) -> Status {
         None => Status::Ok,
         Some(why) => refuse(why, "a file the Control refuses is never played; give one it accepts"),
     }
+}
+
+/// The files `path=` names: `,` separates them, and `\,` is one file's own comma (a file whose name holds
+/// a comma cannot be named any other way). A `\` before anything else is itself.
+fn split_paths(value: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut chars = value.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            ',' => out.push(std::mem::take(&mut current)),
+            '\\' if chars.peek() == Some(&',') => {
+                chars.next();
+                current.push(',');
+            }
+            c => current.push(c),
+        }
+    }
+    out.push(current);
+    out
 }

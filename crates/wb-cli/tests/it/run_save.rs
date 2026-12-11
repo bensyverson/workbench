@@ -141,6 +141,98 @@ fn a_persons_file_beside_the_saved_one_is_left_alone() {
     assert_eq!(std::fs::read(dir.0.join("files/report.csv")).expect("written"), b"a,b");
 }
 
+#[test]
+fn a_second_save_of_one_name_in_one_run_is_numbered() {
+    let dir = Dir::new("numbered");
+    let o = dir.run(
+        &["--out", "files"],
+        "control name=go file=report.csv\ncontrol name=go file=report.csv\ncontrol name=go file=report.csv\n",
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(std::fs::read(dir.0.join("files/report.csv")).expect("first"), b"a,b");
+    assert_eq!(std::fs::read(dir.0.join("files/report-2.csv")).expect("second"), b"a,b");
+    assert_eq!(std::fs::read(dir.0.join("files/report-3.csv")).expect("third"), b"a,b");
+}
+
+#[test]
+fn a_file_from_before_the_run_is_replaced_by_the_first_save() {
+    let dir = Dir::new("replaced");
+    std::fs::create_dir_all(dir.0.join("files")).expect("mkdir");
+    std::fs::write(dir.0.join("files/report.csv"), "mine").expect("write");
+    let o = dir.run(&["--out", "files"], SAVE_ONE);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(std::fs::read(dir.0.join("files/report.csv")).expect("written"), b"a,b");
+}
+
+#[test]
+fn a_dotfile_name_is_numbered_before_its_extension() {
+    let dir = Dir::new("dotfile");
+    let o = dir.run(
+        &["--out", "files"],
+        "control name=go file=.hidden.txt\ncontrol name=go file=.hidden.txt\n",
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert!(dir.0.join("files/.hidden.txt").exists());
+    assert!(dir.0.join("files/.hidden-2.txt").exists());
+}
+
+#[test]
+fn a_name_already_ending_in_2_is_numbered_from_its_stem() {
+    let dir = Dir::new("ends-in-2");
+    std::fs::create_dir_all(dir.0.join("files")).expect("mkdir");
+    std::fs::write(dir.0.join("files/report-2.csv"), "mine").expect("write");
+    let o = dir.run(
+        &["--out", "files"],
+        "control name=go file=report-2.csv\ncontrol name=go file=report-2.csv\n",
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    // the first save replaces the file from before the run; the second is numbered from the stem
+    assert_eq!(std::fs::read(dir.0.join("files/report-2.csv")).expect("first"), b"a,b");
+    assert_eq!(
+        std::fs::read(dir.0.join("files/report-2-2.csv")).expect("second"),
+        b"a,b"
+    );
+}
+
+#[test]
+fn a_number_this_run_has_used_is_skipped() {
+    let dir = Dir::new("skip");
+    let o = dir.run(
+        &["--out", "files"],
+        "control name=go file=report-2.csv\ncontrol name=go file=report.csv\ncontrol name=go file=report.csv\n",
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    // the Program's own report-2.csv is not written over by the second report.csv
+    assert!(dir.0.join("files/report-2.csv").exists());
+    assert!(dir.0.join("files/report.csv").exists());
+    assert!(dir.0.join("files/report-3.csv").exists());
+}
+
+/// A folder may fold case (macOS does by default), so two names that differ only in case are one file there.
+#[test]
+fn a_name_that_differs_only_in_case_is_numbered() {
+    let dir = Dir::new("case");
+    let o = dir.run(
+        &["--out", "files"],
+        "control name=go file=Report.csv\ncontrol name=go file=report.csv\n",
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert!(dir.0.join("files/Report.csv").exists());
+    assert!(dir.0.join("files/report-2.csv").exists());
+}
+
+#[test]
+fn a_name_with_no_extension_is_refused_and_nothing_is_written() {
+    let dir = Dir::new("no-extension");
+    let o = dir.run(
+        &["--out", "files"],
+        "control name=go file=report\nexpect text=report has=\"failed \"\n",
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert!(!dir.0.join("files/report").exists());
+    assert!(!dir.0.join("files/report-2").exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_in_the_folder_is_not_written_through() {

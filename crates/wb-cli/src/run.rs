@@ -215,9 +215,11 @@ fn refusal(why: &VerbError, line: usize) -> String {
 }
 
 /// Writes a `Save`'s file into `--out`'s folder, made if it is not there: beside it first, then in its place. The name
-/// has no folder (the host checked it).
-fn save_into(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Result<(), String> {
-    let to = dir.join(name);
+/// has no folder (the host checked it). A second save of one name within this run lands numbered
+/// (`report-2.csv`, then `report-3.csv`), so a run's own output is never lost; a file from before the run is
+/// replaced by the first save of its name.
+fn save_into(dir: &std::path::Path, name: &str, bytes: &[u8], taken: &Numbered) -> Result<(), String> {
+    let to = dir.join(numbered(name, taken));
     std::fs::create_dir_all(dir)
         .and_then(|()| write_beside(dir, bytes))
         .and_then(|beside| {
@@ -226,6 +228,36 @@ fn save_into(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Result<(), Stri
             })
         })
         .map_err(|e| format!("cannot write `{}`: {e}", to.display()))
+}
+
+/// The names this run has written, so `numbered` can tell them from a file of an earlier run or a person's.
+type Numbered = std::cell::RefCell<std::collections::HashSet<String>>;
+
+/// The name `name` is written under: itself the first time this run writes it, `stem-2.ext`, `stem-3.ext`, …
+/// after, skipping any name this run has already written (a number the Program's own saves took too).
+fn numbered(name: &str, taken: &Numbered) -> String {
+    // names are compared without case: a folder that folds it holds one file for both
+    let mut taken = taken.borrow_mut();
+    if taken.insert(name.to_lowercase()) {
+        return name.to_owned();
+    }
+    let path = std::path::Path::new(name);
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_owned());
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let mut n = 2;
+    loop {
+        let candidate = format!("{stem}-{n}{ext}");
+        if taken.insert(candidate.to_lowercase()) {
+            return candidate;
+        }
+        n += 1;
+    }
 }
 
 /// `bytes` in a new file of `dir`: one that was there, a person's file or a link out of the folder, is not written.
@@ -349,7 +381,9 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
     let out_dir = a.out.map(std::path::PathBuf::from);
     if let Some(dir) = a.out {
         let dir = std::path::PathBuf::from(dir);
-        page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes));
+        // the names this run has written, so a second save of one name is numbered (see `numbered`)
+        let taken = std::cell::RefCell::new(std::collections::HashSet::new());
+        page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes, &taken));
     }
     let mut store = store.and_then(Result::ok);
     // the file is written when what the page keeps differs from what it holds now

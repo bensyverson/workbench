@@ -115,6 +115,53 @@ fn names_lists_the_drop_targets() {
     assert!(batch_text(&b).contains("board/zone"), "{}", batch_text(&b));
 }
 
+fn multi_page() -> Page {
+    Page::open(program(include_str!("headless_file_multi.bench"))).with_files(|path| match path {
+        "notes.txt" => Some(b"hello".to_vec()),
+        "more.txt" => Some(b"!".to_vec()),
+        "a,b.txt" => Some(b"c".to_vec()),
+        "back\\slash.txt" => Some(b"d".to_vec()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_pick_of_several_files_plays_them_all() {
+    let mut p = multi_page();
+    let b = p.run_script("pick input=rom path=notes.txt,more.txt\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+    let b = p.run_script("expect state=files value=2\nexpect state=name has=more.txt\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+}
+
+#[test]
+fn a_comma_in_a_file_name_is_written_as_an_escaped_comma() {
+    let mut p = multi_page();
+    let b = p.run_script("pick input=rom path=a\\,b.txt\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+    let b = p.run_script("expect state=files value=1\nexpect state=name has=a,b.txt\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+}
+
+#[test]
+fn an_unescaped_comma_still_separates_files() {
+    let mut p = multi_page();
+    // `a,b.txt` unescaped names `a` and `b.txt`: the first is no file, and the pick is refused
+    let why = refusal(&p.run_script("pick input=rom path=a,b.txt\n"));
+    assert!(why.contains("cannot read") && why.contains("`a`"), "{why}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_backslash_in_a_name_is_a_character_of_it_on_unix() {
+    let mut p = multi_page();
+    let b = p.run_script("pick input=rom path=back\\slash.txt\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+    // the whole path is the file's name, not the part after the backslash
+    let b = p.run_script("expect state=files value=1\nexpect state=name has=back\\slash.txt\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+}
+
 #[test]
 fn media_says_what_the_place_reports_and_the_extension_still_counts() {
     // a browser may report another type than the extension names (Excel's for a `.csv`): the file is still taken
