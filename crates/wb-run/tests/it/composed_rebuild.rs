@@ -143,6 +143,8 @@ fn an_edit_that_keeps_the_parts_and_wires_is_taken_in_place_and_replays() {
         1,
         "the stage reads nothing the edit changed, and keeps its build"
     );
+    // The parts are demand Programs and the design keeps the state its inputs made (a picked file
+    // among them), but the edited build steps it at the edit's stamp: the lens shown is the edited one.
     assert!((focal(&run) - before).abs() > 1.0, "the lens changed: {}", focal(&run));
     run.input(Input::event(s(3, 1), "stage.tap", json(r#"{"x": 0.9}"#)))
         .expect("logged");

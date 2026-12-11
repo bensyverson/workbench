@@ -276,6 +276,9 @@ pub struct Run<'a> {
     /// Per port: the value each value input had at the last step (the demand wake test).
     read: Vec<Option<Val>>,
     params_changed: bool,
+    /// A demand build that took a kept state at a rebuild steps it at the rebuild's stamp: what the
+    /// inputs made (a picked file) is not lost to the edit, and the edited build shows at once.
+    wake: bool,
     /// The params an input set, by name: what a rebuild builds with.
     set_params: BTreeMap<String, f64>,
     dropped: Vec<u64>,
@@ -449,6 +452,7 @@ impl<'a> Run<'a> {
             values: vec![None; n],
             read: vec![None; n],
             params_changed: false,
+            wake: false,
             set_params: BTreeMap::new(),
             dropped: vec![0; n],
             last_instant: None,

@@ -159,7 +159,14 @@ fn a_kept_part_s_run_records_alike_on_every_engine_and_replays() {
             let used = run.part(name).expect("a part").engine();
             assert_eq!(used.used, engine, "{name}: {:?}", used.reason);
         }
-        assert_eq!(run.state_json("stage"), stage, "{engine:?}: the stage kept its state");
+        // The stage keeps its build and is rebuilt by no edit. Its state does move: the design was
+        // rebuilt and stepped its kept state at the edit's stamp (a demand Program's edited build
+        // shows at once), and its new camera crossed the wire to the stage, which stepped on it.
+        assert_ne!(
+            run.state_json("stage"),
+            stage,
+            "{engine:?}: the stage stepped on the new camera"
+        );
         assert_eq!(
             run.part("stage").expect("a part").revision(),
             1,

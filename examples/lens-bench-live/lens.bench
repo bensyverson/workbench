@@ -291,11 +291,22 @@ pub language Lens {
     return traced(p)
   }
 
-  /// The row of the prescription table chosen; the latest wins.
+  /// The trace is made again on every step, from the prescription as the build in force reads it:
+  /// an edit that keeps the state (the rule since 2026-12-10) is shown at once, by the new build's
+  /// step. The row chosen is the person's; the trace is the lens's.
   fn step(st: inout State, p: Lens, choose: [Choose last 1]) {
+    var chosen = st.chosen
     for c in choose {
-      st.chosen = c.row
+      chosen = c.row
     }
+    let t = traced(p)
+    st.efl = t.efl
+    st.bfl = t.bfl
+    st.vertex = t.vertex
+    st.image = t.image
+    st.paths = t.paths
+    st.spots = t.spots
+    st.chosen = chosen
   }
 
   fn text(st: State, p: Lens) -> String {

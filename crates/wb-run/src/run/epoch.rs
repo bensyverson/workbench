@@ -85,15 +85,12 @@ fn state_type_hash(ck: &Checked, ty: TyId) -> Option<[u8; 32]> {
 
 impl Fresh<'_> {
     /// Puts the state of `old`, the build in force, into this build when the two state records have
-    /// the same type hash and the Program is clocked (a tick or frame Program's state is what it
-    /// accumulated; a demand Program's is what `init` and its inputs made of the build, which an
-    /// edit must show): the new build then steps it. Otherwise (or when the state cannot cross)
+    /// the same type hash: the new build then steps it from there. A demand Program's state is what
+    /// `init` and its inputs made of the build, so keeping it is what keeps a picked file (or any
+    /// input's record) in the state across an edit. Otherwise (or when the state cannot cross)
     /// `init`'s state stays. Moves the state through its binary form, which each engine reads and
     /// writes alike, and checks that the hash survived.
     pub(super) fn keep_state_of(&mut self, old: &Epoch<'_>) -> StateFate {
-        if old.clock == Clock::Demand || self.epoch.clock == Clock::Demand {
-            return StateFate::Init;
-        }
         let mut wrote = false;
         let kept = (|| {
             let state = old.engine.state()?;
