@@ -1,0 +1,9 @@
+{
+  "name": "darkroom",
+  "version": "0.1.0",
+  "description": "A photo filter: brightness, contrast, blur and shades of gray, saved at full size.",
+  "modules": ["darkroom.bench"],
+  "files": {
+    "darkroom.bench": "sha256-OyqQ4LJFbEn8lpHqUXi+NmeBzN4YYy6kjDI+ZbokUq0="
+  }
+}

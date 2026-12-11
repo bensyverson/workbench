@@ -1,6 +1,6 @@
 # examples/gallery: the published gallery
 
-The gallery lists eleven Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer` and `habit-tracker` are the stage 2 dogfood's best legs, `reaction-diffusion` is stage 1's). **The published index still shows the first five:** the other six artifacts are private until their owner shares them. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, console clean).
+The gallery lists twelve Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer`, `habit-tracker` and `photo-filter` are the stage 2 dogfood's best legs, `reaction-diffusion` is stage 1's). **The published index still shows the first five:** the other seven artifacts are private or not yet published until their owner shares them. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, console clean).
 
 | Entry | Source | Shows |
 |---|---|---|
@@ -14,6 +14,7 @@ The gallery lists eleven Bench workbenches, each its own artifact, behind one in
 | `habit-tracker` | [`examples/habit-tracker/`](../habit-tracker/) | Today from the clock and a list kept between visits |
 | `chip8` | [`examples/chip8/`](../chip8/) | A game: a CHIP-8 machine that runs a ROM the person picks |
 | `reaction-diffusion` | [`examples/reaction-diffusion/`](../reaction-diffusion/) | Gray-Scott chemistry on 65,536 cells: paint seeds, move the rates, pick a named pattern (the stage 1 dogfood's Sonnet leg, rewritten, [findings](../../project/2026-12-10-stage-1-dogfood-findings.md)) |
+| `photo-filter` | [`examples/photo-filter/`](../photo-filter/) | A person's own picture: brightness, contrast, blur and gray beside the original, saved at full size in slices across steps (the stage 1 and 2 photo dogfood's Sonnet leg, rerun on the host `Decode`, [findings](../../project/2026-12-11-photo-rerun-findings.md)). The artifact URL is empty until it is published |
 | `grotesk` | [`examples/grotesk/`](../grotesk/) | A parametric sans: nineteen numbers draw 70 glyphs, dragged on the typed text, with kerning, metrics, ten faces and a `.glyphs` export. Spec: [`grotesk/COMPLETE.md`](grotesk/COMPLETE.md). |
 
 ## Serving it

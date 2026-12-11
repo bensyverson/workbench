@@ -104,6 +104,7 @@ The fast suite (`test/`) puts a stub `sleepy` on PATH: the real one waits 4 s in
 ## Traps
 
 - **A leg opens its page on the person's screen** → the guide's shell page says to open the page when done; the Claude legs' settings deny `open` and `xdg-open` (added mid-run 2026-12-08); a Qwen leg (pi, no permissions) still can. (confirmed 2026-12-08)
+- **A Claude leg's tokens look tiny (569k in, 969 out) beside its 68 turns** → its stream ends with a second `result` event for a trailing follow-up turn; `metrics.js` sums every `result` (it once took the last). Tallies before 2026-12-11 may undercount such a leg. (confirmed 2026-12-11)
 - **A `for` loop is refused under `--permission-mode dontAsk` although the sandbox is on** → the settings need the bare `Bash` allow rule beside `sandbox.autoAllowBashIfSandboxed`; the sandbox, not a rule list, contains it. (confirmed 2026-12-08)
 - **A rule `Read(/Users/x/**)` does not match; `Read(//Users/x/**)` does** → permission rules take `//` for an absolute path; `setup.sh` writes that form. (confirmed 2026-12-08)
 - **The leg folder gains a `.claude/` folder** → Claude Code makes it from the project settings source; `check.sh` and `judge.sh` read only `.bench` files. (confirmed 2026-12-08)

@@ -93,6 +93,16 @@ test("Claude: totals come from the result event, the final context from the last
   assert.equal(m.wbNotRun, 1, "refused by the harness: neither ok nor error");
 });
 
+test("Claude: a leg whose stream holds two result events (a trailing follow-up turn) counts both, not the last alone", () => {
+  const events = claudeFixture().trim().split("\n").map((l) => JSON.parse(l));
+  events.push({ type: "result", usage: { input_tokens: 1, cache_read_input_tokens: 70, cache_creation_input_tokens: 9, output_tokens: 5 } });
+  const m = parseTranscript(jsonl(events));
+  assert.equal(m.inputFresh, 7);
+  assert.equal(m.cacheRead, 670);
+  assert.equal(m.cacheWrite, 69);
+  assert.equal(m.output, 905);
+});
+
 test("Claude with no result event (a running leg): input summed once per message id, output a lower bound, not complete", () => {
   const m = parseTranscript(claudeFixture(false));
   assert.equal(m.complete, false);

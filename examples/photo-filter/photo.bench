@@ -1,0 +1,4 @@
+bench 1
+use darkroom { Darkroom }
+
+pub let photo = Darkroom()

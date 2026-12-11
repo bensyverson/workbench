@@ -1,0 +1,434 @@
+bench 1
+
+use host { File, Blob, Picture, Decode, Decoded, Encode, Encoded, PictureFormat, Save, Saved }
+use view { Node, View, el, text, image, send, play, pick, drop }
+
+// The longest side of the on-screen copy, and the pixels one step of a save works through.
+let PREVIEW: int = 480
+let SLICE: int = 600000
+
+export builder Darkroom {}
+
+record Level { value: int in -100...100 = 0 }
+
+record Soft { value: int in 0...30 = 0 }
+
+record Switch { value: bool = false }
+
+record Press {}
+
+record Look { bright: int = 0, contrast: int = 0, blur: int = 0, gray: bool = false }
+
+enum Phase { idle, opening, tone, across, back, down, up, writing, saving }
+
+record State {
+  blob: Blob? = none,
+  name: String = "",
+  width: int = 0,
+  height: int = 0,
+  original: Bytes = Bytes(count: 0),
+  shown: Bytes = Bytes(count: 0),
+  look: Look = Look(),
+  // the full-size save under way
+  job: Look = Look(),
+  phase: Phase = Phase.idle,
+  at: int = 0,
+  fullWidth: int = 0,
+  fullHeight: int = 0,
+  a: Bytes = Bytes(count: 0),
+  b: Bytes = Bytes(count: 0),
+  said: String = "",
+}
+
+/// Brightness, contrast and gray, in place on pixels `from` up to `to`.
+fn tone(px: inout Bytes, from: int, to: int, look: Look) {
+  if look.bright == 0 && look.contrast == 0 && !look.gray {
+    return
+  }
+  let gain = if look.contrast >= 0 { 1.0 + f64(look.contrast) / 50.0 } else { 1.0 + f64(look.contrast) / 100.0 }
+  let lift = f64(look.bright) * 1.28
+  var table = Bytes(count: 256)
+  for v in 0 ..< 256 {
+    let out = floor((f64(v) - 127.5) * gain + 127.5 + lift + 0.5)
+    table[v] = u8(int(min(255.0, max(0.0, out))))
+  }
+  let gray = look.gray
+  for i in from ..< to {
+    let o = i * 4
+    var r = int(px[o])
+    var g = int(px[o + 1])
+    var b = int(px[o + 2])
+    if gray {
+      r = (r * 299 + g * 587 + b * 114 + 500) / 1000
+      g = r
+      b = r
+    }
+    px[o] = table[r]
+    px[o + 1] = table[g]
+    px[o + 2] = table[b]
+  }
+}
+
+/// One box blur of lines `first` up to `last`. A line has `length` pixels, `stride` bytes apart,
+/// and line `l` starts at byte `l * next`: a row is (4, width * 4), a column is (width * 4, 4).
+fn smear(src: Bytes, dst: inout Bytes, first: int, last: int, length: int, stride: int, next: int, radius: int) {
+  let size = radius * 2 + 1
+  let half = size / 2
+  let end = length - 1
+  for l in first ..< last {
+    let start = l * next
+    var r = 0
+    var g = 0
+    var b = 0
+    for k in 0 ..< size {
+      let o = start + min(end, max(0, k - radius)) * stride
+      r += int(src[o])
+      g += int(src[o + 1])
+      b += int(src[o + 2])
+    }
+    for i in 0 ..< length {
+      let o = start + i * stride
+      dst[o] = u8((r + half) / size)
+      dst[o + 1] = u8((g + half) / size)
+      dst[o + 2] = u8((b + half) / size)
+      dst[o + 3] = src[o + 3]
+      let add = start + min(end, i + radius + 1) * stride
+      let sub = start + max(0, i - radius) * stride
+      r += int(src[add]) - int(src[sub])
+      g += int(src[add + 1]) - int(src[sub + 1])
+      b += int(src[add + 2]) - int(src[sub + 2])
+    }
+  }
+}
+
+/// The blur's reach in pixels: the slider counts thousandths of the longer side, so the
+/// on-screen copy and the full picture look the same.
+fn reach(blur: int, width: int, height: int) -> int {
+  return (blur * max(width, height) + 500) / 1000
+}
+
+fn filtered(source: Bytes, width: int, height: int, look: Look) -> Bytes {
+  var a = source
+  tone(&a, 0, width * height, look)
+  let r = reach(look.blur, width, height)
+  if r > 0 {
+    var b = Bytes(count: width * height * 4)
+    smear(a, &b, 0, height, width, 4, width * 4, r)
+    smear(b, &a, 0, height, width, 4, width * 4, r)
+    smear(a, &b, 0, width, height, width * 4, 4, r)
+    smear(b, &a, 0, width, height, width * 4, 4, r)
+  }
+  return a
+}
+
+fn isPng(name: String) -> bool {
+  let c = name.chars
+  let n = c.count
+  return n >= 4 && c[n - 4] == '.' && (c[n - 3] == 'p' || c[n - 3] == 'P') && (c[n - 2] == 'n' || c[n - 2] == 'N') && (c[n - 1] == 'g' || c[n - 1] == 'G')
+}
+
+/// The saved file's name: the original's, with "-edited" before its extension.
+pub fn editedName(name: String) -> String {
+  let c = name.chars
+  var dot = c.count
+  for (i, ch) in c.indexed() {
+    if ch == '.' && i > 0 {
+      dot = i
+    }
+  }
+  var stem = ""
+  for (i, ch) in c.indexed() {
+    if i < dot {
+      stem = stem + "{ch}"
+    }
+  }
+  let ext = if isPng(name) { "png" } else { "jpg" }
+  return "{stem}-edited.{ext}"
+}
+
+/// How many lines (or pixels) of the current phase one step takes, and how many there are.
+fn extent(st: State) -> (int, int) {
+  return match st.phase {
+    .tone => (SLICE, st.fullWidth * st.fullHeight)
+    .across => (max(1, SLICE / st.fullWidth), st.fullHeight)
+    .back => (max(1, SLICE / st.fullWidth), st.fullHeight)
+    .down => (max(1, SLICE / st.fullHeight), st.fullWidth)
+    .up => (max(1, SLICE / st.fullHeight), st.fullWidth)
+    .idle => (1, 1)
+    .opening => (1, 1)
+    .writing => (1, 1)
+    .saving => (1, 1)
+  }
+}
+
+fn progress(st: State) -> int {
+  let (_, total) = extent(st)
+  let part = f64(st.at) / f64(max(1, total))
+  let done = match st.phase {
+    .idle => 0.0
+    .opening => 2.0
+    .tone => 5.0 + 15.0 * part
+    .across => 20.0 + 15.0 * part
+    .back => 35.0 + 15.0 * part
+    .down => 50.0 + 20.0 * part
+    .up => 70.0 + 20.0 * part
+    .writing => 92.0
+    .saving => 97.0
+  }
+  return int(floor(done))
+}
+
+fn stop(st: inout State, said: String) {
+  st.phase = .idle
+  st.at = 0
+  st.a = Bytes(count: 0)
+  st.b = Bytes(count: 0)
+  st.said = said
+}
+
+pub language Darkroom {
+  fn clock(p: Darkroom) -> Clock {
+    return .frame
+  }
+
+  fn init(p: Darkroom) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: Darkroom,
+    source: [File last 1],
+    brightness: [Level last 1],
+    contrast: [Level last 1],
+    blur: [Soft last 1],
+    gray: [Switch last 1],
+    reset: [Press last 1],
+    save: [Press last 1],
+    decodes: inout [Decode max 1], decoded: [Decoded max 4],
+    encodes: inout [Encode max 1], encoded: [Encoded max 1],
+    saves: inout [Save max 1], saved: [Saved max 1]) {
+
+    var changed = false
+    for v in brightness {
+      st.look.bright = v.value
+      changed = true
+    }
+    for v in contrast {
+      st.look.contrast = v.value
+      changed = true
+    }
+    for v in blur {
+      st.look.blur = v.value
+      changed = true
+    }
+    for v in gray {
+      st.look.gray = v.value
+      changed = true
+    }
+    for _ in reset {
+      st.look = Look()
+      changed = true
+    }
+
+    for f in source {
+      stop(&st, "Opening {f.name}…")
+      st.blob = f.blob
+      st.name = f.name
+      st.width = 0
+      st.height = 0
+      st.original = Bytes(count: 0)
+      st.shown = Bytes(count: 0)
+      decodes.push(Decode(blob: f.blob, fit: PREVIEW))
+    }
+
+    // Work on a save already under way, one slice.
+    let (take, total) = extent(st)
+    let next = min(total, st.at + take)
+    let r = reach(st.job.blur, st.fullWidth, st.fullHeight)
+    let w = st.fullWidth
+    let h = st.fullHeight
+    var worked = true
+    match st.phase {
+      .tone => { tone(&st.a, st.at, next, st.job) }
+      .across => { smear(st.a, &st.b, st.at, next, w, 4, w * 4, r) }
+      .back => { smear(st.b, &st.a, st.at, next, w, 4, w * 4, r) }
+      .down => { smear(st.a, &st.b, st.at, next, h, w * 4, 4, r) }
+      .up => { smear(st.b, &st.a, st.at, next, h, w * 4, 4, r) }
+      .idle => { worked = false }
+      .opening => { worked = false }
+      .writing => { worked = false }
+      .saving => { worked = false }
+    }
+    if worked {
+      st.at = next
+      if next == total {
+        st.at = 0
+        st.phase = match st.phase {
+          .tone => if r > 0 { Phase.across } else { Phase.writing }
+          .across => Phase.back
+          .back => Phase.down
+          .down => Phase.up
+          .up => Phase.writing
+          .idle => Phase.idle
+          .opening => Phase.opening
+          .writing => Phase.writing
+          .saving => Phase.saving
+        }
+        if st.phase == .across {
+          st.b = st.a  // a copy costs no cells; the blur writes over it
+        }
+        if st.phase == .writing {
+          st.b = Bytes(count: 0)
+          let format: PictureFormat = if isPng(st.name) { .png } else { .jpeg }
+          encodes.push(Encode(picture: Picture(width: w, height: h, rgba: st.a), format: format, quality: 92))
+          st.a = Bytes(count: 0)
+        }
+      }
+    }
+
+    // Answers. One for a picture that has since been replaced is dropped.
+    for d in decoded {
+      match d {
+        .done(request, picture) => {
+          if st.blob == request.blob {
+            if request.fit == PREVIEW {
+              st.width = picture.width
+              st.height = picture.height
+              st.original = picture.rgba
+              st.said = ""
+              changed = true
+            } else if st.phase == .opening {
+              st.fullWidth = picture.width
+              st.fullHeight = picture.height
+              st.a = picture.rgba
+              st.phase = .tone
+              st.at = 0
+            }
+          }
+        }
+        .refused(request, why) => { stop(&st, "This picture could not be opened here (it may be too large).") }
+        .failed(request, why) => { stop(&st, "That file could not be read as a PNG or JPEG: {why}") }
+      }
+    }
+    for e in encoded {
+      match e {
+        .done(request, bytes) => {
+          if st.phase == .writing {
+            st.phase = .saving
+            let media = if isPng(st.name) { "image/png" } else { "image/jpeg" }
+            saves.push(Save(name: editedName(st.name), media: media, bytes: bytes))
+          }
+        }
+        .refused(request, why) => { stop(&st, "Not saved: the picture is too large to write here.") }
+        .failed(request, why) => { stop(&st, "Not saved: {why}") }
+      }
+    }
+    for s in saved {
+      match s {
+        .done(request) => {
+          let message = "Saved {request.name}, {st.fullWidth} × {st.fullHeight} pixels."
+          stop(&st, message)
+        }
+        .refused(request, why) => { stop(&st, "Not saved: the save was declined or is not offered here.") }
+        .failed(request, why) => { stop(&st, "Not saved: {why}") }
+      }
+    }
+
+    for _ in save {
+      if st.width > 0 && st.phase == .idle {
+        if st.blob != none {
+          st.job = st.look
+          st.phase = .opening
+          st.said = ""
+          decodes.push(Decode(blob: st.blob, fit: 0))
+        }
+      }
+    }
+
+    if changed && st.width > 0 {
+      st.shown = filtered(st.original, st.width, st.height, st.look)
+    }
+  }
+
+  fn text(st: State, p: Darkroom) -> String {
+    let busy = if st.phase == .idle { "" } else { "saving {progress(st)}%" }
+    return "{st.name} {st.width}x{st.height} brightness {st.look.bright} contrast {st.look.contrast} blur {st.look.blur} gray {st.look.gray} {busy} {st.said}"
+  }
+}
+
+pub ui Darkroom {
+  page = .pane(view: studio)
+
+  /// Choose a picture
+  control source = .file(accept: [".jpg", ".jpeg", ".png"])
+  /// Brightness
+  control brightness = .number(shows: (st) => st.look.bright)
+  /// Contrast
+  control contrast = .number(shows: (st) => st.look.contrast)
+  /// Blur
+  control blur = .number(shows: (st) => st.look.blur)
+  /// Shades of gray
+  control gray = .toggle(shows: (st) => st.look.gray)
+  /// Reset
+  control reset = .record()
+  /// Save
+  control save = .record()
+
+  /// Photo filter
+  fn studio(st: State, p: Darkroom, v: View) -> Node {
+    let button = "padding:8px 16px;font-size:15px;cursor:pointer"
+    let slot = "flex:1 1 0;min-width:0;text-align:center"
+    let line = "display:flex;align-items:center;gap:12px;margin:6px 0"
+    let name = "width:110px"
+    let wide = "flex:1;max-width:420px"
+    let pictures: Node = if st.width > 0 {
+      el(.div, .(style: "display:flex;gap:16px;align-items:flex-start"), [
+        el(.div, .(style: slot, key: "before"), [el(.p, .(), [text("Original")]), image(st.width, st.height, st.original)]),
+        el(.div, .(style: slot, key: "after"), [el(.p, .(), [text("Result")]), image(st.width, st.height, st.shown)]),
+      ])
+    } else {
+      el(.div, .(style: "border:2px dashed #999;border-radius:8px;padding:60px 20px;text-align:center"), [
+        text("Drop a JPEG or PNG anywhere on this page, or press Choose a picture."),
+      ])
+    }
+    let status = if st.phase == .idle { st.said } else { "Saving the full-size picture… {progress(st)}%" }
+    return el(.div, .(style: "padding:16px;min-height:90vh", drop: drop(source)), [
+      el(.div, .(style: line), [
+        el(.button, .(style: button, on: pick(source)), [text("Choose a picture")]),
+        el(.button, .(style: button, on: send(save, Press())), [text("Save result")]),
+        el(.span, .(), [text(status)]),
+      ]),
+      pictures,
+      el(.div, .(style: "margin-top:16px"), [
+        el(.label, .(style: line), [
+          el(.span, .(style: name), [text("Brightness")]),
+          el(.input, .(kind: .range, style: wide, on: play(brightness, st.look.bright)), []),
+          el(.span, .(), [text("{st.look.bright}")]),
+        ]),
+        el(.label, .(style: line), [
+          el(.span, .(style: name), [text("Contrast")]),
+          el(.input, .(kind: .range, style: wide, on: play(contrast, st.look.contrast)), []),
+          el(.span, .(), [text("{st.look.contrast}")]),
+        ]),
+        el(.label, .(style: line), [
+          el(.span, .(style: name), [text("Blur")]),
+          el(.input, .(kind: .range, style: wide, on: play(blur, st.look.blur)), []),
+          el(.span, .(), [text("{st.look.blur}")]),
+        ]),
+        el(.label, .(style: line), [
+          el(.span, .(style: name), [text("Shades of gray")]),
+          el(.input, .(kind: .checkbox, on: play(gray, st.look.gray)), []),
+        ]),
+        el(.button, .(style: button, on: send(reset, Press())), [text("Reset")]),
+      ]),
+    ])
+  }
+
+  preview empty() -> (State, Darkroom) {
+    return (State(), Darkroom())
+  }
+
+  preview loaded() -> (State, Darkroom) {
+    let dots = Bytes(count: 64)
+    return (State(name: "a.jpg", width: 4, height: 4, original: dots, shown: dots), Darkroom())
+  }
+}

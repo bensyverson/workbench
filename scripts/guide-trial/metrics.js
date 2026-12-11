@@ -137,7 +137,8 @@ function claude(events) {
   const usage = new Map();
   /** @type {Map<string, {command: string, background: boolean}>} */
   const calls = new Map();
-  let result = null;
+  /** @type {any[]} every `result` event: a leg can end with a follow-up turn (a background task answering) that reports only its own usage */
+  const results = [];
   let last = null;
   for (const o of events) {
     if (o.type === "assistant" && o.message?.id) {
@@ -155,7 +156,7 @@ function claude(events) {
         if (code) tick(m, Number(code[1]) === 0 ? "ok" : "err");
         else tick(m, b.is_error ? "none" : okStatus(call.command, out));
       }
-    } else if (o.type === "result") result = o;
+    } else if (o.type === "result") results.push(o);
   }
   // Per-message `output_tokens` in the stream are the count at the start of the message, not the final one;
   // the `result` event's usage holds the true totals (thinking included).
@@ -166,11 +167,12 @@ function claude(events) {
     write += u.cache_creation_input_tokens ?? 0;
     out += u.output_tokens ?? 0;
   }
-  const t = result?.usage;
-  m.inputFresh = t ? (t.input_tokens ?? 0) : fresh;
-  m.cacheRead = t ? (t.cache_read_input_tokens ?? 0) : read;
-  m.cacheWrite = t ? (t.cache_creation_input_tokens ?? 0) : write;
-  m.output = t ? (t.output_tokens ?? 0) : out;
+  const sum = (/** @type {string} */ key) => results.reduce((n, r) => n + (r.usage?.[key] ?? 0), 0);
+  const t = results.some((r) => r.usage);
+  m.inputFresh = t ? sum("input_tokens") : fresh;
+  m.cacheRead = t ? sum("cache_read_input_tokens") : read;
+  m.cacheWrite = t ? sum("cache_creation_input_tokens") : write;
+  m.output = t ? sum("output_tokens") : out;
   m.complete = Boolean(t);
   if (last) m.finalContext = (last.input_tokens ?? 0) + (last.cache_read_input_tokens ?? 0) + (last.cache_creation_input_tokens ?? 0);
   return m;
