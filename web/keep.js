@@ -46,7 +46,8 @@ export function createKeeper(host = globalThis, options = {}) {
    * @type {Map<string, { text: string | null, out: number, sent: number, at: number, timer: any, failures: number, stalled: boolean }>}
    */
   const writes = new Map();
-  let said = false;
+  /** The Programs whose last lost write was said: that Program's next successful write clears it, and another's never speaks for it. @type {Set<string>} */
+  const said = new Set();
   /** Whether values are kept in the browser's own storage: a plain page from the start, or an artifact with no store for the person. */
   let local = !host.claude;
   /** Whether the artifact fell back to the browser's storage, so the person is told where values land. */
@@ -123,10 +124,10 @@ export function createKeeper(host = globalThis, options = {}) {
     say("Your values are kept in this browser only.");
   }
 
-  /** @param {unknown} e */
-  function failed(e) {
-    if (said) return;
-    said = true;
+  /** @param {string} program @param {unknown} e */
+  function failed(program, e) {
+    if (said.has(program)) return;
+    said.add(program);
     const why = String((e && /** @type {any} */ (e).code) || (e && /** @type {Error} */ (e).message) || "unavailable");
     say(`Your values could not be kept (${why}).`);
   }
@@ -156,13 +157,13 @@ export function createKeeper(host = globalThis, options = {}) {
     w.at = now();
     void Promise.resolve()
       .then(() => collection.doc(keptDocId(program)).set({ p: program, v: text }))
-      .then(() => { w.failures = 0; }, (e) => {
+      .then(() => { w.failures = 0; said.delete(program); }, (e) => {
         // `unavailable` passes: one more try. Anything else, or twice, is said and waits to be asked for
         const again = e?.code === "unavailable" && ++w.failures < 2;
         if (!again) {
           // the next value gets its own two tries
           w.failures = 0;
-          failed(e);
+          failed(program, e);
         }
         if (w.text === null && number === w.sent) {
           w.text = text;
@@ -185,8 +186,11 @@ export function createKeeper(host = globalThis, options = {}) {
     const text = new TextDecoder().decode(bytes);
     latest.set(program, text);
     if (local) {
-      try { host.localStorage.setItem(pathPrefix() + program, text); tellLocal(); }
-      catch (e) { failed(e); }
+      try {
+        host.localStorage.setItem(pathPrefix() + program, text);
+        said.delete(program);
+        tellLocal();
+      } catch (e) { failed(program, e); }
       return;
     }
     if (!collection) return;

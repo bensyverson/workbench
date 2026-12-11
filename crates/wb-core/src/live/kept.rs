@@ -20,6 +20,12 @@ impl Live {
         self.inner.run.keeps_values()
     }
 
+    /// The `persist` field names the Program keeps now: the document keys the store should hold for it (empty for a
+    /// Program that keeps none).
+    pub fn kept_fields(&self) -> Vec<String> {
+        self.inner.run.kept_names().map(str::to_owned).collect()
+    }
+
     /// Forgets what was stepped, so nothing is kept for it (a recovery's replay).
     pub fn forget_stepped(&mut self) {
         let _ = self.inner.run.take_kept();

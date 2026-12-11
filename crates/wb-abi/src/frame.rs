@@ -154,7 +154,8 @@ pub enum Request {
         program: String,
         bytes: Vec<u8>,
     },
-    /// The values are not kept, and why: for the person.
+    /// A note about kept values, for the person: values that are not kept and why, or the fields a document no longer
+    /// keeps that were dropped from it to make a write fit (`[host.persist-size]`).
     KeptRefused {
         message: String,
     },

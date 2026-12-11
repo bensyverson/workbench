@@ -523,15 +523,56 @@ fn the_cap_holds_the_whole_document_and_what_waited_is_written_when_it_fits() {
     assert!(last.contains("\"a.pad\":\"\""));
 }
 
+/// The said names of the fields dropped from a document that held fields the Program no longer keeps (leaf 3ODX8b).
+fn drops(requests: &[Request]) -> Vec<String> {
+    refusals(requests)
+        .into_iter()
+        .filter(|m| m.contains("dropped"))
+        .collect()
+}
+
 #[test]
-fn a_document_past_the_cap_with_a_field_the_program_no_longer_keeps_is_not_written() {
+fn a_field_the_program_no_longer_keeps_is_dropped_when_it_blocks_a_write() {
     let stored = format!(r#"{{"left": "{}"}}"#, "x".repeat(65_530));
     let mut s = SessionRun::new().with_store(wb_base::parse(&stored).unwrap());
     s.take(&job(1, TICKER), None);
     s.show_frame(0);
+    let mut r = frames(&mut s, 0, 2000, 100);
+    // the stale field blocks every write, so it is dropped and the write goes
+    let (_, last) = saves(&r).last().cloned().expect("the write goes: {r:?}");
+    assert!(!last.contains("left"), "{last}");
+    assert!(last.contains("\"n\":"), "{last}");
+    // the person is told once, and by name
+    assert_eq!(drops(&r).len(), 1, "said once: {r:?}");
+    assert!(drops(&r)[0].contains("left"), "{}", drops(&r)[0]);
+    assert!(
+        !refusals(&r).iter().any(|m| m.contains("past the cap")),
+        "the write went, it was not refused: {r:?}"
+    );
+    // and nothing is said again on the writes after
+    r = frames(&mut s, 2000, 6000, 100);
+    assert!(drops(&r).is_empty(), "{r:?}");
+}
+
+#[test]
+fn a_workbench_drops_the_stale_fields_of_every_part_when_they_block_a_write() {
+    let mut s = SessionRun::new().with_host(Place::Page, vec![]);
+    let mut j = job(1, PAIR);
+    j.files = pair_files(PAIR_PKG);
+    s.take(&j, None);
+    s.show_frame(0);
+    let stale = "x".repeat(40_000);
+    let stored = format!(r#"{{"day.bench": {{"a.n": 0, "a.old": "{stale}", "c.n": 0, "c.old": "{stale}"}}}}"#);
+    s.kept_loaded(Some(stored.as_bytes()));
+    s.requests();
     let r = frames(&mut s, 0, 2000, 100);
-    assert!(saves(&r).is_empty());
-    assert_eq!(refusals(&r).len(), 1, "{r:?}");
+    let (program, last) = saves(&r).last().cloned().expect("the write goes: {r:?}");
+    assert_eq!(program, "day.bench");
+    assert!(!last.contains("old"), "{last}");
+    assert!(last.contains("\"a.n\":") && last.contains("\"c.n\":"), "{last}");
+    let said = drops(&r);
+    assert_eq!(said.len(), 1, "said once: {r:?}");
+    assert!(said[0].contains("a.old") && said[0].contains("c.old"), "{}", said[0]);
 }
 
 #[test]

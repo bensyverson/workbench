@@ -75,7 +75,8 @@ test("a storage that refuses, or a document that does not read, is refused and n
   for (const host of refused) assert.equal((await createKeeper(host).load()).status, STORE_STATUS.REFUSED);
 });
 
-/** A `claude` with `db` and `user`, over a map of documents. */
+/** A `claude` with `db` and `user`, over a map of documents. `failSet` is a code, an array of codes (one per set),
+ *  or a `(docId, data) => code | null` that decides per set. */
 function artifact({ docs = new Map(), id = "u1", fromCache = false, failSet = null, useNull = false, dbNull = false, userNull = false, reject = false } = {}) {
   const sets = [];
   const fails = [...(Array.isArray(failSet) ? failSet : [])];
@@ -96,7 +97,7 @@ function artifact({ docs = new Map(), id = "u1", fromCache = false, failSet = nu
         held++;
         return new Promise((res, rej) => gate.push(() => {
           held--;
-          const code = Array.isArray(failSet) ? fails.shift() : failSet;
+          const code = typeof failSet === "function" ? failSet(docId, data) : (Array.isArray(failSet) ? fails.shift() : failSet);
           if (code) return rej({ code });
           docs.set(`${path}/${docId}`, data);
           res();
@@ -225,7 +226,52 @@ test("a fallback whose storage refuses a write says so and crashes nothing", asy
   assert.equal((await k.load()).status, STORE_STATUS.FOUND);
   k.save("habits", enc('{"n":1}'));
   k.save("counter", enc('{"n":2}'));
-  assert.deepEqual(said, ["Your values could not be kept (quota)."]);
+  // said per Program (leaf tvisif): each one's lost write is its own
+  assert.deepEqual(said, [
+    "Your values could not be kept (quota).",
+    "Your values could not be kept (quota).",
+  ]);
+});
+
+test("a lost write is remembered per Program and cleared by that Program's next successful write", async () => {
+  const said = [];
+  // habits fails, then succeeds, then fails again; counter fails and never succeeds
+  let habits = 0;
+  const w = artifact({
+    failSet: (docId) => {
+      if (docId === "persist:habits") return ++habits % 2 === 1 ? "quota_exceeded" : null;
+      return "invalid_argument";
+    },
+  });
+  const c = clock();
+  const k = createKeeper(w.host, { ...c, say: (m) => said.push(m) });
+  await k.load();
+  const round = async (program, n) => { k.save(program, enc(`{"n":${n}}`)); await c.tick(2000); await w.release(); };
+  await round("habits", 1); // lost, said
+  await round("counter", 1); // lost, said: habits' loss does not hide it
+  await round("habits", 2); // kept: clears habits
+  await round("habits", 3); // lost again, said again
+  await round("counter", 2); // lost again: counter never succeeded, still said
+  assert.equal(said.length, 3, JSON.stringify(said));
+  assert.match(said[0], /quota_exceeded/);
+  assert.match(said[1], /invalid_argument/);
+  assert.match(said[2], /quota_exceeded/);
+});
+
+test("a plain page's lost write is remembered per Program and cleared by the next good one", async () => {
+  const a = area();
+  const real = a.setItem.bind(a);
+  let refusing = true;
+  a.setItem = (key, v) => { if (refusing) throw new Error("quota"); real(key, v); };
+  const said = [];
+  const k = createKeeper(page(a), { say: (m) => said.push(m) });
+  k.save("habits", enc('{"n":1}')); // lost, said
+  refusing = false;
+  k.save("habits", enc('{"n":2}')); // kept: clears habits
+  refusing = true;
+  k.save("habits", enc('{"n":3}')); // lost again, said again
+  assert.equal(said.length, 2, JSON.stringify(said));
+  assert.match(said[1], /quota/);
 });
 
 test("a use that never answers is refused after ten seconds", async () => {

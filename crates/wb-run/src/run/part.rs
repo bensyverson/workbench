@@ -19,7 +19,7 @@ enum Sel {
 
 impl<'a> Run<'a> {
     /// The names of the state's `persist` fields.
-    pub(crate) fn kept_names(&self) -> impl Iterator<Item = &str> {
+    pub fn kept_names(&self) -> impl Iterator<Item = &str> {
         self.cur.lang.kept.iter().map(|f| f.name.as_str())
     }
 

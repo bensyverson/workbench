@@ -631,6 +631,18 @@ impl LiveBench {
         self.inner.run.take_kept()
     }
 
+    /// The `persist` field names the parts keep now, as the document keys them (`<part>.<field>`): what the store
+    /// should hold for the workbench.
+    pub fn kept_fields(&self) -> Vec<String> {
+        let mut fields = Vec::new();
+        for part in self.inner.run.part_names() {
+            if let Some(run) = self.inner.run.part(part) {
+                fields.extend(run.kept_names().map(|f| format!("{part}.{f}")));
+            }
+        }
+        fields
+    }
+
     /// Tells the parts the host's wall clock reads now (`WorkbenchRun::observe_wall`); true when one logged it.
     pub fn observe_wall(&mut self, reading: wb_run::WallReading, behind_ms: i64) -> Result<bool, wb_run::RunError> {
         self.inner.run.observe_wall_behind(reading, behind_ms)

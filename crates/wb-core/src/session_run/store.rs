@@ -1,10 +1,12 @@
 //! The store of `persist` values as the run worker holds it (bench/HOST.md `[host.persist]`, `[host.store-places]`). The
 //! page reads and writes the browser; this holds what it read, gives a new run its values before its first instant, and
 //! says what to write: only from the live end, only what changed, only a field the run's log says was read, and never a
-//! document past the cap (`[host.persist-size]`).
+//! document past the cap (`[host.persist-size]`). A document past the cap only because it holds fields the Program no
+//! longer keeps has those fields dropped and is written; the person is told which names went.
 //!
 //! One document per Program: an object by field name, a workbench's by `<part>.<field>`. Its key is the Program's name,
-//! a workbench's the file's name. A field the document holds that the Program no longer keeps stays in it.
+//! a workbench's the file's name. A field the document holds that the Program no longer keeps stays in it while the
+//! document fits.
 
 use super::{SessionRun, note};
 use crate::live::Live;
@@ -113,8 +115,9 @@ impl Keeper {
         self.held = None;
     }
 
-    /// Writes the changed `fields` into `program`'s document and asks the page to keep it.
-    fn keep(&mut self, program: &str, fields: Vec<(String, Value)>) {
+    /// Writes the changed `fields` into `program`'s document and asks the page to keep it. `kept` are the field names
+    /// the Program keeps now; a field the document holds outside them blocks a write past the cap and is then dropped.
+    fn keep(&mut self, program: &str, fields: Vec<(String, Value)>, kept: &[String]) {
         let State::Ready(docs) = &mut self.state else {
             return;
         };
@@ -129,16 +132,42 @@ impl Keeper {
         for (name, value) in &waiting {
             doc.insert(name.clone(), value.clone());
         }
-        let doc = Value::Object(doc);
-        let text = canonical(&doc);
-        let bytes = text.len() as u64;
-        if bytes > PERSIST_CAP {
+        let mut text = canonical(&Value::Object(doc.clone()));
+        if text.len() as u64 > PERSIST_CAP {
+            // a field the Program no longer keeps blocks every later write: it goes, only when the document is past the
+            // cap, and the person is told which names went
+            let stale: Vec<String> = doc
+                .iter()
+                .map(|(name, _)| name.clone())
+                .filter(|name| !kept.iter().any(|k| k == name))
+                .collect();
+            if !stale.is_empty() {
+                for name in &stale {
+                    doc.remove(name);
+                }
+                text = canonical(&Value::Object(doc.clone()));
+                // said only when the write goes: one they still cannot fit is refused below, and nothing was dropped
+                // into the store
+                if text.len() as u64 <= PERSIST_CAP {
+                    let names = stale
+                        .iter()
+                        .map(|name| format!("`{name}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    self.out.push(Request::KeptRefused {
+                        message: format!("dropped {names}: the Program no longer keeps them"),
+                    });
+                }
+            }
+        }
+        if text.len() as u64 > PERSIST_CAP {
             // the store keeps what it has: nothing is truncated into it
             self.unwritten.insert(key.to_string(), waiting);
             if !said {
                 self.out.push(Request::KeptRefused {
                     message: format!(
-                        "the kept values are {bytes} bytes of JSON, past the cap of {PERSIST_CAP}: they are not written"
+                        "the kept values are {} bytes of JSON, past the cap of {PERSIST_CAP}: they are not written",
+                        text.len()
                     ),
                 });
             }
@@ -148,7 +177,7 @@ impl Keeper {
             program: program.to_string(),
             bytes: text.into_bytes(),
         });
-        docs.insert(key.to_string(), doc);
+        docs.insert(key.to_string(), Value::Object(doc));
     }
 }
 
@@ -238,14 +267,16 @@ impl SessionRun {
             }
             self.keeper.asked_at = Some(clock);
         }
-        let (program, kept): (String, Vec<(String, Value)>) = match (self.live.as_mut(), self.bench.as_mut()) {
-            (Some(l), _) => (
-                l.program().to_owned(),
-                l.take_kept().into_iter().map(|k| (String::new(), k)).collect(),
-            ),
-            (None, Some(b)) => (self.name.clone(), b.take_kept()),
-            (None, None) => return,
-        };
+        let (program, kept, kept_now): (String, Vec<(String, Value)>, Vec<String>) =
+            match (self.live.as_mut(), self.bench.as_mut()) {
+                (Some(l), _) => (
+                    l.program().to_owned(),
+                    l.take_kept().into_iter().map(|k| (String::new(), k)).collect(),
+                    l.kept_fields(),
+                ),
+                (None, Some(b)) => (self.name.clone(), b.take_kept(), b.kept_fields()),
+                (None, None) => return,
+            };
         let mut fields = Vec::new();
         for (part, kept) in kept {
             let Value::Object(values) = kept else {
@@ -260,7 +291,7 @@ impl SessionRun {
             }
         }
         if !fields.is_empty() {
-            self.keeper.keep(&program, fields);
+            self.keeper.keep(&program, fields, &kept_now);
         }
     }
 
