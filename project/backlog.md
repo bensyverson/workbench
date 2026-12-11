@@ -547,3 +547,7 @@ A Program never links a library. It reaches one through a host **call** whose re
 ## 2026-12-11: telling a key's click from a pointer's after an Escape mid-drag
 
 Since `4d99223c`, Escape cancels a held drag in the page; a release back over the handle then counts as a click, because the core takes every click as a pointer's and `wb_abi::Event` carries no click count. **Why parked (Ben, 2026-12-11):** Escape is not observable in Safari, so the gesture is not worth engineering further. **Un-park when** a person hits the stray click, or a click's source is needed for another reason.
+
+## 2026-12-11 An offline audio verb (`wb audio render`)
+
+What: a verb that drives a real `.audio` Program headless for N seconds into a WAV, so a render reuses a page's instrument instead of a rewrite. Why parked: it is a design fork (what stands in for the clock and ring, where note events come from; stage 2's fixture verbs might supply them), and the rerun's fm-render legs wrote a WAV in Bench at difficulty 2; Ben chose a `wav` package first (2026-12-11, project/2026-12-11-stage-3-dogfood-findings.md item (f)). What would un-park it: someone wants to render an instrument they already built on a page.
