@@ -15,6 +15,9 @@ Figures: `WB_TRIAL_DIR=<trial dir> scripts/guide-trial/tally.sh <trial dir>`; sh
 All three rated the task 4 of 5. `check.sh` passed two pages that show nothing: it reads the console and
 `wb run`'s diagnostics, not the pixels.
 
+> **2026-12-11:** the last column is the pages as shipped. Rebuilt from `36663959` (all three kit faults
+> fixed), all three draw in headless WebKit with a clean console; see "Rebuilt, replayed and timed".
+
 ## Kit faults
 
 1. **An image in a framed view's svg draws nothing in a browser**, while `wb run` draws it (`CfGv7s`).
@@ -40,5 +43,75 @@ All three rated the task 4 of 5. `check.sh` passed two pages that show nothing: 
 
 ## Not done
 
-Nothing was timed on the M1 Air; the records were not replayed across engines; no gallery entry; the limits
-text is unchanged. Time the legs' pages, rebuilt, now that the faults are fixed.
+> **2026-12-11:** the replay, the gallery entry and the limits text are done (below). Nothing was timed on
+> the M1 Air, and per Ben (2026-12-11) that is not outstanding work: M1 testing is occasional, for one named
+> expensive routine, and budgets are judged on the M5 Pro, more than half the frame failing.
+
+## Rebuilt, replayed and timed (2026-12-11)
+
+Pages: `~/wb-trials/2026-12-10-reaction/rebuilt-36663959/` (`sonnet.html`, `haiku.html`, `qwen.html`, the
+gallery rewrite `gallery.html`, and `replay/` with the logs and records). `wb` and core from `36663959`
+(`scripts/release-wb/build.sh`, then `wb bundle <program>.bench --out <page>.html`). Shots by `sleepy shot`
+after a few seconds of run: Sonnet's dish with five growing squares, Haiku's four spots (stretched: its
+frame has no `in <unit>`), Qwen's scattered seeds.
+
+**Replay.** All three records give the same state hashes on every engine, and `wb bench play … --json` says
+each engine asked for is the one used (no fallback).
+
+```
+wb bench play <program>.bench <leg>.log.json --until <T> --engine tree --record <leg>.record.json
+wb bench play <program>.bench --replay <leg>.record.json --engine ir|lir|wasm|c
+```
+
+| Leg | Program file | T | Steps | tree, ir, lir, wasm, c |
+|---|---|---|---|---|
+| Sonnet | `src/reaction.bench` | 1 | 61 | same hashes |
+| Haiku | `work/gray-scott.bench` | 1 | 61 | same hashes |
+| Qwen | `program.bench` | 5 | 101 | same hashes |
+
+Only Qwen left a log; Sonnet's and Haiku's were written for this pass (paints, pause, clear, restart or
+preset events).
+
+**Step cost**, hooks alone, wasm in V8: `node --no-liftoff scripts/interp-speed/program-step.mjs
+<program>:<rate>:<file>[:<package dir>]`. **Frame cost**, the run worker's `liveframe` (step and views) in
+headless WebKit: `node scripts/page-cadence/drive.mjs <page> --seconds 8 --keys ""`, median / p95 ms.
+**Rate**: `node scripts/page-cadence/rate.mjs <page> '/Iteration ([0-9]+)/'`. M5 Pro, 18 cores, other agents
+building throughout: 1-minute load 6 to 42, so each cell gives the range seen.
+
+| Page | Clock, half-period budget | Step ms | Frame ms, median / p95 | Verdict |
+|---|---|---|---|---|
+| Sonnet | `.frame`, 8.3 ms | 6.1 to 7.1 | 28 to 42 / 33 to 49 | **fails**: 145 iterations/s at load 14, of 600 asked |
+| Haiku | 1/60 s, 8.3 ms | 3.0 to 3.4 | 5 to 7 / 7 to 12 | passes |
+| Qwen | 1/20 s, 25 ms | 8.3 to 12.1 | 0 / 7 to 10 (most frames take no step) | passes |
+| Gallery rewrite | `.frame`, 8.3 ms | 6.0 to 9.1 | 6 to 7 / 7 to 10 | passes, with little to spare; 462 iterations/s of 480 at load 8, 246 at load 32 |
+
+- **A view is not compiled** (`bench-ir` lowers no `ui` entries), and no page of the guide said so. Sonnet's
+  view colored 65,536 pixels, so a 6 ms step became a 28 ms frame. With that loop in `step` the same dish
+  runs at 6 to 7 ms. Haiku and Qwen colored in `step`.
+- Qwen's frames waited a median 326 to 507 ms for their answer while their own work was 0 to 7 ms, with
+  `livemeasured` calls about 15 a second. Cause not looked at.
+- **The one routine worth an M1 Air check**, if any: the gallery page's step (`react` and `picture` in
+  `examples/reaction-diffusion/packages/reaction/reaction.bench`), `rebuilt-36663959/gallery.html`.
+
+## Gallery entry
+
+`examples/reaction-diffusion/`, Sonnet's leg rewritten (published private; the index is not republished).
+What had to change, which is the size of the massage:
+
+- The drag ring and its two params are gone: a record drag paints the dish (checked with pointer events in
+  headless WebKit: drag and click both add V).
+- The 512 px `style` hack is gone: a framed view with a unit frame. The kit's 2:1 view box
+  (`web/host.css`) gives the square dish only half the pane's width.
+- Pixels are made in `step`, the palette once at build; `.clamped()` comments removed; 10 iterations a frame
+  became 8, for the budget.
+
+The image filter of stage 1's three tasks still has no gallery entry (its legs are in
+[stage 2](2026-12-10-stage-2-dogfood-findings.md)).
+
+## Limits text
+
+Neither a limits block in `guide/start.md` nor `wb help limits` existed: [the limits
+note](2026-12-08-workbench-limits.md) proposed wording that was never chosen. Now `guide/topics/limits.md`
+(`wb help limits`) says what is out, what is in that a model might refuse, and what fits in a frame, and
+`start.md` has two sentences that point at it. The first read is 8,036 tokens by the guide test's estimate
+(gate 8,100).

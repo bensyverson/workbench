@@ -1,6 +1,6 @@
 # examples/gallery: the published gallery
 
-The gallery lists nine Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer` and `habit-tracker` are the stage 2 dogfood's best legs). **The published index still shows the first five:** the three dogfood artifacts are private until their owner shares them, and `data-desk` is not yet published, so its `artifact` is empty and `build.js` refuses the manifest until it has a URL. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, 2026-12-08, console clean).
+The gallery lists ten Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer` and `habit-tracker` are the stage 2 dogfood's best legs, `reaction-diffusion` is stage 1's). **The published index still shows the first five:** the other five artifacts are private until their owner shares them. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, console clean).
 
 | Entry | Source | Shows |
 |---|---|---|
@@ -13,6 +13,7 @@ The gallery lists nine Bench workbenches, each its own artifact, behind one inde
 | `csv-explorer` | [`examples/csv-explorer/`](../csv-explorer/) | A person's own CSV file: table, sort, filter, column figures |
 | `habit-tracker` | [`examples/habit-tracker/`](../habit-tracker/) | Today from the clock and a list kept between visits |
 | `chip8` | [`examples/chip8/`](../chip8/) | A game: a CHIP-8 machine that runs a ROM the person picks |
+| `reaction-diffusion` | [`examples/reaction-diffusion/`](../reaction-diffusion/) | Gray-Scott chemistry on 65,536 cells: paint seeds, move the rates, pick a named pattern (the stage 1 dogfood's Sonnet leg, rewritten, [findings](../../project/2026-12-10-stage-1-dogfood-findings.md)) |
 
 ## Serving it
 

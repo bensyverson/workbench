@@ -8,7 +8,9 @@ A workbench is a page where a person writes short Programs in a small language a
 
 ## Write the Program first
 
-A Program is the text a person types: your domain's own words, a chain of builder steps. Write the one a person in your domain would type first, then build the language that reads it.
+A Program is the text a person types: your domain's own words, a chain of builder steps.
+
+A workbench is one person's page: no network, other users, accounts, microphone or video. For a request that needs them, offer the workbench *about* it (`wb help limits`).
 
 ```bench-shape
 pub let <name> = <Domain>()
@@ -54,7 +56,6 @@ pub ui <B> { <views, panels, Controls, previews, page> }
 - **A function field** holds a Program's behavior; a hook calls it as `p.<rule>(<x>)` (`[value.holds-functions]`).
 - **The State** is what running changes. Hooks and views get the Program as `p`: read it there, do not copy it into the state. An `out` field is an output.
 - **`init`** runs once, **`step`** on each tick of the `clock`. The parameters of `step` after `st` and `p` are its inputs (`[port.params]`). `check` and `describe` hooks report a Program's own mistakes (`[check.list]`).
-- **The `ui` block**: read `guide/topics/views-and-controls.md` first.
 
 ## Bench is not JavaScript
 
@@ -118,7 +119,5 @@ pub fn demo(xs: [f64]) -> String {
     a Quick Start or book that teaches the page        guide/topics/book.md
     a person's file, today, memory, saving, CSV, JSON  guide/topics/host.md
     a catalog or data files the package ships          guide/topics/data-files.md
-    a goal with a short recipe                         guide/topics/recipes.md
-    code that checks but misbehaves                    guide/topics/traps.md
 
 If you need more than a few lines of a reference, say so in your report: the guide is missing something.

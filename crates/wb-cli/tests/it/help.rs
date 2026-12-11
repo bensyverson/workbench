@@ -37,6 +37,21 @@ fn the_primer_and_the_topics_point_at_help() {
 }
 
 #[test]
+fn limits_says_what_is_out_and_what_to_offer_instead() {
+    let o = wb(&["help", "limits"]);
+    assert_eq!(o.status.code(), Some(0));
+    let text = out(&o);
+    assert!(
+        text.contains("no network") && text.contains("about"),
+        "what is out, and the workbench about the domain: {text}"
+    );
+    assert!(
+        out(&wb(&["help", "start"])).contains("wb help limits"),
+        "the first read points at it"
+    );
+}
+
+#[test]
 fn a_code_prints_its_meaning_cause_and_fix() {
     let o = wb(&["help", "A056"]);
     assert_eq!(o.status.code(), Some(0));

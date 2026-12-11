@@ -11,7 +11,7 @@ cargo build -p wb-cli --release
 node scripts/page-cadence/drive.mjs <scratch>/fm.html [--seconds 6] [--slow 1] [--burn 0] [--keys zxcvbn]
 ```
 
-It writes `<page>.cadence.html` beside the page. The in-process twin, with no page or browser, is `scripts/preview-cost/cadence.mjs`; the native one `cargo test --release -p wb-core --test it a_live_frame_costs -- --ignored --nocapture`.
+It writes `<page>.cadence.html` beside the page. [`rate.mjs`](rate.mjs) reads how fast a page's own counter moves in wall time (`node scripts/page-cadence/rate.mjs <page.html> '/Iteration ([0-9]+)/'`): a `.frame` clock that cannot keep up shows as fewer steps a second, which the worker's times alone do not say. The in-process twin, with no page or browser, is `scripts/preview-cost/cadence.mjs`; the native one `cargo test --release -p wb-core --test it a_live_frame_costs -- --ignored --nocapture`.
 
 On the FM synth, 8 s with six keys held, 2026-12-07 (M5 Pro), before (235eeeb8) and after leaf `loRuJ5` (views drawn only when what they read moved; frames paced to at most about half the worker, `web/frame-pace.js`):
 

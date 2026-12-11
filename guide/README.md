@@ -39,6 +39,8 @@ After the book leaf (`ypfWEI`, 2026-12-08) `topics/book.md` is new (a help page 
 
 With `topics/host.md` (leaf `jvniew`, 2026-12-10), by the test's estimate: `topics/host.md` about 2,900 (over its 2,500 target: the shipped tree has no package READMEs, so it carries the `csv`, `json`, `png` and `date` API), `start.md` 2,918, `topics/views-and-controls.md` 2,905 (still the largest), and the first read 8,097. Not measured by the API counter.
 
+With `topics/limits.md` (leaf `fwu9UV`, 2026-12-11), by the test's estimate: `topics/limits.md` about 710, `start.md` 2,859 (it gained the one-page-per-person sentence and gave up the `ui` bullet and the two topic rows its header already names), and the first read 8,036 (`places/shell.md` had grown to 1,834).
+
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
 With the csv ceiling and the book's stdin rule (leaves `6DNYEg`, `WAImmx`, 2026-12-10), by the test's estimate: `topics/host.md` 2,895 — under `views-and-controls.md`, so the first read did not move: the csv ceiling (about 2 MB, cells) and the sliced reader went into the `csv` row, paid for by merging the headless script's general verb lines into one pointer and tightening four clauses. `start.md` 2,910 (`int(<f>)` wants `floor()` first; the duplicate "fix the first finding" clause and the trap-title pointer gave it back), `topics/book.md` 2,138 (the empty-page Quick Start rule, `--book`'s stdin), and the first read 8,089. Not measured by the API counter.

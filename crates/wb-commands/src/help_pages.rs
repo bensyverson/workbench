@@ -77,6 +77,11 @@ pub(crate) const PAGES: &[Page] = &[
     page!("audio", "topics/audio.md", "sound, or keys and MIDI that play notes"),
     page!("gpu", "topics/gpu.md", "a picture computed per pixel"),
     page!(
+        "limits",
+        "topics/limits.md",
+        "what a workbench cannot do, and how much fits in a frame"
+    ),
+    page!(
         "host",
         "topics/host.md",
         "a person's own file, today's date, memory between visits, saving; csv, json, png, date"

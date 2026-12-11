@@ -1,0 +1,17 @@
+bench 1
+use reaction { Reaction }
+
+// Gray-Scott reaction-diffusion on a 256 by 256 dish that wraps at its edges.
+// feed and kill choose the pattern; each seed is a square of chemical V to start from.
+
+pub let dish = Reaction()
+  .feed(0.0545)
+  .kill(0.062)
+  .speed(8)
+  .brush(5)
+  .sowing(0)
+  .seed(x: 128, y: 128, r: 10)
+  .seed(x: 70, y: 80, r: 6)
+  .seed(x: 190, y: 100, r: 6)
+  .seed(x: 90, y: 190, r: 6)
+  .seed(x: 180, y: 185, r: 6)
