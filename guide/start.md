@@ -8,9 +8,9 @@ A workbench is a page where a person writes short Programs in a small language a
 
 ## Write the Program first
 
-A Program is the text a person types: your domain's own words, a chain of builder steps. Write the one a person in your domain would type first, then build the language that reads it.
+A Program is the text a person types: your domain's own words, a chain of builder steps. Write the one a person would type first, then build the language that reads it.
 
-A workbench is one person's page: no network, other users, accounts, microphone or video. For a request that needs them, offer the workbench *about* it (`wb help limits`).
+A workbench is one person's page. For a request that needs a network, other users, accounts, a microphone or video, offer the workbench *about* it (`wb help limits`).
 
 ```bench-shape
 pub let <name> = <Domain>()
@@ -21,7 +21,7 @@ pub let <name> = <Domain>()
   .<rule>((<arg>) => <expression>)              // behavior the run calls
 ```
 
-Keep every word a person would change in the Program, even one that changes while it runs (`guide/topics/traps.md`).
+Keep every word a person would change in the Program, even while it runs (`guide/topics/traps.md`).
 
 ## What you write
 
@@ -91,7 +91,7 @@ pub fn demo(xs: [f64]) -> String {
 
 - Every file starts `bench 1`. No semicolons; `else` stays on the `}` line.
 - A top-level `let` needs its type; there is no top-level `var`.
-- `if` is an expression, no `?:`. A match arm that returns is a block: `=> { return <v> }`.
+- Logic is `&&`, `||`, `!`; `and`/`or` are E001. `if` is an expression, no `?:`. A match arm that returns is a block: `=> { return <v> }`.
 - Values are copied. To change an argument: `inout` and `&<x>`.
 - `int` and `f64` never mix: `f64(<i>)`; `int(<f>)` traps on a fraction: `floor()` first. A plain number into a ranged place needs `.clamped()` there, or a typed `let <x>: f64 in <lo>...<hi> = (<value>).clamped()` (`[range.into]`).
 - `int` is 32 bits and traps on overflow: `*%`, `+%` wrap, as a hash needs.
@@ -117,8 +117,8 @@ pub fn demo(xs: [f64]) -> String {
     several packages or parts in one page              guide/topics/composing.md
     proof it works: logs, samples, presets             guide/topics/testing.md
     a Quick Start or book that teaches the page        guide/topics/book.md
-    a person's file, today, memory, saving, CSV, JSON  guide/topics/host.md
-    a catalog or data files the package ships          guide/topics/data-files.md
+    a person's file or photo, today, memory, saving    guide/topics/host.md
+    a catalog or data files, CSV, JSON, dates          guide/topics/data-files.md
     no page: a sweep, a render, a file out             guide/topics/batch.md
 
 If you need more than a few lines of a reference, say so in your report: the guide is missing something.

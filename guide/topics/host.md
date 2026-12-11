@@ -89,6 +89,16 @@ Like `Save`, with `Decoded` and `Encoded` inputs. A pixel loop in `step` fits ab
 - `Decode(blob: f.blob, fit: <longest side>)`: `.done(request, picture)`, a `Picture {width, height, rgba}`
 - `Encode(picture: <p>, format: .jpeg, quality: 90)` or `.png`: `.done(request, bytes)`
 
+**Full size, in slices.** Show a `fit` copy; to save, `Decode fit: 0` and loop across steps:
+
+```bench-shape
+// Decoded.done: st.src = picture.rgba; st.out = st.src; st.at = 0; st.phase = .work
+// each step in .work: for i in st.at ..< min(st.at + <slice>, <pixels>) { <pixel i: src to out> }; st.at += <slice>
+// at the end: asks.push(Encode(picture: Picture(width: <w>, height: <h>, rgba: st.out), format: .png))
+```
+
+- Empty `Bytes` is `Bytes(count: 0)`. `st.out = st.src` copies free; `Bytes(count: <n>)` costs `<n>` / 16 cells (a second full buffer fits to about 40 megapixels). Size a slice to the frame (`wb help limits`). `wb run` plays the tree interpreter unless `--engine c` (batch.md), slower than the page.
+
 ## Today, and memory
 
 ```bench
@@ -140,20 +150,7 @@ pub language Log {
 - Kept values arrive **after** `init`: derive from them in `step` or a view, never in `init`.
 - `persist`: plain data (no `Blob`, `File`), every list and map with a `max` (a `push` past a list's traps), 64 KiB of JSON in all. Renaming the Program's `let` starts empty.
 
-## The packages
-
-    csv   parse(text) -> [[String]] fails; parseTable(text) -> Table{header, rows} fails; write(rows);
-          past about 2 MB keep a Reader in state, one next a step (up to about 5 MB):
-          begin(text), next(&r, <rows>) fails, isDone(r), progress(r)
-    json  parse(text) -> Json fails; field(v, key), at(v, i), asString, asNumber, asBool, asList (all optional);
-          print(v), pretty(v, indent). Build: Json.null, .bool(b:), .number(n:), .string(s:), .array(items:),
-          .object(fields: [Field(key:, value:)])
-    png   decode(bytes) -> Image{width, height, rgba} fails; encode(Image) -> Bytes fails; show pixels
-          with `image(w, h, rgba)` from `view`.
-    date  fromDay(day) -> Date{year, month, day} fails; toDay(date) fails; weekday(day) (1 is Monday);
-          iso(date), parseIso(text) fails; addMonths, monthName, weekdayName fail. A day is an `i64`: add with `+`.
-
-`csv` and `json` both export `parse`: rename one with `as`. A `step` call has 10,000,000 steps and cells: `png` runs out near a megapixel (`begin`, `advance`, `isDone`, `image` slice it).
+The `csv`, `json`, `png` and `date` packages: `guide/topics/data-files.md`.
 
 ## Test it headless
 

@@ -94,3 +94,18 @@ pub ui Table {
 ```
 
 Build the text in a plain `fn` you can test with `wb bench run`. `.nothing(why: "<reason>")` says why there is nothing to save. Work that is long returns `Step` and is done in slices (`[action.slices]`).
+
+## The built-in packages: csv, json, png, date
+
+    csv   parse(text) -> [[String]] fails; parseTable(text) -> Table{header, rows} fails; write(rows);
+          past about 2 MB keep a Reader in state, one next a step (up to about 5 MB):
+          begin(text), next(&r, <rows>) fails, isDone(r), progress(r)
+    json  parse(text) -> Json fails; field(v, key), at(v, i), asString, asNumber, asBool, asList (all optional);
+          print(v), pretty(v, indent). Build: Json.null, .bool(b:), .number(n:), .string(s:), .array(items:),
+          .object(fields: [Field(key:, value:)])
+    png   decode(bytes) -> Image{width, height, rgba} fails; encode(Image) -> Bytes fails; show pixels
+          with `image(w, h, rgba)` from `view`.
+    date  fromDay(day) -> Date{year, month, day} fails; toDay(date) fails; weekday(day) (1 is Monday);
+          iso(date), parseIso(text) fails; addMonths, monthName, weekdayName fail. A day is an `i64`: add with `+`.
+
+`csv` and `json` both export `parse`: rename one with `as`. A `step` call has 10,000,000 steps and cells: `png` runs out near a megapixel (`begin`, `advance`, `isDone`, `image` slice it).
