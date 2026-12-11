@@ -13,7 +13,7 @@
 use super::epoch::Epoch;
 use super::*;
 use crate::log::{Input, InputKind};
-use bench_check::DeclInfo;
+use bench_check::{Checked, DeclInfo, TyId, TyKind};
 use bench_rt::{Val, binary};
 use std::collections::BTreeSet;
 use wb_base::Value;
@@ -113,18 +113,23 @@ pub(super) fn put_kept(epoch: &mut Epoch<'_>, program: &str, values: &Value) -> 
 /// The values the `keep` fields of `next` take from the state of `old`, the build it replaces (`[host.keep]`): each
 /// field of the old state with the same name and type, crossing in its binary form, which each engine reads and writes
 /// alike. A field with no such counterpart is left as `init` made it. The old field need not have been marked.
-pub(super) fn carried(old: &Epoch<'_>, next: &Epoch<'_>) -> Vec<(usize, Val)> {
+///
+/// So is one whose value holds a name `program` no longer declares, since a read by a name never fails
+/// (`[name.read]`); the second list says so, a message each.
+pub(super) fn carried(old: &Epoch<'_>, next: &Epoch<'_>, program: &str) -> (Vec<(usize, Val)>, Vec<String>) {
+    let mut dropped = Vec::new();
     if next.lang.keep.is_empty() {
-        return Vec::new();
+        return (Vec::new(), dropped);
     }
     let state = old.engine.state();
     let Some(Val::Record(r)) = &state else {
-        return Vec::new();
+        return (Vec::new(), dropped);
     };
     let Some(DeclInfo::Record { fields }) = old.ck.decl(r.decl) else {
-        return Vec::new();
+        return (Vec::new(), dropped);
     };
-    next.lang
+    let puts = next
+        .lang
         .keep
         .iter()
         .filter_map(|f| {
@@ -135,9 +140,44 @@ pub(super) fn carried(old: &Epoch<'_>, next: &Epoch<'_>) -> Vec<(usize, Val)> {
             }
             let bytes = binary::encode(&old.ck, was, &r.field(&old.ck, at)).ok()?;
             // no cap: these bytes are a live state's, which a decoder's limit against forged lengths would drop
-            Some((f.index, binary::decode_within(&next.ck, f.ty, &bytes, u64::MAX).ok()?))
+            let value = binary::decode_within(&next.ck, f.ty, &bytes, u64::MAX).ok()?;
+            if holds_name(&next.ck, f.ty, &mut Vec::new()) {
+                // the names are judged as a host's are: through JSON, against what `program` declares
+                let read = bench_eval::json::val_to_json(&next.ck, f.ty, &value)
+                    .and_then(|json| next.json_to_val(program, f.ty, &json));
+                if let Err(why) = read {
+                    dropped.push(format!("`{}` is not kept: its value no longer reads ({why})", f.name));
+                    return None;
+                }
+            }
+            Some((f.index, value))
         })
-        .collect()
+        .collect();
+    (puts, dropped)
+}
+
+/// Whether a value of `ty` can hold a name. `seen` ends the walk of a type that holds itself.
+fn holds_name(ck: &Checked, ty: TyId, seen: &mut Vec<TyId>) -> bool {
+    if seen.contains(&ty) {
+        return false;
+    }
+    seen.push(ty);
+    let parts: Vec<TyId> = match ck.types.kind(ty) {
+        TyKind::NameKind(_) | TyKind::TypedName(..) => return true,
+        TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => vec![*elem],
+        TyKind::Map(k, v, _) => vec![*k, *v],
+        TyKind::Tuple(ts) => ts.clone(),
+        TyKind::Record(d) => match ck.decl(*d) {
+            Some(DeclInfo::Record { fields }) => fields.iter().map(|f| f.ty).collect(),
+            _ => Vec::new(),
+        },
+        TyKind::Union(d) => match ck.decl(*d) {
+            Some(DeclInfo::Union { cases }) => cases.iter().flat_map(|c| c.fields.iter().map(|f| f.ty)).collect(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    parts.into_iter().any(|t| holds_name(ck, t, seen))
 }
 
 /// Writes each value of `puts` into its field of the state `epoch` holds, and reads its `out` paths again. `Err` when

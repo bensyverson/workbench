@@ -527,7 +527,10 @@ impl<'a> Run<'a> {
         } = fresh;
         // `init`'s state takes over the `keep` fields of the state it replaces (`[host.keep]`)
         if fate == StateFate::Init {
-            let puts = super::kept::carried(&self.cur, &epoch);
+            let (puts, lost) = super::kept::carried(&self.cur, &epoch, &self.name);
+            for why in lost {
+                self.note(N027, t, why, None);
+            }
             if !puts.is_empty() {
                 match super::kept::put_fields(&mut epoch, puts) {
                     Ok(()) => hash = epoch.engine.hash().unwrap_or(hash),

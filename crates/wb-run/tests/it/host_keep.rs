@@ -326,3 +326,85 @@ pub let b = B()
         assert!(state(&run).len() > 12_000_000, "{clock}: {}", state(&run).len());
     }
 }
+
+/// A name the edit no longer declares reads nothing, and a read by a name never fails (`[name.read]`).
+const NAMED: &str = "bench 1
+name Col
+record Ev { go: bool = true }
+record State { keep sel: Col? = none, keep picked: [Col] = [], keep count: int = 0, total: int = 0 }
+pub builder B { col: [Col: int] }
+pub language B {
+  fn init(p: B) -> State { return State() }
+  fn step(st: inout State, p: B, evs: [Ev max 1]) {
+    for e in evs {
+      if e.go {
+        for (k, v) in p.col {
+          st.sel = k
+          st.picked.push(k)
+          st.count += 1
+        }
+      } else {
+        let s = st.sel
+        if s != none { st.total = p.col[s] }
+      }
+    }
+  }
+}
+pub let b = B()
+  .col(a, 7)
+";
+
+/// `NAMED` after a pick of `a`, then edited so that `.col` declares `name` with 9.
+fn named(engine: EngineKind, name: &str) -> Run<'static> {
+    let mut run = Run::start_source(&source(NAMED), "b", options(engine)).expect("starts");
+    run.input(Input::event(s(1, 4), "evs", json(r#"{"go": true}"#)))
+        .expect("logged");
+    run.run_until(s(1, 2)).expect("runs");
+    run.rebuild_now(&NAMED.replace(".col(a, 7)", &format!(".col({name}, 9)")))
+        .expect("takes it");
+    run
+}
+
+#[test]
+fn a_kept_name_the_edit_no_longer_declares_takes_inits_value_on_every_engine() {
+    for engine in ENGINES {
+        let mut run = named(engine, "c");
+        assert_eq!(get(&run, "sel"), "null", "{engine:?}");
+        assert_eq!(get(&run, "picked"), "[]", "{engine:?}");
+        assert_eq!(get(&run, "count"), "1", "{engine:?}: the other fields are kept");
+        run.input(Input::event(s(3, 4), "evs", json(r#"{"go": false}"#)))
+            .expect("logged");
+        run.run_until(s(1, 1)).expect("runs on");
+        assert!(run.notes().iter().any(|n| n.message.contains("`sel`")), "{engine:?}");
+        replays(&run, NAMED, engine);
+    }
+}
+
+#[test]
+fn a_kept_name_still_declared_is_carried() {
+    let run = named(EngineKind::Tree, "a");
+    assert_eq!(get(&run, "sel"), r#""a""#);
+    assert_eq!(get(&run, "picked"), r#"["a"]"#);
+}
+
+/// A clocked Program whose state type is unchanged keeps its whole state, names the edit removed included.
+#[test]
+#[ignore = "red: leaf for review rev96, a state kept whole holds a name the edit removed"]
+fn a_state_kept_whole_holds_no_name_the_edit_removed() {
+    let ticking = NAMED.replace(
+        "pub language B {",
+        "pub language B {\n  fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }",
+    );
+    for engine in ENGINES {
+        let mut run = Run::start_source(&source(&ticking), "b", options(engine)).expect("starts");
+        run.input(Input::event(s(1, 4), "evs", json(r#"{"go": true}"#)))
+            .expect("logged");
+        run.run_until(s(1, 2)).expect("runs");
+        run.rebuild_now(&ticking.replace(".col(a, 7)", ".col(c, 9)"))
+            .expect("takes it");
+        run.input(Input::event(s(3, 4), "evs", json(r#"{"go": false}"#)))
+            .expect("logged");
+        run.run_until(s(1, 1)).expect("no engine stops on a read by name");
+        replays(&run, &ticking, engine);
+    }
+}

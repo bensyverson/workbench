@@ -14,23 +14,36 @@ pub struct Codecs;
 
 impl PictureCodecs for Codecs {
     fn decode(&self, bytes: &[u8], fit: u32) -> Result<Picture, PictureError> {
-        if bytes.starts_with(PNG_MAGIC) {
-            Ok(scaled(decode_png(bytes)?, fit))
-        } else if bytes.starts_with(JPEG_MAGIC) {
-            let (picture, orientation) = decode_jpeg(bytes)?;
-            Ok(oriented(scaled(picture, fit), orientation))
-        } else {
-            Err(PictureError::Failed(
-                "not a PNG or JPEG: headless `wb run` reads no other picture".to_string(),
-            ))
-        }
+        guarded(|| decoded(bytes, fit))
     }
 
     fn encode(&self, picture: &Picture, format: PictureFormat, quality: u8) -> Result<Vec<u8>, PictureError> {
-        match format {
+        guarded(|| match format {
             PictureFormat::Png => encode_png(picture),
             PictureFormat::Jpeg => encode_jpeg(picture, quality),
-        }
+        })
+    }
+}
+
+/// What `work` gives, or a failure where a codec panics: a file made to break a decoder must not end `wb`.
+fn guarded<T>(work: impl FnOnce() -> Result<T, PictureError>) -> Result<T, PictureError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| {
+        Err(PictureError::Failed(
+            "the picture's codec could not read or write it".to_string(),
+        ))
+    })
+}
+
+fn decoded(bytes: &[u8], fit: u32) -> Result<Picture, PictureError> {
+    if bytes.starts_with(PNG_MAGIC) {
+        Ok(scaled(decode_png(bytes)?, fit))
+    } else if bytes.starts_with(JPEG_MAGIC) {
+        let (picture, orientation) = decode_jpeg(bytes)?;
+        Ok(oriented(scaled(picture, fit), orientation))
+    } else {
+        Err(PictureError::Failed(
+            "not a PNG or JPEG: headless `wb run` reads no other picture".to_string(),
+        ))
     }
 }
 
@@ -90,15 +103,22 @@ fn decode_jpeg(bytes: &[u8]) -> Result<(Picture, u16), PictureError> {
     let options = DecoderOptions::default()
         .set_max_width(usize::from(u16::MAX))
         .set_max_height(usize::from(u16::MAX))
-        .jpeg_set_out_colorspace(ColorSpace::RGBA);
+        // never RGBA: zune-jpeg writes a CMYK or YCCK picture's four-byte pixels three bytes at a time
+        .jpeg_set_out_colorspace(ColorSpace::RGB);
     let mut decoder = JpegDecoder::new_with_options(Cursor::new(bytes), options);
     decoder.decode_headers().map_err(bad)?;
     let (width, height) = decoder.dimensions().ok_or_else(|| unreadable("JPEG", "no size"))?;
     small_enough(width, height)?;
-    let rgba = decoder.decode().map_err(bad)?;
-    if rgba.len() != width * height * 4 {
+    let rgb = decoder.decode().map_err(bad)?;
+    if rgb.len() != width * height * 3 {
         return Err(unreadable("JPEG", "a color space `wb` does not read"));
     }
+    let rgba = rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b]| [r, g, b, 255])
+        .collect();
     let orientation = decoder.exif().and_then(|tiff| orientation_of(tiff)).unwrap_or(1);
     let picture = Picture {
         width: width as u32,
@@ -270,6 +290,35 @@ mod tests {
             assert_eq!(p.width, width, "{orientation}");
             let got: Vec<u8> = p.rgba.iter().step_by(4).copied().collect();
             assert_eq!(got, reds, "{orientation}");
+        }
+    }
+
+    /// The `png` crate panics on a palette that is not whole triples; `wb` must answer.
+    #[test]
+    fn a_picture_file_that_panics_its_decoder_is_a_failure() {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 21, 13);
+        encoder.set_color(png::ColorType::Indexed);
+        encoder.set_depth(png::BitDepth::Four);
+        encoder.set_palette(vec![1u8; 4]);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[0x12; 11 * 13]).unwrap();
+        writer.finish().unwrap();
+        let got = Codecs.decode(&bytes, 0);
+        assert!(matches!(got, Err(PictureError::Failed(_))), "{got:?}");
+    }
+
+    #[test]
+    fn a_four_channel_jpeg_is_opaque_and_one_color_where_it_is_flat() {
+        for kind in [jpeg_encoder::ColorType::Cmyk, jpeg_encoder::ColorType::Ycck] {
+            let mut bytes = Vec::new();
+            jpeg_encoder::Encoder::new(&mut bytes, 100)
+                .encode(&[200, 100, 50, 255].repeat(16 * 16), 16, 16, kind)
+                .unwrap();
+            let p = Codecs.decode(&bytes, 0).expect("decodes");
+            let first = &p.rgba[..4];
+            assert_eq!(first[3], 255, "{kind:?}: {first:?}");
+            assert!(p.rgba.chunks(4).all(|px| px == first), "{kind:?}: {:?}", &p.rgba[..16]);
         }
     }
 
