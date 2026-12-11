@@ -180,7 +180,8 @@ pub(crate) fn build_failure(
             }
         }
         BuildError::Run(RunError::Trap(t)) => {
-            let mut o = trap_output(c, host, text, &t);
+            // a build trap keeps no counts of its own: the line names the place alone
+            let mut o = trap_output(c, host, text, &t, None);
             if json {
                 o.stdout = json_doc(false, &[], Vec::new(), Some(("trap", trap_json(c, host, text, &t))));
                 o.stderr = String::new();

@@ -309,9 +309,11 @@ Read verbs
                                                          unit, doc, declaration, what fits there, the findings and their edits
   wb bench build <file> [--json]                         build time: run every top-level `let`, then each Program's `check`;
                                                          its problems, or `built`; exit 1 on an error problem or a trap
-  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c] [--out <file>]
+  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c]
+                                                         [--out <file>] [--json] [--stats]
                                                          call a function; the result is JSON on stdout, or with --out a
-                                                         `String` or `Bytes` result's raw bytes are written to the file
+                                                         `String` or `Bytes` result's raw bytes are written to the file;
+                                                         --json wraps the result with the counts, --stats prints them
   wb bench trace <file> <function> [<json args>] [--cap N]
                                                          step one call on the IR interpreter: a row per node that ran, with its
                                                          source, place and value (the debugger's rows)
@@ -367,13 +369,14 @@ example
 ";
 
 pub(crate) const RUN_HELP: &str = "\
-wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c] [--out <file>]
+wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm|c] [--out <file>] [--json] [--stats]
 
 Checks the file, then calls one of its functions. <json args> is a JSON array of the
 arguments, in order (omit it for a function that takes none). Records are objects, enums
 are member names, union cases are {\"case\": \"name\", ...}, optionals are null or the value.
 The result is JSON on stdout (exit 0). A function that fails prints {\"failed\": ...} (exit 1);
-a trap prints its code and place on stderr (exit 1, or 3 when a budget ran out).
+a trap prints its code and place on stderr, and for steps or cells how many were spent
+(exit 1, or 3 when a budget ran out).
 Budgets default to 10000000 steps, 372 calls deep and 10000000 list cells.
 A view, panel or frame of the file's `ui` block is called as a host calls it:
 `wb bench run <file> ui:<entry> <state function> <program> [<view function>]`, the state and
@@ -382,6 +385,13 @@ nodes are JSON; a frame is `ui:frame:<F>`.
 --out <file>    write the raw bytes of the result — a `String` as its UTF-8 text, `Bytes` as itself — to the file,
                 and do not print the result. Any other result type is a usage error, and so is `--out` on a
                 `ui:` entry, which answers with a view's nodes; a failed call or a trap writes nothing.
+--json prints one object on stdout: the result under \"result\"
+       (a failed call under \"failed\"), and the steps and cells the call made as \"steps\" and
+       \"cells\". A trap prints as it does without it. `--json` with `--out` is a usage error:
+       the two disagree about what stdout holds.
+--stats prints one line on stderr after a successful run: the steps and cells the call used,
+       against the budgets in force, as `steps 31 of 10,000,000 · cells 10 of 10,000,000`.
+       Every engine counts a step the same way, so the line is the same on each.
 --engine picks the interpreter: tree (the default, the reference) or ir (lowers the function and runs
 the IR on heap frames; same answers and counts; exit 5 for a form it does not lower yet), lir (the
 memory-form interpreter; any host) or wasm (the compiled module run through a wasm host: the page's core

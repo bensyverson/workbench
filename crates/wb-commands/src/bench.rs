@@ -14,6 +14,7 @@ pub(crate) struct Parsed<'a> {
     pub(crate) json: bool,
     deny_warnings: bool,
     pub(crate) help: bool,
+    stats: bool,
     pub(crate) steps: Option<u64>,
     pub(crate) cap: Option<u64>,
     pub(crate) depth: Option<u32>,
@@ -43,6 +44,7 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
         json: false,
         deny_warnings: false,
         help: false,
+        stats: false,
         steps: None,
         cap: None,
         depth: None,
@@ -64,7 +66,8 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
         };
         match a {
             "--help" | "-h" => p.help = true,
-            "--json" if matches!(verb, "check" | "build" | "ir" | "lir" | "at") => p.json = true,
+            "--json" if matches!(verb, "check" | "build" | "ir" | "lir" | "at" | "run") => p.json = true,
+            "--stats" if verb == "run" => p.stats = true,
             "--deny-warnings" if verb == "check" => p.deny_warnings = true,
             "--steps" if matches!(verb, "run" | "trace") => p.steps = Some(number("--steps")?),
             "--cap" if verb == "trace" => p.cap = Some(number("--cap")?),
@@ -283,13 +286,65 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
-pub(crate) fn trap_output(c: &Checked, host: &dyn Host, entry: &str, t: &Trap) -> Output {
+pub(crate) fn trap_output(c: &Checked, host: &dyn Host, entry: &str, t: &Trap, spent: Option<(u64, u64)>) -> Output {
     let at = place(c, host, entry, t.file, t.span);
     let exit = match t.kind {
         TrapKind::Steps | TrapKind::Depth | TrapKind::Cells => Exit::Conflict,
         _ => Exit::No,
     };
-    Output::fail(exit, format!("trap {}: {} at {at}\n", t.kind.code(), t.kind.message()))
+    // A budget trap the run counted names what it spent, against the budget in force; a trap of
+    // another kind, or one whose counts no engine keeps, says only what and where.
+    let spent = match spent {
+        Some((used, budget)) => format!(" (spent {} of {})", grouped(used), grouped(budget)),
+        None => String::new(),
+    };
+    Output::fail(
+        exit,
+        format!("trap {}: {} at {at}{spent}\n", t.kind.code(), t.kind.message()),
+    )
+}
+
+/// What a budget trap spent, against the budget in force: the steps or cells the run counted when
+/// it stopped. A trap of another kind names no count.
+fn spent_of(t: &Trap, counts: bench_rt::Counts, budget: Budget) -> Option<(u64, u64)> {
+    match t.kind {
+        TrapKind::Steps => Some((counts.steps, budget.steps)),
+        TrapKind::Cells => Some((counts.cells, budget.cells)),
+        _ => None,
+    }
+}
+
+/// `1234567` as `1,234,567`: a count reads against a budget at a glance.
+fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// The `--stats` line: what the call used, against the budgets in force.
+fn stats_line(counts: bench_rt::Counts, budget: Budget) -> String {
+    format!(
+        "steps {} of {} \u{00b7} cells {} of {}\n",
+        grouped(counts.steps),
+        grouped(budget.steps),
+        grouped(counts.cells),
+        grouped(budget.cells)
+    )
+}
+
+/// What the run verb's flags ask of a finished call: `--json` wraps the result with the two
+/// counts, `--stats` prints one stderr line after a successful run; and the budget in force,
+/// which a budget trap's spent count names itself against.
+struct Ask {
+    json: bool,
+    stats: bool,
+    budget: Budget,
 }
 
 /// The interpreter met a tree shape it does not run: a kit bug, exit 5, never a Bench trap.
@@ -309,13 +364,14 @@ fn no_json(why: &str) -> Output {
 }
 
 /// One call on the IR interpreter: lowers `func` and what it reaches, then runs it. A form
-/// lowering does not lower yet is answered here (exit 5), not as a Bench result.
+/// lowering does not lower yet is answered here (exit 5), not as a Bench result. The call's result
+/// and what it counted.
 fn run_ir(
     c: &Checked,
     func: &str,
     vals: Vec<bench_eval::Val>,
     budget: Budget,
-) -> Result<Result<Outcome, RunError>, Output> {
+) -> Result<(Result<Outcome, RunError>, bench_rt::Counts), Output> {
     let refuse = |why: String| {
         Output::fail(
             Exit::Env,
@@ -334,7 +390,8 @@ fn run_ir(
     let mut it = bench_ir::interp::Interp::new(&prog)
         .map_err(|_| refuse("a literal does not fit its type".to_string()))?
         .with_checked(c);
-    Ok(it.execute(func, vals, budget).result)
+    let ex = it.execute(func, vals, budget);
+    Ok((ex.result, ex.counts))
 }
 
 /// The arguments of a call from its JSON array text: one value per parameter, as the function's types read them. A
@@ -402,6 +459,14 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
             "`--out` writes the raw bytes of a `String` or `Bytes` result; `{func}` answers with a view's nodes as JSON, never a `String` or `Bytes`. Run it without `--out`.\n"
         ));
     }
+    // `--json` answers with one object on stdout; `--out` writes the result's bytes to a file and
+    // prints a note there. The two disagree about what stdout holds: refuse them together before
+    // the file is read.
+    if p.json && p.out.is_some() {
+        return Output::usage(
+            "`--json` prints the result and the counts it made as one JSON object on stdout; `--out` writes the result's raw bytes to a file and prints a note. Pass one or the other.\n",
+        );
+    }
     let text = match host.read_entry(file) {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "run"),
@@ -422,14 +487,21 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         depth: p.depth.unwrap_or(defaults.depth),
         cells: p.cells.unwrap_or(defaults.cells),
     };
+    let ask = Ask {
+        json: p.json,
+        stats: p.stats,
+        budget,
+    };
     let mut program = match Program::new(&c, budget) {
         Ok(p) => p,
-        Err(RunError::Trap(t)) => return trap_output(&c, host, &text, &t),
+        // A trap while the top-level `let`s build has no counts of its own: `Program::new` keeps
+        // none when it stops, so the line names the place alone.
+        Err(RunError::Trap(t)) => return trap_output(&c, host, &text, &t, None),
         Err(RunError::Internal(i)) => return internal_output(&c, host, &text, i.file, i.span),
         Err(e) => return Output::fail(Exit::Env, format!("cannot start `{file}`: {e:?}\n")),
     };
     if let Some(entry) = func.strip_prefix("ui:") {
-        return run_ui(&c, host, &text, &mut program, entry, &p.words[2..]);
+        return run_ui(&c, host, &text, &mut program, entry, &p.words[2..], &ask);
     }
     let Some(sig) = program.signature(func) else {
         let names = program.functions().join(", ");
@@ -440,24 +512,29 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         Err(o) => return o,
     };
     let mut note = String::new();
-    let ran = match p.engine {
-        Engine::Tree => program.call(func, vals),
+    // Each engine answers with the call's result and what it counted; the counts are also what a
+    // trap spent, and every engine counts a step the same way (the parity suites hold it).
+    let (ran, counts) = match p.engine {
+        Engine::Tree => {
+            let r = program.call(func, vals);
+            (r, program.counts())
+        }
         Engine::Ir => match run_ir(&c, func, vals, budget) {
-            Ok(r) => r,
+            Ok((r, n)) => (r, n),
             Err(o) => return o,
         },
         Engine::Lir => match engines::run_lir(&c, func, vals, budget) {
-            Ok(r) => r,
+            Ok((r, n)) => (r, n),
             Err(o) => return o,
         },
         Engine::C => match engines::run_c(&c, func, vals, budget, host) {
-            Ok(r) => r,
+            Ok((r, n)) => (r, n),
             Err(o) => return o,
         },
         Engine::Wasm => match engines::run_wasm(&c, func, vals, budget, host) {
-            Ok((r, n)) => {
-                note = n;
-                r
+            Ok((r, n, w)) => {
+                note = w;
+                (r, n)
             }
             Err(o) => return o,
         },
@@ -470,7 +547,7 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         ret: sig.ret,
         fails: &sig.fails,
     };
-    let mut out = finish(ran, report, p.out);
+    let mut out = finish(ran, report, p.out, &ask, counts);
     out.stderr.push_str(&note);
     out
 }
@@ -479,7 +556,15 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
 /// frame extent (`ui:frame:<F>`) of the file's `ui` block called as a host calls it (`[ui.view]`, `[ui.frame]`):
 /// with the state a zero-argument function gives, a Program of the file, and for a view or panel a
 /// `View` a zero-argument function gives; the nodes as JSON.
-fn run_ui(c: &Checked, host: &dyn Host, text: &str, program: &mut Program, entry: &str, words: &[&str]) -> Output {
+fn run_ui(
+    c: &Checked,
+    host: &dyn Host,
+    text: &str,
+    program: &mut Program,
+    entry: &str,
+    words: &[&str],
+    ask: &Ask,
+) -> Output {
     // A frame shares its name with the views that draw in it: `ui:frame:<F>` is the frame's.
     let (entry, want_frame) = match entry.strip_prefix("frame:") {
         Some(f) => (f, true),
@@ -544,6 +629,8 @@ fn run_ui(c: &Checked, host: &dyn Host, text: &str, program: &mut Program, entry
         }
     }
     let ran = program.call_ui(item.root, kind, entry, args);
+    // the call starts its counts over, so what the meter holds is the entry's own
+    let counts = program.counts();
     let report = Report {
         c,
         host,
@@ -553,7 +640,7 @@ fn run_ui(c: &Checked, host: &dyn Host, text: &str, program: &mut Program, entry
         fails: &fails,
     };
     // `None` for out is safe: `run_verb` refuses `--out` on a `ui:` entry before it runs
-    finish(ran, report, None)
+    finish(ran, report, None, ask, counts)
 }
 
 /// What a finished call reports against: the checked file and its host, for places and messages.
@@ -568,13 +655,14 @@ struct Report<'a> {
 
 /// The answer for a finished call. `out` is `--out <file>`: a `String` or `Bytes` result's raw bytes go
 /// to the file and the result is not also printed; another result type is a usage error, and a failed
-/// call or a trap writes nothing.
-fn finish(ran: Result<Outcome, RunError>, r: Report, out: Option<&str>) -> Output {
-    match ran {
+/// call or a trap writes nothing. `ask` carries `--json` (the result and the counts in one object)
+/// and `--stats` (one stderr line after a successful run); `counts` is what the call made.
+fn finish(ran: Result<Outcome, RunError>, r: Report, out: Option<&str>, ask: &Ask, counts: bench_rt::Counts) -> Output {
+    let mut fin = match ran {
         Ok(Outcome::Value(v)) => match out {
             Some(path) => write_out(r, path, &v),
             None => match val_to_json(r.c, r.ret, &v) {
-                Ok(j) => Output::ok(canonical(&j) + "\n"),
+                Ok(j) => Output::ok(canonical(&envelope(j, ask, counts, "result", false)) + "\n"),
                 Err(e) => no_json(&e),
             },
         },
@@ -587,17 +675,38 @@ fn finish(ran: Result<Outcome, RunError>, r: Report, out: Option<&str>) -> Outpu
                 Ok(j) => j,
                 Err(e) => return no_json(&e),
             };
-            let body = Value::object([("failed", j)]);
+            let body = envelope(j, ask, counts, "failed", true);
             Output {
                 stdout: canonical(&body) + "\n",
                 stderr: String::new(),
                 exit: Exit::No,
             }
         }
-        Err(RunError::Trap(t)) => trap_output(r.c, r.host, r.text, &t),
+        Err(RunError::Trap(t)) => trap_output(r.c, r.host, r.text, &t, spent_of(&t, counts, ask.budget)),
         Err(RunError::Internal(i)) => internal_output(r.c, r.host, r.text, i.file, i.span),
         Err(e) => Output::fail(Exit::Env, format!("cannot run `{}`: {e:?}\n", r.func)),
+    };
+    // `--stats` answers a successful run with one line on stderr; a failed call, a trap and an
+    // error are no successful run.
+    if ask.stats && fin.exit == Exit::Ok {
+        fin.stderr.push_str(&stats_line(counts, ask.budget));
     }
+    fin
+}
+
+/// The `--json` body: the value or failure under `key`, and with `--json` the two counts the
+/// call made beside it. `wrap` says the body is an object even without `--json`: a failed call has
+/// always printed `{"failed": ...}`; a value has always printed alone.
+fn envelope(v: Value, ask: &Ask, counts: bench_rt::Counts, key: &str, wrap: bool) -> Value {
+    if !ask.json && !wrap {
+        return v;
+    }
+    let mut fields = vec![(key, v)];
+    if ask.json {
+        fields.push(("steps", Value::Number(counts.steps as f64)));
+        fields.push(("cells", Value::Number(counts.cells as f64)));
+    }
+    Value::object(fields)
 }
 
 /// `--out <file>`: the result's raw bytes (a `String` as its UTF-8 text, `Bytes` as itself) to the file.

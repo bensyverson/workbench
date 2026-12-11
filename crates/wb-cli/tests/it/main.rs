@@ -4,6 +4,7 @@
 
 mod at;
 mod bench_out;
+mod bench_stats;
 mod book;
 mod build;
 mod bundle;

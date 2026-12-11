@@ -96,7 +96,7 @@ pub(crate) fn trace_verb(args: &[&str], host: &dyn Host) -> Output {
                 return Output::usage(format!("`{file}` has no function `{func}`. Its functions: {names}.\n"));
             }
         },
-        Err(RunError::Trap(t)) => return trap_output(&c, host, &text, &t),
+        Err(RunError::Trap(t)) => return trap_output(&c, host, &text, &t, None),
         Err(e) => return Output::fail(Exit::Env, format!("cannot start `{file}`: {e:?}\n")),
     };
     let vals = match call_args(&c, func, &sig, json) {
@@ -138,7 +138,8 @@ pub(crate) fn trace_verb(args: &[&str], host: &dyn Host) -> Output {
             }
         }
         End::Trap(trap) => {
-            let mut o = trap_output(&c, host, &text, trap);
+            // the tracer counts its own nodes, not the engine's meter: the line names the place alone
+            let mut o = trap_output(&c, host, &text, trap, None);
             o.stdout = s;
             o
         }

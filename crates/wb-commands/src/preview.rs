@@ -53,7 +53,7 @@ fn names(items: &[UiItem], kinds: &[UiEntryKind]) -> String {
 
 fn run_failed(c: &Checked, host: &dyn Host, text: &str, e: RunError) -> Output {
     match e {
-        RunError::Trap(t) => trap_output(c, host, text, &t),
+        RunError::Trap(t) => trap_output(c, host, text, &t, None),
         RunError::Internal(i) => internal_output(c, host, text, i.file, i.span),
         e => Output::fail(Exit::Env, format!("cannot run the preview: {e:?}\n")),
     }
