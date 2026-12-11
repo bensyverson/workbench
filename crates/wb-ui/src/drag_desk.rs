@@ -33,7 +33,9 @@ impl DragDesk {
 
     /// Hears a pointer event on a node of `view`, `extent` being the view's now (read at a press; the drag keeps it) and
     /// `viewport` the page's visible area at a release. `None` when the event is no record drag's, for the host to give to
-    /// the other gestures.
+    /// the other gestures. Otherwise the records to route and whether the event is the desk's: `false` says a press only took
+    /// back a drag whose release was lost, so the press itself belongs to the other gestures too (a Grip, a hold, another
+    /// handle), and the host routes the records and then handles the press as it does any.
     pub fn pointer(
         &mut self,
         ck: &Checked,
@@ -41,7 +43,7 @@ impl DragDesk {
         ev: &Event,
         extent: Option<Extent>,
         viewport: Option<&Rect>,
-    ) -> Option<Vec<Routed>> {
+    ) -> Option<(Vec<Routed>, bool)> {
         let pe = PointerEvent::from_abi(ev)?;
         if pe.phase == Phase::Down {
             return self.press(ck, view, ev, &pe, extent);
@@ -73,7 +75,7 @@ impl DragDesk {
             }
             Phase::Cancel => self.cancel(),
         };
-        Some(sent)
+        Some((sent, true))
     }
 
     fn press(
@@ -83,7 +85,7 @@ impl DragDesk {
         ev: &Event,
         pe: &PointerEvent,
         extent: Option<Extent>,
-    ) -> Option<Vec<Routed>> {
+    ) -> Option<(Vec<Routed>, bool)> {
         // a new press says the last drag's click has come or never will
         self.dragger.reset();
         // by the pointer that holds a drag it also says the release was lost: that drag is taken back
@@ -100,7 +102,12 @@ impl DragDesk {
                 self.hold.press(extent);
             })
         });
-        (held.is_some() || !lost.is_empty()).then_some(lost)
+        // a press that begins a drag is the desk's; one that only takes back a lost drag's preview is not, and the
+        // press itself goes on to the other gestures
+        if held.is_some() {
+            return Some((lost, true));
+        }
+        (!lost.is_empty()).then_some((lost, false))
     }
 
     /// A frame passed: the preview the drag owes, or the `outside` of leaving every target.

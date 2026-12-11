@@ -22,19 +22,21 @@ impl Inner<'_> {
         }
     }
 
-    /// A pointer event of a record drag in the layer `at` (`[drag.record]`); `None` for any other.
-    pub(super) fn record_drag_event(&mut self, at: (usize, usize), ev: &Event) -> Option<Vec<Patch>> {
+    /// A pointer event of a record drag in the layer `at` (`[drag.record]`); `None` for any other. The `bool` says whether
+    /// the event is the drag desk's alone: `false` is a press that only took back a drag whose release was lost, which the
+    /// caller plays here and then handles as the press of the layer's other gestures too.
+    pub(super) fn record_drag_event(&mut self, at: (usize, usize), ev: &Event) -> Option<(Vec<Patch>, bool)> {
         let extent = self.layers[at.0][at.1].extent();
         let viewport = self.seen.as_ref().map(viewport_of);
         let ck = self.cache.checked();
         let view = self.layers[at.0][at.1].view();
-        let routed = self.drags.pointer(&ck, view, ev, extent, viewport.as_ref())?;
+        let (routed, taken) = self.drags.pointer(&ck, view, ev, extent, viewport.as_ref())?;
         if ev.kind == event::POINTER_DOWN {
             // all a press sends is the cancel of a drag whose release was lost, which goes to the layer that made it
             let held_in = std::mem::replace(&mut self.drags_layer, at);
-            return Some(self.play_drag(held_in, routed));
+            return Some((self.play_drag(held_in, routed), taken));
         }
-        Some(self.play_drag(at, routed))
+        Some((self.play_drag(at, routed), taken))
     }
 
     fn play_drag(&mut self, at: (usize, usize), routed: Vec<Routed>) -> Vec<Patch> {

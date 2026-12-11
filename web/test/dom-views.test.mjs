@@ -341,7 +341,7 @@ test("a press on a handle that listens to moves holds the pointer there; a plain
   assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN, EVENT.POINTER_DOWN, EVENT.POINTER_UP], "a capture let go after its release is no cancel");
 });
 
-test("a press on a sender inside a drag's handle still holds the pointer at the handle", { skip: "rev95 finding, to file: the sender's forward stops the handle's capture, so a drag leaving the handle loses its moves and release" }, () => {
+test("a press on a sender inside a drag's handle still holds the pointer at the handle", () => {
   const { root, dom } = rig();
   dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "g"], GRIP, MOVE, [O.CREATE, A + 2, A + 1, 1, "rect"], [O.LISTEN, A + 2, EVENT.POINTER_DOWN], [O.LISTEN, A + 2, EVENT.CLICK]]));
   const handle = root.childNodes[0].childNodes[0];
@@ -520,14 +520,21 @@ test("Escape lets go of every hold the pointers hold, once each, as a cancel the
   assert.equal(views.length, 4, "a lost capture after Escape and a second Escape send nothing more");
 });
 
-test("Escape cancels no drag handle: only a hold element is let go by it", () => {
+test("Escape cancels a held drag handle too, as it lets go of a hold: a cancel the core takes for the drag's cancel", () => {
   const { doc, root, dom, views } = rig();
   dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE, [O.LISTEN, A + 1, EVENT.POINTER_UP]]));
   const handle = root.childNodes[0].childNodes[0];
+  const released = [];
   handle.setPointerCapture = () => {};
+  handle.releasePointerCapture = (id) => released.push(id);
   handle.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
   doc.fire("keydown", { key: "Escape", code: "Escape" });
-  assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN]);
+  assert.deepEqual(views.map((v) => [v.kind, v.pointer, v.node]), [
+    [EVENT.POINTER_DOWN, 4, A + 1], [EVENT.POINTER_CANCEL, 4, A + 1],
+  ]);
+  assert.deepEqual(released, [4], "the capture is let go with it");
+  doc.fire("keydown", { key: "Escape", code: "Escape" });
+  assert.equal(views.length, 2, "once: the drag is gone and a second Escape has nothing to cancel");
 });
 
 test("a hold element removed under its pointer is let go as a cancel that names it, so the core still sends the up", () => {
@@ -577,4 +584,16 @@ test("a context menu on a hold element is refused, so a right-click or ctrl-clic
   let refused = 0;
   one.dispatch("contextmenu", { pointerId: 1, preventDefault() { refused += 1; } });
   assert.equal(refused, 1);
+});
+
+test("a press captures its handle even when the same pointer's last release was never heard", () => {
+  const { root, dom } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE, [O.CREATE, A + 2, A, 1, "circle"], [O.LISTEN, A + 2, EVENT.POINTER_DOWN], [O.LISTEN, A + 2, EVENT.POINTER_MOVE]]));
+  const [first, second] = root.childNodes[0].childNodes;
+  const captures = [];
+  first.setPointerCapture = () => captures.push("first");
+  second.setPointerCapture = () => captures.push("second");
+  first.dispatch("pointerdown", { pointerId: 1, clientX: 1, clientY: 1 });
+  second.dispatch("pointerdown", { pointerId: 1, clientX: 1, clientY: 1 });
+  assert.deepEqual(captures, ["first", "second"]);
 });

@@ -260,15 +260,23 @@ impl<'a> Inner<'a> {
         let at = self
             .layer_at(named)
             .or_else(|| self.layer_at(ev.node))
-            .or_else(|| self.desk.is_dragging().then_some(self.drag_layer).flatten())?;
+            .or_else(|| self.desk.is_dragging().then_some(self.drag_layer).flatten())
+            // a record drag's pointer stays with the layer that began it too, whose desk hears the events no layer knows
+            .or_else(|| self.drags.is_held().then_some(self.drags_layer))?;
         if self.layers[at.0][at.1].is_panel() {
             return Some(self.panel_event(at, ev));
         }
         if ev.kind == event::ACTIVATE && self.drags.swallows() {
             return Some(Vec::new());
         }
-        if let Some(patches) = self.record_drag_event(at, ev) {
-            return Some(patches);
+        // a press that only took back a drag whose release was lost plays its cancel here and goes on below: the press
+        // itself belongs to the layer's other gestures (a Grip, a hold, another handle)
+        let mut carried = Vec::new();
+        if let Some((patches, taken)) = self.record_drag_event(at, ev) {
+            if taken {
+                return Some(patches);
+            }
+            carried = patches;
         }
         // a hold's press, slide, release or lost pointer plays the part's Control; a pointer that holds one is this layer's
         // whatever node its release names
@@ -280,18 +288,22 @@ impl<'a> Inner<'a> {
             let held = layer.holds_pointer(ev.pointer);
             let routed = layer.hold(ev);
             if !routed.is_empty() {
-                return Some(self.play_layer(at, routed));
+                let mut patches = self.play_layer(at, routed);
+                patches.extend(carried);
+                return Some(patches);
             }
             if held {
-                return Some(Vec::new());
+                return Some(carried);
             }
         }
         if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE | event::ACTIVATE) {
             // a `send` or `play` is the part's Control; the rest of a gesture's events are a target's (`bind`, `set`)
-            if let Some(patches) = self.view_play(at, ev) {
+            if let Some(mut patches) = self.view_play(at, ev) {
+                patches.extend(carried);
                 return Some(patches);
             }
-            if let Some(patches) = self.bind_event(at, ev) {
+            if let Some(mut patches) = self.bind_event(at, ev) {
+                patches.extend(carried);
                 return Some(patches);
             }
         }
@@ -332,11 +344,13 @@ impl<'a> Inner<'a> {
             _ => false,
         };
         if !done {
-            return Some(Vec::new());
+            return Some(carried);
         }
         self.drag_layer = None;
         self.refresh_sliders_of_text();
-        Some(self.redraw())
+        let mut patches = self.redraw();
+        patches.extend(carried);
+        Some(patches)
     }
 
     /// A native input of a view bound to a target (`on: bind(<target>)`, VIEWS.md `[gesture.bind]`) or a click on a `set`

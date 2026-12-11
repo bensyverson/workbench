@@ -9,13 +9,13 @@ use wb_core::live::Live;
 use wb_core::live_bench::LiveBench;
 
 const PAD: &str = r#"bench 1
-use view { Node, View, Extent, DragPhase, el, drag, send }
+use view { Node, View, Extent, DragPhase, el, drag, grip, send }
 
 frame sky: 2
 record Aim { who: int in 0...9, to: point2 @ sky = vec2(0.0, 0.0), phase: DragPhase = .preview }
 record State { got: [String max 32] = [] }
 
-pub builder Pad { size: f64 in 0.2...2 = 1.0 }
+pub builder Pad { size: f64 in 0.2...2 = 1.0, pos: f64 in -2.0...2.0 = 0.0 }
 
 pub language Pad {
   fn clock(p: Pad) -> Clock { return .demand }
@@ -38,6 +38,7 @@ pub ui Pad {
   fn board(st: State, p: Pad, v: View) -> Node @ sky {
     return el(.svg, .(), [
       el(.circle, .(at: vec2(1.0, 0.0), r: 14.0, on: send(aim, Aim(who: 2)), drag: drag(aim, Aim(who: 3))), []),
+      el(.circle, .(at: vec2(-1.0, 0.0), r: 9.0, on: grip(.translate(x: p.pos, y: p.pos))), []),
     ])
   }
 
@@ -48,7 +49,7 @@ pub ui Pad {
   }
 }
 
-pub let pad = Pad()
+pub let pad = Pad().pos(0.0)
 "#;
 
 fn pointer(kind: u32, node: u32, x: f32) -> Event {
@@ -67,17 +68,19 @@ fn pointer(kind: u32, node: u32, x: f32) -> Event {
     }
 }
 
-fn open() -> (Live, u32) {
+/// The ids that listen for a press, in creation order: the board's drag handle, then its Grip's handle.
+fn open() -> (Live, Vec<u32>) {
     let mut live = Live::open("pad.bench", PAD).expect("opens").expect("views");
-    let handle = live
+    let handles: Vec<u32> = live
         .show(0)
         .iter()
-        .find_map(|p| match p {
+        .filter_map(|p| match p {
             Patch::Listen { id, event: e } if *e == event::POINTER_MOVE => Some(*id),
             _ => None,
         })
-        .expect("the handle");
-    (live, handle)
+        .collect();
+    assert!(handles.len() >= 2, "the drag's handle and the Grip's");
+    (live, handles)
 }
 
 /// What `step` was sent, one `<who> <phase>` each, from the run's log.
@@ -105,7 +108,8 @@ fn pressed_and_moved(live: &mut Live, node: u32) {
 
 #[test]
 fn a_drag_previews_once_a_frame_and_commits_with_no_click_after_it() {
-    let (mut live, node) = open();
+    let (mut live, handles) = open();
+    let node = handles[0];
     pressed_and_moved(&mut live, node);
     live.event(&pointer(event::POINTER_UP, node, 600.0));
     live.event(&pointer(event::ACTIVATE, node, 600.0));
@@ -119,7 +123,8 @@ fn a_drag_previews_once_a_frame_and_commits_with_no_click_after_it() {
 
 #[test]
 fn a_release_off_the_page_cancels() {
-    let (mut live, node) = open();
+    let (mut live, handles) = open();
+    let node = handles[0];
     pressed_and_moved(&mut live, node);
     let page = Seen {
         viewport: [0.0, 0.0, 800.0, 1000.0],
@@ -130,7 +135,8 @@ fn a_release_off_the_page_cancels() {
 
 #[test]
 fn a_lost_pointer_cancels() {
-    let (mut live, node) = open();
+    let (mut live, handles) = open();
+    let node = handles[0];
     pressed_and_moved(&mut live, node);
     live.event(&pointer(event::POINTER_CANCEL, node, 600.0));
     assert_eq!(sent(&live), ["3 preview", "3 cancel"]);
@@ -138,7 +144,8 @@ fn a_lost_pointer_cancels() {
 
 #[test]
 fn a_new_text_under_a_held_drag_cancels_it() {
-    let (mut live, node) = open();
+    let (mut live, handles) = open();
+    let node = handles[0];
     pressed_and_moved(&mut live, node);
     live.retext(&PAD.replace("r: 14.0", "r: 15.0")).expect("taken in place");
     assert_eq!(sent(&live), ["3 preview", "3 cancel"]);
@@ -147,13 +154,13 @@ fn a_new_text_under_a_held_drag_cancels_it() {
 }
 
 const TWO_PARTS_PKG: &str = r#"bench 1
-use view { Node, View, Extent, DragPhase, el, drag }
+use view { Node, View, Extent, DragPhase, el, drag, grip }
 
 frame sky: 2
 record Aim { who: int in 0...9, phase: DragPhase = .preview }
 record State { got: [String max 8] = [] }
 
-export builder Pad { id: int in 0...9 = 1 }
+export builder Pad { id: int in 0...9 = 1, x: f64 in -2.0...2.0 = 0.0 }
 
 pub language Pad {
   fn clock(p: Pad) -> Clock { return .demand }
@@ -176,6 +183,7 @@ pub ui Pad {
   fn board(st: State, p: Pad, v: View) -> Node @ sky {
     return el(.svg, .(), [
       el(.circle, .(at: vec2(1.0, 0.0), r: 14.0, drag: drag(aim, Aim(who: p.id))), []),
+      el(.circle, .(at: vec2(-1.0, 0.0), r: 9.0, on: grip(.translate(x: p.x, y: p.x))), []),
     ])
   }
 
@@ -191,7 +199,7 @@ const TWO_PARTS: &str = r#"bench 1
 use pad { Pad }
 use workbench { Workbench }
 let a = Pad().id(1)
-let b = Pad().id(2)
+let b = Pad().id(2).x(0.5)
 pub let w = Workbench()
   .part(a)
   .part(b)
@@ -219,16 +227,50 @@ fn a_lost_release_cancels_in_the_part_the_drag_was_made_in() {
     live.event(&pointer(event::POINTER_DOWN, handles[0], 500.0));
     live.event(&pointer(event::POINTER_MOVE, handles[0], 600.0));
     live.frame(0.0);
-    // the release is never heard, and the same mouse presses the other part's handle
-    live.event(&pointer(event::POINTER_DOWN, handles[1], 500.0));
+    // the release is never heard, and the same mouse presses the other part's handle (its drag's, the second of its two)
+    live.event(&pointer(event::POINTER_DOWN, handles[2], 500.0));
     let got = |part: &str| format!("{:?}", live.part_state_json(part));
     assert!(got("a").contains("1 cancel"), "{}", got("a"));
     assert!(!got("b").contains("cancel"), "{}", got("b"));
 }
 
 #[test]
+fn a_press_after_a_lost_release_cancels_in_the_first_part_and_is_a_grip_press_in_the_second() {
+    let files = [RunFile {
+        pkg: 0,
+        path: "pad/pad.bench".into(),
+        bytes: TWO_PARTS_PKG.as_bytes().to_vec(),
+    }];
+    let mut live = LiveBench::open("w.bench", TWO_PARTS, &files)
+        .expect("composes")
+        .expect("holds a workbench");
+    // a's drag handle and Grip's, then b's, in creation order
+    let handles: Vec<u32> = live
+        .show()
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Listen { id, event: e } if *e == event::POINTER_MOVE => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(handles.len(), 4, "two handles per part");
+    live.event(&pointer(event::POINTER_DOWN, handles[0], 500.0));
+    live.event(&pointer(event::POINTER_MOVE, handles[0], 600.0));
+    live.frame(0.0);
+    // the release is never heard, and the same pointer presses b's Grip's handle
+    live.event(&pointer(event::POINTER_DOWN, handles[3], 500.0));
+    let got = |part: &str| format!("{:?}", live.part_state_json(part));
+    assert!(got("a").contains("1 cancel"), "{}", got("a"));
+    assert!(
+        live.wants_frames(),
+        "the press is b's Grip's, and a Grip in hand asks for frames"
+    );
+}
+
+#[test]
 fn a_press_and_release_in_place_is_the_click() {
-    let (mut live, node) = open();
+    let (mut live, handles) = open();
+    let node = handles[0];
     live.event(&pointer(event::POINTER_DOWN, node, 500.0));
     live.event(&pointer(event::POINTER_UP, node, 500.0));
     live.event(&pointer(event::ACTIVATE, node, 500.0));
@@ -240,11 +282,29 @@ fn a_press_and_release_in_place_is_the_click() {
 }
 
 #[test]
-#[ignore = "rev95, to file: after a drag that ends with no click, the next click with no press (a key's) is swallowed"]
 fn a_keys_click_after_a_cancelled_drag_is_a_click() {
-    let (mut live, node) = open();
+    let (mut live, handles) = open();
+    let node = handles[0];
     pressed_and_moved(&mut live, node);
     live.event(&pointer(event::POINTER_CANCEL, node, 600.0));
     live.event(&pointer(event::ACTIVATE, node, 500.0));
     assert_eq!(sent(&live), ["3 preview", "3 cancel", "2 preview"]);
+}
+
+#[test]
+fn a_press_after_a_lost_release_cancels_the_drag_and_is_a_press_of_the_grip() {
+    let (mut live, handles) = open();
+    let (drag, grip) = (handles[0], handles[1]);
+    pressed_and_moved(&mut live, drag);
+    // the release never comes, and the same pointer presses the Grip's handle
+    let reply = live.event(&pointer(event::POINTER_DOWN, grip, 400.0));
+    assert_eq!(sent(&live), ["3 preview", "3 cancel"], "the drag is taken back");
+    assert!(
+        reply.wake,
+        "the press is the Grip's, and a Grip in hand asks for frames"
+    );
+    live.event(&pointer(event::POINTER_MOVE, grip, 450.0));
+    live.tick();
+    let reply = live.event(&pointer(event::POINTER_UP, grip, 450.0));
+    assert!(reply.commit.is_some(), "the Grip's drag commits at its release");
 }

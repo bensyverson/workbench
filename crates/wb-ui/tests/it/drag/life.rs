@@ -225,7 +225,8 @@ fn escape_a_lost_pointer_a_scrub_or_a_new_text_drops_the_drag_and_sends_cancel_a
         ]
     );
     assert_eq!(r.phases(), [Phase::Preview, Phase::Commit]);
-    assert!(r.dragger.swallows(1));
+    // no click follows a cancel (leaf fS0c1F), so the next click belongs to whoever makes it
+    assert!(!r.dragger.swallows(1));
     assert!(!r.dragger.is_held());
     let mut early = Rig::new("cards", None);
     early.start(0.0);

@@ -188,8 +188,10 @@ impl Dragger {
     }
 
     /// A release off the page, Escape, a lost pointer, a scrub, a new text or any other rebuild of
-    /// the run under the drag: a cancel follows every preview, once.
+    /// the run under the drag: a cancel follows every preview, once. No click follows a cancel, so the
+    /// next click is nobody's to swallow.
     pub fn cancel(&mut self) -> Vec<Sent> {
+        self.swallow = false;
         match self.held.take() {
             Some(d) => Self::cancelled(&d),
             None => Vec::new(),

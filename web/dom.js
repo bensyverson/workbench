@@ -141,6 +141,8 @@ export function createDom(root, hooks) {
   const draggable = new Set();
   /** The pointers captured by a handle and not yet let go, by id, with the handle's node id. @type {Map<number, { el: Element, id: number }>} */
   const captured = new Map();
+  /** The presses a handle has already captured, so only the nearest one does. @type {WeakSet<object>} */
+  const caught = new WeakSet();
   /** Whether the document's `lostpointercapture` listener is on. */
   let hearing = false;
   /** Controls between their first `input` and their `change`: a range being dragged is not focused in every browser. @type {Set<Element>} */
@@ -319,8 +321,9 @@ export function createDom(root, hooks) {
   };
 
   /**
-   * A press on a drag's handle holds the pointer there until it is let go, so the moves and the release are heard wherever
-   * the pointer is. A capture lost with no release (the handle was removed, the browser took the pointer) is a cancel.
+   * A press on a drag's handle or a hold element holds the pointer there until it is let go, so the moves and the release
+   * are heard wherever the pointer is. A capture lost with no release (the handle was removed, the browser took the
+   * pointer) is a cancel.
    * @param {Element} el @param {number} id @param {any} ev
    */
   const capture = (el, id, ev) => {
@@ -337,12 +340,12 @@ export function createDom(root, hooks) {
     const doc = el.ownerDocument ?? globalThis.document;
     if (!doc) return;
     hearing = true;
-    // Escape, a window that loses focus and a tab that is hidden let go of every held place the pointers hold
-    // (`[gesture.hold]`): the browser may never send the release, and the core takes a cancel as the up (there is no cancel of a note)
-    /** @param {any} why the event that ended the holds */
-    const letGoOfHolds = (why) => {
+    // Escape, a window that loses focus and a tab that is hidden let go of every held place the pointers hold: a hold
+    // (`[gesture.hold]`, the core takes its cancel as the up, there is no cancel of a note) and a drag's handle
+    // (`[gesture.release]`, whose cancel puts the drag's preview back). The browser may never send the release.
+    /** @param {any} why the event that ended the held places */
+    const letGoOfHeld = (why) => {
       for (const [pointer, held] of [...captured]) {
-        if (!held.el.hasAttribute?.(HOLD_MARK.ATTR)) continue;
         unhold(pointer);
         try {
           /** @type {any} */ (held.el).releasePointerCapture?.(pointer);
@@ -354,11 +357,11 @@ export function createDom(root, hooks) {
       }
     };
     doc.addEventListener("keydown", (/** @type {any} */ key) => {
-      if (key.key === "Escape") letGoOfHolds(key);
+      if (key.key === "Escape") letGoOfHeld(key);
     });
-    (doc.defaultView ?? /** @type {any} */ (globalThis).window)?.addEventListener?.("blur", (/** @type {any} */ why) => letGoOfHolds(why ?? {}));
+    (doc.defaultView ?? /** @type {any} */ (globalThis).window)?.addEventListener?.("blur", (/** @type {any} */ why) => letGoOfHeld(why ?? {}));
     doc.addEventListener("visibilitychange", () => {
-      if (doc.visibilityState === "hidden") letGoOfHolds({});
+      if (doc.visibilityState === "hidden") letGoOfHeld({});
     });
     doc.addEventListener("lostpointercapture", (/** @type {any} */ lost) => {
       const held = captured.get(lost.pointerId);
@@ -409,7 +412,11 @@ export function createDom(root, hooks) {
       el.addEventListener(/** @type {string} */ (POINTER_EVENTS.get(kind)), (/** @type {any} */ ev) => {
         // a move over a hold element is the slide of a pointer held there: a hover is nothing (`[gesture.hold]`)
         if (kind === EVENT.POINTER_MOVE && el.hasAttribute?.(HOLD_MARK.ATTR) && !captured.has(ev.pointerId)) return;
-        if (kind === EVENT.POINTER_DOWN && draggable.has(el) && !sent.get(ev)?.has(kind)) capture(el, id, ev);
+        // the nearest handle captures: a nearer element that only forwards (a sender inside the handle) must not stop it
+        if (kind === EVENT.POINTER_DOWN && draggable.has(el) && !caught.has(ev)) {
+          caught.add(ev);
+          capture(el, id, ev);
+        }
         if ((kind === EVENT.POINTER_UP || kind === EVENT.POINTER_CANCEL) && captured.get(ev.pointerId)?.el === el) unhold(ev.pointerId);
         forward(el, id, kind, ev, { point: true });
       });

@@ -1200,8 +1200,14 @@ impl<'a> Inner<'a> {
         if ev.kind == event::ACTIVATE && self.drags.swallows() {
             return Reply::default();
         }
-        if let Some(reply) = self.record_drag_event(ev) {
-            return reply;
+        // a press that only took back a drag whose release was lost plays its cancel here and goes on: the press itself
+        // belongs to the other gestures too (a Grip, a hold, another handle)
+        let mut carried = Reply::default();
+        if let Some((reply, taken)) = self.record_drag_event(ev) {
+            if taken {
+                return reply;
+            }
+            carried = reply;
         }
         // a hold's press, slide, release or lost pointer (`[gesture.hold]`); a pointer that holds one is this view's whatever node
         // its release names
@@ -1212,19 +1218,22 @@ impl<'a> Inner<'a> {
             let held = self.held.holds_pointer(ev.pointer);
             let routed = self.held.route(&self.controls, &self.view, ev);
             if !routed.is_empty() {
-                return self.play_routed(routed, wb_ui::hold_marks::Source::Pointer(PAGE_POINTER));
+                let mut reply = self.play_routed(routed, wb_ui::hold_marks::Source::Pointer(PAGE_POINTER));
+                merge_carried(&mut reply, &carried);
+                return reply;
             }
             if held {
-                return Reply::default();
+                return carried;
             }
         }
         if ev.kind == event::ACTIVATE
-            && let Some(reply) = self.set_click(ev)
+            && let Some(mut reply) = self.set_click(ev)
         {
+            merge_carried(&mut reply, &carried);
             return reply;
         }
         let Some(pe) = PointerEvent::from_abi(ev) else {
-            return Reply::default();
+            return carried;
         };
         let ck = self.cache.checked();
         let grip = (pe.phase == Phase::Down)
@@ -1262,20 +1271,23 @@ impl<'a> Inner<'a> {
             _ => {}
         }
         reply.wake = self.desk.is_dragging();
+        merge_carried(&mut reply, &carried);
         reply
     }
 
-    /// A pointer event of a record drag in the shown view (`[drag.record]`); `None` for any other.
-    fn record_drag_event(&mut self, ev: &Event) -> Option<Reply> {
+    /// A pointer event of a record drag in the shown view (`[drag.record]`); `None` for any other. The `bool` says whether
+    /// the event is the drag desk's alone: `false` is a press that only took back a drag whose release was lost, which the
+    /// caller plays here and then handles as the press of the other gestures too.
+    fn record_drag_event(&mut self, ev: &Event) -> Option<(Reply, bool)> {
         // the frame is read at the press, which the drag then keeps
         let extent = (ev.kind == event::POINTER_DOWN).then(|| self.extent()).flatten();
         let viewport = self.seen.as_ref().map(viewport_of);
         let ck = self.cache.checked();
-        let routed = self.drags.pointer(&ck, &self.view, ev, extent, viewport.as_ref())?;
+        let (routed, taken) = self.drags.pointer(&ck, &self.view, ev, extent, viewport.as_ref())?;
         if ev.kind == event::POINTER_DOWN {
             self.drags_view = self.chosen;
         }
-        Some(self.play_drag(routed))
+        Some((self.play_drag(routed), taken))
     }
 
     fn play_drag(&mut self, routed: Vec<Routed>) -> Reply {
@@ -1396,6 +1408,13 @@ impl<'a> Inner<'a> {
             .ok()?
             .extent
     }
+}
+
+/// The reply of the event that followed a taken-back drag's cancel keeps what that cancel's play owes: its patches and
+/// whether a frame is owed. A commit belongs to the event itself and is never carried.
+fn merge_carried(reply: &mut Reply, carried: &Reply) {
+    reply.patches.extend(carried.patches.iter().cloned());
+    reply.wake |= carried.wake;
 }
 
 /// What a release is judged against: the page's viewport.
