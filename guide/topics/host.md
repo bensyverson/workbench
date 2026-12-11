@@ -84,7 +84,7 @@ pub ui Sheet {
 
 ## A photo: PNG and JPEG
 
-Like `Save`, with `Decoded` and `Encoded` inputs. A pixel loop in `step` fits about 2 megapixels: set `fit`.
+Like `Save`, with `Decoded` and `Encoded` inputs. A pixel loop in `step` fits 2.5 megapixels, 10 with the channels written out (no inner `for`): set `fit`.
 
 - `Decode(blob: f.blob, fit: <longest side>)`: `.done(request, picture)`, a `Picture {width, height, rgba}`
 - `Encode(picture: <p>, format: .jpeg, quality: 90)` or `.png`: `.done(request, bytes)`

@@ -1,0 +1,14 @@
+bench 1
+
+// The same filter as invert-loop.bench with the channels written out: no inner loop.
+
+fn invert(n: int) -> int {
+  var px = Bytes(count: n * 4)
+  for i in 0..<n {
+    let o = i * 4
+    px[o] = 255 - px[o]
+    px[o + 1] = 255 - px[o + 1]
+    px[o + 2] = 255 - px[o + 2]
+  }
+  return int(px[0])
+}

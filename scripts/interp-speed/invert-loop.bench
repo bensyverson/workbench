@@ -1,0 +1,16 @@
+bench 1
+
+// A per-pixel filter in a step-shaped function: invert R, G and B, keep A, over `n` pixels of an
+// RGBA Bytes, the three color channels visited by an inner loop. The steps a pixel costs is what
+// bench/HOST.md [host.decode] quotes; README.md "Steps a pixel costs" gives the command.
+
+fn invert(n: int) -> int {
+  var px = Bytes(count: n * 4)
+  for i in 0..<n {
+    let o = i * 4
+    for c in 0..<3 {
+      px[o + c] = 255 - px[o + c]
+    }
+  }
+  return int(px[0])
+}
