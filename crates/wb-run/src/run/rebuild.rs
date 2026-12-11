@@ -687,9 +687,6 @@ impl<'a> Run<'a> {
             StateFate::Kept => values.clone(),
             StateFate::Init => vec![None; n],
         };
-        // A demand build that kept its state steps it at the rebuild's stamp: the edited build shows
-        // at once, and what the inputs made (a picked file) is not lost to the edit.
-        self.wake = self.cur.clock == super::Clock::Demand && fate == StateFate::Kept;
         self.queues = queues;
         self.values = values;
         self.dropped = dropped;

@@ -10406,3 +10406,8 @@
 {"v":1,"rep":"OddpJO","seq":10406,"ts":1796958772830,"actor":"claude","type":"released","task":"LOhQVB","data":{"was_claimed_by":"claude","was_expires_at":1796978481}}
 {"v":1,"rep":"OddpJO","seq":10407,"ts":1796959306580,"actor":"claude","type":"done","task":"LOhQVB","data":{"note":"Ben ruled: demand keeps state. Landed in 61b66f19.","cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":10408,"ts":1796960012952,"actor":"claude","type":"done","task":"zPvfat","data":{"note":"Landed in dbe3266d.","cascade":false,"was_status":"claimed","was_claimed_by":"claude","was_expires_at":1796969671}}
+{"v":1,"rep":"OddpJO","seq":10409,"ts":1796960596102,"actor":"q94eq","type":"claimed","task":"pp0rTG","data":{"duration":"30m","expires_at":1796962396}}
+{"v":1,"rep":"OddpJO","seq":10410,"ts":1796960614214,"actor":"c94batch","type":"claimed","task":"9y5JBK","data":{"duration":"2h","expires_at":1796967814}}
+{"v":1,"rep":"OddpJO","seq":10411,"ts":1796960615052,"actor":"q94eq","type":"heartbeat","task":"pp0rTG","data":{"new_expires_at":1796962415}}
+{"v":1,"rep":"OddpJO","seq":10412,"ts":1796960638907,"actor":"claude","type":"reopened","task":"LOhQVB","data":{"cascade":false,"reopened_children":null,"from_status":"done"}}
+{"v":1,"rep":"OddpJO","seq":10413,"ts":1796960638942,"actor":"claude","type":"noted","task":"LOhQVB","data":{"text":"Reopened: 61b66f19 reverted (Ben, session 94). Next: design a way for a Program to say what survives an edit (option 3 in project/2026-12-10-demand-file-lost-on-edit.md). The form still names the dropped file until then."}}

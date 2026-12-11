@@ -147,13 +147,11 @@ impl<'a> Run<'a> {
         if self.carry_at.is_some_and(|c| c <= t) {
             self.carry_at = None;
         }
-        // A kept state steps once at the rebuild's stamp on a demand clock: `install` set the wake.
-        let wake = std::mem::replace(&mut self.wake, false);
         if self.stopped.is_none()
             && self.cur.lang.step.is_some()
             && (on_grid
                 || (self.cur.clock == Clock::Demand
-                    && (at_zero || wake || self.woken(t, self.params_changed, &self.queues, &self.values))))
+                    && (at_zero || self.woken(t, self.params_changed, &self.queues, &self.values))))
         {
             self.run_step(t, applied)?;
         }

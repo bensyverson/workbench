@@ -144,12 +144,10 @@ fn an_edit_of_a_packages_code_is_taken_in_place_and_runs_the_new_code() {
     assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
     assert_eq!(a.report.step, 2);
     let after = shown_text(&s.show(0));
-    // a demand part keeps its state on an edit of its package's code (the state record's type is
-    // unchanged), as every clock's does: the new `step` runs on it at the edit's stamp, and with no
-    // input waiting it counts on from where it was, so no part's text changed and none redraws
-    assert!(after.is_empty(), "the parts kept their state: {after}");
+    // a demand part runs `init` again on an edit of its package's code
+    assert!(after.contains("left n=0"), "{after}");
     let t = shown_text(&s.bench_event(&input(node, "0.25")).expect("the workbench answers"));
-    assert!(t.contains("left n=6"), "the new `step` ran on the kept state: {t}");
+    assert!(t.contains("left n=5"), "the new `step` ran: {t}");
 }
 
 #[test]

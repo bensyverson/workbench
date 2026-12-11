@@ -1,6 +1,6 @@
 # A `.demand` Program loses a picked file on an edit
 
-> **Ruled and built (Ben, 2026-12-10):** a `.demand` Program keeps its state across an edit and steps once at the edit's stamp. The recommendation below (a per-language choice) was not taken, and its cost estimate for keeping the state was too high: the extra step answers Lens Bench.
+> **2026-12-10: keeping the state (option 1) was ruled, built (`61b66f19`) and reverted the same day (Ben).** The estimate below counted tests and Lens Bench but missed the larger cost: the guide teaches demand Programs that compute in `init`, which then showed stale values. The recommendation (option 3, a Program says what survives) is the open design, on `LOhQVB`.
 
 Reported by a reviewer, 2026-12-10 (leaf q93abB): on a Program (or a workbench part) whose clock is
 `.demand`, a person picks a file, then edits the program's text. The file is gone from the state,

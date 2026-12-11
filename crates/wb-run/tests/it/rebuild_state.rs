@@ -278,41 +278,34 @@ fn each_part_of_a_workbench_decides_by_its_own_state_type() {
     assert_eq!(n(&run, "b", "seen"), Some(2.0), "B reads the value it holds");
 }
 
-/// The designed camera's parts are demand Programs. A demand Program's state is what `init` and its
-/// inputs made of the build — a picked file among them — so an edit that leaves the state type
-/// unchanged keeps it, as every clock's does (the reviewer's bug: the old re-init dropped what an
-/// input had made), and the edited build steps it at the edit's stamp. The choice is in the record,
-/// and a replay makes it again.
+/// The designed camera's parts are demand Programs: their state is what `init` and the inputs made of
+/// the build, so an edit runs `init` again and the lens it shows is the edited one. The choice is in
+/// the record, and a replay makes it again.
 #[test]
-fn a_demand_workbench_keeps_its_parts_state_on_an_edit_and_replays() {
+fn a_demand_workbench_runs_init_on_an_edit_and_replays() {
     let mut run = crate::composed_rebuild::camera_run(RunOptions::default());
     run.input(Input::event(s(1, 1), "stage.tap", json(r#"{"x": 0.2}"#)))
         .expect("logged");
     run.run_until(s(2, 1));
-    let design_before = run
-        .part("design")
-        .expect("a part")
-        .hashes()
-        .last()
-        .expect("a step")
-        .hash
-        .expect("hashed");
+    let before: Vec<_> = ["design", "stage"]
+        .iter()
+        .map(|p| {
+            run.part(p)
+                .expect("a part")
+                .hashes()
+                .last()
+                .expect("a step")
+                .hash
+                .expect("hashed")
+        })
+        .collect();
     let edit = crate::composed_rebuild::camera_edit(50);
     assert_eq!(
         run.rebuild_now(&edit.text, &edit.composed).expect("takes it"),
         Taken::InPlace
     );
-    // The design rebuilt (the radius is its) and kept the state its inputs made: the mark is the
-    // state left in force, the one before the edit.
-    assert_eq!(run.part("design").expect("a part").revision(), 2);
-    assert_eq!(
-        run.part("design").expect("a part").rebuild_inits(),
-        &[design_before],
-        "the design kept its state"
-    );
-    // The stage reads nothing the edit changed: no build and no mark (its state may move on the
-    // wire: the design's step at the stamp sent its new camera, `tests/it/part_reads.rs`).
-    assert_eq!(run.part("stage").expect("a part").revision(), 1);
-    assert!(run.part("stage").expect("a part").rebuild_inits().is_empty());
-    crate::composed_rebuild::replays_camera(&run, "a kept demand state");
+    for (p, was) in ["design", "stage"].iter().zip(&before) {
+        assert_ne!(run.part(p).expect("a part").rebuild_inits(), &[*was], "{p} ran init");
+    }
+    crate::composed_rebuild::replays_camera(&run, "a re-initialized state");
 }
