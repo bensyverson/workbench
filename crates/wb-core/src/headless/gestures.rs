@@ -361,6 +361,10 @@ fn waypoints(t: &Target, cmd: &wb_verbs::Command) -> Result<Vec<[f64; 2]>, Statu
     list.split(';').map(|p| point_arg("path", p.trim())).collect()
 }
 
+/// The note a record drag ends with when the pointer is let go over no `over:` target (leaf iX318x): `wb run`
+/// hit-tests no path, text, stroke-only shape, image or HTML box (the page finds them), so the drag cannot see one.
+const NO_TARGET: &str = "no target was found under the pointer: `wb run` cannot hit-test a path, text, a stroke-only shape, an image or an HTML box";
+
 /// `drag`: pointer down on the element, moves to the destination one frame each, and up there.
 pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>) -> Status {
     let t = match resolve(host, cmd) {
@@ -386,12 +390,15 @@ pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>
     if listener(&t, event::POINTER_MOVE).is_none() {
         return nothing_hears(&t, "a drag");
     }
+    // a record drag only reads what is under the pointer for its target (`[drag.record]`)
+    let record = matches!(t.entry.takes, Takes::Drag | Takes::Press);
     editing(host, rows, |host, rows| {
         let p = match down(host, &t) {
             Ok(p) => p,
             Err(e) => return e,
         };
         let mut from = t.start();
+        let mut last = from;
         for to in points {
             let to = t.to_px(to);
             for k in 1..=steps {
@@ -403,10 +410,33 @@ pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>
                 );
             }
             from = to;
+            last = to;
         }
+        // what a person's pointer finds where the drag is let go: a record drag over no `over:` target in a view
+        // that declares one says what `wb run` cannot hit-test, rather than being silent
+        let bare = record && {
+            let views = views(host);
+            let pane = views
+                .iter()
+                .find(|v| v.entries.iter().any(|e| e.id == t.entry.id))
+                .map(|v| v.pane.clone());
+            let declared = pane.as_ref().is_some_and(|pane| {
+                views
+                    .iter()
+                    .any(|v| v.pane == *pane && v.entries.iter().any(|e| e.over))
+            });
+            let found = under_at(host, t.entry.id, last, t.size)
+                .iter()
+                .any(|id| views.iter().flat_map(|v| &v.entries).any(|e| e.id == *id && e.over));
+            declared && !found
+        };
         up(host, p);
         rows.push(Row::At(super::exec::run_t(host)));
-        Status::Ok
+        if bare {
+            Status::Note(NO_TARGET.to_owned())
+        } else {
+            Status::Ok
+        }
     })
 }
 

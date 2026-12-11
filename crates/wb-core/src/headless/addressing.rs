@@ -61,15 +61,22 @@ pub(super) struct Entry {
     pub(super) takes: Takes,
     /// The `.file` Control that files dropped here play into: its own `drop:`, else the nearest one above.
     pub(super) drop: Option<String>,
+    /// Whether it carries an `over:` of its own, a slot a record drag's release fills.
+    pub(super) over: bool,
     /// Whether the `drop:` is on the element itself, which is what `names` lists.
     pub(super) own_drop: bool,
     /// Where it landed: in frame units for a framed view, else in pixels from the box's top left.
     pub(super) point: Option<[f64; 2]>,
     /// The addresses a Grip's move writes.
     pub(super) writes: Vec<String>,
-    /// For a shape inside a lifted layer, which draws in pixels about the layer's point: that point and its cover there.
+    /// For a shape inside a lifted layer: the layer's point and its cover, which is tested in pixels about that point.
+    /// The entry's own shapes, bounds and landed point are where they are drawn, in the frame's units about the point.
     pub(super) lifted: Option<([f64; 2], Option<hit::Cover>)>,
 }
+
+/// What a pane gives every element as its tree is walked: the frame it lands in, the box's size in pixels, and the
+/// Grips' literals.
+type Scene<'a> = (Option<&'a Extent>, [f64; 2], &'a [(u32, Vec<String>)]);
 
 /// What the elements above one carry down to it.
 struct Above {
@@ -104,15 +111,16 @@ impl Entry {
     /// Whether it is painted at `p` of its layer `view`: a filled shape that holds it, or a shape of an element that takes
     /// a gesture.
     pub(super) fn paints(&self, view: &View, p: [f64; 2]) -> bool {
-        let (q, cover) = match self.lifted {
-            // a lifted shape's numbers are pixels from the layer's point, y down
+        // a lifted shape's own numbers are pixels from the layer's point, y down: its cover is tested there, while
+        // its shapes are where they are drawn, in the frame's units about the layer's point
+        let cover = match self.lifted {
             Some((at, cover)) => {
                 let (a, b) = (view.to_pane(p), view.to_pane(at));
-                ([a[0] - b[0], a[1] - b[1]], cover)
+                cover.filter(|c| c.holds([a[0] - b[0], a[1] - b[1]]))
             }
-            None => (p, self.cover),
+            None => self.cover.filter(|c| c.holds(p)),
         };
-        cover.is_some_and(|c| c.holds(q)) || (self.takes != Takes::Nothing && self.holds(q))
+        cover.is_some() || (self.takes != Takes::Nothing && self.holds(p))
     }
 
     /// Whether a pointer at `p` is on a shape of it.
@@ -262,6 +270,14 @@ pub(super) fn lift_of(n: &DomNode, extent: Option<&Extent>) -> Option<[f64; 2]> 
     ])
 }
 
+/// The frame point where a point drawn in pixels about a lifted layer's point lands: the layer's point in the box's
+/// pixels, the offset added, and back into the frame (`[land.at]`: the layer draws its numbers in pixels about it).
+fn lifted_point(at: [f64; 2], size: [f64; 2], extent: Option<&Extent>, offset: [f64; 2]) -> Option<[f64; 2]> {
+    let e = extent?;
+    let o = to_px(extent, size, at);
+    frame_point([o[0] + offset[0], o[1] + offset[1]], size, e)
+}
+
 /// Whether `own_point` reads the element's SVG geometry, which its transforms move, and not a pixel position.
 fn is_svg_point(n: &DomNode) -> bool {
     (num(n, "cx").is_some() && num(n, "cy").is_some()) || (num(n, "x").is_some() && num(n, "y").is_some())
@@ -332,11 +348,11 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
         path: &str,
         chain: &mut Vec<(u32, Vec<u32>)>,
         lift: Option<[f64; 2]>,
-        scene: (Option<&Extent>, &[(u32, Vec<String>)]),
+        scene: Scene<'_>,
         above: &Above,
         out: &mut (Vec<Entry>, Vec<([f64; 2], String)>),
     ) {
-        let (extent, grips) = scene;
+        let (extent, size, grips) = scene;
         let mut place = 0;
         let keys: Vec<&str> = n.kids.iter().filter_map(|k| k.key.as_deref()).collect();
         for k in &n.kids {
@@ -387,19 +403,34 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
                     drop,
                 },
             };
-            let point = lift.or_else(|| {
-                own_point(k).map(|q| {
+            // a lifted element draws in pixels about the layer's point: aim at where its own shapes land
+            let point = match lift {
+                Some(at) => own_point(k)
+                    .filter(|_| is_svg_point(k))
+                    .and_then(|c| lifted_point(at, size, extent, c))
+                    .or(Some(at)),
+                None => own_point(k).map(|q| {
                     if is_svg_point(k) {
                         hit::apply_point(here.matrix, q)
                     } else {
                         q
                     }
-                })
-            });
+                }),
+            };
             let mut made = entry(k, &p, chain, point, grips, &here);
             // a shape in a lifted layer is drawn in pixels about its own origin: it is no cover of the frame's points
             made.cover = made.cover.filter(|_| lift.is_none());
-            made.lifted = lift.map(|at| (at, here.exact.and_then(|m| hit::lifted_cover(k, m))));
+            made.lifted = lift.map(|at| {
+                // its shapes are hit-tested in the frame's units: each pixel box goes where it is drawn about `at`
+                let into = |b: Bounds| -> Option<Bounds> {
+                    let a = lifted_point(at, size, extent, [b[0], b[1]])?;
+                    let z = lifted_point(at, size, extent, [b[2], b[3]])?;
+                    Some([a[0].min(z[0]), a[1].min(z[1]), a[0].max(z[0]), a[1].max(z[1])])
+                };
+                made.regions = made.regions.iter().filter_map(|b| into(*b)).collect();
+                made.bounds = made.bounds.and_then(into);
+                (at, here.exact.and_then(|m| hit::lifted_cover(k, m)))
+            });
             out.0.push(made);
             walk(k, &p, chain, lift, scene, &here, out);
             if pushed {
@@ -444,6 +475,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
             chain: chain.to_vec(),
             takes: takes(n, chain),
             drop: above.drop.clone(),
+            over: n.gestures.as_ref().is_some_and(|g| g.over.is_some()),
             own_drop: n.attrs.contains_key(wb_ui::file_gestures::DROP),
             point,
             writes: grips
@@ -477,7 +509,15 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
         vec![entry(root, pane, &chain, own_point(root), grips, &top)],
         Vec::new(),
     );
-    walk(root, pane, &mut chain, None, (extent.as_ref(), grips), &top, &mut acc);
+    walk(
+        root,
+        pane,
+        &mut chain,
+        None,
+        (extent.as_ref(), size, grips),
+        &top,
+        &mut acc,
+    );
     let (mut entries, texts) = acc;
     // a letter drawn in a pixel layer lifted off its key is that key's text: the element that takes a gesture there
     for (p, t) in texts {

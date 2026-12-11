@@ -155,6 +155,33 @@ fn a_second_save_of_one_name_in_one_run_is_numbered() {
 }
 
 #[test]
+fn a_numbered_save_is_named_where_it_landed() {
+    let dir = Dir::new("named");
+    let o = dir.run(
+        &["--out", "files"],
+        "control name=go file=report.csv\ncontrol name=go file=report.csv\n",
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    let text = out(&o);
+    assert!(
+        text.contains("report-2.csv"),
+        "the output names the file the second save actually wrote: {text}"
+    );
+}
+
+#[test]
+fn an_unnumbered_save_adds_no_line() {
+    let dir = Dir::new("unnumbered-line");
+    let o = dir.run(&["--out", "files"], SAVE_ONE);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert!(
+        !out(&o).contains("wrote"),
+        "only a numbered save needs a line of its own: {}",
+        out(&o)
+    );
+}
+
+#[test]
 fn a_file_from_before_the_run_is_replaced_by_the_first_save() {
     let dir = Dir::new("replaced");
     std::fs::create_dir_all(dir.0.join("files")).expect("mkdir");

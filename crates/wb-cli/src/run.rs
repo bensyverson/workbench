@@ -217,17 +217,39 @@ fn refusal(why: &VerbError, line: usize) -> String {
 /// Writes a `Save`'s file into `--out`'s folder, made if it is not there: beside it first, then in its place. The name
 /// has no folder (the host checked it). A second save of one name within this run lands numbered
 /// (`report-2.csv`, then `report-3.csv`), so a run's own output is never lost; a file from before the run is
-/// replaced by the first save of its name.
-fn save_into(dir: &std::path::Path, name: &str, bytes: &[u8], taken: &Numbered) -> Result<(), String> {
-    let to = dir.join(numbered(name, taken));
-    std::fs::create_dir_all(dir)
+/// replaced by the first save of its name. A numbered save is recorded in `landed`, so the run's output can name
+/// the file actually written: the effect rows name what the Program asked for.
+fn save_into(dir: &std::path::Path, name: &str, bytes: &[u8], taken: &Numbered, landed: &Landed) -> Result<(), String> {
+    let numbered = numbered(name, taken);
+    let to = dir.join(&numbered);
+    let wrote = std::fs::create_dir_all(dir)
         .and_then(|()| write_beside(dir, bytes))
         .and_then(|beside| {
             std::fs::rename(&beside, &to).inspect_err(|_| {
                 let _ = std::fs::remove_file(&beside);
             })
         })
-        .map_err(|e| format!("cannot write `{}`: {e}", to.display()))
+        .map_err(|e| format!("cannot write `{}`: {e}", to.display()));
+    if wrote.is_ok() && numbered != name {
+        landed.borrow_mut().push((name.to_owned(), to, bytes.len()));
+    }
+    wrote
+}
+
+/// The numbered saves written so far: the name the Program asked for, where the file landed and its size.
+type Landed = std::rc::Rc<std::cell::RefCell<Vec<(String, std::path::PathBuf, usize)>>>;
+
+/// Says where each numbered save landed, after the block that made it (`wrote files/report-2.csv for
+/// "report.csv"`); with `--json` to stderr, as stdout there is JSON lines only.
+fn say_landed(json: bool, landed: &Landed) {
+    for (asked, to, bytes) in landed.borrow_mut().drain(..) {
+        let line = format!("  wrote {} for {asked:?} ({bytes} bytes)\n", to.display());
+        if json {
+            complain(&line);
+        } else {
+            say(&line);
+        }
+    }
 }
 
 /// The names this run has written, so `numbered` can tell them from a file of an earlier run or a person's.
@@ -379,11 +401,14 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
     }
     .with_files(|path| std::fs::read(path).ok());
     let out_dir = a.out.map(std::path::PathBuf::from);
+    // where the numbered saves land, for the output to name them (see `say_landed`)
+    let landed: Landed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     if let Some(dir) = a.out {
         let dir = std::path::PathBuf::from(dir);
         // the names this run has written, so a second save of one name is numbered (see `numbered`)
         let taken = std::cell::RefCell::new(std::collections::HashSet::new());
-        page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes, &taken));
+        let written = landed.clone();
+        page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes, &taken, &written));
     }
     let mut store = store.and_then(Result::ok);
     // the file is written when what the page keeps differs from what it holds now
@@ -472,6 +497,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
                     unwritten |= !write_files(std::slice::from_mut(&mut b), out_dir.as_deref());
                     unwritten |= !keep(&mut store, &page);
                     say(&out.block(&b));
+                    say_landed(a.json, &landed);
                     note_engines(&page);
                 }
                 // an `expect` refused for its arguments is an assertion that failed: a block, exit 1, no usage error
@@ -507,6 +533,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         unwritten |= !write_files(&mut batch.blocks, out_dir.as_deref());
         unwritten |= !keep(&mut store, &page);
         say(&out.batch(&batch));
+        say_landed(a.json, &landed);
     }
     if unparsed {
         Exit::Usage as i32

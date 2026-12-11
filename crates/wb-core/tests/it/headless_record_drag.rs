@@ -2,7 +2,7 @@
 //! reach `step` as the page's pointer sends them, in a single Program and in a workbench file, and the guide's own
 //! pendulum swings from where its bob is let go.
 
-use wb_core::headless::{Page, batch_text};
+use wb_core::headless::{Page, Status, batch_text};
 use wb_core::texts::{Doc, Open, PackageDoc};
 
 const GUIDE: &str = include_str!("../../../../guide/topics/simulation.md");
@@ -250,28 +250,46 @@ fn a_record_drag_in_a_workbench_files_part_reaches_its_step() {
 }
 
 #[test]
-#[ignore = "rev95, to file: headless aims an `at:` rect with its own x and y at the frame's origin, not where it is drawn"]
 fn a_handle_placed_by_at_with_its_own_x_and_y_is_aimed_where_it_is_drawn() {
+    // card 1 is drawn at -50,50 and card 2 at 50,50; dragged 53,-47 from where it is drawn, card 1 lands on a
+    // column at 3,3, where neither card is. Aimed at the frame's origin, the same `by=` would land at 53,53 and
+    // find nothing, and a record drag over no target commits nothing.
     let card = |n: i32, x: &str| {
         format!(
             "el(.rect, .(at: vec2({x}, 50.0), x: -14.0, y: -14.0, width: 28.0, height: 28.0, drag: drag(shift, Move(card: {n}))), []),"
         )
     };
     run(
-        cards(&format!("{}\n{}", card(1, "-50.0"), card(2, "50.0"))),
-        "drag el=board/1/0/0 to=3,3\n\
-         expect text=pad has=\"1>9 commit\"\n",
+        cards(&format!(
+            "{}\n{}\nel(.rect, .(x: -7.0, y: -7.0, width: 14.0, height: 14.0, fill: .ink(of: .accent), over: over(2)), []),",
+            card(1, "-50.0"),
+            card(2, "50.0")
+        )),
+        "drag el=board/1/0/0 by=53,-47\n\
+         expect text=pad has=\"1>2 commit\"\n",
     );
 }
 
 #[test]
-#[ignore = "rev95, to file: `wb run` finds no target that is a path, a text, a stroke, an image or an HTML box"]
-fn a_path_is_a_target_headless() {
-    run(
-        cards(&format!(
-            "{CARD}\nel(.path, .(d: \"M40 40 L60 40 L60 60 Z\", fill: .ink(of: .accent), over: over(2)), []),"
-        )),
+fn a_record_drag_that_finds_no_target_says_what_wb_run_cannot_test() {
+    // `wb run` hit-tests no path (leaf iX318x: and no text, a stroke-only shape, an image or an HTML box), so a
+    // drag onto one finds no target: the block says so and names what it cannot test, rather than being silent
+    let mut page = Page::open(cards(&format!(
+        "{CARD}\nel(.path, .(d: \"M40 40 L60 40 L60 60 Z\", fill: .ink(of: .accent), over: over(2)), []),"
+    )));
+    let b = page.run_script(
         "drag el=board/0/0/0 to=55,45\n\
-         expect text=pad has=\"1>2 commit\"\n",
+         expect text=pad lacks=commit\n",
+    );
+    assert!(!b.failed(), "{}", batch_text(&b));
+    assert_eq!(b.counts(), (2, 0, 0), "{}", batch_text(&b));
+    assert!(
+        matches!(
+            &b.blocks[0].status,
+            Status::Note(n)
+                if n.contains("no target") && n.contains("path") && n.contains("text") && n.contains("image")
+        ),
+        "the drag's block says what wb run cannot test: {:?}",
+        b.blocks[0].status
     );
 }

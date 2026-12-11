@@ -236,7 +236,7 @@ A second request type is a row here (and in `bench_check::EFFECTS`, with its arm
 | `host.file.pick` | no file is given until `pick` or `drop` gives one |
 | `host.date` | `2026-01-01T12:00:00Z`, offset 0, advancing with T; `now` moves it |
 | `host.store` | nothing kept; `--store <file>` reads and writes the kept values |
-| `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `--deny` vary it. `--out` writes each save under its name: the first replaces a file of that name from before the run; a second save of one name within the run is numbered (`report-2.csv`, then `report-3.csv`), skipping any number the run has used, so a run's own output is never lost |
+| `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `--deny` vary it. `--out` writes each save under its name: the first replaces a file of that name from before the run; a second save of one name within the run is numbered (`report-2.csv`, then `report-3.csv`), skipping any number the run has used, so a run's own output is never lost; the run's output then says where the numbered file landed (`wrote files/report-2.csv for "report.csv"`) |
 
 The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock, `--now` and the `now` verb, and `--deny`; each other capability's leaf adds its simulator. The headless clock starts at `2026-01-01T12:00:00Z` (or `--now`), in a zone, and reads that plus T from then on, so a run is the same however the clock is chunked. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it.
 
