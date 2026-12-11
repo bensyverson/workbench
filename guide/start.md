@@ -8,7 +8,7 @@ A workbench is a page where a person writes short Programs in a small language a
 
 ## Write the Program first
 
-A Program is the text a person types: your domain's own words, a chain of builder steps.
+A Program is the text a person types: your domain's own words, a chain of builder steps. Write the one a person in your domain would type first, then build the language that reads it.
 
 A workbench is one person's page: no network, other users, accounts, microphone or video. For a request that needs them, offer the workbench *about* it (`wb help limits`).
 
