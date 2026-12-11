@@ -802,7 +802,7 @@ fn dashboard(st: State, p: Analysis) -> Node {
     head.push(el(.div, .(key: "{n}", style: "border:1px solid #ddd;border-radius:8px;padding:2px 12px;display:flex;gap:8px;align-items:baseline"), [
       el(.span, .(style: "color:#666;font-size:12px"), [text(tl.title)]),
       el(.span, .(style: "font-size:19px;font-weight:700"), [text(amount(now))]),
-      el(.span, .(style: "color:#666;font-size:12px"), [text(share)]),
+      el(.span, .(style: "color:#666;font-size:12px;display:inline-block;width:96px"), [text(share)]),
     ]))
   }
   var cards: [Node] = []
@@ -812,22 +812,22 @@ fn dashboard(st: State, p: Analysis) -> Node {
     let f = (if owns { whole.frames[ch.table] } else { narrow.frames[ch.table] }) ?? Frame()
     let body = match ch.mark {
       .line => lines(f, ch, chosen)
-      .bar => bars(f, ch, chosen)
+      .bar => bars(f, ch, chosen, (whole.frames[ch.table] ?? Frame()).rows.count)
     }
     cards.push(chartCard("{n}", ch.title, body))
   }
-  var bar: [Node] = [
-    el(.button, .(on: pick(open)), [text("Open a CSV…")]),
-    el(.span, .(color: .ink(of: .dim), style: "font-size:12px"), [text("or drop one here · click a bar, point or cell to filter everything")]),
-  ]
-  if chosen != none {
+  var bar: [Node] = [el(.button, .(on: pick(open)), [text("Open a CSV…")])]
+  if chosen == none {
+    bar.push(el(.span, .(key: "hint", color: .ink(of: .dim), style: "font-size:12px"), [text("or drop one here · click to filter")]))
+  } else {
     bar.push(el(.button, .(key: "chosen", on: send(act, choose(chosen.col, chosen.value)), style: "background:#dbe8ff;border:1px solid #9db8e8;border-radius:12px;padding:2px 10px;cursor:pointer"), [text("{chosen.col} = {chosen.value}  ✕")]))
   }
   if st.dropped.keys.count > 0 {
     bar.push(el(.button, .(key: "reset", on: send(act, Act(what: .reset))), [text("Back to the sample data")]))
   }
   var kids: [Node] = [
-    el(.div, .(key: "tiles", style: "display:flex;gap:10px;margin-bottom:6px;flex-wrap:wrap;align-items:center"), head + bar),
+    el(.div, .(key: "tiles", style: "display:flex;gap:10px;margin-bottom:6px;flex-wrap:wrap;align-items:center"), head),
+    el(.div, .(key: "bar", style: "display:flex;gap:10px;margin-bottom:6px;align-items:center;height:30px;white-space:nowrap;overflow:hidden"), bar),
   ]
   if st.notice != "" { kids.push(el(.p, .(key: "notice", style: "color:#a40;margin:4px 0"), [text(st.notice)])) }
   kids.push(el(.div, .(key: "cards", style: "display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start"), cards))
@@ -1149,11 +1149,12 @@ fn lines(f: Frame, ch: ChartSpec, chosen: Choice?) -> Node {
 }
 
 /// Horizontal bars, one per row in the table's order.
-fn bars(f: Frame, ch: ChartSpec, chosen: Choice?) -> Node {
+fn bars(f: Frame, ch: ChartSpec, chosen: Choice?, room: int) -> Node {
   let rows = f.rows.slice(0, min(14, f.rows.count))
   var most = 0.0
   for row in rows { most = max(most, row[ch.y] ?? 0.0) }
-  let tall = if rows.count > 9 { 14.0 } else { 18.0 }
+  let most_rows = max(rows.count, min(14, room))
+  let tall = if most_rows > 9 { 14.0 } else { 18.0 }
   let left = 118.0
   var marks: [Node] = []
   var seen: [String] = []
@@ -1170,7 +1171,7 @@ fn bars(f: Frame, ch: ChartSpec, chosen: Choice?) -> Node {
     marks.push(label(left + w + 5.0, top + tall - 5.0, amount(y), .ink(of: .dim)))
     marks.push(el(.rect, .(x: 0.0, y: top, width: CHART_W, height: tall, fill: .rgb(r: 0, g: 0, b: 0, a: 0), on: send(act, choose(ch.x, x))), []))
   }
-  var kids: [Node] = [el(.svg, .(width: CHART_W, height: max(tall, tall * f64(rows.count))), marks)]
+  var kids: [Node] = [el(.svg, .(width: CHART_W, height: max(tall, tall * f64(most_rows))), marks)]
   if ch.color != none {
     var keys: [Node] = []
     for (n, key) in seen.indexed() {
