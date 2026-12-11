@@ -590,7 +590,10 @@ fn chars(s: &str) -> usize {
 impl Control {
     /// The record the `<field>=<value>` arguments build for this Control (`wb run`'s
     /// `control name=<c> <field>=<value> …`): each argument read as its field's type, a field left out taking
-    /// the declaration's literal default, and the whole judged by [`judge`](Self::judge) as any record is.
+    /// the declaration's default, and the whole judged by [`judge`](Self::judge) as any record is. A default
+    /// the declaration writes as a literal goes into the record; one it does not — an optional's `none`, a
+    /// computed one — leaves the field out, and the run reads the record as a Program's own record
+    /// construction reads it (`[rec.record]`): `none` for an optional, the default run for the rest.
     pub fn record_of_texts(&self, fields: &[(&str, &str)]) -> Result<Record, Refusal> {
         let what = self.name.clone();
         let mut out = Record::new();
@@ -609,6 +612,11 @@ impl Control {
             }
             match &decl.default {
                 Some(f) => out.set(&decl.name, f.clone()),
+                // A default that is no literal — an optional's `none`, a computed one — is the run's to
+                // take: the field is left out, and the run's record reading fills it as a Program's own
+                // record construction does. `judge` holds the same rule: a field left out may rely on
+                // `has_default`.
+                None if decl.has_default => {}
                 None => {
                     return Err(refuse(
                         &what,
