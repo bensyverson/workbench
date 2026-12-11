@@ -276,6 +276,33 @@ fn persist_marks_a_field_and_stays_a_name() {
     }
 }
 
+// `[host.keep]`: `keep` marks a field, and stays a name, like `persist`.
+#[test]
+fn keep_marks_a_field_and_stays_a_name() {
+    let p = ok("record State { keep n: int = 0, keep: int, keep out a: int, out keep b: int, persist keep c: int }");
+    let Decl::Record { fields, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    let flags: Vec<(&str, bool, bool, bool)> = fields
+        .iter()
+        .map(|f| (f.name.as_str(), f.keep, f.persist, f.out))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            ("n", true, false, false),
+            ("keep", false, false, false),
+            ("a", true, false, true),
+            ("b", true, false, true),
+            ("c", true, true, false)
+        ]
+    );
+    let out = format("bench 1\nrecord S { keep n: int = 0, out keep m: [int max 2], keep persist k: int }\n").unwrap();
+    for want in ["keep n: int = 0", "keep out m: [int max 2]", "persist keep k: int"] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+}
+
 // `[port.case-max]`: a union event input's type may name cases and their own limits.
 #[test]
 fn per_case_limits_in_a_list_type() {

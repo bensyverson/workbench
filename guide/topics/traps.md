@@ -16,6 +16,12 @@ A run that never steps
            return `.tick(seconds: <n>)` or `.frame` from `clock`
   Docs     [lang.clock]
 
+A picked file that vanishes on an edit
+  Symptom  after typing in the Program, the file a person picked is gone
+  See it   the clock is `.demand`, or the edit changed the state record: `init` ran again
+  Fix      mark the field that holds it: `keep <field>: <T> = <default>` in the state record
+  Docs     [host.keep]
+
 An edit that starts the run over
   Symptom  typing, a `to:` slider or a handle resets a count, a swing or a pattern
   See it   the clock: on every edit of the Program a `.demand` run runs `init` again;

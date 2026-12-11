@@ -3,7 +3,8 @@
 //! none was taken.
 
 use super::{Inner, Reply};
-use crate::files::{GivenFile, refused};
+use crate::files::{GivenFile, Picked, refused};
+use wb_run::StateFate;
 use wb_ui::controls::Field;
 
 impl Inner<'_> {
@@ -14,17 +15,18 @@ impl Inner<'_> {
         if why.is_none() {
             let mut last = None;
             for file in files {
-                let name = file.name.clone();
                 match self.give_file(control, file) {
-                    Ok(()) => last = Some(name),
+                    Ok(picked) => last = Some(picked),
                     Err(e) => {
                         why = Some(e);
                         break;
                     }
                 }
             }
-            if let Some(name) = last {
-                self.shown.insert((control.to_owned(), None), Field::Str(name));
+            if let Some(picked) = last {
+                self.shown
+                    .insert((control.to_owned(), None), Field::Str(picked.name.clone()));
+                self.picked.insert(control.to_owned(), picked);
             }
         }
         match &why {
@@ -39,8 +41,30 @@ impl Inner<'_> {
         (reply, why)
     }
 
-    fn give_file(&mut self, control: &str, file: GivenFile) -> Result<(), String> {
+    /// Stops naming a file the state no longer holds, after an edit that ran `init` (`[host.keep]`). A state kept
+    /// whole leaves the names as they are.
+    pub(super) fn forget_dropped_files(&mut self) {
+        let events = self.run.build_events();
+        let fresh = &events[self.built.min(events.len())..];
+        let ran_init = fresh.iter().any(|e| e.state == Some(StateFate::Init));
+        self.built = events.len();
+        if !ran_init || self.picked.is_empty() {
+            return;
+        }
+        let state = self.run.state_json();
+        let shown = &mut self.shown;
+        self.picked.retain(|control, picked| {
+            let held = picked.held_by(&state);
+            if !held {
+                shown.remove(&(control.clone(), None));
+            }
+            held
+        });
+    }
+
+    fn give_file(&mut self, control: &str, file: GivenFile) -> Result<Picked, String> {
         let value = file.record();
+        let picked = Picked::of(&value);
         let input = self.stamped(control, value.clone());
         if let Some(e) = self.run.refusal(&input) {
             return Err(format!("{} {}", e.code, e.message));
@@ -58,6 +82,6 @@ impl Inner<'_> {
                 }
             }
         }
-        Ok(())
+        Ok(picked)
     }
 }

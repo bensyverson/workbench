@@ -103,7 +103,9 @@ impl Fresh<'_> {
             }
             let was = old.engine.hash().ok()?;
             let bytes = bench_rt::binary::encode(&old.ck, old.state_ty, &state).ok()?;
-            let carried = bench_rt::binary::decode(&self.epoch.ck, self.epoch.state_ty, &bytes).ok()?;
+            // no limit: these bytes are a live state's, which the limit against forged lengths would drop
+            let carried =
+                bench_rt::binary::decode_within(&self.epoch.ck, self.epoch.state_ty, &bytes, u64::MAX).ok()?;
             wrote = true;
             (self.epoch.engine.set_state(carried) && self.epoch.engine.hash().ok()? == was).then_some(was)
         })();

@@ -176,6 +176,25 @@ record <State> {
 
   The artifact's declaration adds `db` and `user` (the person's id, which the per-person path needs) when the set has `host.store`: `wb bundle` prints it as its `artifact declaration:` line, computed from the set by `wb_bundle::capabilities` and `declaration`. With `--allow-errors` and a file that does not check, no line is printed: what it uses is not known. And `host.file.save` adds `downloads`, which every page already declares.
 
+## Values kept through an edit: `keep`
+
+**[host.keep]** An edit that rebuilds a Program and runs `init` again gives each field of the state marked `keep` the value it had, after `init`, when the field's name and type are unchanged. It is how a person's picked file outlives an edit of the Program's code.
+
+```
+record <State> {
+  keep <field>: <T> = <default>,
+  <other>: <T>,
+}
+```
+
+- **Only on the state record**, the type `init` returns (A092), and only on its own fields. Not together with `out`, and not with `persist` on the same field (A094).
+- **Any type the state can hold**, a `Blob` and a `File` included, with no size cap. The value is held in memory only: nothing is written to a store. It is not a host capability (`[host.by-use]`).
+- **When it applies**: any rebuild from an edit that runs `init`, on any clock (on `.demand`, every edit; on a tick, frame or audio clock, an edit that changes the state record's type; a param that build-time code reads, which builds the Program again). When the state is kept whole (the same type on a clocked Program) nothing changes. A field with another name or type, and a new field, take what `init` gave; the edit that adds `keep` to a field keeps it.
+- **An edit, not a first load**: a first load, a reset and a rewind take what `init` gave. So does an edit that changes the page's views or Controls, which starts a new run.
+- **No step runs for it.** On a `.demand` clock the new state is `init`'s plus the kept fields until an input steps it, so derive what is shown from the kept fields in a view, or keep the derived field too. `init` ran before the values were put back, so nothing `init` computed saw them.
+- The values are a function of the state before the edit, so a replay of a log that spans an edit lands the same on every engine. A workbench part keeps its own.
+- The generated form stops naming a picked file when an edit leaves the state without it (neither its bytes nor its name).
+
 ## Requests and their outcomes
 
 **[host.effect]** A request is a record a step pushes on an event output (MODULES.md `[port.event-out]`). Its outcome arrives on an event input of the request's outcome union:
@@ -277,6 +296,8 @@ A script's shape: `now at=<date>T<time>Z`, then `pick input=<control> path=<fixt
 |---|---|---|---|---|
 | [host.by-use] | the capability set is what the Program uses; nothing declares it | | `wb check` prints it | `vjP0RS` |
 | [host.persist] | `persist` only on the state record's own fields | HD01 | A092 | `4xbe9f` |
+| [host.keep] | `keep` only on the state record's own fields, not `out`, not with `persist` | (new) | A092, A094 | `LOhQVB` |
+| [host.keep] | `keep` fields cross a rebuild that runs `init` | | run | `LOhQVB` |
 | [host.persist] | a `persist` field holds no `Blob`, function or `Node` | HD02 | A093 | `4xbe9f` |
 | [host.persist] | a `persist` field is not an `out` field | HD03 | A094 | `4xbe9f` |
 | [host.date] | at most one `WallTime` in `step`, never `inout` | HD04 | A095 | `KgLeO2` |

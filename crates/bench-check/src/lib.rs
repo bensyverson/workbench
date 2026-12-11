@@ -59,7 +59,7 @@ pub use effect::{EFFECTS, Effect, outcome_effect, request_effect};
 pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
 pub use format::{Format, Hex, MAX_DECIMALS, MAX_HEX_WIDTH};
 pub use moddata::name_problem;
-pub use persist::{KeptField, PERSIST_CAP, PERSIST_TEXT, kept_fields};
+pub use persist::{KeptField, PERSIST_CAP, PERSIST_TEXT, keep_fields, kept_fields};
 pub use reads::StateReads;
 pub use source::{MemorySources, PackageNote, SourceProvider, glob_stem};
 pub use ty::{Fails, FloatTy, IntTy, TyId, TyKind, Types};

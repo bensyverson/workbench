@@ -8,7 +8,7 @@ use wb_run::{EngineKind, Input, Run, RunOptions, RunRecord, Source, replay};
 
 const SUM: &str = "
 use host { File, asBytes, window, asText }
-record State { total: int, name: String, head: int, text: String, size: i64 }
+record State { total: int, keep name: String, head: int, text: String, size: i64 }
 pub builder B { speed: int in 1...5 = 1 }
 pub language B {
   fn init(p: B) -> State { return State(total: 0, name: \"\", head: 0, text: \"\", size: 0) }
@@ -191,14 +191,10 @@ fn the_hash_the_page_core_is_held_to_is_every_engines_hash() {
     }
 }
 
-/// A picked file is gone from the state after an edit on a `.demand` clock, while the same edit keeps
-/// it on a tick clock: `Fresh::keep_state_of` (`src/run/epoch.rs`) runs `init` on every demand
-/// rebuild, and a consumed File record is not re-applied, so the new state is `init`'s alone. This is
-/// the recorded deviation of 2026-12-07 (delivery decisions, `TLXWIk`), pending confirmation; the
-/// finding and the options: [project/2026-12-10-demand-file-lost-on-edit](../../../../project/2026-12-10-demand-file-lost-on-edit.md).
-/// A red probe filed for the finding, so it is ignored: it fails at HEAD by design.
+/// An edit on a `.demand` clock runs `init`, and what the Program marks `keep` survives it (`[host.keep]`): here the
+/// picked file's name, which `SUM` marks for this test. Unmarked, the new state is `init`'s alone, as ruled
+/// ([project/2026-12-10-demand-file-lost-on-edit](../../../../project/2026-12-10-demand-file-lost-on-edit.md)).
 #[test]
-#[ignore = "red probe filed for a finding: a demand rebuild drops the picked file"]
 fn a_picked_file_survives_an_edit_on_a_demand_clock() {
     let _held = held();
     let provider = Box::leak(Box::new(bench_check::MemorySources::new()));

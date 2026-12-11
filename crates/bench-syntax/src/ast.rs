@@ -551,6 +551,8 @@ pub struct Field {
     pub out: bool,
     /// `persist <field>: <T>`: a state field kept between visits (HOST.md `[host.persist]`).
     pub persist: bool,
+    /// `keep <field>: <T>`: a state field that survives an edit that runs `init` again (HOST.md `[host.keep]`).
+    pub keep: bool,
     /// The `///` lines above the field: a port's description (`[port.doc]`).
     pub doc: Option<String>,
 }

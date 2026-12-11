@@ -271,23 +271,163 @@ fn a_drop_on_a_part_whose_control_is_hidden_plays_into_no_other_part() {
     assert_eq!(wb_base::canonical(&state), r#"{"bytes":"0","files":0}"#);
 }
 
-/// The person's story end to end on a single Program: pick a file, then edit the text; the file is
-/// gone from the state although the form still names it. The cause is the run's demand re-init (the
-/// deviation of 2026-12-07, `TLXWIk`): [the finding](../../../../project/2026-12-10-demand-file-lost-on-edit.md).
-/// A red probe filed for the finding, so it is ignored: it fails at HEAD by design.
+/// The person's story end to end on a single Program: pick a file, then edit the text. A demand Program runs `init` on
+/// the edit, and the file survives when the Program marks what holds it `keep` (`[host.keep]`); `SHEET` marks nothing, so
+/// this edit of it does, as a person's Program would
+/// ([the finding](../../../../project/2026-12-10-demand-file-lost-on-edit.md)).
 #[test]
-#[ignore = "red probe filed for a finding: an edit drops the picked file while the form names it"]
 fn a_picked_file_survives_an_edit_of_the_text() {
-    let mut s = open();
-    let node = target(&s, false);
-    assert_eq!(s.give_files(node, "csv", vec![given("sales.csv", b"a\nb\n")]).1, None);
-    assert_eq!(state(&s, "name"), "sales.csv");
-    let edited = SHEET.replace("x: int = 0", "x: int = 1");
-    s.live_mut().expect("a run").retext(&edited).expect("the edit lands");
-    assert_eq!(
-        state(&s, "name"),
-        "sales.csv",
-        "the edit kept the picked file in the state"
-    );
+    let kept = SHEET.replace("name: String, files: int", "keep name: String, files: int");
+    let mut s = open_text(&kept);
+    pick_sales(&mut s);
+    edit(&mut s, &kept.replace("x: int = 0", "x: int = 1"));
+    assert_eq!(state(&s, "name"), "sales.csv", "the edit kept the picked file's name");
+    assert_eq!(state(&s, "files"), "0", "init ran: the unmarked fields are its own");
     assert!(form_markup(&s).contains("sales.csv"), "the form still names it");
+}
+
+fn open_text(text: &str) -> SessionRun {
+    let mut s = SessionRun::new();
+    s.take(&job("sheet.bench", text, Vec::new()), None);
+    s.show_frame(0);
+    s
+}
+
+fn pick_sales(s: &mut SessionRun) {
+    let node = target(s, false);
+    assert_eq!(s.give_files(node, "csv", vec![given("sales.csv", b"a\nb\n")]).1, None);
+    assert!(form_markup(s).contains("sales.csv"));
+}
+
+fn edit(s: &mut SessionRun, text: &str) {
+    s.live_mut().expect("a run").retext(text).expect("the edit lands");
+}
+
+#[test]
+fn without_keep_the_form_stops_naming_the_file_the_edit_dropped() {
+    let mut s = open();
+    pick_sales(&mut s);
+    edit(&mut s, &SHEET.replace("x: int = 0", "x: int = 1"));
+    assert_eq!(state(&s, "name"), "");
+    assert!(!form_markup(&s).contains("sales.csv"), "{}", form_markup(&s));
+}
+
+#[test]
+fn a_state_that_holds_only_the_bytes_still_names_the_file() {
+    let held = SHEET
+        .replace("use host { File, asText }", "use host { File, Blob, asText }")
+        .replace("name: String, files: int", "name: String, files: int, keep blob: Blob?")
+        .replace("name: \"\", files: 0", "name: \"\", files: 0, blob: none")
+        .replace("st.name = f.name", "st.blob = f.blob");
+    let mut s = open_text(&held);
+    pick_sales(&mut s);
+    edit(&mut s, &held.replace("x: int = 0", "x: int = 1"));
+    assert!(form_markup(&s).contains("sales.csv"), "{}", form_markup(&s));
+}
+
+#[test]
+fn a_tick_state_kept_whole_leaves_the_forms_name_as_it_was() {
+    // nothing of the file is in this state
+    let tick = SHEET.replace("st.name = f.name", "st.rows += 0").replace(
+        "  fn init",
+        "  fn clock(p: Sheet) -> Clock { return .tick(seconds: 0.25) }\n  fn init",
+    );
+    let mut s = open_text(&tick);
+    pick_sales(&mut s);
+    edit(&mut s, &tick.replace("x: int = 0", "x: int = 1"));
+    assert!(form_markup(&s).contains("sales.csv"), "{}", form_markup(&s));
+}
+
+/// A CSV explorer on a demand clock: what it read is derived in the view from the kept file, so an edit of its chart
+/// code shows at once and the file is still the one picked.
+const EXPLORER: &str = "bench 1
+use host { File, asText }
+use view { Node, View, el, text, pick, drop }
+
+record State { keep source: [File max 1] = [] }
+pub builder Csv { x: int = 0 }
+pub language Csv {
+  fn clock(p: Csv) -> Clock { return .demand }
+  fn init(p: Csv) -> State { return State() }
+  fn step(st: inout State, p: Csv, csv: [File last 1]) {
+    for f in csv { st.source = [f] }
+  }
+}
+pub let sheet = Csv()
+
+pub ui Csv {
+  control csv = .file(accept: [\".csv\"])
+  /// Chart
+  fn chart(st: State, p: Csv, v: View) -> Node {
+    var lines = 0
+    for f in st.source {
+      lines = (f.blob.asText() ?? \"\").split(\"\\n\").count - 1
+    }
+    return el(.div, .(drop: drop(csv)), [text(\"bars {lines}\")])
+  }
+}
+";
+
+fn chart_markup(s: &SessionRun) -> String {
+    let live = s.live().expect("a run");
+    let i = live.views().iter().position(|v| !v.generated).expect("the chart");
+    live.view_dom(i).expect("drawn").markup()
+}
+
+#[test]
+fn a_csv_explorer_keeps_its_picked_file_through_an_edit_of_its_chart_code() {
+    let mut s = open_text(EXPLORER);
+    pick_sales(&mut s);
+    assert!(chart_markup(&s).contains("bars 2"), "{}", chart_markup(&s));
+    edit(&mut s, &EXPLORER.replace("bars {lines}", "rows {lines}"));
+    assert!(chart_markup(&s).contains("rows 2"), "{}", chart_markup(&s));
+    assert!(form_markup(&s).contains("sales.csv"), "{}", form_markup(&s));
+}
+
+#[test]
+fn a_workbench_part_names_its_file_only_while_its_state_holds_it() {
+    let named = TALLY
+        .replace(
+            "record State { files: int, bytes: i64 }",
+            "record State { files: int, bytes: i64, last: String }",
+        )
+        .replace("State(files: 0, bytes: 0)", "State(files: 0, bytes: 0, last: \"\")")
+        .replace(
+            "st.bytes += f.blob.size",
+            "st.bytes += f.blob.size\n      st.last = f.name",
+        );
+    let kept = named.replace("last: String }", "keep last: String }");
+    for (text, survives) in [(named, false), (kept, true)] {
+        let files = |t: &str| {
+            vec![RunFile {
+                pkg: 0,
+                path: "tally/tally.bench".into(),
+                bytes: t.into(),
+            }]
+        };
+        let mut s = SessionRun::new();
+        s.take(&job("w.bench", ENTRY, files(&text)), None);
+        s.show_frame(0);
+        let bench = s.bench().expect("a workbench");
+        let form = node_with(bench.controls_dom().expect("the form"), "data-wb-drop", "one.inbox").expect("a row");
+        assert_eq!(s.give_files(form, "one.inbox", vec![given("c.txt", b"def")]).1, None);
+        let markup = |s: &SessionRun| {
+            s.bench()
+                .expect("a workbench")
+                .controls_dom()
+                .expect("the form")
+                .markup()
+        };
+        assert!(markup(&s).contains("c.txt"), "{}", markup(&s));
+        let edited = text
+            .replace("fn board", "fn  board")
+            .replace("{st.files} files", "{st.files} in");
+        s.bench_mut()
+            .expect("a workbench")
+            .retext_files(ENTRY, &files(&edited.replace("bytes: 0", "bytes: 1")))
+            .expect("the edit lands");
+        let state = s.bench().expect("a workbench").part_state_json("one").expect("a part");
+        assert_eq!(state.get("files").map(wb_base::canonical), Some("0".into()), "init ran");
+        assert_eq!(markup(&s).contains("c.txt"), survives, "{survives}: {}", markup(&s));
+    }
 }

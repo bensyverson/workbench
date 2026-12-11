@@ -4,8 +4,8 @@
 
 use crate::composed::ParamCurve;
 use bench_check::{
-    Checked, DeclInfo, DeclRef, Effect, FileId, HookInfo, KeptField, LanguageInfo, TyId, TyKind, kept_fields,
-    outcome_effect, request_effect,
+    Checked, DeclInfo, DeclRef, Effect, FileId, HookInfo, KeptField, LanguageInfo, TyId, TyKind, keep_fields,
+    kept_fields, outcome_effect, request_effect,
 };
 use bench_eval::Program;
 use bench_rt::Val;
@@ -129,6 +129,8 @@ pub struct Language {
     pub outputs: Vec<Output>,
     /// The state's `persist` fields (`[host.persist]`).
     pub kept: Vec<KeptField>,
+    /// The state's `keep` fields (`[host.keep]`).
+    pub keep: Vec<KeptField>,
     pub params: Vec<ParamInfo>,
 }
 
@@ -169,6 +171,7 @@ pub fn language_at(ck: &Checked, program: &Program, decl: DeclRef) -> Option<Lan
     };
     let outputs = state_ty.map(|t| outputs_of(ck, t)).unwrap_or_default();
     let kept = state_ty.map(|t| kept_fields(ck, t)).unwrap_or_default();
+    let keep = state_ty.map(|t| keep_fields(ck, t)).unwrap_or_default();
     Some(Language {
         has_init: init.is_some(),
         has_clock: hook("clock").is_some(),
@@ -179,6 +182,7 @@ pub fn language_at(ck: &Checked, program: &Program, decl: DeclRef) -> Option<Lan
         state_ty,
         outputs,
         kept,
+        keep,
         params: params_of(ck, program),
     })
 }

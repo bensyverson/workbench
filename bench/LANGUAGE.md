@@ -509,4 +509,4 @@ Rulings on gaps and loose rules; where one changes a sentence above, that senten
 - **[decide.file-imports]** A file in `use` is found relative to the importing file's folder. Files that import each other in a cycle are refused.
 - **[decide.entry-points]** How a host calls a function is the interpreter's API, not the language's.
 
-The built-in `host` package (a person's file as a `Blob`, `WallTime`, `persist` fields, requests and their outcomes) is specified in [HOST.md](HOST.md); `Bytes` and `i64` stay here.
+The built-in `host` package (a person's file as a `Blob`, `WallTime`, `persist` and `keep` fields, requests and their outcomes) is specified in [HOST.md](HOST.md); `Bytes` and `i64` stay here.

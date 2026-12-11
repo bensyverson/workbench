@@ -14,6 +14,33 @@ pub struct GivenFile {
     pub bytes: Vec<u8>,
 }
 
+/// What a `.file` Control's form names: the file picked, by its name and its bytes' hash.
+pub(crate) struct Picked {
+    pub name: String,
+    hash: String,
+}
+
+impl Picked {
+    /// The file of a `File` record the Control played.
+    pub(crate) fn of(record: &Value) -> Picked {
+        let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or_default().to_owned();
+        Picked {
+            name: text(record.get("name")),
+            hash: text(record.get("blob").and_then(|b| b.get("hash"))),
+        }
+    }
+
+    /// Whether `state` still holds the file: its bytes (a `Blob` anywhere in it) or its name.
+    pub(crate) fn held_by(&self, state: &Value) -> bool {
+        match state {
+            Value::String(s) => *s == self.name || *s == self.hash,
+            Value::Array(items) => items.iter().any(|v| self.held_by(v)),
+            Value::Object(all) => all.iter().any(|(_, v)| self.held_by(v)),
+            _ => false,
+        }
+    }
+}
+
 impl GivenFile {
     /// The `File` record the Control plays, its bytes held in the blob store.
     pub(crate) fn record(self) -> Value {

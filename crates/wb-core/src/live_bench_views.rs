@@ -2,6 +2,7 @@
 //! (`[wb.page]`, `.controls`), played into the composed run. The views and panels of the other panes are
 //! `live_bench_layer`.
 
+use crate::files::Picked;
 use crate::live::LABEL_TRAPPED;
 use crate::live_host::Cache;
 use bench_check::UiEntryKind;
@@ -77,6 +78,8 @@ pub(crate) struct PartControls {
     shown: BTreeMap<(String, Option<String>), Field>,
     /// Why the last files given to each `.file` Control were refused.
     file_notes: BTreeMap<String, String>,
+    /// The file each `.file` Control's form names (`files.rs`).
+    picked: BTreeMap<String, Picked>,
     ui: View,
     /// Each Control's name on the page, and the inputs (`<part>.<input>`) its records play.
     targets: BTreeMap<String, Vec<String>>,
@@ -138,6 +141,7 @@ impl PartControls {
             held: Held::new(),
             shown: BTreeMap::new(),
             file_notes: BTreeMap::new(),
+            picked: BTreeMap::new(),
             ui: View::new(host, first, wb_abi::schema::VIEW_NODE_SPAN),
             targets,
             refused: None,
@@ -300,14 +304,17 @@ impl PartControls {
         let mut why = crate::files::refused(self.player.controls(), name, &files);
         if why.is_none() {
             for file in files {
-                let shown = file.name.clone();
+                let record = file.record();
+                let picked = Picked::of(&record);
                 self.refused = None;
-                self.log_value(run, name, file.record());
+                self.log_value(run, name, record);
                 if let Some(e) = self.refused.take() {
                     why = Some(format!("{} {}", e.code, e.message));
                     break;
                 }
-                self.shown.insert((name.to_owned(), None), Field::Str(shown));
+                self.shown
+                    .insert((name.to_owned(), None), Field::Str(picked.name.clone()));
+                self.picked.insert(name.to_owned(), picked);
             }
         }
         match &why {
@@ -315,6 +322,29 @@ impl PartControls {
             None => self.file_notes.remove(name),
         };
         (self.draw().unwrap_or_default(), why)
+    }
+
+    /// Stops naming a file no part it plays into holds any longer, where each such part is one of `reset`, whose
+    /// state a rebuild made anew (`[host.keep]`); whether the form changed.
+    pub fn forget_dropped_files(&mut self, run: &WorkbenchRun<'_>, reset: &[String]) -> bool {
+        let (shown, targets) = (&mut self.shown, &self.targets);
+        let before = self.picked.len();
+        self.picked.retain(|control, picked| {
+            let parts: Vec<&str> = targets
+                .get(control)
+                .into_iter()
+                .flatten()
+                .filter_map(|input| Some(input.split_once('.')?.0))
+                .collect();
+            let held = parts
+                .iter()
+                .any(|p| !reset.iter().any(|r| r == p) || run.part(p).is_some_and(|r| picked.held_by(&r.state_json())));
+            if !held {
+                shown.remove(&(control.clone(), None));
+            }
+            held
+        });
+        self.picked.len() != before
     }
 
     /// Whether `node` is an element of the form.
@@ -428,6 +458,10 @@ impl PartControls {
     /// (`LiveBench::replay_picks`).
     pub fn replay(&mut self, run: &mut WorkbenchRun<'_>, parts: &[String]) {
         for ((control, key), value) in self.shown.clone() {
+            // a file is not a value to hold again: its record was consumed (`[host.keep]` is how it survives)
+            if self.picked.contains_key(&control) {
+                continue;
+            }
             // a pick is a `last` input: each record of an event input counts, so it is no value to hold, and is not played
             // again
             let holds = |input: &String| {

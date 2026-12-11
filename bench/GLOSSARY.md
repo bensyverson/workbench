@@ -52,6 +52,7 @@ The terms the Bench documents and the Rust crates still use, as ruled on 2026-11
 - **Outcome**: what became of a request, an input of the request's outcome union (`.done`, `.refused`, `.failed`) that carries the request, routed by the port the request left on.
 - **Blob**: bytes the host holds and that never change (a picked file's content): a handle, equal by hash, free to copy and to keep in the state.
 - **WallTime**: the wall clock and the person's time zone, a parameter of `step` found by its type, logged once and on drift.
+- **keep**: a mark on a field of the state record: its value survives an edit that runs `init` again, in memory only.
 - **persist**: a mark on a field of the state record: its value is kept between visits, in the place's own store.
 
 ## The workflow

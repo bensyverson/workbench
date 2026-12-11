@@ -1434,7 +1434,8 @@ impl<'a> Inner<'a> {
     /// must show), which forgets what the Controls' last records set while the form still shows them. A Control's value is
     /// an input, not state, so each is played again into the rebuilt run, once for each text put in force
     /// (`[gesture.play]`: the form shows what the run holds, and it holds the pick).
-    fn replay_picks(&mut self) {
+    /// Whether the form changed, having stopped naming a file a rebuilt part dropped.
+    fn replay_picks(&mut self) -> bool {
         let mut reset: Vec<String> = Vec::new();
         for name in self.run.part_names() {
             let Some(part) = self.run.part(name) else { continue };
@@ -1450,19 +1451,22 @@ impl<'a> Inner<'a> {
             *seen = events.len();
         }
         if reset.is_empty() {
-            return;
+            return false;
         }
-        if let Some(pc) = &mut self.part_controls {
-            pc.replay(&mut self.run, &reset);
-        }
+        let Some(pc) = &mut self.part_controls else {
+            return false;
+        };
+        let forgot = pc.forget_dropped_files(&self.run, &reset);
+        pc.replay(&mut self.run, &reset);
+        forgot
     }
 
     fn redraw(&mut self) -> Vec<Patch> {
-        self.replay_picks();
+        let forgot = self.replay_picks();
         self.refresh_sliders();
         let mut out = self.draw_layers();
         out.extend(self.mark_held());
-        if self.set_part_targets()
+        if (self.set_part_targets() | forgot)
             && let Some(pc) = &mut self.part_controls
         {
             out.extend(pc.draw().unwrap_or_default());

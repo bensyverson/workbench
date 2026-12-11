@@ -13,7 +13,8 @@
 use super::epoch::Epoch;
 use super::*;
 use crate::log::{Input, InputKind};
-use bench_rt::Val;
+use bench_check::DeclInfo;
+use bench_rt::{Val, binary};
 use std::collections::BTreeSet;
 use wb_base::Value;
 
@@ -91,37 +92,76 @@ fn only_read(fields: Value, read: &BTreeSet<String>) -> Option<Value> {
 /// Puts the kept `values` into the state `epoch` holds. A value that does not read as its field's type is left out and
 /// named. `Err` when the engine could not write the state, which it then does not hold.
 pub(super) fn put_kept(epoch: &mut Epoch<'_>, program: &str, values: &Value) -> Result<Vec<String>, String> {
-    let state = epoch.engine.state();
-    let Some(Val::Record(r)) = &state else {
-        return Err("there is no state to restore into".to_string());
-    };
-    let mut fields = r.fields.clone();
+    let mut puts = Vec::new();
     let mut dropped = Vec::new();
     for f in &epoch.lang.kept {
         let Some(json) = values.get(&f.name) else {
             continue;
         };
         match epoch.json_to_val(program, f.ty, json) {
-            Ok(v) => {
-                if let Some(slot) = fields.get_mut(f.index) {
-                    *slot = v;
-                }
-            }
+            Ok(v) => puts.push((f.index, v)),
             Err(why) => dropped.push(format!(
                 "the kept value of `{}` is dropped: it is not the field's shape now ({why})",
                 f.name
             )),
         }
     }
-    let state = Val::Record(Rc::new(Rec {
+    put_fields(epoch, puts)?;
+    Ok(dropped)
+}
+
+/// The values the `keep` fields of `next` take from the state of `old`, the build it replaces (`[host.keep]`): each
+/// field of the old state with the same name and type, crossing in its binary form, which each engine reads and writes
+/// alike. A field with no such counterpart is left as `init` made it. The old field need not have been marked.
+pub(super) fn carried(old: &Epoch<'_>, next: &Epoch<'_>) -> Vec<(usize, Val)> {
+    if next.lang.keep.is_empty() {
+        return Vec::new();
+    }
+    let state = old.engine.state();
+    let Some(Val::Record(r)) = &state else {
+        return Vec::new();
+    };
+    let Some(DeclInfo::Record { fields }) = old.ck.decl(r.decl) else {
+        return Vec::new();
+    };
+    next.lang
+        .keep
+        .iter()
+        .filter_map(|f| {
+            let at = fields.iter().position(|o| o.name == f.name)?;
+            let was = fields[at].ty;
+            if binary::schema(&old.ck, was).ok()? != binary::schema(&next.ck, f.ty).ok()? {
+                return None;
+            }
+            let bytes = binary::encode(&old.ck, was, &r.field(&old.ck, at)).ok()?;
+            // no cap: these bytes are a live state's, which a decoder's limit against forged lengths would drop
+            Some((f.index, binary::decode_within(&next.ck, f.ty, &bytes, u64::MAX).ok()?))
+        })
+        .collect()
+}
+
+/// Writes each value of `puts` into its field of the state `epoch` holds, and reads its `out` paths again. `Err` when
+/// the engine could not write the state, which it then does not hold.
+pub(super) fn put_fields(epoch: &mut Epoch<'_>, puts: Vec<(usize, Val)>) -> Result<(), String> {
+    let state = epoch.engine.state();
+    let Some(Val::Record(r)) = &state else {
+        return Err("there is no state to restore into".to_string());
+    };
+    let mut rec = Rec {
         decl: r.decl,
         index: r.index,
-        fields,
-    }));
-    if !epoch.engine.set_state(state) {
+        fields: r.fields.clone(),
+    };
+    for (index, v) in puts {
+        if let Some(slot) = rec.fields.get_mut(index) {
+            *slot = v;
+        }
+    }
+    rec.refresh(&epoch.ck);
+    if !epoch.engine.set_state(Val::Record(Rc::new(rec))) {
         return Err("the engine could not write the kept values into the state".to_string());
     }
-    Ok(dropped)
+    Ok(())
 }
 
 impl<'a> Run<'a> {

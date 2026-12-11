@@ -231,18 +231,16 @@ impl Fmt<'_> {
             fields,
             |f| (f.span.start, f.span.end),
             |f, fld| {
-                let out_word = match (fld.persist, fld.out) {
-                    (true, true) => "persist out ",
-                    (true, false) => "persist ",
-                    (false, true) => "out ",
-                    (false, false) => "",
-                };
+                let marks: String = [(fld.persist, "persist "), (fld.keep, "keep "), (fld.out, "out ")]
+                    .into_iter()
+                    .filter_map(|(on, word)| on.then_some(word))
+                    .collect();
                 let mut out = vec![if fld.name.is_empty() {
                     text(f.ty(fld.field_type))
                 } else if matches!(f.ast.types[fld.field_type.index()].kind, TypeKind::Path(_)) {
-                    text(format!("{out_word}{} = {}", fld.name, f.ty(fld.field_type)))
+                    text(format!("{marks}{} = {}", fld.name, f.ty(fld.field_type)))
                 } else {
-                    text(format!("{out_word}{}: {}", fld.name, f.ty(fld.field_type)))
+                    text(format!("{marks}{}: {}", fld.name, f.ty(fld.field_type)))
                 }];
                 if let Some(d) = fld.default {
                     out.push(text(" = "));

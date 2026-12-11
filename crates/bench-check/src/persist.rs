@@ -1,5 +1,8 @@
-//! `persist` fields (bench/HOST.md `[host.persist]`, `[host.persist-size]`): only on the state record's own fields
-//! (A092), plain data (A093), not `out` (A094), and bounded by their types within [`PERSIST_CAP`] (A101).
+//! The marks of a state field: `persist` (bench/HOST.md `[host.persist]`, `[host.persist-size]`) and `keep`
+//! (`[host.keep]`). Each is only on the state record's own fields (A092) and not `out`, nor both on one field (A094).
+//! A `persist` field holds plain data (A093) bounded by its types within [`PERSIST_CAP`] (A101); a `keep` field holds
+//! anything a state field can, a `Blob` included, with no cap: a state is carried by its binary form, which every field
+//! type has.
 //!
 //! The bound is the most bytes of JSON the kept object can be. A `String` has no `max` in the language, so it counts
 //! [`PERSIST_TEXT`] bytes of text, and the run holds the value it writes to the cap (a map's `max` is likewise counted
@@ -31,6 +34,15 @@ pub struct KeptField {
 /// The `persist` fields of the record `state`, in declaration order: what the host keeps between visits. Empty for a type
 /// that is no record or has none.
 pub fn kept_fields(ck: &Checked, state: TyId) -> Vec<KeptField> {
+    marked_fields(ck, state, |f| f.persist)
+}
+
+/// The `keep` fields of the record `state`, in declaration order: what survives an edit that runs `init` again.
+pub fn keep_fields(ck: &Checked, state: TyId) -> Vec<KeptField> {
+    marked_fields(ck, state, |f| f.keep)
+}
+
+fn marked_fields(ck: &Checked, state: TyId, marked: fn(&Field) -> bool) -> Vec<KeptField> {
     let TyKind::Record(d) = ck.types.kind(state) else {
         return Vec::new();
     };
@@ -43,7 +55,7 @@ pub fn kept_fields(ck: &Checked, state: TyId) -> Vec<KeptField> {
         .iter()
         .zip(sigs)
         .enumerate()
-        .filter(|(_, (f, _))| f.persist && !f.out)
+        .filter(|(_, (f, _))| marked(f) && !f.out)
         .map(|(index, (f, s))| KeptField {
             name: f.name.clone(),
             index,
@@ -58,6 +70,17 @@ enum Why {
     Plain(String),
     /// A101: nothing bounds it, with what is missing.
     Unbounded(String),
+}
+
+/// The word of a field's mark, `persist` first.
+fn mark(f: &Field) -> Option<&'static str> {
+    if f.persist {
+        Some("persist")
+    } else if f.keep {
+        Some("keep")
+    } else {
+        None
+    }
 }
 
 pub(crate) fn check(src: &Sources, sema: &mut Sema) {
@@ -112,29 +135,34 @@ fn state_records(sema: &Sema) -> Vec<DeclRef> {
 }
 
 fn refuse_place(sema: &mut Sema, file: FileId, fields: &[Field], what: &str) {
-    for f in fields.iter().filter(|f| f.persist) {
+    for (f, word) in fields.iter().filter_map(|f| Some((f, mark(f)?))) {
         sema.err(
             file,
             codes::PERSIST_PLACE,
             f.span,
             format!(
-                "`persist` marks a field of the state record only, not {what}: `{}`.",
+                "`{word}` marks a field of the state record only, not {what}: `{}`.",
                 f.name
             ),
-            "Move it to the record `init` returns, or drop `persist` (`[host.persist]`).",
+            &format!("Move it to the record `init` returns, or drop `{word}` (`[host.{word}]`)."),
         );
     }
 }
 
 fn refuse_out(sema: &mut Sema, file: FileId, fields: &[Field]) {
-    for f in fields.iter().filter(|f| f.persist && f.out) {
-        sema.err(
-            file,
-            codes::PERSIST_OUT,
-            f.span,
-            format!("`{}` is both `persist` and `out`.", f.name),
-            "Keep the value in one field and output another (`[host.persist]`).",
-        );
+    for f in fields {
+        let (message, tip) = match mark(f) {
+            Some(word) if f.out => (
+                format!("`{}` is both `{word}` and `out`.", f.name),
+                format!("Keep the value in one field and output another (`[host.{word}]`)."),
+            ),
+            Some(_) if f.persist && f.keep => (
+                format!("`{}` is both `persist` and `keep`.", f.name),
+                "Drop `keep`: a `persist` value already survives an edit (`[host.keep]`).".to_string(),
+            ),
+            _ => continue,
+        };
+        sema.err(file, codes::PERSIST_OUT, f.span, message, &tip);
     }
 }
 
@@ -149,22 +177,24 @@ fn kept_in_held_records(src: &Sources, sema: &mut Sema, state: DeclRef) {
     };
     for (f, s) in fields.iter().zip(&sigs) {
         let mut seen = vec![state];
-        if let Some(name) = holds_kept(src, sema, s.ty, &mut seen) {
+        if let Some((name, word)) = holds_kept(src, sema, s.ty, &mut seen) {
             sema.err(
                 state.file,
                 codes::PERSIST_PLACE,
                 f.span,
                 format!(
-                    "`{}` holds the record `{name}`, whose `persist` fields would not be kept there.",
+                    "`{}` holds the record `{name}`, whose `{word}` fields would not be kept there.",
                     f.name
                 ),
-                "Mark the field of the state `persist`, and drop `persist` inside the record (`[host.persist]`).",
+                &format!(
+                    "Mark the field of the state `{word}`, and drop `{word}` inside the record (`[host.{word}]`)."
+                ),
             );
         }
     }
 }
 
-fn holds_kept(src: &Sources, sema: &Sema, t: TyId, seen: &mut Vec<DeclRef>) -> Option<String> {
+fn holds_kept(src: &Sources, sema: &Sema, t: TyId, seen: &mut Vec<DeclRef>) -> Option<(String, &'static str)> {
     match sema.types.kind(t) {
         TyKind::Record(d) => {
             if seen.contains(d) {
@@ -172,9 +202,9 @@ fn holds_kept(src: &Sources, sema: &Sema, t: TyId, seen: &mut Vec<DeclRef>) -> O
             }
             seen.push(*d);
             if let Decl::Record { head, fields, .. } = decl_of(src, *d)
-                && fields.iter().any(|f| f.persist)
+                && let Some(word) = fields.iter().find_map(mark)
             {
-                return Some(head.name.clone());
+                return Some((head.name.clone(), word));
             }
             let Some(DeclInfo::Record { fields }) = sema.info(*d) else {
                 return None;

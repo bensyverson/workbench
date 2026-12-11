@@ -9,7 +9,7 @@ The built-in `host` package: a person's own file, today's date, values kept betw
     a person's own file       a `.file` Control into a `[File max <n>]` input of `step`
     a file the package ships  `file <c>: String` or `: Bytes` (data-files.md)
     today, the time           a `WallTime` parameter of `step`
-    kept between visits       `persist` on a field of the state
+    kept between visits       `persist` on a state field; `keep`: through edits
     save a file               a `Save` output of `step`, or a view `action`
 
 ## A person's file, and saving one

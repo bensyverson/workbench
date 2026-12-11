@@ -104,7 +104,8 @@ fn step_through(run: &mut Run, record: &RunRecord, steps: usize) {
         && let Some(next) = run.next_instant()
         && next <= record.t
     {
-        if run.step().is_err() {
+        // a stopped run's next instant is a rebuild's, which starts it again as it did live
+        if run.step().is_err() && run.stopped().is_none() {
             break;
         }
     }

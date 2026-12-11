@@ -207,6 +207,10 @@ struct Inner<'a> {
     shown: BTreeMap<(String, Option<String>), Field>,
     /// Why the last files given to each `.file` Control were refused, which the form says beside it.
     file_notes: BTreeMap<String, String>,
+    /// The file each `.file` Control's form names (`files.rs`).
+    picked: BTreeMap<String, crate::files::Picked>,
+    /// How many of the run's builds `forget_dropped_files` has judged.
+    built: usize,
     /// The buttons and triggers of the generated controls view that a pointer holds.
     held: Held,
     /// The text the gesture in flight (a Control's preview or a param slider's drag) began on, and its owner: its commit is
@@ -757,6 +761,8 @@ impl<'a> Inner<'a> {
             player: Player::new(controls.clone(), controls::Recorder::default()),
             shown: BTreeMap::new(),
             file_notes: BTreeMap::new(),
+            picked: BTreeMap::new(),
+            built: 0,
             held: Held::new(),
             control_base: None,
             previewing: false,
@@ -915,6 +921,7 @@ impl<'a> Inner<'a> {
 
     /// Renders every view on the state in force, `first` first, and leaves the one that was chosen chosen.
     fn render_all(&mut self, first: usize) -> Vec<Patch> {
+        self.forget_dropped_files();
         let keep = self.chosen;
         let mut out = Vec::new();
         let order = std::iter::once(first).chain((0..self.views.len()).filter(|&i| i != first));

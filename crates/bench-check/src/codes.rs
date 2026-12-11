@@ -128,11 +128,11 @@ pub const MATCH_AS_EXPRESSION: &str = "W014";
 pub const PARAM_NAME_CLASH: &str = "A091";
 
 // The `host` package's rules (bench/HOST.md); the builder leaf of each rule gives the checker its test.
-/// A `persist` field anywhere but the state record's own fields (`[host.persist]`).
+/// A `persist` or `keep` field anywhere but the state record's own fields (`[host.persist]`, `[host.keep]`).
 pub const PERSIST_PLACE: &str = "A092";
 /// A `persist` field whose type holds a `Blob`, a function or a `Node` (`[host.persist]`).
 pub const PERSIST_TYPE: &str = "A093";
-/// A `persist` field that is also an `out` field (`[host.persist]`).
+/// A `persist` or `keep` field that is also an `out` field, or one field marked both `persist` and `keep`.
 pub const PERSIST_OUT: &str = "A094";
 /// A `WallTime` parameter of `step` that is `inout` or a second one (`[host.date]`).
 pub const WALL_TIME_PARAM: &str = "A095";
@@ -407,7 +407,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         PERSIST_PLACE,
-        "A `persist` field that is not one of the state record's own fields (the type `init` returns): not on another record, not inside a record the state holds",
+        "A `persist` or `keep` field that is not one of the state record's own fields (the type `init` returns): not on another record, not inside a record the state holds",
     ),
     error(
         PERSIST_TYPE,
@@ -415,7 +415,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         PERSIST_OUT,
-        "A field that is both `persist` and `out`: a kept value is state, an output is not",
+        "A field marked both `persist` or `keep` and `out` (a kept value is state, an output is not), or both `persist` and `keep`",
     ),
     error(
         WALL_TIME_PARAM,
