@@ -148,6 +148,96 @@ fn a_drag_let_go_over_a_target_names_it() {
     );
 }
 
+/// A card-sorting view, `body` its svg's children: `step` logs each move as `<card>><onto> <phase>` (9 for no column).
+fn cards(body: &str) -> Open {
+    let text = format!(
+        r#"bench 1
+use view {{ Node, View, Extent, DragPhase, el, drag, over, send }}
+
+frame sky: 2
+record Move {{ card: int in 0...9, onto: int? = none, phase: DragPhase = .preview }}
+record State {{ got: [String max 32] = [] }}
+
+export builder Pad {{ size: f64 in 0.2...2 = 1.0 }}
+
+pub language Pad {{
+  fn clock(p: Pad) -> Clock {{ return .demand }}
+  fn init(p: Pad) -> State {{ return State() }}
+  fn step(st: inout State, p: Pad, shift: [Move max 8]) {{
+    for m in shift {{
+      if st.got.count < 32 {{
+        st.got.push("{{m.card}}>{{m.onto ?? 9}} {{m.phase}}")
+      }}
+    }}
+  }}
+  fn text(st: State, p: Pad) -> String {{ return st.got.join(";") }}
+}}
+
+pub ui Pad {{
+  frame sky(st: State, p: Pad) -> Extent {{
+    return Extent(min: vec2(-100.0, -100.0), max: vec2(100.0, 100.0), y: .up)
+  }}
+
+  /// Pad
+  fn board(st: State, p: Pad, v: View) -> Node @ sky {{
+    return el(.svg, .(), [
+{body}
+    ])
+  }}
+
+  control shift = .record()
+
+  preview rest() -> (State, Pad) {{
+    return (State(), Pad())
+  }}
+}}
+"#
+    );
+    package("pad", &text, "bench 1\nuse pad { Pad }\npub let pad = Pad()\n")
+}
+
+const CARD: &str = "el(.rect, .(x: -90.0, y: -90.0, width: 20.0, height: 20.0, fill: .ink(of: .ink), drag: drag(shift, Move(card: 1))), []),";
+
+#[test]
+fn a_shape_placed_by_at_is_a_target_where_it_is_drawn() {
+    run(
+        cards(&format!(
+            "{CARD}\nel(.circle, .(at: vec2(50.0, 50.0), r: 14.0, over: over(2)), []),"
+        )),
+        "drag el=board/0/0/0 to=50,50\n\
+         expect text=pad has=\"1>2 commit\"\n",
+    );
+}
+
+#[test]
+fn a_card_placed_by_at_is_no_target_away_from_where_it_is_drawn() {
+    let card = |n: i32, x: &str| {
+        format!(
+            "el(.rect, .(at: vec2({x}, 50.0), x: -14.0, y: -14.0, width: 28.0, height: 28.0, drag: drag(shift, Move(card: {n})), over: over({n})), []),"
+        )
+    };
+    // card 2 is the one let go, near the frame's origin, where neither card is drawn
+    run(
+        cards(&format!("{}\n{}", card(1, "-50.0"), card(2, "50.0"))),
+        "drag el=board/2/0/0 to=6,6\n\
+         expect text=pad lacks=commit\n",
+    );
+}
+
+#[test]
+fn a_sender_inside_a_drags_handle_drags_over_targets() {
+    run(
+        cards(
+            "el(.g, .(drag: drag(shift, Move(card: 1))), [
+               el(.rect, .(x: -90.0, y: -90.0, width: 20.0, height: 20.0, fill: .ink(of: .ink), on: send(shift, Move(card: 3, phase: .commit))), []),
+             ]),
+             el(.rect, .(x: 40.0, y: 40.0, width: 20.0, height: 20.0, fill: .ink(of: .accent), over: over(2)), []),",
+        ),
+        "drag el=board/0/0/0/0 to=50,50\n\
+         expect text=pad has=\"1>2 commit\"\n",
+    );
+}
+
 #[test]
 fn a_record_drag_in_a_workbench_files_part_reaches_its_step() {
     let entry = "bench 1\nuse workbench { Workbench }\nuse pad { Pad }\nlet first = Pad()\npub let w = Workbench()\n  \
@@ -156,5 +246,32 @@ fn a_record_drag_in_a_workbench_files_part_reaches_its_step() {
         package("pad", PAD, entry),
         "drag el=first.board/1/0/0 by=0.5,0.2\n\
          expect text=first has=\"3 1.50 0.20 preview;3 1.50 0.20 commit\"\n",
+    );
+}
+
+#[test]
+#[ignore = "rev95, to file: headless aims an `at:` rect with its own x and y at the frame's origin, not where it is drawn"]
+fn a_handle_placed_by_at_with_its_own_x_and_y_is_aimed_where_it_is_drawn() {
+    let card = |n: i32, x: &str| {
+        format!(
+            "el(.rect, .(at: vec2({x}, 50.0), x: -14.0, y: -14.0, width: 28.0, height: 28.0, drag: drag(shift, Move(card: {n}))), []),"
+        )
+    };
+    run(
+        cards(&format!("{}\n{}", card(1, "-50.0"), card(2, "50.0"))),
+        "drag el=board/1/0/0 to=3,3\n\
+         expect text=pad has=\"1>9 commit\"\n",
+    );
+}
+
+#[test]
+#[ignore = "rev95, to file: `wb run` finds no target that is a path, a text, a stroke, an image or an HTML box"]
+fn a_path_is_a_target_headless() {
+    run(
+        cards(&format!(
+            "{CARD}\nel(.path, .(d: \"M40 40 L60 40 L60 60 Z\", fill: .ink(of: .accent), over: over(2)), []),"
+        )),
+        "drag el=board/0/0/0 to=55,45\n\
+         expect text=pad has=\"1>2 commit\"\n",
     );
 }

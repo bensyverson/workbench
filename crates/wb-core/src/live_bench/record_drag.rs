@@ -30,7 +30,9 @@ impl Inner<'_> {
         let view = self.layers[at.0][at.1].view();
         let routed = self.drags.pointer(&ck, view, ev, extent, viewport.as_ref())?;
         if ev.kind == event::POINTER_DOWN {
-            self.drags_layer = at;
+            // all a press sends is the cancel of a drag whose release was lost, which goes to the layer that made it
+            let held_in = std::mem::replace(&mut self.drags_layer, at);
+            return Some(self.play_drag(held_in, routed));
         }
         Some(self.play_drag(at, routed))
     }

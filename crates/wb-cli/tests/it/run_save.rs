@@ -245,3 +245,17 @@ fn a_link_in_the_folder_is_not_written_through() {
     assert_eq!(std::fs::read(dir.0.join("outside")).expect("kept"), b"keep");
     assert_eq!(std::fs::read(dir.0.join("files/report.csv")).expect("written"), b"a,b");
 }
+
+#[test]
+#[ignore = "rev95, to file (a decision): a numbered save writes over a file of that name from before the run"]
+fn a_numbered_save_leaves_a_file_from_before_the_run() {
+    let dir = Dir::new("numbered-over");
+    std::fs::create_dir_all(dir.0.join("files")).expect("mkdir");
+    std::fs::write(dir.0.join("files/report-2.csv"), "mine").expect("write");
+    let o = dir.run(
+        &["--out", "files"],
+        "control name=go file=report.csv\ncontrol name=go file=report.csv\n",
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(std::fs::read(dir.0.join("files/report-2.csv")).expect("kept"), b"mine");
+}

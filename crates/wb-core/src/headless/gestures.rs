@@ -77,7 +77,7 @@ fn under_at(host: &Host, captor: u32, at: [f64; 2], size: [f64; 2]) -> Vec<u32> 
     let mut out = Vec::new();
     for v in views.iter().rev().filter(|v| v.pane == from.pane) {
         let p = v.local(px);
-        out.extend(v.entries.iter().rev().filter(|e| e.paints(p)).map(|e| e.id));
+        out.extend(v.entries.iter().rev().filter(|e| e.paints(v, p)).map(|e| e.id));
     }
     out
 }
@@ -190,7 +190,8 @@ fn down(host: &mut Host, t: &Target) -> Result<u32, Status> {
         size,
         path: t.entry.path.clone(),
         moved: false,
-        drags: t.entry.takes == Takes::Drag,
+        // a sender inside a drag's handle takes a press, and the drag is its holder's (`[gesture.one]`)
+        drags: matches!(t.entry.takes, Takes::Drag | Takes::Press) && hears(event::POINTER_MOVE).is_some(),
         click: hears(event::ACTIVATE),
         up: if captures { Some(node) } else { hears(event::POINTER_UP) },
     });

@@ -67,6 +67,8 @@ pub(super) struct Entry {
     pub(super) point: Option<[f64; 2]>,
     /// The addresses a Grip's move writes.
     pub(super) writes: Vec<String>,
+    /// For a shape inside a lifted layer, which draws in pixels about the layer's point: that point and its cover there.
+    pub(super) lifted: Option<([f64; 2], Option<hit::Cover>)>,
 }
 
 /// What the elements above one carry down to it.
@@ -99,9 +101,18 @@ pub(super) struct View {
 }
 
 impl Entry {
-    /// Whether it is painted at `p`: a filled shape that holds it, or a shape of an element that takes a gesture.
-    pub(super) fn paints(&self, p: [f64; 2]) -> bool {
-        self.cover.is_some_and(|c| c.holds(p)) || (self.takes != Takes::Nothing && self.holds(p))
+    /// Whether it is painted at `p` of its layer `view`: a filled shape that holds it, or a shape of an element that takes
+    /// a gesture.
+    pub(super) fn paints(&self, view: &View, p: [f64; 2]) -> bool {
+        let (q, cover) = match self.lifted {
+            // a lifted shape's numbers are pixels from the layer's point, y down
+            Some((at, cover)) => {
+                let (a, b) = (view.to_pane(p), view.to_pane(at));
+                ([a[0] - b[0], a[1] - b[1]], cover)
+            }
+            None => (p, self.cover),
+        };
+        cover.is_some_and(|c| c.holds(q)) || (self.takes != Takes::Nothing && self.holds(q))
     }
 
     /// Whether a pointer at `p` is on a shape of it.
@@ -388,6 +399,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
             let mut made = entry(k, &p, chain, point, grips, &here);
             // a shape in a lifted layer is drawn in pixels about its own origin: it is no cover of the frame's points
             made.cover = made.cover.filter(|_| lift.is_none());
+            made.lifted = lift.map(|at| (at, here.exact.and_then(|m| hit::lifted_cover(k, m))));
             out.0.push(made);
             walk(k, &p, chain, lift, scene, &here, out);
             if pushed {
@@ -419,6 +431,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
             .collect();
         let cover = above.exact.and_then(|m| hit::cover_of(n, m));
         Entry {
+            lifted: None,
             regions,
             cover,
             refusal,

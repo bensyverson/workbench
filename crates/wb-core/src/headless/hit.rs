@@ -20,13 +20,15 @@ pub(super) fn apply(m: Affine, b: Bounds) -> Bounds {
 }
 
 /// The box one shape draws: a `rect` by `x`, `y`, `width`, `height`, a `circle` or `ellipse` by `cx`, `cy` and its radii.
-fn shape(n: &DomNode) -> Option<Bounds> {
-    let (x, y, w, h) = (num(n, "x")?, num(n, "y")?, num(n, "width")?, num(n, "height")?);
+fn shape(n: &DomNode, unsaid: Option<f64>) -> Option<Bounds> {
+    let at = |k: &str| num(n, k).or(unsaid);
+    let (x, y, w, h) = (at("x")?, at("y")?, num(n, "width")?, num(n, "height")?);
     Some([x, y, x + w, y + h])
 }
 
-fn round(n: &DomNode) -> Option<Bounds> {
-    let (cx, cy) = (num(n, "cx")?, num(n, "cy")?);
+fn round(n: &DomNode, unsaid: Option<f64>) -> Option<Bounds> {
+    let at = |k: &str| num(n, k).or(unsaid);
+    let (cx, cy) = (at("cx")?, at("cy")?);
     let (rx, ry) = match (num(n, "r"), num(n, "rx"), num(n, "ry")) {
         (Some(r), ..) => (r, r),
         (None, Some(rx), Some(ry)) => (rx, ry),
@@ -66,12 +68,22 @@ impl Cover {
 /// exact transforms from the view's root down to it. A fill of `none` takes none. Not modeled, so covering nothing: a
 /// stroke-only outline (the page hits its line), text and a path.
 pub(super) fn cover_of(n: &DomNode, to_view: Affine) -> Option<Cover> {
+    cover_with(n, to_view, None)
+}
+
+/// `cover_of` for a shape of a lifted layer, which most often says no place: SVG puts it at the layer's point.
+pub(super) fn lifted_cover(n: &DomNode, to_view: Affine) -> Option<Cover> {
+    cover_with(n, to_view, Some(0.0))
+}
+
+/// `unsaid` stands for a place the shape does not give, `None` to leave such a shape out.
+fn cover_with(n: &DomNode, to_view: Affine, unsaid: Option<f64>) -> Option<Cover> {
     if n.attrs.get("fill").is_some_and(|f| f == "none") {
         return None;
     }
     let (local, round) = match n.tag()? {
-        "rect" => (shape(n)?, false),
-        "circle" | "ellipse" => (round(n)?, true),
+        "rect" => (shape(n, unsaid)?, false),
+        "circle" | "ellipse" => (round(n, unsaid)?, true),
         _ => return None,
     };
     let corners = [
@@ -100,7 +112,7 @@ fn union(a: Option<Bounds>, b: Bounds) -> Option<Bounds> {
 /// The union of the shapes `n` and everything inside it draw, in `n`'s own units (its own `transform` is its parent's to
 /// apply), `None` for an element with none. The `Err` is the first transform inside it that the hit test cannot honor.
 pub(super) fn bounds_of(n: &DomNode) -> Result<Option<Bounds>, String> {
-    let mut all = shape(n).or_else(|| round(n));
+    let mut all = shape(n, None).or_else(|| round(n, None));
     for k in &n.kids {
         let m = own_transform(n, k)?;
         if let Some(b) = bounds_of(k)? {
@@ -113,7 +125,7 @@ pub(super) fn bounds_of(n: &DomNode) -> Result<Option<Bounds>, String> {
 /// Every shape `n` and everything inside it draws, each in `n`'s own units: where a pointer is on `n`. A group's regions are
 /// its shapes', so the gap between two of them is not the group's.
 pub(super) fn regions_of(n: &DomNode) -> Result<Vec<Bounds>, String> {
-    let mut all: Vec<Bounds> = shape(n).or_else(|| round(n)).into_iter().collect();
+    let mut all: Vec<Bounds> = shape(n, None).or_else(|| round(n, None)).into_iter().collect();
     for k in &n.kids {
         let m = own_transform(n, k)?;
         all.extend(regions_of(k)?.into_iter().map(|b| apply(m, b)));

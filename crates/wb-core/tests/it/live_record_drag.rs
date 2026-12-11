@@ -2,9 +2,11 @@
 //! commit at the release, a cancel when the release is off the page, the pointer is lost or the text changes under it,
 //! and no click after a drag that began.
 
+use wb_abi::run::RunFile;
 use wb_abi::schema::event;
 use wb_abi::{Event, Patch, Seen};
 use wb_core::live::Live;
+use wb_core::live_bench::LiveBench;
 
 const PAD: &str = r#"bench 1
 use view { Node, View, Extent, DragPhase, el, drag, send }
@@ -144,6 +146,86 @@ fn a_new_text_under_a_held_drag_cancels_it() {
     assert_eq!(sent(&live), ["3 preview", "3 cancel"], "the drag is gone");
 }
 
+const TWO_PARTS_PKG: &str = r#"bench 1
+use view { Node, View, Extent, DragPhase, el, drag }
+
+frame sky: 2
+record Aim { who: int in 0...9, phase: DragPhase = .preview }
+record State { got: [String max 8] = [] }
+
+export builder Pad { id: int in 0...9 = 1 }
+
+pub language Pad {
+  fn clock(p: Pad) -> Clock { return .demand }
+  fn init(p: Pad) -> State { return State() }
+  fn step(st: inout State, p: Pad, aim: [Aim max 8]) {
+    for a in aim {
+      if st.got.count < 8 {
+        st.got.push("{a.who} {a.phase}")
+      }
+    }
+  }
+}
+
+pub ui Pad {
+  frame sky(st: State, p: Pad) -> Extent {
+    return Extent(min: vec2(-2.0, -2.0), max: vec2(2.0, 2.0), y: .up)
+  }
+
+  /// Pad
+  fn board(st: State, p: Pad, v: View) -> Node @ sky {
+    return el(.svg, .(), [
+      el(.circle, .(at: vec2(1.0, 0.0), r: 14.0, drag: drag(aim, Aim(who: p.id))), []),
+    ])
+  }
+
+  control aim = .record()
+
+  preview rest() -> (State, Pad) {
+    return (State(), Pad())
+  }
+}
+"#;
+
+const TWO_PARTS: &str = r#"bench 1
+use pad { Pad }
+use workbench { Workbench }
+let a = Pad().id(1)
+let b = Pad().id(2)
+pub let w = Workbench()
+  .part(a)
+  .part(b)
+  .show(.row(items: [(1.0, a.view.board), (1.0, b.view.board)]))
+"#;
+
+#[test]
+fn a_lost_release_cancels_in_the_part_the_drag_was_made_in() {
+    let files = [RunFile {
+        pkg: 0,
+        path: "pad/pad.bench".into(),
+        bytes: TWO_PARTS_PKG.as_bytes().to_vec(),
+    }];
+    let mut live = LiveBench::open("w.bench", TWO_PARTS, &files)
+        .expect("composes")
+        .expect("holds a workbench");
+    let handles: Vec<u32> = live
+        .show()
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Listen { id, event: e } if *e == event::POINTER_MOVE => Some(*id),
+            _ => None,
+        })
+        .collect();
+    live.event(&pointer(event::POINTER_DOWN, handles[0], 500.0));
+    live.event(&pointer(event::POINTER_MOVE, handles[0], 600.0));
+    live.frame(0.0);
+    // the release is never heard, and the same mouse presses the other part's handle
+    live.event(&pointer(event::POINTER_DOWN, handles[1], 500.0));
+    let got = |part: &str| format!("{:?}", live.part_state_json(part));
+    assert!(got("a").contains("1 cancel"), "{}", got("a"));
+    assert!(!got("b").contains("cancel"), "{}", got("b"));
+}
+
 #[test]
 fn a_press_and_release_in_place_is_the_click() {
     let (mut live, node) = open();
@@ -155,4 +237,14 @@ fn a_press_and_release_in_place_is_the_click() {
         ["2 preview"],
         "the sender's record, its phase left as written"
     );
+}
+
+#[test]
+#[ignore = "rev95, to file: after a drag that ends with no click, the next click with no press (a key's) is swallowed"]
+fn a_keys_click_after_a_cancelled_drag_is_a_click() {
+    let (mut live, node) = open();
+    pressed_and_moved(&mut live, node);
+    live.event(&pointer(event::POINTER_CANCEL, node, 600.0));
+    live.event(&pointer(event::ACTIVATE, node, 500.0));
+    assert_eq!(sent(&live), ["3 preview", "3 cancel", "2 preview"]);
 }

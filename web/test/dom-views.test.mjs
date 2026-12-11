@@ -341,6 +341,18 @@ test("a press on a handle that listens to moves holds the pointer there; a plain
   assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN, EVENT.POINTER_DOWN, EVENT.POINTER_UP], "a capture let go after its release is no cancel");
 });
 
+test("a press on a sender inside a drag's handle still holds the pointer at the handle", { skip: "rev95 finding, to file: the sender's forward stops the handle's capture, so a drag leaving the handle loses its moves and release" }, () => {
+  const { root, dom } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "g"], GRIP, MOVE, [O.CREATE, A + 2, A + 1, 1, "rect"], [O.LISTEN, A + 2, EVENT.POINTER_DOWN], [O.LISTEN, A + 2, EVENT.CLICK]]));
+  const handle = root.childNodes[0].childNodes[0];
+  const sender = handle.childNodes[0];
+  const held = [];
+  handle.setPointerCapture = (id) => held.push(id);
+  sender.setPointerCapture = (id) => held.push(`sender ${id}`);
+  sender.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
+  assert.deepEqual(held, [4]);
+});
+
 test("a held button (press, release, cancel; no moves) holds its pointer too, so its release is never lost", () => {
   const { doc, root, dom, views } = rig();
   dom.apply(frame([[O.CREATE, A, 0, 1, "button"], [O.LISTEN, A, EVENT.POINTER_DOWN], [O.LISTEN, A, EVENT.POINTER_UP], [O.LISTEN, A, EVENT.POINTER_CANCEL]]));
