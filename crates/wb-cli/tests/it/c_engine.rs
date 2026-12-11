@@ -432,7 +432,11 @@ fn a_fallback_folder_that_is_a_link_is_refused() {
     std::os::unix::fs::symlink(tmp.join("elsewhere"), tmp.join("wb-c")).expect("symlink");
     let o = run_without_cache_vars(&d, &tmp);
     assert_eq!(code(&o), 5, "{}", all(&o));
-    assert!(all(&o).contains("WB_C_CACHE"), "{}", all(&o));
+    let said = all(&o);
+    // the refusal names the link's own place, not just any cache failure: the pre-commit code
+    // refused here for an unrelated reason (the HOME candidate) and passed a message check alone
+    assert!(said.contains("no folder"), "{said}");
+    assert!(said.contains(tmp.join("wb-c").to_string_lossy().as_ref()), "{said}");
 }
 
 #[test]
