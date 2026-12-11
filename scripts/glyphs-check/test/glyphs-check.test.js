@@ -29,7 +29,8 @@ test("a good .glyphs loads, converts and compiles, with no duplicate name and no
 test("a duplicate glyph name is found, naming the glyph", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {
   const bad = run([fixture("dupname.glyphs")]);
   assert.equal(bad.status, 1, bad.stdout + bad.stderr);
-  assert.match(bad.stdout, /period/);
+  // The checker's own scan, not only glyphsLib's refusal (which also names the glyph).
+  assert.match(bad.stdout, /glyph name "period" is on glyphs 1 and 2/);
 });
 
 test("a zero-length segment is found, naming the glyph and the contour", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {
@@ -39,11 +40,18 @@ test("a zero-length segment is found, naming the glyph and the contour", { skip:
   assert.match(bad.stdout, /contour 0/);
 });
 
-test("without an interpreter the checker says how to make the venv", () => {
+const noPython3 = spawnSync("python3", ["--version"]).error ? "no python3 on PATH" : false;
+
+test("without an interpreter the checker says how to make the venv", { skip: noPython3 }, () => {
   const missing = spawnSync("python3", [check, fixture("good.glyphs")], {
     encoding: "utf8",
     env: { ...process.env, GLYPHS_PYTHON: join(homedir(), "wb-trials", "no-such-venv", "bin", "python") },
   });
   assert.equal(missing.status, 2, missing.stdout + missing.stderr);
   assert.match(missing.stdout + missing.stderr, /python3 -m venv/);
+});
+
+test("a file that cannot be read is exit 2, the checker could not run on it", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {
+  const missing = run([fixture("no-such-file.glyphs")]);
+  assert.equal(missing.status, 2, missing.stdout + missing.stderr);
 });

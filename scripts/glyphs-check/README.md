@@ -1,6 +1,6 @@
 # scripts/glyphs-check: a .glyphs export checked by the real consumers
 
-`check.py <file.glyphs> [...]` checks a Glyphs file the way a font editor and a compiler would, and exits 0 when every file is clean, 1 when a file has a finding, 2 when the checker cannot run (usage, or no interpreter with the packages). For each file it finds:
+`check.py <file.glyphs> [...]` checks a Glyphs file the way a font editor and a compiler would, and exits 0 when every file is clean, 1 when a file has a finding, 2 when the checker cannot run (usage, a file it cannot read, or no interpreter with the packages). For each file it finds:
 
 - **a duplicate glyph name** (from the file's text, before anything loads it: glyphsLib raises a bare `KeyError` on one, so the text scan names it first),
 - **a zero-length segment** — two consecutive coincident nodes in one path, the closing pair of a closed path included — with the glyph, the contour (from 0) and the node indexes,

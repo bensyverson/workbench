@@ -57,4 +57,4 @@ diagnostics
 
 Open the page from disk or give its full path. Sound starts after the first click or key.
 
-Done when: `check --deny-warnings` is `ok`, one `wb run` script with a gesture, an `expect` and `diagnostics` exits 0 (`guide/topics/testing.md`), `wb preview` exits 0, the page is written, and the book is offered and a Quick Start written (`guide/topics/book.md`).
+Done when (no page: batch.md's): `check --deny-warnings` is `ok`, one `wb run` script with a gesture, an `expect` and `diagnostics` exits 0 (`guide/topics/testing.md`), `wb preview` exits 0, and the book is offered and a Quick Start written (`guide/topics/book.md`).

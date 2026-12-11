@@ -48,7 +48,7 @@ for (const task of ["lens-sweep", "fm-render"]) {
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const prompt = readFileSync(`${run}/prompt.txt`, "utf8");
     assert.match(prompt, /run\.sh/);
-    assert.match(prompt, /--engine c/);
+    assert.doesNotMatch(prompt, /--engine|WB_C_CACHE/);
     assert.match(prompt, /Deliver no page/);
     assert.doesNotMatch(prompt, /page\.html/);
   });

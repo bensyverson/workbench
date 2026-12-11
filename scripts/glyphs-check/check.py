@@ -153,16 +153,16 @@ def main(argv):
             findings = check(path)
         except OSError as e:
             print("{}: {}".format(path, e))
-            bad = 1
+            bad = max(bad, 2)
             continue
         if findings is None:
             print("{}: {}".format(path, venv_hint(sys.executable)))
-            bad = 2
+            bad = max(bad, 2)
             continue
         for finding in findings:
             print("{}: {}".format(path, finding))
         if findings:
-            bad = 1
+            bad = max(bad, 1)
         else:
             print("{}: ok".format(path))
     return bad
