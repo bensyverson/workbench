@@ -66,6 +66,19 @@ fn full() -> Frame {
         ],
         requests: vec![
             Request::Timer { ms: 250 },
+            Request::Decode {
+                bytes: vec![1, 2, 3],
+                fit: 800,
+                tag: 7,
+            },
+            Request::Encode {
+                rgba: vec![9; 8],
+                width: 2,
+                height: 1,
+                format: 1,
+                quality: 90,
+                tag: 8,
+            },
             Request::Download {
                 name: "a.html".into(),
                 mime: mime::HTML,

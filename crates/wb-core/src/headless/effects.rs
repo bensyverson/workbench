@@ -1,13 +1,15 @@
-//! The headless host's `Save` (bench/HOST.md `[host.headless]`): `done`, the file kept for `expect saved=` and handed to
-//! the writer `wb run --out` gives, unless `respond` queued another answer for its port.
+//! The headless host's requests (bench/HOST.md `[host.headless]`): a `Save` is `done`, the file kept for `expect saved=`
+//! and handed to the writer `wb run --out` gives; a `Decode` or `Encode` is done by the codecs `wb run` gives; either
+//! way `respond` can queue another answer for its port.
 
 use super::codes::UNRESOLVED;
 use super::host::Host;
 use super::{Row, Status};
 use crate::session_run::EffectEvent;
 use std::collections::{BTreeMap, VecDeque};
-use wb_abi::schema::save_outcome;
+use wb_abi::schema::{picture_format, save_outcome};
 use wb_base::Value;
+use wb_host::{Picture, PictureError, PictureFormat};
 use wb_run::{Asked, Outcome, Refusal};
 use wb_verbs::Command;
 
@@ -35,20 +37,50 @@ pub(crate) struct Files {
 
 /// A request as Bench text, its bytes by their count.
 fn request_text(asked: &Asked) -> String {
-    let field = |name: &str| asked.request.get(name).and_then(Value::as_str).unwrap_or("");
-    format!(
-        "{}(name: {}, media: {}, bytes: {} bytes)",
-        asked.effect.request,
-        wb_base::canonical(&Value::string(field("name"))),
-        wb_base::canonical(&Value::string(field("media"))),
-        asked.bytes().map_or(0, |b| b.len())
-    )
+    let at = |name: &str| asked.request.get(name);
+    let string = |name: &str| wb_base::canonical(&Value::string(at(name).and_then(Value::as_str).unwrap_or("")));
+    let number = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0);
+    let held = |path: &[&str]| asked.bytes(path).map_or(0, |b| b.len());
+    let fields = match asked.effect.request {
+        "Decode" => {
+            let hash = at("blob").and_then(|b| b.get("hash")).and_then(Value::as_str);
+            let short: String = hash.unwrap_or("").chars().take(6).collect();
+            format!(
+                "blob: blob {short} ({} bytes), fit: {}",
+                held(&["blob", "hash"]),
+                number(at("fit"))
+            )
+        }
+        "Encode" => {
+            let side = |name: &str| number(at("picture").and_then(|p| p.get(name)));
+            format!(
+                "picture: {}x{}, format: .{}, quality: {}",
+                side("width"),
+                side("height"),
+                at("format").and_then(Value::as_str).unwrap_or(""),
+                number(at("quality"))
+            )
+        }
+        _ => format!(
+            "name: {}, media: {}, bytes: {} bytes",
+            string("name"),
+            string("media"),
+            held(&["bytes"])
+        ),
+    };
+    format!("{}({fields})", asked.effect.request)
 }
 
 fn outcome_text(asked: &Asked, outcome: &Outcome) -> String {
     let request = request_text(asked);
+    let held = |hash: &str| bench_rt::blob::get(hash).map_or(0, |b| b.len());
     match outcome {
         Outcome::Done => format!(".done(request: {request})"),
+        Outcome::Decoded { width, height, rgba } => format!(
+            ".done(request: {request}, picture: Picture(width: {width}, height: {height}, rgba: {} bytes))",
+            held(rgba)
+        ),
+        Outcome::Encoded { bytes } => format!(".done(request: {request}, bytes: {} bytes)", held(bytes)),
         Outcome::Refused(why) => format!(".refused(request: {request}, why: .{})", why.word()),
         Outcome::Failed(why) => format!(
             ".failed(request: {request}, why: {})",
@@ -58,25 +90,87 @@ fn outcome_text(asked: &Asked, outcome: &Outcome) -> String {
 }
 
 impl Host {
-    /// The answer to the file offered under `tag`: the queued one for its port, else `done` with the file saved.
-    pub(super) fn save_file(&mut self, tag: u32, name: &str, bytes: &[u8]) -> Option<()> {
+    /// The port the request under `tag` left on, and the answer `respond` queued for it; `Err` once a command has made
+    /// too many requests, which are then left unanswered. `None` when `tag` is no request's.
+    fn queued_answer(&mut self, tag: u32) -> Option<Result<Option<Outcome>, ()>> {
         let port = self.run.effect_of(tag)?.port.clone();
         self.take_effect_rows();
         self.files_out.count += 1;
         if self.files_out.count > MOST_SAVES {
             if self.files_out.count == MOST_SAVES + 1 {
                 self.notes.push(format!(
-                    "one command made more than {MOST_SAVES} saves; no more of them are answered"
+                    "one command made more than {MOST_SAVES} saves and picture requests; no more of them are answered"
                 ));
             }
-            return Some(());
+            return Some(Err(()));
         }
-        let mut outcome = self
-            .files_out
-            .queued
-            .get_mut(&port)
-            .and_then(VecDeque::pop_front)
-            .unwrap_or(Outcome::Done);
+        Some(Ok(self.files_out.queued.get_mut(&port).and_then(VecDeque::pop_front)))
+    }
+
+    fn answer_request(&mut self, tag: u32, outcome: Outcome) {
+        let f = self.run.effect_answered(tag, outcome);
+        self.carry_run_later(f);
+    }
+
+    /// A `Decode`'s answer: the queued one, else what the codecs make of the bytes.
+    pub(super) fn decode_picture(&mut self, tag: u32, bytes: &[u8], fit: u32) {
+        let Some(Ok(queued)) = self.queued_answer(tag) else {
+            return;
+        };
+        let outcome = match queued {
+            Some(o) if o != Outcome::Done => o,
+            _ => self.with_codecs(|c| {
+                let p = c.decode(bytes, fit)?;
+                Ok(Outcome::decoded(p.width, p.height, p.rgba))
+            }),
+        };
+        self.answer_request(tag, outcome);
+    }
+
+    /// An `Encode`'s answer, as `decode_picture`.
+    pub(super) fn encode_picture(&mut self, tag: u32, picture: Picture, format: u32, quality: u32) {
+        let Some(Ok(queued)) = self.queued_answer(tag) else {
+            return;
+        };
+        let format = if format == picture_format::JPEG {
+            PictureFormat::Jpeg
+        } else {
+            PictureFormat::Png
+        };
+        let outcome = match queued {
+            Some(o) if o != Outcome::Done => o,
+            _ => self.with_codecs(|c| {
+                let quality = u8::try_from(quality.clamp(1, 100)).unwrap_or(100);
+                c.encode(&picture, format, quality).map(Outcome::encoded)
+            }),
+        };
+        self.answer_request(tag, outcome);
+    }
+
+    fn with_codecs(
+        &mut self,
+        work: impl FnOnce(&dyn wb_host::PictureCodecs) -> Result<Outcome, PictureError>,
+    ) -> Outcome {
+        let Some(codecs) = self.codecs.as_deref() else {
+            let note = "this headless page has no picture codecs: a decode or an encode is refused (`wb run` has them)";
+            if !self.notes.iter().any(|n| n == note) {
+                self.notes.push(note.to_owned());
+            }
+            return Outcome::Refused(Refusal::NotOffered);
+        };
+        match work(codecs) {
+            Ok(outcome) => outcome,
+            Err(PictureError::TooLarge) => Outcome::Refused(Refusal::TooLarge),
+            Err(PictureError::Failed(why)) => Outcome::Failed(why),
+        }
+    }
+
+    /// The answer to the file offered under `tag`: the queued one for its port, else `done` with the file saved.
+    pub(super) fn save_file(&mut self, tag: u32, name: &str, bytes: &[u8]) -> Option<()> {
+        let Ok(queued) = self.queued_answer(tag)? else {
+            return Some(());
+        };
+        let mut outcome = queued.unwrap_or(Outcome::Done);
         if outcome == Outcome::Done {
             let wrote = self.files_out.writer.as_ref().map_or(Ok(()), |w| w(name, bytes));
             match wrote {
@@ -86,8 +180,7 @@ impl Host {
                 Err(why) => outcome = Outcome::Failed(why),
             }
         }
-        let f = self.run.effect_answered(tag, outcome);
-        self.carry_run_later(f);
+        self.answer_request(tag, outcome);
         Some(())
     }
 
@@ -150,7 +243,7 @@ pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
     };
     if !ports.contains(&port) {
         let tip = if ports.is_empty() {
-            "the Program pushes no requests: it has no `inout [Save max <n>]` output".to_owned()
+            "the Program pushes no requests: it has no `inout [Save max <n>]`, `Decode` or `Encode` output".to_owned()
         } else {
             format!("the ports that take requests are: {}", ports.join(", "))
         };

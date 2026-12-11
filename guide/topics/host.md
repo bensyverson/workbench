@@ -1,12 +1,13 @@
-# The host: files, today, memory, saving
+# The host: files, photos, today, memory, saving
 
-The built-in `host` package: a person's own file, today's date, values kept between visits, a file saved. `use host`, `csv`, `json`, `png` and `date` need no folder; a Program declares nothing.
+The `host` package is built in. `use host`, `csv`, `json`, `png` and `date` need no folder; a Program declares nothing.
 
     First:  the block for your need, below
     Learn:  `wb help run-verbs`
     Help:   `wb help <code>`; rules `[host.<name>]` in reference/HOST.md
 
     a person's own file       a `.file` Control into a `[File max <n>]` input of `step`
+    a person's photo          `Decode` and `Encode`, below
     a file the package ships  `file <c>: String` or `: Bytes` (data-files.md)
     today, the time           a `WallTime` parameter of `step`
     kept between visits       `persist` on a state field; `keep`: through edits
@@ -79,8 +80,14 @@ pub ui Sheet {
 - `.file(accept: [<".ext" or "type/*">], multiple: <bool>)`: no `max:`, so check `f.blob.size` (bytes). A picker opens only on a click (`pick`), not from `step`.
 - A `Blob` reads as `asText()` (a `String?`), `asBytes()` or `window(<from: i64>, <count>)`, each imported from `host`. It may sit in the state; no code makes one.
 - `Save` leaves from `step`, and its outcome arrives later on a `Saved` input, which the Program must take; a person may say no, so handle `.refused`.
-- A view `action` (data-files.md) is a simpler Run-pane button with no outcome; `wb run` cannot read its file, so use `Save` to check one.
 - There is no `catch` and no `if let`: `match` a call that fails (`.ok`, `.failed`).
+
+## A photo: PNG and JPEG
+
+Like `Save`, with `Decoded` and `Encoded` inputs. A pixel loop in `step` fits about 2 megapixels: set `fit`.
+
+- `Decode(blob: f.blob, fit: <longest side>)`: `.done(request, picture)`, a `Picture {width, height, rgba}`
+- `Encode(picture: <p>, format: .jpeg, quality: 90)` or `.png`: `.done(request, bytes)`
 
 ## Today, and memory
 
@@ -141,12 +148,12 @@ pub language Log {
     json  parse(text) -> Json fails; field(v, key), at(v, i), asString, asNumber, asBool, asList (all optional);
           print(v), pretty(v, indent). Build: Json.null, .bool(b:), .number(n:), .string(s:), .array(items:),
           .object(fields: [Field(key:, value:)])
-    png   decode(bytes) -> Image{width, height, rgba} fails; encode(Image) -> Bytes fails; show with
-          `image(w, h, rgba)` from `view`. No JPEG or GIF: `accept: ["image/png"]` and say so.
+    png   decode(bytes) -> Image{width, height, rgba} fails; encode(Image) -> Bytes fails; show pixels
+          with `image(w, h, rgba)` from `view`.
     date  fromDay(day) -> Date{year, month, day} fails; toDay(date) fails; weekday(day) (1 is Monday);
           iso(date), parseIso(text) fails; addMonths, monthName, weekdayName fail. A day is an `i64`: add with `+`.
 
-`csv` and `json` both export `parse`: rename one with `as`. One call of `step` has 10,000,000 steps and cells. Near a megapixel `png` runs out: refuse larger, or slice the decode on a ticking clock (`begin(bytes)`, `advance(&d, <work>)` until `isDone(d)`, `image(d)`; all three can fail). `encode` cannot be sliced.
+`csv` and `json` both export `parse`: rename one with `as`. A `step` call has 10,000,000 steps and cells: `png` runs out near a megapixel (`begin`, `advance`, `isDone`, `image` slice it).
 
 ## Test it headless
 

@@ -15,10 +15,20 @@ pub struct Effect {
 }
 
 /// Every request type.
-pub const EFFECTS: [Effect; 1] = [Effect {
-    request: "Save",
-    outcome: "Saved",
-}];
+pub const EFFECTS: [Effect; 3] = [
+    Effect {
+        request: "Save",
+        outcome: "Saved",
+    },
+    Effect {
+        request: "Decode",
+        outcome: "Decoded",
+    },
+    Effect {
+        request: "Encode",
+        outcome: "Encoded",
+    },
+];
 
 /// The effect whose request record `ty` is.
 pub fn request_effect(ck: &Checked, ty: TyId) -> Option<&'static Effect> {

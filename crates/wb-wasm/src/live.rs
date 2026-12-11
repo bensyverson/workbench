@@ -69,6 +69,14 @@ pub(crate) fn saved(tag: u32, outcome: u32, code: &str) -> i32 {
     say(session(|s| s.saved_frame(tag, outcome, code)))
 }
 
+/// The page's answer to a `DECODE` or `ENCODE` request: `outcome` is a `schema::picture_outcome`, `width` and `height`
+/// a decoded picture's, `data` the pixels, the file's bytes or why not. 0 when the tag is not the run's.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_pictured(tag: u32, outcome: u32, width: u32, height: u32, data: *const u8, len: usize) -> i32 {
+    let data = bytes(data, len);
+    say(session(|s| s.pictured_frame(tag, outcome, width, height, data)))
+}
+
 /// Where the page runs (`page` or `artifact`) and what `?deny=` took away (capability names, comma-separated): the session
 /// compares a new run's host capabilities with them up front (`wb_host`). A word that names no place or capability is not
 /// ignored: the session refuses every run, with a finding listing the known names, until the host gives good ones. The

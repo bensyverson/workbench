@@ -73,6 +73,8 @@ pub(crate) struct Host {
     pub(crate) readings: super::expect::Readings,
     /// Where `pick` reads a file's bytes from (a path as the script wrote it); `None` has no files.
     pub(crate) files: Option<FileReader>,
+    /// What `Decode` and `Encode` are done with (`wb run`'s own codecs); `None` refuses them `.notOffered`.
+    pub(crate) codecs: Option<Box<dyn wb_host::PictureCodecs>>,
     /// `Save`'s answers and files (`effects.rs`).
     pub(crate) files_out: super::effects::Files,
     /// The run's stops a command has already failed on (`exec.rs`).
@@ -135,6 +137,7 @@ impl Host {
             gestures: Default::default(),
             readings: Default::default(),
             files: None,
+            codecs: None,
             files_out: Default::default(),
             halts_said: Vec::new(),
             halted: false,
@@ -328,6 +331,15 @@ impl Host {
                         self.save_action_file(tag, &name, &bytes);
                     }
                 }
+                Request::Decode { bytes, fit, tag } => self.decode_picture(tag, &bytes, fit),
+                Request::Encode {
+                    rgba,
+                    width,
+                    height,
+                    format,
+                    quality,
+                    tag,
+                } => self.encode_picture(tag, wb_host::Picture { width, height, rgba }, format, quality),
                 Request::Frames { on } => self.frames_on = on,
                 Request::KeptSave { bytes, .. } => self.keep(&bytes),
                 Request::KeptRefused { message } => self.notes.push(message),

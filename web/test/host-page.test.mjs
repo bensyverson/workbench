@@ -114,6 +114,7 @@ test("each word the page core added has a call on a core, and the real core answ
   none("liveframe", 1234.5);
   none("livecontinue");
   none("livesaved", 1, SAVE_OUTCOME.SAVED, "");
+  none("livepictured", 1, 1, 1, 1, new Uint8Array(4));
 });
 
 test("a GPU answer is taken by the run worker's core, and bytes that are not an answer are refused", async () => {

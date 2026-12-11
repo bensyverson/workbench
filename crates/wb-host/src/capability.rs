@@ -16,6 +16,8 @@ pub enum Capability {
     Store,
     /// An event output of `Save`.
     FileSave,
+    /// An event output of `Decode` or `Encode`: the place's picture codecs.
+    Image,
 }
 
 /// The four kinds of what the host does (`[host.kinds]`).
@@ -124,7 +126,7 @@ pub struct Def {
 }
 
 /// The table. A capability leaf replaces its row's `find` (and adds the places it is not offered in).
-pub const DEFS: [Def; 4] = [
+pub const DEFS: [Def; 5] = [
     Def {
         cap: Capability::FilePick,
         kind: Kind::Input,
@@ -161,14 +163,24 @@ pub const DEFS: [Def; 4] = [
         headless_default: "`.done`, the file written into `--out <dir>` when given",
         find: crate::find::file_save,
     },
+    Def {
+        cap: Capability::Image,
+        kind: Kind::Effect,
+        offered: Offered::EVERYWHERE,
+        artifact: &[],
+        without: "a decode or an encode is refused `.notOffered`",
+        headless_default: "PNG and JPEG, decoded and encoded by `wb`",
+        find: crate::find::image,
+    },
 ];
 
 impl Capability {
-    pub const ALL: [Capability; 4] = [
+    pub const ALL: [Capability; 5] = [
         Capability::FilePick,
         Capability::Date,
         Capability::Store,
         Capability::FileSave,
+        Capability::Image,
     ];
 
     /// The name a Program's set is printed with and `--deny` takes.
@@ -178,6 +190,7 @@ impl Capability {
             Capability::Date => "host.date",
             Capability::Store => "host.store",
             Capability::FileSave => "host.file.save",
+            Capability::Image => "host.image",
         }
     }
 

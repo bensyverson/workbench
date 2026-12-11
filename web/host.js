@@ -189,6 +189,12 @@ export function makeCore(x) {
       const [p, n] = putBytes(new TextEncoder().encode(code));
       try { return x.saved(tag, outcome, p, n); } finally { free(p, n); }
     },
+    // a picture the run worker asked to be decoded or encoded, as the browser's codecs made it
+    livepictured: (/** @type {number} */ tag, /** @type {number} */ outcome, /** @type {number} */ width, /** @type {number} */ height, /** @type {Uint8Array} */ data) => {
+      if (typeof x.live_pictured !== "function") return 0; // a core older than the page's modules asks for none
+      const [p, n] = putBytes(data);
+      try { return x.live_pictured(tag, outcome, width, height, p, n); } finally { free(p, n); }
+    },
     // what the page keeps for a run's `persist` values (web/keep.js), or that it could not read it
     livekept: (/** @type {number} */ status, /** @type {Uint8Array} */ found) => {
       if (typeof x.live_kept !== "function") return 0; // a core older than the page's modules keeps nothing

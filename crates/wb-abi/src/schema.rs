@@ -175,6 +175,10 @@ table! {
         /// Say a short message over the page (additive, no `VERSION` bump): `a`/`b` the text (blob offset, length). A
         /// file refused on an element of a view (`[host.file-control]`) is said this way.
         SAY = 30,
+        /// A step asked for a picture to be decoded (additive, no `VERSION` bump): `a`/`b` the file's bytes (blob offset, length), `c` the longest side wanted (0 keeps the size), `f` a tag. The page answers through the run worker's `live_pictured`.
+        DECODE = 31,
+        /// A step asked for a picture to be encoded (additive, no `VERSION` bump): `a`/`b` its RGBA bytes (blob offset, length), `c` the width, `d` the height, `e` the `picture_format` and, 8 bits up, the quality (1 to 100), `f` a tag. Answered as `DECODE`.
+        ENCODE = 32,
         /// A run's Program keeps `persist` values and the run worker has not read the store (additive, no `VERSION` bump).
         /// The page reads what it keeps and answers the run worker's `live_kept`.
         KEPT_LOAD = 40,
@@ -256,6 +260,26 @@ table! {
         DOWNLOADED = 2,
         /// The host declined it or failed; `code` is its reason as text.
         REFUSED = 3,
+    }
+}
+
+table! {
+    /// The file formats an `ENCODE` request names, in the `host` package's order.
+    picture_format {
+        PNG = 0,
+        JPEG = 1,
+    }
+}
+
+table! {
+    /// How a picture request came out, as the core's `live_pictured(tag, outcome, width, height, data)` takes it.
+    picture_outcome {
+        /// `data` is the pixels (a decode) or the file's bytes (an encode).
+        DONE = 1,
+        /// Past the browser's limit, or the kit's.
+        TOO_LARGE = 2,
+        /// `data` is why, as UTF-8 text.
+        FAILED = 3,
     }
 }
 

@@ -261,3 +261,21 @@ fn an_event_output_of_another_record_does_not_save() {
     let c = checked(&text);
     assert_eq!(uses_of_language(&c, &c.languages[0]).uses_line(), "uses: none");
 }
+
+const PICTURES: &str = "bench 1
+use host { Blob, Decode, Decoded }
+record State { n: int }
+pub builder Photo { step: int in 1...5 = 1 }
+pub language Photo {
+  fn init(p: Photo) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Photo, opens: inout [Decode max 1], opened: [Decoded max 1]) { st.n += opened.count }
+}
+pub let photo = Photo()
+";
+
+#[test]
+fn a_decode_or_encode_output_uses_the_picture_codecs() {
+    let c = checked(PICTURES);
+    let set = uses_of_language(&c, &c.languages[0]);
+    assert_eq!(set.uses_line(), "uses: host.image");
+}

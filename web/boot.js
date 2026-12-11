@@ -10,6 +10,7 @@ import { createGpu } from "./gpu.js";
 import { createAudio } from "./audio.js";
 import { relayFromCore, relayFromRun, tellConsole } from "./relay.js";
 import { createKeeper, watchHiding } from "./keep.js";
+import { decodePicture, encodePicture } from "./pictures.js";
 import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
 import { createLockOverlay } from "./lock-overlay.js";
@@ -265,6 +266,7 @@ watchHiding(document, window, kept, () => live("livekeep", []));
 const relayTo = {
   agent,
   kept,
+  pictures: { decode: decodePicture, encode: encodePicture },
   core: (/** @type {string} */ op, /** @type {any[]} */ args) => send(op, args),
   live: (/** @type {string} */ op, /** @type {any[]} */ args) => live(op, args),
   keys: (/** @type {number} */ instance, /** @type {Uint8Array} */ bytes) => dom.setKeys(instance, bytes),

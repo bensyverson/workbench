@@ -4,7 +4,7 @@
 // reads none of the bytes it forwards (a log, slots) and no word of what a mark means.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REQUEST, SAVE_OUTCOME, SEVERITY, STORE_STATUS } from "../abi.js";
+import { PICTURE_FORMAT, PICTURE_OUTCOME, REQUEST, SAVE_OUTCOME, SEVERITY, STORE_STATUS } from "../abi.js";
 import { INSTANCE } from "../dom.js";
 import { relayFromCore, relayFromRun } from "../relay.js";
 
@@ -232,4 +232,25 @@ test("a request that is not the relay's is left to the caller", () => {
   const store = request(REQUEST.STORAGE_GET, { a: "k", f: 1 });
   assert.equal(relayFromRun(store.f, store.r, to), false, "storage is the editor core's");
   assert.deepEqual(to.log, []);
+});
+
+test("a run's picture requests go to the codecs, and each answer goes back under its tag", async () => {
+  const to = sinks();
+  to.pictures = {
+    decode: async (bytes, fit) => { to.log.push(["decode", [...bytes], fit]); return { outcome: PICTURE_OUTCOME.DONE, width: 2, height: 1, data: Uint8Array.of(9) }; },
+    encode: async (rgba, width, height, format, quality) => { to.log.push(["encode", [...rgba], width, height, format, quality]); throw new Error("boom"); },
+  };
+  const f = /** @type {any} */ ({ blob: Uint8Array.of(1, 2, 3, 4) });
+  assert.ok(relayFromRun(f, { kind: REQUEST.DECODE, a: 0, b: 2, c: 800, d: 0, e: 0, f: 11 }, to));
+  assert.ok(relayFromRun(f, { kind: REQUEST.ENCODE, a: 0, b: 4, c: 1, d: 1, e: PICTURE_FORMAT.JPEG | (80 << 8), f: 12 }, to));
+  // bytes that are not in the frame are answered, since the core waits on the tag
+  assert.ok(relayFromRun(f, { kind: REQUEST.DECODE, a: 2, b: 9, c: 0, d: 0, e: 0, f: 13 }, to));
+  await new Promise((r) => setImmediate(r));
+  const answers = to.log.filter((l) => l[1] === "livepictured").map((l) => [l[2], l[3], l[4], l[5], new TextDecoder().decode(l[6])]);
+  assert.deepEqual(to.log.filter((l) => l[0] === "decode" || l[0] === "encode"), [["decode", [1, 2], 800], ["encode", [1, 2, 3, 4], 1, 1, PICTURE_FORMAT.JPEG, 80]]);
+  assert.deepEqual(answers.sort((a, b) => a[0] - b[0]), [
+    [11, PICTURE_OUTCOME.DONE, 2, 1, "\t"],
+    [12, PICTURE_OUTCOME.FAILED, 0, 0, "boom"],
+    [13, PICTURE_OUTCOME.FAILED, 0, 0, "malformed"],
+  ]);
 });

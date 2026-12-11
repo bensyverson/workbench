@@ -71,3 +71,33 @@ export union Saved {
   refused(request: Save, why: Refusal),
   failed(request: Save, why: String),
 }
+
+// ---- pictures ([host.decode], [host.picture]): Picture, Decode, Decoded, Encode, Encoded ----
+
+/// A picture as rows of pixels, top row first, four bytes a pixel (red, green, blue, alpha;
+/// alpha not premultiplied): `rgba.count` is `width * height * 4` ([host.picture]).
+export record Picture { width: int, height: int, rgba: Bytes }
+
+/// Decode the PNG or JPEG in a blob ([host.decode]). `fit` above 0 scales it down, keeping its
+/// shape, until its longer side is at most `fit` pixels; 0 keeps its size.
+export record Decode { blob: Blob, fit: int = 0 }
+
+/// What became of a `Decode`. `.failed` when the bytes are no picture the place reads.
+export union Decoded {
+  done(request: Decode, picture: Picture),
+  refused(request: Decode, why: Refusal),
+  failed(request: Decode, why: String),
+}
+
+/// The file formats `Encode` writes.
+export enum PictureFormat { png, jpeg }
+
+/// Encode a picture as a file's bytes ([host.decode]). `quality` is read for `.jpeg` alone.
+export record Encode { picture: Picture, format: PictureFormat = .png, quality: int in 1...100 = 90 }
+
+/// What became of an `Encode`. `bytes` is the file's content, ready for a `Save`.
+export union Encoded {
+  done(request: Encode, bytes: Bytes),
+  refused(request: Encode, why: Refusal),
+  failed(request: Encode, why: String),
+}

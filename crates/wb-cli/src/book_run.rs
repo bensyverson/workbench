@@ -39,7 +39,7 @@ pub fn run_pages(
         let Ok(page) = Page::open_on(open(), &Default::default(), None, c) else {
             continue;
         };
-        let mut page = page.with_book(files);
+        let mut page = page.with_book(files).with_codecs(crate::pictures::Codecs);
         if !json {
             say(&format!("# {}\n", bp.path));
         }

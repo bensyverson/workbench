@@ -4,6 +4,7 @@ mod capability;
 mod decide;
 mod find;
 mod headless;
+mod picture;
 
 pub use capability::{ArtifactNeed, Capability, CapabilitySet, DEFS, Def, Finder, Kind, Offered, Place};
 pub use decide::{Decision, Offers};
@@ -15,3 +16,4 @@ pub use headless::{
     DEFAULT_NOW_EPOCH_MS, DEFAULT_NOW_OFFSET_MINUTES, Settings, UnknownCapability, WallInstant, parse_denied,
     parse_instant,
 };
+pub use picture::{MOST_PIXELS, Picture, PictureCodecs, PictureError, PictureFormat, fitted};

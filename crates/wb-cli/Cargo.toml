@@ -21,6 +21,10 @@ wb-core = { path = "../wb-core" }
 wb-host = { path = "../wb-host" }
 wb-verbs = { path = "../wb-verbs" }
 wb-package = { path = "../wb-package" }
+# The picture codecs of headless `wb run` (bench/HOST.md `[host.decode]`): pure Rust, and in `wb` only.
+png = "0.18.1"
+zune-jpeg = "0.5"
+jpeg-encoder = "0.7.1"
 
 [dev-dependencies]
 wb-abi = { path = "../wb-abi" }

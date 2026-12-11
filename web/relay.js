@@ -1,7 +1,7 @@
 // Carries what one instance said to where it goes. The page reads none of it: a mark, a log tail or a slots message is
 // bytes it hands to the other instance; storage, key tables, downloads and GPU requests are browser facts it carries out.
 // Every branch here is about where a request goes, never about what it means.
-import { MIME, REQUEST, SAVE_OUTCOME, SEVERITY } from "./abi.js";
+import { MIME, PICTURE_OUTCOME, REQUEST, SAVE_OUTCOME, SEVERITY } from "./abi.js";
 import { INSTANCE } from "./dom.js";
 
 /**
@@ -12,6 +12,7 @@ import { INSTANCE } from "./dom.js";
  * @property {(instance: number, bytes: Uint8Array) => void} keys keeps an instance's key table
  * @property {{ get: (key: string) => { status: number, bytes: Uint8Array }, set: (key: string, bytes: Uint8Array) => boolean }} storage
  * @property {(name: string, bytes: Uint8Array, type: string) => Promise<{ outcome: number, code: string, message: string }>} offer
+ * @property {{ decode: (bytes: Uint8Array, fit: number) => Promise<import("./pictures.js").PictureAnswer>, encode: (rgba: Uint8Array, width: number, height: number, format: number, quality: number) => Promise<import("./pictures.js").PictureAnswer> }} pictures the browser's codecs (web/pictures.js)
  * @property {(text: string) => void} say a short message over the page
  * @property {(severity: number, line: string) => void} console prints a finding's line to the browser console
  * @property {() => void} reopened the run's views were drawn afresh (the devices' first gesture unlocks them)
@@ -100,6 +101,22 @@ function carryDownload(f, r, to, back) {
 }
 
 /**
+ * A picture the run asked to be decoded or encoded, and its answer sent back to the run under its tag.
+ * @param {number} tag
+ * @param {Uint8Array | null} bytes what the request names, null when the frame does not hold it
+ * @param {(bytes: Uint8Array) => Promise<import("./pictures.js").PictureAnswer>} work
+ * @param {Sinks} to
+ */
+function carryPicture(tag, bytes, work, to) {
+  const back = (/** @type {import("./pictures.js").PictureAnswer} */ a) => to.live("livepictured", [tag, a.outcome, a.width, a.height, a.data]);
+  const failed = (/** @type {string} */ why) => back({ outcome: PICTURE_OUTCOME.FAILED, width: 0, height: 0, data: new TextEncoder().encode(why) });
+  // the core waits on the tag, so every way out is an answer
+  if (!bytes) void failed("malformed");
+  else void work(bytes).then(back, (err) => failed(String((err && err.message) || err)));
+  return true;
+}
+
+/**
  * A request in a frame from the run worker's live views. True when it was carried out; false leaves it to the caller (the
  * frame's timer, the devices and the measuring need the page's own state).
  * @param {import("./abi.js").Frame} f
@@ -139,6 +156,8 @@ export function relayFromRun(f, r, to) {
     case REQUEST.KEPT_SAVE: return carry(f, r.c, r.d, (b) => to.kept.save(f.str(r.a, r.b), b));
     case REQUEST.KEPT_REFUSED: to.say(f.str(r.a, r.b)); return true;
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code])); return true;
+    case REQUEST.DECODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.decode(b, r.c), to);
+    case REQUEST.ENCODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.encode(b, r.c, r.d, r.e & 0xff, r.e >>> 8), to);
     default: return false;
   }
 }

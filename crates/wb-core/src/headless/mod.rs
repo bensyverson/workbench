@@ -401,6 +401,13 @@ impl Page {
         self
     }
 
+    /// Gives `Decode` and `Encode` their codecs (the core has none of its own: `wb run` brings its own). Without them a
+    /// request is refused `.notOffered`.
+    pub fn with_codecs(mut self, codecs: impl wb_host::PictureCodecs + 'static) -> Page {
+        self.host.codecs = Some(Box::new(codecs));
+        self
+    }
+
     /// Clicks the Book pane's link whose target is `target` (`wb:open?name=...`), as the page does, and settles. False
     /// when the pane draws no such link (the page shows another page of the book, or none).
     pub fn click_book_link(&mut self, target: &str) -> bool {

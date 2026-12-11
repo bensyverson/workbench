@@ -84,11 +84,21 @@ pub(crate) fn file_pick(ck: &Checked, lang: &LanguageInfo) -> bool {
 /// `host.file.save`: a `step` list of the `host` package's `Save`, which only an event output can be (`[host.effect]`;
 /// the checker's A099 refuses a request as an input).
 pub(crate) fn file_save(ck: &Checked, lang: &LanguageInfo) -> bool {
+    sends(ck, lang, &["Save"])
+}
+
+/// `host.image`: a `step` list of the `host` package's `Decode` or `Encode` (`[host.decode]`).
+pub(crate) fn image(ck: &Checked, lang: &LanguageInfo) -> bool {
+    sends(ck, lang, &["Decode", "Encode"])
+}
+
+/// Whether `step` has a list of one of the request records `names`.
+fn sends(ck: &Checked, lang: &LanguageInfo, names: &[&str]) -> bool {
     let Some(step) = lang.hooks.iter().find(|h| h.name == "step") else {
         return false;
     };
     step.sig.params.iter().any(|p| match ck.types.kind(p.ty) {
-        TyKind::List { elem, .. } => request_effect(ck, *elem).is_some_and(|e| e.request == "Save"),
+        TyKind::List { elem, .. } => request_effect(ck, *elem).is_some_and(|e| names.contains(&e.request)),
         _ => false,
     })
 }

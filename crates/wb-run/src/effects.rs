@@ -25,14 +25,16 @@ pub struct Asked {
     /// The event input its outcome goes to.
     answers: String,
     pub effect: &'static Effect,
-    /// The request record, its `Bytes` fields written as the hash of a held blob.
+    /// The request record, each `Bytes` in it written as the hash of a held blob.
     pub request: Value,
 }
 
 impl Asked {
-    /// The request's `bytes` field.
-    pub fn bytes(&self) -> Option<Arc<Vec<u8>>> {
-        blob::get(self.request.get("bytes")?.as_str()?)
+    /// The held bytes whose hash the request has at `path`, field by field (a `Save`'s `bytes`, an `Encode`'s
+    /// `picture` then `rgba`, a `Decode`'s `blob` then `hash`).
+    pub fn bytes(&self, path: &[&str]) -> Option<Arc<Vec<u8>>> {
+        let at = path.iter().try_fold(&self.request, |v, field| v.get(field))?;
+        blob::get(at.as_str()?)
     }
 
     /// The event input its outcome goes to (`<port>`, a workbench's `<part>.<port>`).
@@ -69,17 +71,53 @@ impl Refusal {
 /// What became of a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
+    /// A `Save`'s `.done`.
     Done,
+    /// A `Decode`'s `.done`: the picture, its pixels held as a blob and named by `rgba`.
+    Decoded {
+        width: u32,
+        height: u32,
+        rgba: String,
+    },
+    /// An `Encode`'s `.done`: the file's bytes, held as a blob and named by `bytes`.
+    Encoded {
+        bytes: String,
+    },
     Refused(Refusal),
     Failed(String),
 }
 
 impl Outcome {
+    /// A decoded picture, its pixels held.
+    pub fn decoded(width: u32, height: u32, rgba: Vec<u8>) -> Outcome {
+        let rgba = blob::put(rgba).0;
+        Outcome::Decoded { width, height, rgba }
+    }
+
+    /// An encoded file's bytes, held.
+    pub fn encoded(bytes: Vec<u8>) -> Outcome {
+        Outcome::Encoded {
+            bytes: blob::put(bytes).0,
+        }
+    }
+
     /// The outcome union's value, carrying `request` (`[host.outcome]`).
     fn value(&self, request: &Value) -> Value {
         let request = ("request", request.clone());
         match self {
             Outcome::Done => Value::object([("done", Value::object([request]))]),
+            Outcome::Decoded { width, height, rgba } => {
+                let picture = Value::object([
+                    ("width", Value::Number(f64::from(*width))),
+                    ("height", Value::Number(f64::from(*height))),
+                    ("rgba", Value::string(rgba.clone())),
+                ]);
+                Value::object([("done", Value::object([request, ("picture", picture)]))])
+            }
+            Outcome::Encoded { bytes } => Value::object([(
+                "done",
+                Value::object([request, ("bytes", Value::string(bytes.clone()))]),
+            )]),
             Outcome::Refused(why) => {
                 Value::object([("refused", Value::object([request, ("why", Value::string(why.word()))]))])
             }
@@ -205,85 +243,110 @@ fn is_bytes(ck: &Checked, ty: TyId) -> bool {
     matches!(ck.types.kind(ty), TyKind::Bytes)
 }
 
-/// A request record as a log writes it: each `Bytes` field held as a blob and named by its hash.
+/// Whether a value of `ty` has `Bytes` in it, through records alone (what the `host` package's requests and outcomes
+/// are made of).
+fn holds_bytes(ck: &Checked, ty: TyId) -> bool {
+    is_bytes(ck, ty) || fields_of(ck, ty).iter().any(|(_, t)| holds_bytes(ck, *t))
+}
+
+/// A request record as a log writes it: each `Bytes` in it held as a blob and named by its hash.
 pub(crate) fn request_json(ck: &Checked, ty: TyId, record: &Val) -> Result<Value, String> {
-    let Val::Record(r) = record else {
-        return Err("a request is a record".to_string());
-    };
-    let mut out = Vec::new();
-    let fields = fields_of(ck, ty);
-    for ((name, ty), v) in fields.iter().zip(r.fields.iter()) {
-        let json = match v {
-            Val::Bytes(b) if is_bytes(ck, *ty) => Value::string(blob::put(b.to_vec()).0),
-            v => bench_eval::json::val_to_json(ck, *ty, v)?,
-        };
-        out.push((name.as_str(), json));
+    match record {
+        Val::Bytes(b) if is_bytes(ck, ty) => Ok(Value::string(blob::put(b.to_vec()).0)),
+        Val::Record(r) if holds_bytes(ck, ty) => {
+            let fields = fields_of(ck, ty);
+            let mut out = Vec::new();
+            for ((name, ty), v) in fields.iter().zip(r.fields.iter()) {
+                out.push((name.as_str(), request_json(ck, *ty, v)?));
+            }
+            Ok(Value::object(out))
+        }
+        v => bench_eval::json::val_to_json(ck, ty, v),
     }
-    Ok(Value::object(out))
 }
 
-/// The type of the `request` an outcome union carries.
-fn request_type(ck: &Checked, union: TyId) -> Option<TyId> {
-    let TyKind::Union(d) = ck.types.kind(union) else {
-        return None;
+/// Bytes taken out of an entry's JSON, and where they go in the value read from the rest: a field index at each step.
+type Held = Vec<(Vec<usize>, Arc<Vec<u8>>)>;
+
+/// Takes the hash at every `Bytes` among `fields` of `json` out, leaving an empty list for `decode` to read.
+fn take_out(
+    ck: &Checked,
+    fields: &[(String, TyId)],
+    json: &mut Value,
+    at: &mut Vec<usize>,
+    held: &mut Held,
+) -> Result<(), String> {
+    let Value::Object(object) = json else {
+        return Ok(());
     };
-    let Some(DeclInfo::Union { cases }) = ck.decl(*d) else {
-        return None;
-    };
-    cases.first()?.fields.first().map(|f| f.ty)
+    for (i, (name, ty)) in fields.iter().enumerate() {
+        if !holds_bytes(ck, *ty) {
+            continue;
+        }
+        let Some(mut v) = object.get(name).cloned() else {
+            continue;
+        };
+        at.push(i);
+        if is_bytes(ck, *ty) {
+            if let Value::String(hash) = &v {
+                let bytes = blob::get(hash).ok_or_else(|| format!("no bytes are held for the hash {hash}"))?;
+                held.push((at.clone(), bytes));
+                v = Value::Array(Vec::new());
+            }
+        } else {
+            take_out(ck, &fields_of(ck, *ty), &mut v, at, held)?;
+        }
+        at.pop();
+        object.insert(name.clone(), v);
+    }
+    Ok(())
 }
 
-/// An outcome entry's value as the union `ty`: the request's `Bytes` fields are named by hash (`request_json`), and are
-/// read from the held blobs. `decode` reads the rest.
+/// Puts `bytes` at the field path `at` of the case or record `val`.
+fn put_back(val: &mut Val, at: &[usize], bytes: &[u8]) {
+    let Some((i, rest)) = at.split_first() else {
+        *val = Val::bytes(bytes.to_vec());
+        return;
+    };
+    let rec: &mut Rec = match val {
+        Val::Case(r) | Val::Record(r) => Rc::make_mut(r),
+        _ => return,
+    };
+    if let Some(slot) = rec.fields.get_mut(*i) {
+        put_back(slot, rest, bytes);
+    }
+}
+
+/// An outcome entry's value as the union `ty`: each `Bytes` in it is named by hash (`request_json`) and read from the
+/// held blobs. `decode` reads the rest.
 pub(crate) fn outcome_val(
     ck: &Checked,
     ty: TyId,
     json: &Value,
     decode: impl FnOnce(&Value) -> Result<Val, String>,
 ) -> Result<Val, String> {
-    let fields = request_type(ck, ty).map(|t| fields_of(ck, t)).unwrap_or_default();
-    let mut held: Vec<(usize, Arc<Vec<u8>>)> = Vec::new();
-    let mut json = json.clone();
-    if let Value::Object(cases) = &mut json {
-        let names: Vec<String> = cases.iter().map(|(k, _)| k.clone()).collect();
-        for case in names {
-            let Some(Value::Object(mut body)) = cases.get(&case).cloned() else {
-                continue;
-            };
-            let Some(Value::Object(mut request)) = body.get("request").cloned() else {
-                continue;
-            };
-            for (i, (name, ty)) in fields.iter().enumerate() {
-                let Some(Value::String(hash)) = request.get(name).cloned() else {
-                    continue;
-                };
-                if !is_bytes(ck, *ty) {
-                    continue;
-                }
-                let bytes = blob::get(&hash).ok_or_else(|| format!("no bytes are held for the hash {hash}"))?;
-                held.push((i, bytes));
-                request.insert(name.clone(), Value::Array(Vec::new()));
-            }
-            body.insert("request".to_string(), Value::Object(request));
-            cases.insert(case, Value::Object(body));
-        }
-    }
-    let val = decode(&json)?;
-    if held.is_empty() {
-        return Ok(val);
-    }
-    let Val::Case(case) = &val else {
-        return Ok(val);
+    let cases = match ck.types.kind(ty) {
+        TyKind::Union(d) => match ck.decl(*d) {
+            Some(DeclInfo::Union { cases }) => cases.as_slice(),
+            _ => &[],
+        },
+        _ => &[],
     };
-    let mut case: Rec = (**case).clone();
-    if let Some(Val::Record(r)) = case.fields.first() {
-        let mut request: Rec = (**r).clone();
-        for (i, bytes) in held {
-            if let Some(slot) = request.fields.get_mut(i) {
-                *slot = Val::bytes(bytes.to_vec());
-            }
+    let mut held = Held::new();
+    let mut json = json.clone();
+    if let Value::Object(object) = &mut json {
+        for case in cases {
+            let Some(mut body) = object.get(&case.name).cloned() else {
+                continue;
+            };
+            let fields: Vec<(String, TyId)> = case.fields.iter().map(|f| (f.name.clone(), f.ty)).collect();
+            take_out(ck, &fields, &mut body, &mut Vec::new(), &mut held)?;
+            object.insert(case.name.clone(), body);
         }
-        case.fields[0] = Val::Record(Rc::new(request));
     }
-    Ok(Val::Case(Rc::new(case)))
+    let mut val = decode(&json)?;
+    for (at, bytes) in held {
+        put_back(&mut val, &at, &bytes);
+    }
+    Ok(val)
 }

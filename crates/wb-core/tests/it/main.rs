@@ -46,6 +46,7 @@ mod headless_layouts;
 mod headless_names_run;
 mod headless_page;
 mod headless_panel_text;
+mod headless_pictures;
 mod headless_record_control;
 mod headless_record_drag;
 mod headless_save;

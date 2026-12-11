@@ -127,6 +127,8 @@ Build an interactive workbench: a page where a small language, its editor, live 
 **Install \`wb\`** (macOS and Linux, arm64 and x86-64), pinned to the version these docs describe:
 
     curl -fsSL https://github.com/bensyverson/wb/releases/download/v$version/install.sh | sh
+
+The \`wb\` tool is based in part on the work of the Independent JPEG Group (its JPEG encoder, the \`jpeg-encoder\` crate).
 EOF
 
 # A link out of the tree is a dead end for a model that cannot fetch it.

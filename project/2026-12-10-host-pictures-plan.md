@@ -22,6 +22,8 @@ The draft's records, unchanged (`scripts/host-draft/host.bench`): `Decode { blob
 
 A decoded `Picture` is an outcome, so it is logged like any other input, and a replay reads the log rather than decoding again. Two places may decode one JPEG to slightly different pixels (rounding, color profiles). PNG without a color profile is exact everywhere. Parity tests compare engines on one logged picture, not decoders with each other.
 
+> **Corrected (2026-12-11, building step 2):** in a browser "PNG is exact" holds for opaque pixels only. The browser path reads and writes pixels through a canvas, which keeps colors premultiplied, so a partly transparent pixel is rounded, more the clearer it is (Brave: alpha 128 came back exact, `10 20 30 3` came back `0 0 0 3`). Headless `wb` is exact. `bench/HOST.md` `[host.decode]` says so.
+
 ## What stays
 
 The `png` kit package stays: it is exact on every target and needs no host. `guide/topics/host.md` should send a person's photo to `host.image`, and a shipped or computed picture to `png`.

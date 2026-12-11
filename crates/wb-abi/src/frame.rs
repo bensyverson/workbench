@@ -169,6 +169,22 @@ pub enum Request {
         /// Named by the page's `saved(tag, outcome, code)` answer.
         tag: u32,
     },
+    /// Decode the picture in `bytes`, its longer side at most `fit` (0 keeps its size); the answer names `tag`.
+    Decode {
+        bytes: Vec<u8>,
+        fit: u32,
+        tag: u32,
+    },
+    /// Write `rgba`, a `width` by `height` picture, as a file (`format` a `schema::picture_format`, `quality` 1 to 100);
+    /// the answer names `tag`.
+    Encode {
+        rgba: Vec<u8>,
+        width: u32,
+        height: u32,
+        format: u32,
+        quality: u32,
+        tag: u32,
+    },
     NeedWasm,
     /// An encoded [`crate::RunJob`] for the run worker.
     Run {
@@ -412,6 +428,21 @@ impl Frame {
                     let (a, b) = blob.put(name.as_bytes());
                     let (c, d) = blob.put(bytes);
                     [s::request::DOWNLOAD, a, b, c, d, *mime, *tag]
+                }
+                Request::Decode { bytes, fit, tag } => {
+                    let (a, b) = blob.put(bytes);
+                    [s::request::DECODE, a, b, *fit, 0, 0, *tag]
+                }
+                Request::Encode {
+                    rgba,
+                    width,
+                    height,
+                    format,
+                    quality,
+                    tag,
+                } => {
+                    let (a, b) = blob.put(rgba);
+                    [s::request::ENCODE, a, b, *width, *height, format | (quality << 8), *tag]
                 }
                 Request::NeedWasm => [s::request::NEED_WASM, 0, 0, 0, 0, 0, 0],
                 Request::Run { job, bytes } => {
@@ -697,6 +728,19 @@ impl Frame {
                     name: text(c[1], c[2])?,
                     mime: c[5],
                     bytes: ranged(c[3], c[4])?.to_vec(),
+                    tag: c[6],
+                },
+                s::request::DECODE => Request::Decode {
+                    bytes: ranged(c[1], c[2])?.to_vec(),
+                    fit: c[3],
+                    tag: c[6],
+                },
+                s::request::ENCODE => Request::Encode {
+                    rgba: ranged(c[1], c[2])?.to_vec(),
+                    width: c[3],
+                    height: c[4],
+                    format: c[5] & 0xff,
+                    quality: c[5] >> 8,
                     tag: c[6],
                 },
                 s::request::NEED_WASM => Request::NeedWasm,

@@ -37,6 +37,7 @@ mod host_file;
 mod host_keep;
 mod host_offers;
 mod host_persist;
+mod host_pictures;
 mod host_save;
 mod input_phase;
 mod js_defects_timeline;

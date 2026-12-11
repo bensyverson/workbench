@@ -70,7 +70,7 @@ fn a_committed_steps_requests_are_handed_out_once_in_push_order() {
     let asked = run.take_requests();
     assert_eq!(names(&asked), ["a.txt", "b.txt"]);
     assert_eq!((asked[0].port.as_str(), asked[0].t), ("asks", s(1, 1)));
-    assert_eq!(asked[0].bytes().unwrap().as_slice(), b"a.txt");
+    assert_eq!(asked[0].bytes(&["bytes"]).unwrap().as_slice(), b"a.txt");
     assert!(run.take_requests().is_empty(), "handed out once");
     send(&mut run, 2, "c.txt");
     assert_eq!(names(&run.take_requests()), ["c.txt"]);
@@ -325,7 +325,7 @@ fn every_engine_hands_out_the_same_requests_and_takes_the_same_outcomes() {
         let mut run = Run::start(checked(REPORT), "b", options).unwrap();
         send(&mut run, 1, "a.txt");
         let asked = run.take_requests().remove(0);
-        assert_eq!(asked.bytes().unwrap().as_slice(), b"a.txt", "{engine:?}");
+        assert_eq!(asked.bytes(&["bytes"]).unwrap().as_slice(), b"a.txt", "{engine:?}");
         let Answered::Logged(at) = run.answer(&asked, &Outcome::Done) else {
             panic!("{engine:?}")
         };

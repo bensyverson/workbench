@@ -48,7 +48,7 @@ A terminal: each line runs when typed and a failure does not end the session.
                  It does not end the run, which goes on reading commands from stdin: redirect `< /dev/null` when only the book is to play
 --package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
                  without it `packages/<name>/` is found beside the file or above it
---deny <capability>  the simulated host does not offer it (`host.file.pick`, `host.date`, `host.store`, `host.file.save`; repeat for each):
+--deny <capability>  the simulated host does not offer it (`host.file.pick`, `host.date`, `host.store`, `host.file.save`, `host.image`; repeat for each):
                     a Program that uses it runs without it, and a call the place lacks would refuse the run (N026). `wb check` prints what a file uses
 --now <instant>  the wall clock a `WallTime` reads at the start, `<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss>` and a zone (`Z`, `+<hh>:<mm>`, `-<hh>:<mm>`);
                  it moves with the run's T. Without it, 2026-01-01T12:00:00Z; the `now` verb moves it later

@@ -399,7 +399,8 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             return Exit::Target as i32;
         }
     }
-    .with_files(|path| std::fs::read(path).ok());
+    .with_files(|path| std::fs::read(path).ok())
+    .with_codecs(crate::pictures::Codecs);
     let out_dir = a.out.map(std::path::PathBuf::from);
     // where the numbered saves land, for the output to name them (see `say_landed`)
     let landed: Landed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

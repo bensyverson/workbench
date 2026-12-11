@@ -42,6 +42,7 @@ mod run;
 mod run_book;
 mod run_image;
 mod run_layouts;
+mod run_pictures;
 mod run_save;
 mod run_store;
 mod stages;

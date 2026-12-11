@@ -11,6 +11,7 @@ use std::path::Path;
 use wb_commands::{CoreWasm, Host, run_cli};
 
 mod book_run;
+mod pictures;
 mod run;
 
 mod disk_packages;

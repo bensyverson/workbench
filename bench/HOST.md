@@ -1,8 +1,8 @@
 # The `host` package
 
-**This is the spec** of the built-in `host` package: how a Bench Program reaches outside itself. A file a person gives it, the wall clock, values kept between visits, and requests the host performs for it. It was drafted in [`scripts/host-draft/`](../scripts/host-draft/README.md) (superseded by this file), argued in [the Chapter 2 converge](../project/2026-12-08-chapter-2-converge.md), tried on paper by four blind legs ([the findings](../project/2026-12-09-host-paper-dogfood-findings.md)) and cut to stage 2 by [the stage 2 plan](../project/2026-12-09-stage-2-host-contract-plan.md) ("Decisions made here").
+**This is the spec** of the built-in `host` package: how a Bench Program reaches outside itself. A file a person gives it, the wall clock, values kept between visits, and requests the host performs for it (save a file, decode or encode a picture). It was drafted in [`scripts/host-draft/`](../scripts/host-draft/README.md) (superseded by this file), argued in [the Chapter 2 converge](../project/2026-12-08-chapter-2-converge.md), tried on paper by four blind legs ([the findings](../project/2026-12-09-host-paper-dogfood-findings.md)) and cut to stage 2 by [the stage 2 plan](../project/2026-12-09-stage-2-host-contract-plan.md) ("Decisions made here").
 
-**Everything here is built** (stage 2, leaves `vjP0RS`, `ksOMyy`, `KgLeO2`, `4xbe9f`, `w84dDN` and `LT9DZh`; the dogfood that closed it: [findings](../project/2026-12-10-stage-2-dogfood-findings.md)).
+**Everything here is built** (stage 2, leaves `vjP0RS`, `ksOMyy`, `KgLeO2`, `4xbe9f`, `w84dDN` and `LT9DZh`; the dogfood that closed it: [findings](../project/2026-12-10-stage-2-dogfood-findings.md); pictures, leaf `qT2QV1`: [the plan](../project/2026-12-10-host-pictures-plan.md)).
 
 Rule ids are `[host.<name>]`, unique across all the spec files (README.md, "Codes", says how ids and codes are kept). A code in `A<nnn>` is a checker refusal, `N<nnn>` the run's, both in `wb help codes`. Syntax shown as `<name>` is a placeholder (LANGUAGE.md `[guarantee.placeholders]`): take names and numbers from your task, never from a snippet.
 
@@ -16,8 +16,9 @@ Rule ids are `[host.<name>]`, unique across all the spec files (README.md, "Code
 | `host.date` | a `WallTime` parameter of `step` | input |
 | `host.store` | a `persist` field of the state | input at the start, kept from the live end |
 | `host.file.save` | an event output of `Save` | effect |
+| `host.image` | an event output of `Decode` or `Encode` | effect |
 
-`use host { <name>, … }` imports the names, as `use view { … }` does; `host` is built in and needs no folder. The picture decode and encode (`host.image`) and the text calls (`host.text`) are not in this table: see "Where the draft's parts went".
+`use host { <name>, … }` imports the names, as `use view { … }` does; `host` is built in and needs no folder. The text calls (`host.text`) are not in this table: see "Where the draft's parts went".
 
 **[host.kinds]** Everything the host does for a Program is one of four kinds:
 
@@ -90,9 +91,33 @@ export union Saved {
   refused(request: Save, why: Refusal),
   failed(request: Save, why: String),
 }
+
+/// Rows of pixels, top row first, four bytes a pixel (red, green, blue, alpha; alpha not
+/// premultiplied): `rgba.count` is `width * height * 4` ([host.picture]).
+export record Picture { width: int, height: int, rgba: Bytes }
+
+/// Decode the PNG or JPEG in a blob ([host.decode]); `fit` above 0 bounds the longer side.
+export record Decode { blob: Blob, fit: int = 0 }
+
+export union Decoded {
+  done(request: Decode, picture: Picture),
+  refused(request: Decode, why: Refusal),
+  failed(request: Decode, why: String),
+}
+
+export enum PictureFormat { png, jpeg }
+
+/// Encode a picture as a file's bytes ([host.decode]). `quality` is read for `.jpeg` alone.
+export record Encode { picture: Picture, format: PictureFormat = .png, quality: int in 1...100 = 90 }
+
+export union Encoded {
+  done(request: Encode, bytes: Bytes),
+  refused(request: Encode, why: Refusal),
+  failed(request: Encode, why: String),
+}
 ```
 
-A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. **Built** (`bench/packages/host/host.bench`, built in as `view` is): `Blob`, `File`, `asBytes`, `window` and `asText` (leaf `ksOMyy`), and `WallTime`, `localMs` and `localDay` (the wall clock's), and `Refusal`, `Save` and `Saved` (leaf `w84dDN`), each leaf's names in a block of its own.
+A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. **Built** (`bench/packages/host/host.bench`, built in as `view` is): `Blob`, `File`, `asBytes`, `window` and `asText` (leaf `ksOMyy`), and `WallTime`, `localMs` and `localDay` (the wall clock's), `Refusal`, `Save` and `Saved` (leaf `w84dDN`), and `Picture`, `Decode`, `Decoded`, `PictureFormat`, `Encode` and `Encoded` (leaf `qT2QV1`), each leaf's names in a block of its own.
 
 ## A file a person gives the Program
 
@@ -215,15 +240,31 @@ fn step(st: inout <State>, p: <B>, <asks>: inout [<Request> max <n>], <answers>:
 | Request | Outcome | `.done` carries | Capability |
 |---|---|---|---|
 | `Save { name, media, bytes }` | `Saved` | the request | `host.file.save` |
+| `Decode { blob, fit }` | `Decoded` | the request and `picture: Picture` | `host.image` |
+| `Encode { picture, format, quality }` | `Encoded` | the request and `bytes: Bytes` | `host.image` |
 
 A second request type is a row here (and in `bench_check::EFFECTS`, with its arm where the host performs it), not a second path: the effect kind is built once.
 
 - **[host.effect-when]** The host performs a step's requests **after the step's instant commits**, in the order pushed. A step that traps performs none. A replay performs none (their outcomes are in the log), and neither does a worker recovered after a loss. A code edit that derives a part's state anew and puts a Control's last pick back asks nothing of the host: a request that step pushes is dropped and never answered. **A rewind never undoes one**: a file saved stays saved, and playing the held history again performs nothing. Resuming from a scrubbed-back moment performs that branch's requests. A request on an event output is performed whether or not a wire also reads it.
-- **[host.outcome]** Each request gets exactly one outcome, on a later instant than its request (at least a millisecond later), and **the outcome carries the request**: compare `request` with what you sent to tell answers apart. The outcome is a logged input like any other, addressed by its port's name; the request's `Bytes` are logged by their hash, and the record stores them once (`blobs`). An answer that comes while the run is scrubbed back waits until the run is at its live end. A branch from before the request drops its answer; a branch from between the request and its outcome logs the outcome again in the new branch (the file was saved). A request still unanswered when a worker is lost is never answered.
+- **[host.outcome]** Each request gets exactly one outcome, on a later instant than its request (at least a millisecond later), and **the outcome carries the request**: compare `request` with what you sent to tell answers apart. The outcome is a logged input like any other, addressed by its port's name; the `Bytes` of the request and of what came back (a picture's `rgba`, a file's `bytes`) are logged by their hash, and the record stores them once (`blobs`). An answer that comes while the run is scrubbed back waits until the run is at its live end. A branch from before the request drops its answer; a branch from between the request and its outcome logs the outcome again in the new branch (the file was saved). A request still unanswered when a worker is lost is never answered.
 - **[host.outcome-port]** **An outcome is routed by the port its request left on.** The outcome goes to the one event input whose union is the outcome type of that port's request type (`Saved` for a port of `Save`), and the host feeds it, never a wire: `[port.union]`'s one input per case does not apply there, and two outcome unions may share `.done`. The cases of an outcome union are no inputs of their own, so they clash with no other input's names (A072 does not apply), and nothing but the host sends one. **A step has at most one event output of each request type and one event input of its outcome union** (A098), so the pairing is never ambiguous. **Two requests on one port that are equal records** have equal outcomes you cannot tell apart by `request`: make the requests differ by a field the Program owns (a counter in the state, a purpose tag) when it must know which was answered; there are no ids to count.
 - **[host.outcome-needed]** A Program that pushes a request takes its outcome union as an input (A098): a failure outside the Program is a value it handles. A request type is never an input, and an outcome never an output (A099).
 - **[host.refused]** `.refused(why: <Refusal>)` is the host declining: `.notOffered` (this place has no such capability, or the run was told `--deny`), `.declined` (the person said no), `.tooLarge` (past a limit of this place). `.failed(why: <String>)` is the attempt going wrong (a full disk, a name the place cannot write). Neither is a trap.
 - **[host.save]** `Save` gives a file to the person. `name` has its extension and no `/`, `\` or control character; a name that breaks that is `.failed`, and nothing is offered. Places: the browser's downloads on a plain page; in a Claude artifact, the `downloads` capability, which asks the person each time (the probe measured 2 to 3 s with the click), so `.declined` is common there; headless, the `--out <dir>` folder (without it, a save is listed and not written, and is `.done`). In the page, `media` picks the download's class (HTML, text, ZIP or bytes), the extension is what the system opens it by, and an extension the artifact refuses is offered again zipped. The place's refusal `declined` is `.declined`, `too_large` is `.tooLarge`, and any other word is `.failed` with that word.
+
+## Pictures: `Decode` and `Encode`
+
+**[host.picture]** A `Picture` is `{ width, height, rgba }`: rows of pixels, top row first, four bytes a pixel (red, green, blue, alpha, not premultiplied), so `rgba.count` is `width * height * 4`. It has the shape of the `png` package's `Image` and what `view`'s `image(w, h, rgba)` takes. It may sit in the state; `persist` refuses it, as any `Bytes`.
+
+**[host.decode]** `Decode { blob, fit }` answers `.done(request, picture)`; `Encode { picture, format, quality }` answers `.done(request, bytes)`, the content of a file, ready for a `Save`. Neither costs the step any budget; reading the pixels in a Bench loop does (a loop over every pixel in one step fits about 2 megapixels, measured with `wb run` on a filter that inverts three channels: 1600 by 1200 passed, 1920 by 1440 ran out of steps), so ask for the size wanted.
+
+- **Formats.** PNG and JPEG, both ways, in every place that offers `host.image`; the bytes' content says which, not a name or `media`. A browser may read more (WebP, say); elsewhere any other content is `.failed` with a reason.
+- **`fit`** above 0 scales the picture down, keeping its shape, until its longer side is at most `fit`; 0, or a picture already inside it, keeps its size. Each side is the nearest whole number, at least 1.
+- **A camera's orientation** (EXIF) is applied to a JPEG, so `width` and `height` are as a person sees the photo.
+- **`quality`** (1 to 100) is read for `.jpeg` alone. A JPEG keeps no alpha: a clear pixel is written as over black.
+- **Limit.** A picture of more than 2^26 pixels (about 67 megapixels), decoded or encoded, is `.refused(why: .tooLarge)`. An `Encode` whose `rgba` is not `width * height * 4` bytes is `.failed`.
+- **Not the same pixels everywhere.** A decoded picture is logged, so a replay reads the log and decodes nothing; two places may still decode one file differently (a JPEG's rounding; a color profile, which a browser applies and headless `wb` does not; the resampling of `fit`). In a browser a partly transparent pixel passes through a canvas, which keeps colors premultiplied: opaque pixels are exact, and the clearer a pixel the more its color is rounded, both ways.
+- **Who does it.** A page: the browser (`createImageBitmap`, `OffscreenCanvas`). Headless `wb run` and `wb play`: pure-Rust codecs in `wb` (`png`, `zune-jpeg`, `jpeg-encoder`), in no wasm core and no export. The headless page the in-page agent runs has none, so it answers `.refused(why: .notOffered)` and says so in a note.
 
 ## Refusing up front, and the headless defaults
 
@@ -237,6 +278,7 @@ A second request type is a row here (and in `bench_check::EFFECTS`, with its arm
 | `host.date` | `2026-01-01T12:00:00Z`, offset 0, advancing with T; `now` moves it |
 | `host.store` | nothing kept; `--store <file>` reads and writes the kept values |
 | `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `--deny` vary it. `--out` writes each save under its name: the first replaces a file of that name from before the run; a second save of one name within the run is numbered (`report-2.csv`, then `report-3.csv`), skipping any number the run has used, so a run's own output is never lost; the run's output then says where the numbered file landed (`wrote files/report-2.csv for "report.csv"`) |
+| `host.image` | `.done`, the work done by `wb`'s own codecs; `respond` and `--deny` vary it |
 
 The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock, `--now` and the `now` verb, and `--deny`; each other capability's leaf adds its simulator. The headless clock starts at `2026-01-01T12:00:00Z` (or `--now`), in a zone, and reads that plus T from then on, so a run is the same however the clock is chunked. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it.
 
@@ -250,6 +292,7 @@ What each place does with each capability, from [the artifact probe](../project/
 | `host.date` | the browser's clock and zone, read with `Date.now()` and the zone's offset before each job, frame and event (`web/host.js`, `live_wall`) | the same | `--now`, `now` |
 | `host.store` | the browser's storage | the `db` capability, per person | `--store` |
 | `host.file.save` | a download | the `downloads` capability | `--out` |
+| `host.image` | the browser's codecs | the same; nothing artifact-specific | `wb`'s codecs |
 
 ## `wb run`'s host verbs
 
@@ -314,6 +357,7 @@ A script's shape: `now at=<date>T<time>Z`, then `pick input=<control> path=<fixt
 | [host.persist-rewind] | a scrub writes nothing; a branch keeps its own values | | run | `4xbe9f` |
 | [host.persist-read] | only a field the log says was read is written | | run | `zPxHfW` |
 | [host.refused] | a refusal is a value, never a trap | | run | `w84dDN` |
+| [host.picture], [host.decode] | pictures are decoded and encoded by the place, as requests; the outcome is logged | (new) | run | `qT2QV1` |
 
 Three refusals have no code of their own here. A `.file` Control given `max:` is the ordinary refusal of a label a Control kind lacks. `file <c>: Bytes` with a path outside the Program's folder (the draft's HD10) is A061 and one that names no file A060, both built (MODULES.md `[file.bytes]`, `[file.constant]`). A verb that names a Control or port the Program lacks is `wb run`'s own error, in leaf `LT9DZh`'s and each verb's leaf.
 
@@ -328,11 +372,11 @@ Every rule id of the draft, and where it is now.
 | `[host.i64]` | LANGUAGE.md `[num.wide]` |
 | `[host.file-bytes]` | MODULES.md `[file.bytes]` |
 | `[host.image-node]` | VIEWS.md `[node.reserved]` (the `image` node, built by leaf `PicRC4`) |
-| `[host.decode]`, `[host.picture]` | **cut to stage 6**: `Decode`, `Encode`, `Picture`, `PictureFormat` and `host.image` wait for the photo-filter dogfood and the host's picture call. Stage 2 reads a picked PNG with the `png` kit package, written in Bench, so a Program that decodes works headless. The paper dogfood's change 5 (pixels answered as a `Blob`) goes with them |
+| `[host.decode]`, `[host.picture]` | kept, above, built after stage 2 (leaf `qT2QV1`). The paper dogfood's change 5 (pixels answered as a `Blob`) is not taken: a `Picture`'s `rgba` is `Bytes`. The `png` kit package stays: it is exact on every target and needs no host |
 | `[host.call]`, `lower`, `upper`, `host.text` | **cut to stage 5**, with the text calls (regex, Unicode; the case-mapping-as-a-core-function option is weighed there) |
 | HD01 to HD09 | A092 to A100, above |
 | HD10 | A060 and A061, built |
 
 ## Not in stage 2
 
-Live resources (a stream, a device, a socket) and their handles; network requests; MIDI out; picture decode and encode (stage 6); text calls (stage 5); the `csv` and `json` packages are Bench, not host; a picked file kept across visits; a `max` on `.file` (the Program checks `size`).
+Live resources (a stream, a device, a socket) and their handles; network requests; MIDI out; text calls (stage 5); the `csv` and `json` packages are Bench, not host; a picked file kept across visits; a `max` on `.file` (the Program checks `size`).

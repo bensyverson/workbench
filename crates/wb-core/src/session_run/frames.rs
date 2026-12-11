@@ -275,6 +275,14 @@ impl SessionRun {
         Some(self.effects_frame())
     }
 
+    /// The page's answer to a picture a step asked for (`schema::picture_outcome`); `None` when the tag is not its own.
+    pub fn pictured_frame(&mut self, tag: u32, outcome: u32, width: u32, height: u32, data: &[u8]) -> Option<Frame> {
+        if !self.effect_pictured(tag, outcome, width, height, data) {
+            return None;
+        }
+        Some(self.effects_frame())
+    }
+
     /// The device asks for `blocks` blocks (at most [`MOST_BLOCKS_A_PULL`]): the run makes the next ones on its grid,
     /// which go back as one `AudioBlocks` request and are answered beside the frame. `None` when there is no run.
     pub fn audio_pull_frame(&mut self, blocks: usize) -> Option<(Frame, Vec<AudioBlock>)> {
