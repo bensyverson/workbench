@@ -16,11 +16,11 @@ fn all(o: &Output) -> String {
         String::from_utf8_lossy(&o.stderr)
     )
 }
-fn kit_packages() -> PathBuf {
+pub(super) fn kit_packages() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/packages")
 }
 
-fn copy_dir(from: &Path, to: &Path) {
+pub(super) fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("mkdir");
     for entry in std::fs::read_dir(from).expect("read_dir") {
         let entry = entry.expect("entry");
@@ -69,7 +69,7 @@ fn an_edit_without_a_rehash_fails_the_check() {
 /// view with a length Grip on each surface's radius (Lens Bench's case) and a recursive tree with a
 /// click that sends a Control's record (the PEG playground's). The views are `ui` entries; the demo
 /// runs the functions they return (an entry is a host's to call, so `demo` cannot).
-const VIEW_FIXTURE: &str = r#"bench 1
+pub(super) const VIEW_FIXTURE: &str = r#"bench 1
 use view { Node, View, Extent, el, text, grip, send }
 
 record Item { label: String, at: int, kids: [Item] }

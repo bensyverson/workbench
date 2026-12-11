@@ -395,6 +395,13 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
             return Output::usage("usage: wb bench run <file> <function> [<json args>]. See `wb bench run --help`.\n");
         }
     };
+    // A `ui:` entry answers with a view's nodes as JSON, never a `String` or `Bytes`, so `--out`
+    // has nothing to write: refuse it before the file is read and the entry runs.
+    if func.starts_with("ui:") && p.out.is_some() {
+        return Output::usage(format!(
+            "`--out` writes the raw bytes of a `String` or `Bytes` result; `{func}` answers with a view's nodes as JSON, never a `String` or `Bytes`. Run it without `--out`.\n"
+        ));
+    }
     let text = match host.read_entry(file) {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "run"),
@@ -545,6 +552,7 @@ fn run_ui(c: &Checked, host: &dyn Host, text: &str, program: &mut Program, entry
         ret,
         fails: &fails,
     };
+    // `None` for out is safe: `run_verb` refuses `--out` on a `ui:` entry before it runs
     finish(ran, report, None)
 }
 

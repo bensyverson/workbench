@@ -1,6 +1,7 @@
 //! `wb bench run --out <file>` (leaf qxWfzS): a `String` or `Bytes` result written raw, so a
 //! sweep or a render lands in a file without unwrapping the JSON; any other result is a usage
-//! error that says what `--out` accepts.
+//! error that says what `--out` accepts. A `ui:` entry never returns `String` or `Bytes`, so
+//! `--out` on one is a usage error too, raised before the entry runs (leaf FjlPL9).
 
 use super::play::{all, code, dir, out, put};
 use std::path::Path;
@@ -94,6 +95,37 @@ fn out_without_a_file_is_a_usage_error() {
     let o = run(&d, "num", &["--out"]);
     assert_eq!(code(&o), 2, "{}", all(&o));
     assert!(all(&o).contains("--out"), "{}", all(&o));
+}
+
+/// A `ui:` entry answers with a view's nodes as JSON, never a `String` or `Bytes`, so `--out` on
+/// one is a usage error before the entry runs; the entry without `--out` and a plain String
+/// entry's `--out` are unchanged (leaf FjlPL9).
+#[test]
+fn out_on_a_ui_entry_is_a_usage_error() {
+    let d = dir("bench-out-ui-entry");
+    // the kit's `view` fixture with a `ui` block: `use view` finds `packages/` beside the entry
+    super::kit_packages::copy_dir(&super::kit_packages::kit_packages(), &d.join("packages"));
+    put(&d.join("f.bench"), super::kit_packages::VIEW_FIXTURE);
+    let target = d.join("ui.json").to_string_lossy().into_owned();
+    let o = run(
+        &d,
+        "ui:tree",
+        &["fixtureState", "sample", "fixtureView", "--out", &target],
+    );
+    assert_eq!(code(&o), 2, "{}", all(&o));
+    let said = all(&o);
+    assert!(said.contains("--out"), "{said}");
+    assert!(!Path::new(&target).exists(), "no file is made");
+    // unchanged: the entry without `--out` still answers with its nodes
+    let o = run(&d, "ui:tree", &["fixtureState", "sample", "fixtureView"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(out(&o).contains(r#""tag":"li""#), "{}", out(&o));
+    // unchanged: `--out` on a plain String entry still writes the raw text
+    let p = setup("ui-entry-plain");
+    let plain = p.join("greet.txt").to_string_lossy().into_owned();
+    let o = run(&p, "greet", &[r#"["Ada"]"#, "--out", &plain]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert_eq!(std::fs::read(&plain).expect("the file"), "hello Ada\n".as_bytes());
 }
 
 /// Without `--out` a `String` or `Bytes` result prints as its JSON, as it always has.

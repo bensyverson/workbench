@@ -380,8 +380,8 @@ A view, panel or frame of the file's `ui` block is called as a host calls it:
 the `View` from zero-argument functions of the file and the Program a `pub let` of it; the
 nodes are JSON; a frame is `ui:frame:<F>`.
 --out <file>    write the raw bytes of the result — a `String` as its UTF-8 text, `Bytes` as itself — to the file,
-                and do not print the result. Any other result type is a usage error; a failed call or a trap
-                writes nothing.
+                and do not print the result. Any other result type is a usage error, and so is `--out` on a
+                `ui:` entry, which answers with a view's nodes; a failed call or a trap writes nothing.
 --engine picks the interpreter: tree (the default, the reference) or ir (lowers the function and runs
 the IR on heap frames; same answers and counts; exit 5 for a form it does not lower yet), lir (the
 memory-form interpreter; any host) or wasm (the compiled module run through a wasm host: the page's core
