@@ -18,14 +18,14 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 Reviewed by a fresh agent: fc159b56, 254a8dd1, f7ec66c0. The Qwen commits and eeea82fc got the integrator's diff read only. The data desk package (1,190 lines) was read once, not reviewed.
 
-## Waiting on Ben
+## Ben's rulings (end of session 95)
 
-- Limits wording: `guide/topics/limits.md` was written by an agent; Ben had kept that wording for himself.
-- eeea82fc and f903cb0f: a field holding one removed name goes back to `init` whole. Filtering out only the dead name is the alternative.
-- Compile view code? (`wTLXC1`): 65,536 pixels colored in a view made a 6 ms step a 28 ms frame.
-- An offline audio render verb (stage 3 findings).
-- The private gallery pages (data desk, reaction-diffusion and the stage 2 three) are not in the published index.
-- `3ZXSi8`: someone outside the org opens the habit tracker. Not on the critical path.
+- Limits wording is fine for now, though probably too specific: loosen it when next editing the guide.
+- Removed names in kept state: do what a person expects, without bending over backward for edge cases. Read as: a list or map drops only the dead entry; a single value takes `init`'s (filed).
+- Compiled view code: Ben leans yes but wants data first: measure before building (`wTLXC1`).
+- Offline audio render: yes (filed).
+- Throwaway artifacts need not be public; don't raise publishing them.
+- Waiting on Ben only: `3ZXSi8` (outside-org visit to the habit tracker), not on the critical path.
 
 ## Open
 
