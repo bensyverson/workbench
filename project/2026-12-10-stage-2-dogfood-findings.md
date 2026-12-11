@@ -100,3 +100,5 @@ A 64 by 32 `image()` is drawn 64 CSS pixels wide, with no size attribute. Legs w
 - `host.md`'s two checked examples (a CSV opened and saved; a kept list of days) sit close to the `csv` and `habit` tasks, so `photo` and `chip8` are the stronger test of the page.
 - The sample ROM draws one digit and waits for a key; no leg's CHIP-8 core was run against a conformance ROM.
 - Nothing was timed on the M1 Air, and the large-picture loads were not timed closer than a few seconds.
+
+> **Added (Ben, M1 Air, Safari, 2026-12-10):** on the published pages, CHIP-8 kept full speed (a test ROM's 10 screen crossings took 10.7 s by stopwatch, the headless figure) and moved smoothly; the CSV explorer loaded and sorted 3,000 and 20,000 rows "more or less instant", filter typing lagged 0.1 s or less; a habit added on the other Mac showed at once. The photo filter was not tried.
