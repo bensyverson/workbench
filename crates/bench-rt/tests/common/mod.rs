@@ -76,6 +76,8 @@ impl Gen<'_> {
             0 => lo,
             1 => hi,
             2 => 0,
+            // a 64-bit type's range does not fit `hi - lo + 1` in an `i64`: any bit pattern is a value
+            _ if t.bits() == 64 => (((self.rng.next_u32() as u64) << 32) | self.rng.next_u32() as u64) as i64,
             _ => lo + (self.rng.next_u32() as i64 % (hi - lo + 1)),
         }
     }

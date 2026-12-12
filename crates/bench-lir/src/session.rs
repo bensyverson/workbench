@@ -416,6 +416,12 @@ impl Resident {
         bench_rt::binary::state_hash_with(ck, ty, &r, self.lays.root_at(self.state_home))
     }
 
+    /// The state's type and the address of its home: where a reader outside this crate (the C export's
+    /// hash) finds the value in the session's memory.
+    pub fn state_place(&self) -> (TypeId, u32) {
+        (self.state_ty, self.state_home)
+    }
+
     fn size_of(&self, t: TypeId) -> u32 {
         crate::layout::layout(&self.ir.types, t).map(|l| l.size).unwrap_or(0)
     }

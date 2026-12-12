@@ -33,6 +33,7 @@ members = [
     "crates/bench-wasm-check",
     "crates/bench-gpu",
     "crates/wb-sweep",
+    "crates/bench-export",
 ]
 
 [workspace.package]

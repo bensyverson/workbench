@@ -1,0 +1,22 @@
+[package]
+name = "bench-export"
+description = "The C export of a Bench Program: its state's type table and the canonical state hash in C, a header and a session to follow. Host-only: nothing the page builds depends on it."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-c = { path = "../bench-c" }
+bench-check = { path = "../bench-check" }
+bench-ir = { path = "../bench-ir" }
+bench-lir = { path = "../bench-lir" }
+bench-rt = { path = "../bench-rt" }
+
+[dev-dependencies]
+bench-eval = { path = "../bench-eval" }
+bench-syntax = { path = "../bench-syntax" }
+wb-base = { path = "../wb-base" }
+wb-sweep = { path = "../wb-sweep" }
+
+[lints]
+workspace = true

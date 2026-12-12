@@ -222,6 +222,13 @@ impl LirSession {
         self.region.size()
     }
 
+    /// The session's memory from address 0, and the state's type and home in it: what a reader that
+    /// walks the state in place (the C export's hash) is handed.
+    pub fn memory(&self) -> (&[u8], bench_ir::TypeId, u32) {
+        let (ty, at) = self.res.state_place();
+        (self.region.as_bytes(), ty, at)
+    }
+
     /// The lowered program (a test's view of it).
     pub fn lir(&self) -> &lir::Program {
         &self.lir

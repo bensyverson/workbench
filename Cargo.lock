@@ -57,6 +57,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-export"
+version = "0.2.0"
+dependencies = [
+ "bench-c",
+ "bench-check",
+ "bench-eval",
+ "bench-ir",
+ "bench-lir",
+ "bench-rt",
+ "bench-syntax",
+ "wb-base",
+ "wb-sweep",
+]
+
+[[package]]
 name = "bench-gpu"
 version = "0.2.0"
 dependencies = [

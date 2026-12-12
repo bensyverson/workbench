@@ -1,0 +1,16 @@
+//! One integration-test binary for the crate: each file beside this one is a module (add `mod <name>;`).
+
+#[macro_use]
+#[path = "../../../bench-ir/tests/live_params_common/mod.rs"]
+mod live_params_common;
+#[macro_use]
+#[path = "../../../bench-ir/tests/package_common/mod.rs"]
+mod package_common;
+#[macro_use]
+#[path = "../../../bench-rt/tests/common/mod.rs"]
+mod rt_common;
+mod cc;
+mod fixtures;
+mod hash_edges;
+mod hash_parity;
+mod sha;

@@ -101,6 +101,11 @@ impl Region {
         (addr >= NULL_GUARD && end as usize <= self.mem.len()).then_some(addr as usize..end as usize)
     }
 
+    /// The whole memory from address 0, as a host that reads it in place (a C walker) sees it.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.mem
+    }
+
     pub fn bytes(&self, addr: u32, len: u32) -> Option<&[u8]> {
         self.range(addr, len).map(|r| &self.mem[r])
     }
