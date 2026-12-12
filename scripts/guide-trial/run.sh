@@ -23,6 +23,8 @@ leg="$(leg_dir "$task" "$model")"
 run="$(run_dir "$leg")"
 if [ "$(trial_arm)" = e ]; then
   [ -d "$leg" ] || { echo "no $leg: run setup.sh $task $model first"; exit 2; }
+elif is_native "$task"; then
+  [ -f "$leg/README" ] || { echo "no $leg/README: run setup.sh $task $model first"; exit 2; }
 else
   [ -d "$leg/wb" ] || { echo "no $leg/wb: run setup.sh $task $model first"; exit 2; }
 fi

@@ -21,7 +21,17 @@ leg="$(leg_dir "$task" "$model")"
 if [ -e "$leg" ]; then echo "$leg exists already: a leg starts from an empty folder"; exit 2; fi
 mkdir -p "$leg"
 # Arm e starts from an empty folder: no wb/, no bin/, no pin; the leg installs the published release itself.
-if [ "$(trial_arm)" != e ]; then
+# A native task: the leg folder is what `wb export c` writes from the task's Bench file (no wb/, no bin/, no Program
+# source: the check below fails the setup when the folder holds any), plus the sample file the task names.
+if is_native "$task"; then
+  wbbin="$(main_wb)"
+  [ -x "$wbbin" ] || { rmdir "$leg"; echo "no $wbbin: scripts/release-wb/build.sh in the main checkout"; exit 2; }
+  src="$trial_repo/$(native_source "$task")"
+  "$wbbin" export c "$src" --out "$leg" > /dev/null || { rm -rf "$leg"; echo "wb export c $src failed"; exit 2; }
+  if ! node "$here/native/hidden.js" "$leg" "$(dirname "$src")" >&2; then rm -rf "$leg"; echo "the exported folder holds the Program's source: not a blind leg"; exit 2; fi
+  if [ "$task" = csvx ]; then node "$here/native/gen-sample.js" "$leg/sample.csv"; fi
+fi
+if [ "$(trial_arm)" != e ] && ! is_native "$task"; then
 wbbin="$(main_wb)"
 wasm="$(main_wasm)"
 [ -x "$wbbin" ] || { rmdir "$leg"; echo "no $wbbin: scripts/release-wb/build.sh in the main checkout"; exit 2; }
@@ -77,7 +87,8 @@ run="$(run_dir "$leg")"
 mkdir -p "$run"
 trial_arm > "$run/arm.txt"
 if is_headless "$task"; then echo headless > "$run/deliverable.txt"; fi
-[ "$(trial_arm)" = e ] || cp "$pin/pinned.txt" "$run/pinned.txt"
+if is_native "$task"; then echo native > "$run/deliverable.txt"; echo "$task" > "$run/native.txt"; echo "wb export c from $(main_wb): $("$(main_wb)" --version 2>/dev/null | head -1 || true)" > "$run/pinned.txt"; fi
+[ "$(trial_arm)" = e ] || is_native "$task" || cp "$pin/pinned.txt" "$run/pinned.txt"
 
 # A Claude leg's settings live in the run folder, never the leg's: Claude Code's OS sandbox confines every
 # Bash line (any shell syntax) to writing the leg folder, with no network and no read of the home folder

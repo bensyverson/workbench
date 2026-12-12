@@ -1,0 +1,3 @@
+Make a command-line habit tracker called habit for my terminal.
+
+`habit add <name>` starts a habit, `habit done <name>` checks it off for today, and `habit list` prints every habit with its last seven days and its current and longest streak: print what the tracker itself says, exactly as it says it and nothing else. My habits must still be there the next time I run it, in a file named by the environment variable HABIT_STORE. Today is the computer's clock, but so I can try other days, when the environment variable HABIT_NOW holds a moment written like 2026-03-04T09:00:00Z, today is that moment instead. If I name a habit that does not exist, or a name is empty or already taken, say why plainly and exit with a failure status.

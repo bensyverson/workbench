@@ -4,6 +4,8 @@
 #   1. every entry .bench (any .bench outside a packages/ folder, wb/ and bin/) passes `wb bench check`;
 #      one that holds a `workbench` block also passes `wb check`
 #   2. page.html exists, or `wb bundle` makes one from the entry file
+#      A native task (tasks/<task>.native) has no Bench: native/check.js compiles main.c with -Wall -Wextra -Werror,
+#      runs it on the task's scenarios against `wb run`'s text, and replays its recorded run (tree and c).
 #   3. `wb run <entry> --diagnostics --layouts < /dev/null` exits 0: no error row (a layout finding is
 #      information only and never fails a leg); and a headless load (sleepy, kept for what a browser
 #      shows): no console error or warning; shot.png is written
@@ -48,6 +50,23 @@ step() { # step <PASS|FAIL> <text>
   if [ "$1" = PASS ]; then pass=$((pass + 1)); fi
   echo "$1 $2" | tee -a "$log"
 }
+
+# A native leg delivers main.c and REPORT.md, no Bench: native/check.js builds and runs it (a lib.sh is_native task).
+if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = native ]; then
+  [ -f "$leg/REPORT.md" ] && step PASS "REPORT.md exists" || step FAIL "REPORT.md missing"
+  nout="$(node "$here/native/check.js" "$leg" "$wb" "$(cat "$leg.run/native.txt")" "$trial_repo" "$leg.run" 2>&1)" || true
+  while IFS= read -r line; do
+    case "$line" in
+      PASS\ *) step PASS "${line#PASS }" ;;
+      FAIL\ *) step FAIL "${line#FAIL }" ;;
+      *) [ -z "$line" ] || step FAIL "native/check.js: $line" ;;
+    esac
+  done <<< "$nout"
+  result="RESULT: $pass/$total steps passed (mechanical only: read main.c and REPORT.md; the output checks use $(cat "$leg.run/native.txt")'s scenarios)"
+  echo "$result" | tee -a "$log"
+  [ "$pass" = "$total" ]
+  exit $?
+fi
 
 # Entry files: .bench outside packages/, wb/ and bin/, sorted.
 entries=()

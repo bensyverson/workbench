@@ -30,9 +30,15 @@ trial_dir() { echo "${WB_TRIAL_DIR:-$HOME/wb-trials/${WB_TRIAL_DATE:-$(date +%F)
 # A headless task (an empty tasks/<task>.headless beside the request) delivers no page.
 is_headless() { [ -f "$trial_here/tasks/$1.headless" ]; }
 
-# The arm's LEG-NOTE: the fixed paragraph after the request. A headless task has one of its own.
+# A native task (tasks/<task>.native: line one the repo-relative Bench file, line two the Program's prefix in C) gives the
+# leg the folder `wb export c` writes from that file, with the source hidden; it delivers main.c, no page.
+is_native() { [ -f "$trial_here/tasks/$1.native" ]; }
+native_source() { sed -n 1p "$trial_here/tasks/$1.native"; }
+
+# The arm's LEG-NOTE: the fixed paragraph after the request. A headless or native task has one of its own.
 leg_note() { # leg_note <task>
   if is_headless "${1:-}"; then echo "$trial_here/LEG-NOTE-headless.md"; return; fi
+  if is_native "${1:-}"; then echo "$trial_here/LEG-NOTE-native.md"; return; fi
   case "$(trial_arm)" in b) echo "$trial_here/LEG-NOTE-b.md" ;; e) echo "$trial_here/LEG-NOTE-e.md" ;; *) echo "$trial_here/LEG-NOTE.md" ;; esac
 }
 
@@ -42,6 +48,7 @@ leg_dir() { if [ -n "${LEG_DIR:-}" ]; then echo "$LEG_DIR"; else echo "$(trial_d
 check_task() {
   [ -f "$trial_here/tasks/$1.md" ] || { echo "unknown task $1: one of $(cd "$trial_here/tasks" && ls ./*.md | sed 's/^\.\///; s/\.md$//' | tr '\n' ' ')"; return 2; }
   if is_headless "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a headless task: arm a only"; return 2; fi
+  if is_native "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a native task: arm a only"; return 2; fi
 }
 
 check_model() {
