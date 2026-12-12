@@ -1,6 +1,7 @@
 //! Review probes of the C JSON reader (82c8f0b3) against bench-rt's reader, written by an
 //! independent review. Each asks both readers the same texts and compares the verdicts and, for a
-//! refusal, the whole reason; a defect keeps its probe red, marked #[ignore].
+//! refusal, the whole reason; the two defects they found (the quadratic object parse and the
+//! parser's own wording) are fixed, so the probes run as regression tests.
 
 use crate::cc::compilers;
 use crate::fixtures::Fixture;
@@ -136,11 +137,11 @@ fn defaults_of_every_expressible_kind_read_alike() {
 }
 
 /// A JSON object of many distinct keys: the Rust parser's duplicate check is hash-indexed
-/// (wb_base's OrderedMap), so it is linear; the C reader's p_object compares every new key against
-/// every key before it, so the parse alone goes quadratic. The text is the person's store file: a
+/// (wb_base's OrderedMap), so it is linear. The C reader's p_object compared every new key against
+/// every key before it and went quadratic (a red probe of the review); it now fills the same dedup
+/// table the placer fills for set members and map keys. The text is the person's store file: a
 /// megabyte of keys must not hang it. The C side is bounded by a deadline and by a ratio of the
 /// Rust side's time; either over is the failure.
-#[ignore = "red probe: the parser is quadratic in an object's keys (150k keys, 1.6 MB: past a 30 s deadline where the Rust side took 24 ms; wb_base's check is hash-indexed)"]
 #[test]
 fn an_object_of_many_keys_does_not_go_quadratic() {
     let Some(exe) = exe() else { return };
@@ -431,9 +432,10 @@ pub language L {
 pub let l = L()
 "#;
 
-/// The parser's own refusals, worded as wb_base words them (c/json.c's head says they are
-/// wb_base's ported). Compared against wb_base's ParseError itself, not the typed reader.
-#[ignore = "red probe: C's parser words three refusals unlike wb_base's (duplicate key loses the key; the two backslash-u escapes are renamed)"]
+/// The parser's own refusals carry wb_base's words (c/json.c's head says they are wb_base's
+/// ported): a duplicate key with the key as Rust's Debug spells it, and the two backslash-u escapes
+/// named as wb_base names them. The list is the audit: every distinct malformed shape the two
+/// readers can meet, compared against wb_base's ParseError itself, not the typed reader's.
 #[test]
 fn the_parsers_own_refusals_are_worded_as_wb_base_words_them() {
     let Some(exe) = exe() else { return };
@@ -449,6 +451,53 @@ fn the_parsers_own_refusals_are_worded_as_wb_base_words_them() {
         ("a bad backslash-u escape".to_string(), format!("{}{}u12g4{}", q, bs, q)),
         ("trailing junk".to_string(), "5 x".to_string()),
         ("an unknown literal".to_string(), "tru".to_string()),
+        // The audit: every other shape a malformed text takes. A number token the grammar holds is
+        // always parseable as an f64 (overflow gives infinity), so wb_base's "malformed number"
+        // cannot fire on any text; the number shapes below are the grammar's own refusals.
+        ("empty text".to_string(), String::new()),
+        ("a truncated string".to_string(), format!("{}abc", q)),
+        ("a truncated escape".to_string(), format!("{}a{}", q, bs)),
+        ("an unknown escape".to_string(), format!("{}{}q{}", q, bs, q)),
+        ("a lone high surrogate".to_string(), format!("{}{}ud800{}", q, bs, q)),
+        ("a lone low surrogate".to_string(), format!("{}{}udc00{}", q, bs, q)),
+        (
+            "a surrogate pair whose low escape is bad".to_string(),
+            format!("{}{}ud800{}u12g4{}", q, bs, q, bs),
+        ),
+        (
+            "a control character in a string".to_string(),
+            format!("{}a{}b", q, char::from(1_u8)),
+        ),
+        ("a lone minus".to_string(), "-".to_string()),
+        ("a dot with no digits".to_string(), "1.".to_string()),
+        ("an exponent with no digits".to_string(), "1e".to_string()),
+        ("a trailing comma in an array".to_string(), "[1,]".to_string()),
+        ("a trailing comma in an object".to_string(), "{\"a\":1,}".to_string()),
+        ("a missing colon".to_string(), "{\"a\" 1}".to_string()),
+        ("an empty unclosed array".to_string(), "[".to_string()),
+        ("an unclosed array after an item".to_string(), "[1".to_string()),
+        ("an object whose value never comes".to_string(), "{\"a\":".to_string()),
+        ("an unclosed object after a value".to_string(), "{\"a\":1".to_string()),
+        (
+            "a nest past the bound of 256".to_string(),
+            "[".repeat(wb_base::json::MAX_DEPTH + 1),
+        ),
+        (
+            "a repeated key holding a NUL and a quote".to_string(),
+            r#"{"a\u0000\"b":1,"a\u0000\"b":2}"#.to_string(),
+        ),
+        (
+            "a repeated key holding a backslash".to_string(),
+            r#"{"a\\b":1,"a\\b":2}"#.to_string(),
+        ),
+        (
+            "a repeated key holding a non-ASCII letter".to_string(),
+            "{\"é\":1,\"é\":2}".to_string(),
+        ),
+        (
+            "a repeated key holding a C1 control".to_string(),
+            r#"{"\u009f":1,"\u009f":2}"#.to_string(),
+        ),
     ];
     let raws: Vec<Vec<u8>> = cases.iter().map(|(_, t)| t.as_bytes().to_vec()).collect();
     let answers = r.drv.run_raw(&raws);

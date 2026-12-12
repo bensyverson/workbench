@@ -3,7 +3,9 @@
  * A value is held as a small tree (bj_value) built from the caller's allocator: bj_write reads the
  * memory through the descriptor table into a tree and writes it canonically, bj_read parses text into
  * a tree and lays it out in memory. The number text, the escapes, the key order, the parser's refusals
- * and the reader's error paths are wb_base::json and bench_rt::json's, ported. */
+ * and the reader's error paths are wb_base::json and bench_rt::json's, ported; the one word not
+ * shared is a repeated key's: wb_base escapes every code point its Debug tables call unprintable,
+ * and C copies the ones above ASCII through (p_dup_key says which). */
 #include "json.h"
 
 #include <math.h>
@@ -633,7 +635,7 @@ static int p_hex4(parser *p, size_t at, uint32_t *out) {
   uint32_t n = 0;
   int i;
   if (p->i + 4 > p->len) {
-    p_fail(p, at, "short backslash-u escape");
+    p_fail(p, at, "short \\u escape");
     return 0;
   }
   for (i = 0; i < 4; i++) {
@@ -646,7 +648,7 @@ static int p_hex4(parser *p, size_t at, uint32_t *out) {
     else if (d >= 'A' && d <= 'F')
       v = d - 'A' + 10;
     else {
-      p_fail(p, at, "bad backslash-u escape");
+      p_fail(p, at, "bad \\u escape");
       return 0;
     }
     n = n * 16u + v;
@@ -816,6 +818,69 @@ static bj_value *p_string(parser *p) {
   }
 }
 
+/* ---- the dedup table: set members, map keys, and an object's keys ---- */
+
+/* The members seen so far of a set or the keys of a map (the placer fills them), or an object's
+ * keys as the parser meets them: an open-addressed table of the members' hashes, so a repeated one
+ * is found without comparing every pair. `cap` slots hold at most `cap / 2` members, so the load
+ * never passes one half and the probe stays short. */
+typedef struct {
+  uint64_t *h;
+  bj_value **val;
+  uint32_t *slot; /* 1 + the member's index; 0 for empty */
+  uint32_t cap;   /* slots: a power of two, twice the member array */
+  uint32_t n;     /* members in the table */
+} dedup;
+
+/* The table's arrays for `n` members, from the arena; 0 when it cannot hold them. */
+static int dedup_alloc(arena *a, dedup *t, uint32_t n) {
+  uint32_t cap = 4;
+  if (n > 0x20000000u) return 0;
+  while (cap < n * 2u) cap <<= 1;
+  t->h = az(a, (size_t)(cap / 2u) * sizeof *t->h);
+  t->val = az(a, (size_t)(cap / 2u) * sizeof *t->val);
+  t->slot = az(a, (size_t)cap * sizeof *t->slot);
+  if (!t->h || !t->val || !t->slot) return 0;
+  memset(t->slot, 0, (size_t)cap * sizeof *t->slot);
+  t->cap = cap;
+  t->n = n;
+  return 1;
+}
+
+/* Add the member x under index i and hash h: 1 when an equal one (eq says so) is already there. */
+static int dedup_add(dedup *t, uint32_t i, uint64_t h, bj_value *x,
+                     int (*eq)(void *ctx, const bj_value *a, const bj_value *b), void *ctx) {
+  uint32_t mask = t->cap - 1u;
+  uint32_t s = (uint32_t)(h ^ (h >> 32)) & mask;
+  while (t->slot[s]) {
+    uint32_t j = t->slot[s] - 1u;
+    if (t->h[j] == h && eq(ctx, t->val[j], x)) return 1;
+    s = (s + 1u) & mask;
+  }
+  t->slot[s] = i + 1u;
+  t->h[i] = h;
+  t->val[i] = x;
+  return 0;
+}
+
+/* A key's hash, FNV-1a over its bytes: a NUL is part of a name (bj_entry's note). */
+static uint64_t key_hash(const uint8_t *s, uint32_t n) {
+  uint64_t h = 0xcbf29ce484222325ULL;
+  uint32_t i;
+  for (i = 0; i < n; i++) {
+    h ^= s[i];
+    h *= 0x100000001b3ULL;
+  }
+  return h;
+}
+
+/* An object's keys compare by length and bytes, as bench-rt's reader compares its OrderedMap's
+ * keys; a NUL is part of a name, so a C string comparison would read the shorter name. */
+static int key_eq(void *ctx, const bj_value *a, const bj_value *b) {
+  (void)ctx;
+  return a->u.str.len == b->u.str.len && memcmp(a->u.str.s, b->u.str.s, a->u.str.len) == 0;
+}
+
 static bj_value *p_array(parser *p, uint32_t depth) {
   bj_value *v;
   if (depth >= p->max_depth) {
@@ -842,8 +907,63 @@ static bj_value *p_array(parser *p, uint32_t depth) {
   }
 }
 
+/* A repeated key, worded as wb_base's reader words it: `duplicate key {k:?}` - the key in Rust's
+ * Debug spelling: `"` and `\` escaped, tab, newline and carriage return by name, a NUL as \0, every
+ * other control character (C0 and C1) and DEL as \u{..} in lowercase, and every other code point
+ * as itself (the text is valid UTF-8). wb_base also escapes the code points above ASCII that its
+ * tables call unprintable - the non-ASCII spaces, format and unassigned characters; C copies those
+ * through, the one word of a refusal the two readers do not share. */
+static void p_dup_key(parser *p, size_t key_at, const uint8_t *k, uint32_t klen) {
+  scratch sc;
+  uint32_t i = 0;
+  sc.b = 0;
+  sc.len = 0;
+  sc.cap = 0;
+  sc.a = p->a;
+  sc.bad = 0;
+  if (!s_put(&sc, (const uint8_t *)"duplicate key \"", 15)) {
+    p_fail(p, key_at, "out of memory");
+    return;
+  }
+  while (i < klen && !sc.bad) {
+    uint32_t start = i;
+    uint32_t cp = k[i];
+    if (cp >= 0x80u) {
+      const uint8_t *q = k + i;
+      cp = utf8_next(&q);
+      i = (uint32_t)(q - k);
+    } else {
+      i++;
+    }
+    if (cp == '"' || cp == '\\') {
+      uint8_t two[2] = {'\\', (uint8_t)cp};
+      if (!s_put(&sc, two, 2)) break;
+    } else if (cp == '\n') {
+      if (!s_put(&sc, (const uint8_t *) "\\n", 2)) break;
+    } else if (cp == '\r') {
+      if (!s_put(&sc, (const uint8_t *) "\\r", 2)) break;
+    } else if (cp == '\t') {
+      if (!s_put(&sc, (const uint8_t *) "\\t", 2)) break;
+    } else if (cp == 0u) {
+      if (!s_put(&sc, (const uint8_t *) "\\0", 2)) break;
+    } else if (cp < 0x20u || cp == 0x7fu || (cp >= 0x80u && cp <= 0x9fu)) {
+      char u[12];
+      int n = snprintf(u, sizeof u, "\\u{%x}", cp);
+      if (!s_put(&sc, (const uint8_t *) u, (uint32_t) n)) break;
+    } else {
+      if (!s_put(&sc, k + start, i - start)) break;
+    }
+  }
+  if (sc.bad || !s_put(&sc, (const uint8_t *) "\"", 1)) {
+    p_fail(p, key_at, "out of memory");
+    return;
+  }
+  p_fail(p, key_at, (const char *) sc.b);
+}
+
 static bj_value *p_object(parser *p, uint32_t depth) {
   bj_value *v;
+  dedup t = {0, 0, 0, 0, 0}; /* the object's keys met so far */
   if (depth >= p->max_depth) {
     p_fail(p, p->i, "nesting too deep");
     return 0;
@@ -858,7 +978,7 @@ static bj_value *p_object(parser *p, uint32_t depth) {
     size_t key_at;
     bj_value *key, *val;
     char *kbuf;
-    uint32_t klen, i;
+    uint32_t klen;
     p_ws(p);
     if (p->i >= p->len || p->b[p->i] != '"') {
       p_fail(p, p->i, "expected a string key");
@@ -869,11 +989,26 @@ static bj_value *p_object(parser *p, uint32_t depth) {
     if (!key) return 0;
     kbuf = (char *)key->u.str.s;
     klen = key->u.str.len;
-    for (i = 0; i < v->u.obj.n; i++)
-      if (v->u.obj.e[i].klen == klen && memcmp(v->u.obj.e[i].k, kbuf, klen) == 0) {
-        p_fail(p, key_at, "duplicate key");
+    /* The duplicate check: the table the placer fills for set members and map keys, keyed by the
+     * key's bytes. The parser does not know the key count, so the table grows as the keys fill it
+     * (the load never passes one half), rehashed into a larger one from the arena, the old left
+     * behind as arr_push and obj_push leave theirs. */
+    if (t.n * 2u >= t.cap) {
+      dedup next;
+      uint32_t j;
+      if (!dedup_alloc(p->a, &next, t.n * 2u)) {
+        p_fail(p, p->i, "out of memory");
         return 0;
       }
+      for (j = 0; j < t.n; j++) dedup_add(&next, j, t.h[j], t.val[j], key_eq, 0);
+      next.n = t.n; /* the arrays are sized for twice what the table holds */
+      t = next;
+    }
+    if (dedup_add(&t, t.n, key_hash((const uint8_t *)kbuf, klen), key, key_eq, 0)) {
+      p_dup_key(p, key_at, (const uint8_t *)kbuf, klen);
+      return 0;
+    }
+    t.n++;
     p_ws(p);
     if (!p_eat(p, ':')) {
       p_fail(p, p->i, "expected ':'");
@@ -1819,48 +1954,25 @@ static uint64_t vhash(placer *pl, uint32_t ni, const bj_value *v) {
   return vhash_node(pl, ni, v);
 }
 
-/* The members seen so far of a set or the keys of a map: an open-addressed table of the members'
- * hashes, so a repeated one is found without comparing every pair. */
-typedef struct {
-  uint64_t *h;
-  bj_value **val;
-  uint32_t *slot; /* 1 + the member's index; 0 for empty */
-  uint32_t cap;
-} dedup;
-
+/* The placer's half of the table (its arrays and probe are the parser's, before p_array): a member
+ * is a typed value, which compares by its node's type, so `1` and `1.0` are one set member. */
 static int dedup_init(placer *pl, dedup *t, uint32_t n) {
-  uint32_t cap = 4;
-  if (n > 0x20000000u) {
+  if (!dedup_alloc(pl->a, t, n)) {
     run_out_of_memory(pl);
     return 0;
   }
-  while (cap < n * 2u) cap <<= 1;
-  t->h = az(pl->a, (size_t)n * sizeof *t->h);
-  t->val = az(pl->a, (size_t)n * sizeof *t->val);
-  t->slot = az(pl->a, (size_t)cap * sizeof *t->slot);
-  if (!t->h || !t->val || !t->slot) {
-    run_out_of_memory(pl);
-    return 0;
-  }
-  memset(t->slot, 0, (size_t)cap * sizeof *t->slot);
-  t->cap = cap;
   return 1;
 }
 
-/* Add the member x (the i-th, of node ni's type): 1 when an equal one is already there. */
-static int dedup_add(placer *pl, dedup *t, uint32_t ni, uint32_t i, bj_value *x) {
-  uint64_t h = vhash(pl, ni, x);
-  uint32_t mask = t->cap - 1u;
-  uint32_t s = (uint32_t)(h ^ (h >> 32)) & mask;
-  while (t->slot[s]) {
-    uint32_t j = t->slot[s] - 1u;
-    if (t->h[j] == h && veq(pl, ni, t->val[j], x)) return 1;
-    s = (s + 1u) & mask;
-  }
-  t->slot[s] = i + 1u;
-  t->h[i] = h;
-  t->val[i] = x;
-  return 0;
+/* dedup_add's comparison for typed members: the placer and the member's node. */
+typedef struct {
+  placer *pl;
+  uint32_t ni;
+} member_ty;
+
+static int member_eq(void *ctx, const bj_value *a, const bj_value *b) {
+  const member_ty *m = ctx;
+  return veq(m->pl, m->ni, a, b);
 }
 
 static void put_u32(placer *pl, uint32_t at, uint32_t v) {
@@ -2269,9 +2381,10 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
         /* a set holds each member once: the first one met again is the refusal, as the reader inserts
          * the members in order */
         dedup t;
+        member_ty mt = {pl, nd->a};
         if (!dedup_init(pl, &t, count)) return;
         for (i = 0; i < count; i++) {
-          if (dedup_add(pl, &t, nd->a, i, v->u.arr.v[i])) {
+          if (dedup_add(&t, i, vhash(pl, nd->a, v->u.arr.v[i]), v->u.arr.v[i], member_eq, &mt)) {
             if (!seg_push(pl, 0, 0, i)) return;
             {
               msg o = fail_begin(pl);
@@ -2288,6 +2401,7 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
       uint32_t block_at, count;
       uint32_t limit = d->limits[ni];
       dedup t;
+      member_ty mt;
       int dedupe;
       if (!v || v->t != V_ARR) {
         fail_expected(pl, ni, v);
@@ -2304,6 +2418,8 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
         put_u32(pl, block_at + 12, 0);
       }
       dedupe = pl->check && count > 1u;
+      mt.pl = pl;
+      mt.ni = d->kids[nd->a];
       if (dedupe && !dedup_init(pl, &t, count)) return;
       for (i = 0; i < count; i++) {
         bj_value *pair = v->u.arr.v[i];
@@ -2324,7 +2440,8 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
         place(pl, d->kids[nd->a + 1], pair->u.arr.v[1], ent);
         seg_pop(pl);
         if (pl->failed) return;
-        if (dedupe && dedup_add(pl, &t, d->kids[nd->a], i, pair->u.arr.v[0])) {
+        if (dedupe && dedup_add(&t, i, vhash(pl, d->kids[nd->a], pair->u.arr.v[0]),
+                                pair->u.arr.v[0], member_eq, &mt)) {
           msg o = fail_begin(pl);
           o_cstr(&o, "a duplicate map key");
           o_end(&o);
