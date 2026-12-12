@@ -60,6 +60,7 @@ mod lower_strings;
 mod pass_runner;
 mod print;
 mod rebase;
+mod red_probe_c7efc460;
 mod reuse_locals;
 mod rev58f_probe;
 mod rev59_probes;
