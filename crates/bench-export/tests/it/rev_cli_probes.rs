@@ -1,9 +1,10 @@
 //! Review probes of the CLI platform (90fe6119: `c/platform_cli.c`), an independent review. Each probe
 //! holds the platform to the oracle the brief names — `wb run`'s store and save handling, wb-host's
-//! instant reader, wb-core's file rules — on the same inputs, or to bench/HOST.md's `[host.*]` rules;
-//! a defect stays a red probe (`#[ignore = "red probe: …"]`) with the right answer in its comment.
-//! The driver below is compiled with the platform, hash.c and json.c: one operation per argv, one line
-//! of answers per operation. Hostile files live in a scratch folder the test removes.
+//! instant reader, wb-core's file rules — on the same inputs, or to bench/HOST.md's `[host.*]` rules.
+//! The review's seven defects were red probes (`#[ignore = "red probe: …"]`) with the right answer in
+//! the comment; they are fixed and un-ignored, and the probes now pin the answers. The driver below is
+//! compiled with the platform, hash.c and json.c: one operation per argv, one line of answers per
+//! operation. Hostile files live in a scratch folder the test removes.
 
 use crate::cc::{compile, compilers, hash_c, json_c, platform_cli_c, scratch};
 use std::ffi::OsStr;
@@ -270,9 +271,10 @@ fn drive(bin: &Path, args: &[&OsStr]) -> (Vec<String>, String) {
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );
+    // Lossy: a refused name that is not UTF-8 is answered with its own bytes in the reason, as
+    // wb run's reason holds the name (a run's names are always UTF-8; a caller of the table's may not be).
     (
-        String::from_utf8(out.stdout)
-            .unwrap()
+        String::from_utf8_lossy(&out.stdout)
             .lines()
             .map(str::to_string)
             .collect(),
@@ -295,8 +297,7 @@ fn drive_bounded(bin: &Path, args: &[&OsStr], bound: Duration) -> Option<(Vec<St
                 let out = child.wait_with_output().expect("the driver's output reads");
                 let _ = status;
                 return Some((
-                    String::from_utf8(out.stdout)
-                        .unwrap()
+                    String::from_utf8_lossy(&out.stdout)
                         .lines()
                         .map(str::to_string)
                         .collect(),
@@ -539,11 +540,11 @@ fn the_blob_path_agrees_with_wb_runs_file_rules() {
 
 /// (1, 2) A save's name is checked as wb run checks it: wb-core's `name_problem` (private there, so
 /// mirrored line for line: no `/` or `\`, no Unicode control character, an extension with a non-empty
-/// stem). The platform's own check is ASCII-only, so a name holding a C1 control character (U+0085,
-/// `char::is_control` true) or bytes that are not UTF-8 at all is accepted here and refused there.
-/// The right answer is wb run's: refuse, with the reason, and write nothing.
+/// stem). The platform's check was ASCII-only, so a name holding a C1 control character (U+0085,
+/// `char::is_control` true) or bytes that are not UTF-8 at all was accepted here and refused there;
+/// it now checks Unicode Cc and well-formed UTF-8, as wb run's does. The right answer is wb run's:
+/// refuse, with the reason, and write nothing.
 #[test]
-#[ignore = "red probe: a save name a C1 control or a non-UTF-8 byte is in is accepted, wb run refuses it"]
 fn a_save_name_refused_by_wb_run_is_refused_here() {
     fn name_problem(name: &str) -> Option<String> {
         // wb-core/src/session_run/effects.rs's own rule, mirrored (the function is private there).
@@ -602,11 +603,11 @@ fn a_save_name_refused_by_wb_run_is_refused_here() {
 /// (2, 3) A store the host could not have written: a document past the 64 KiB cap of
 /// `[host.persist-size]`. wb run never writes one (wb-core's Keeper refuses past the cap and never
 /// asks for the write), and HOST.md says a document past the cap is not written and the store keeps
-/// what it had. The platform writes any length: the cap is the design's for the run leaf (WB_NOT_KEPT),
-/// which is not built, so today nothing on the C path gates it. The right answer: refuse, and the
-/// store keeps its earlier text.
+/// what it had. The platform wrote any length: the cap was the design's for the run leaf (WB_NOT_KEPT),
+/// which is not built, so nothing on the C path gated it. The platform now refuses past the cap
+/// itself (a few lines of defense in depth; the run gates it before asking). The right answer:
+/// refuse, and the store keeps its earlier text.
 #[test]
-#[ignore = "red probe: store_write writes a document past the 64 KiB cap, HOST.md says it is not written"]
 fn a_store_document_past_the_cap_is_not_written() {
     if compilers().is_empty() {
         eprintln!("skipping: no C compiler");
@@ -654,14 +655,14 @@ fn a_store_document_past_the_cap_is_not_written() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// (1, 2) A symlink somebody planted at the store's temp name. The store's write opens
-/// `<store>.part` with O_CREAT|O_TRUNC and no O_EXCL or O_NOFOLLOW, so a planted link writes the
-/// store's text through to its target — the person's file, truncated and replaced. wb run's `keep`
-/// (`std::fs::write` on `<store>.part`) does the same, so the oracle shares the hazard; the right
-/// answer is still the platform's: refuse rather than write through a link. (wb run's own fix would
-/// be the same: O_EXCL on the temp, or a check that the temp is not a link.)
+/// (1, 2) A symlink somebody planted at the store's temp name. The store's write opened
+/// `<store>.part` with O_CREAT|O_TRUNC and no O_EXCL, so a planted link wrote the store's text
+/// through to its target — the person's file, truncated and replaced. The temp is now made with
+/// O_EXCL, so a planted link is refused and never followed. wb run's `keep` (`std::fs::write` on
+/// `<store>.part`) shares the hazard, so the oracle shares it; the right answer is still the
+/// platform's: refuse rather than write through a link. (wb run's own fix would be the same: O_EXCL
+/// on the temp, or a check that the temp is not a link.)
 #[test]
-#[ignore = "red probe: the store's .part temp follows a planted symlink, writing the person's file through"]
 fn a_planted_symlink_at_the_part_name_is_not_written_through() {
     if compilers().is_empty() {
         eprintln!("skipping: no C compiler");
@@ -698,11 +699,11 @@ fn a_planted_symlink_at_the_part_name_is_not_written_through() {
 }
 
 /// (1, 4) A FIFO somebody planted at the store's temp name: `open(O_WRONLY)` on it blocks until a
-/// reader appears, so the store write hangs and the run never answers. wb run's `keep` blocks the
-/// same way (its `std::fs::write` opens the same way), so the oracle shares the hang — shown here
-/// with the oracle's own call. The right answer: the write answers (refused) instead of hanging.
+/// reader appears, so the store write hung and the run never answered. The temp is now made with
+/// O_EXCL, which answers EEXIST for the FIFO at once. wb run's `keep` blocks the same way (its
+/// `std::fs::write` opens the same way), so the oracle shares the hang — shown here with the
+/// oracle's own call. The right answer: the write answers (refused) instead of hanging.
 #[test]
-#[ignore = "red probe: a planted FIFO at the store's .part name hangs the store write; wb run hangs too"]
 fn a_planted_fifo_at_the_part_name_does_not_hang_the_write() {
     if compilers().is_empty() {
         eprintln!("skipping: no C compiler");
@@ -746,11 +747,13 @@ fn a_planted_fifo_at_the_part_name_does_not_hang_the_write() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// (3) A store file past 4 GiB: `cli_store_read` keeps the file's length in a `uint32_t`
-/// (`cli->kept_len = (uint32_t)len`), so a file of 2^32 + 7 bytes whose first 7 bytes are a JSON
-/// object can read as that object alone — accepted where wb run reads the whole file and refuses the
+/// (3) A store file past 4 GiB: `cli_store_read` kept the file's length in a `uint32_t`
+/// (`cli->kept_len = (uint32_t)len`), so a file of 2^32 + 7 bytes whose first 7 bytes were a JSON
+/// object read as that object alone — accepted where wb run reads the whole file and refuses the
 /// trailing junk. The run would then write its document over the file, and the person's store would
-/// answer a value the file does not hold. The right answer: refuse (wb run refuses), file left as it is.
+/// answer a value the file does not hold. The length is now a `size_t`, so the file's own length
+/// reaches `bj_parse`, which refuses the trailing junk. The right answer: refuse (wb run refuses),
+/// file left as it is.
 ///
 /// This probe asserts that right answer (SR 1). It is **green on macOS and red on Linux**, and the
 /// difference is `read(2)`, not the platform: on macOS `read` answers EINVAL for a count of 2^31 or
@@ -758,9 +761,8 @@ fn a_planted_fifo_at_the_part_name_does_not_hang_the_write() {
 /// read fails and the file is refused before the truncation is reached; on Linux `read` caps the count
 /// at MAX_RW_COUNT and answers a short read, so the loop runs to the end, `len` reaches 2^32 + 7,
 /// `kept_len` truncates to 7, and `bj_parse` accepts the leading `{"a":1}` — the probe would then fail.
-/// The defect is real on Linux and masked on macOS; the probe pins the correct behavior on both.
+/// The defect was real on Linux and masked on macOS; the probe pins the correct behavior on both.
 #[test]
-#[ignore = "red probe on Linux: the store length truncates to uint32 past 4 GiB; macOS masks it with read's EINVAL"]
 fn a_store_file_past_four_gib_is_refused_not_truncated() {
     if compilers().is_empty() {
         eprintln!("skipping: no C compiler");
@@ -789,12 +791,12 @@ fn a_store_file_past_four_gib_is_refused_not_truncated() {
 }
 
 /// (2) Two saves whose names differ only in the case of a non-ASCII letter. wb run numbers the second
-/// (`réport-2.CSV`), because it compares names with Unicode `to_lowercase`; the platform lowercases
-/// ASCII only, so it sees two different names and writes the second over the first on a case-folding
-/// filesystem — the run loses its own earlier output, which `[host.save]`'s numbering exists to
-/// prevent. The right answer: wb run's two files.
+/// (`réport-2.CSV`), because it compares names with Unicode `to_lowercase`; the platform lowercased
+/// ASCII only, so it saw two different names and wrote the second over the first on a case-folding
+/// filesystem — the run losing its own earlier output, which `[host.save]`'s numbering exists to
+/// prevent. The platform now folds names with the same Unicode lowercase (measured over every BMP
+/// code point, the test below). The right answer: wb run's two files.
 #[test]
-#[ignore = "red probe: save numbering folds ASCII case only, so a non-ASCII case pair overwrites"]
 fn saves_differing_only_in_unicode_case_do_not_overwrite() {
     if compilers().is_empty() {
         eprintln!("skipping: no C compiler");
@@ -832,13 +834,117 @@ fn saves_differing_only_in_unicode_case_do_not_overwrite() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The case-folding driver of the BMP-wide test below, built once per process with the machine's
+/// first compiler: platform_cli.c included whole, so the platform's own folding answers.
+fn lcriver() -> &'static Path {
+    static BIN: OnceLock<PathBuf> = OnceLock::new();
+    BIN.get_or_init(|| {
+        let Some((_, exe)) = compilers().into_iter().next() else {
+            panic!("no C compiler");
+        };
+        let dir = scratch("revcli-lower-bmp-build");
+        let src = dir.join("lcdrive.c");
+        std::fs::write(&src, LC_DRIVER_C).unwrap();
+        let bin = dir.join("lcdrive");
+        compile(&exe, &[&src, &hash_c(), &json_c()], &bin, &["-O1"]).unwrap_or_else(|e| panic!("{e}"));
+        bin
+    })
+}
+
+const LC_DRIVER_C: &str = r#"/* The case-folding driver: lowercases every line of a file with the platform's own lower_name --
+ * the function the saves' numbering folds names with. Compiled with platform_cli.c included whole
+ * (the function is the platform's own, and a test that looks inside is platform_cli.h's own
+ * allowance), beside hash.c and json.c. */
+#include "platform_cli.c"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(int argc, char **argv) {
+  FILE *f;
+  char line[8192];
+  char *low;
+  if (argc != 3 || strcmp(argv[1], "lc") != 0) {
+    fprintf(stderr, "usage: lcdrive lc <file>\n");
+    return 2;
+  }
+  f = fopen(argv[2], "rb");
+  if (f == NULL) return 1;
+  low = (char *)malloc(8192 * 2 + 1);
+  if (low == NULL) return 1;
+  while (fgets(line, sizeof line, f) != NULL) {
+    size_t n = strlen(line);
+    if (n > 0 && line[n - 1] == '\n') line[--n] = 0;
+    if (lower_name(line, low, n * 2 + 1) != 0) {
+      printf("OVERFLOW\n");
+      continue;
+    }
+    printf("%s\n", low);
+  }
+  fclose(f);
+  free(low);
+  return 0;
+}
+"#;
+
+/// The case the platform folds save names with, against the case wb run folds them with:
+/// `str::to_lowercase` itself -- the function wb-cli's `numbered` folds names with -- over every
+/// BMP code point: the code point alone, and in the sigma's company, where the context rule shows
+/// (before and after, with Case_Ignorable letters skipped). Two code points are out: U+0000 and
+/// U+000A, the controls a name can never hold (wb run's own check refuses every Cc control, and
+/// U+000A or U+000D would break the driver's line framing). A mismatch is printed, the first twenty of them.
+#[test]
+fn the_platform_folds_every_bmp_name_to_the_case_wb_run_folds_it_to() {
+    if compilers().is_empty() {
+        eprintln!("skipping: no C compiler");
+        return;
+    }
+    let drv = lcriver();
+    let dir = scratch("revcli-lower-bmp");
+    let mut corpus: Vec<u8> = Vec::new();
+    let mut wanted: Vec<String> = Vec::new();
+    for cp in 0u32..0x10000u32 {
+        if (0xD800..0xE000).contains(&cp) || cp == 0 || cp == 0xA || cp == 0xD {
+            continue;
+        }
+        let c = char::from_u32(cp).unwrap();
+        for s in [
+            c.to_string(),
+            format!("{c}\u{3A3}"),
+            format!("a{c}\u{3A3}b"),
+            format!("a\u{3A3}{c}b"),
+            format!("\u{3A3}{c}"),
+            format!("\u{3A3}{c}a"),
+        ] {
+            wanted.push(s.to_lowercase());
+            corpus.extend_from_slice(s.as_bytes());
+            corpus.push(b'\n');
+        }
+    }
+    let file = dir.join("corpus.txt");
+    std::fs::write(&file, &corpus).unwrap();
+    let (lines, _err) = drive(drv, &[OsStr::new("lc"), file.as_os_str()]);
+    assert_eq!(lines.len(), wanted.len(), "one answer per corpus line");
+    let mut bad = 0;
+    for (i, (got, want)) in lines.iter().zip(wanted.iter()).enumerate() {
+        if got != want {
+            if bad < 20 {
+                eprintln!("MISMATCH line {i}: the platform folds to {got:?}, wb run folds to {want:?}");
+            }
+            bad += 1;
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(bad, 0, "the platform folds {bad} names differently from wb run");
+}
+
 /// (4) A FIFO the person names as the file to read: `open(O_RDONLY)` on it blocks until a writer
-/// appears, so the blob path hangs. wb run's `read_capped` (`File::open`) blocks the same way —
+/// appears, so the blob path hung. The path now opens without blocking and refuses anything that is
+/// not a regular file. wb run's `read_capped` (`File::open`) blocks the same way —
 /// shown here with the oracle's own call — so the oracle shares the hang; a `.file` Control's pick
 /// never names one, but `wb run pick` and a caller of the table can. The right answer: refuse
 /// without holding (the file is not a regular file), instead of hanging.
 #[test]
-#[ignore = "red probe: a FIFO named as the file hangs the blob path; wb run's read blocks the same"]
 fn a_fifo_named_as_the_file_is_refused_not_held() {
     if compilers().is_empty() {
         eprintln!("skipping: no C compiler");

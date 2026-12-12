@@ -11,6 +11,7 @@
 #ifndef WB_CLI_PLATFORM_H
 #define WB_CLI_PLATFORM_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "wb_cli.h"
@@ -19,6 +20,10 @@
  * either is refused whole, with the size and the cap named (N028), and held nowhere. */
 #define WB_CLI_BLOB_CAP ((int64_t)128 * 1024 * 1024)     /* 134217728 bytes */
 #define WB_CLI_RECORD_CAP ((int64_t)256 * 1024 * 1024)   /* 268435456 bytes */
+
+/* The cap of bench/HOST.md [host.persist-size]: a store document past it is not written, and the
+ * store keeps what it had (the run gates it before asking; the platform refuses it too). */
+#define WB_CLI_STORE_CAP ((size_t)64 * 1024)             /* 65536 bytes */
 
 /* One blob held by hash: its 64 hex digits, its bytes and their length. */
 typedef struct {
@@ -38,7 +43,7 @@ struct wb_cli {
   char **taken;          /* the names saved so far, lowercased: the numbering skips them */
   uint32_t n_taken, cap_taken;
   uint8_t *kept;         /* the text store_read last answered, valid until the next store call */
-  uint32_t kept_len, kept_cap;
+  size_t kept_len, kept_cap; /* the length is the file's own, not one a 32-bit count can hold */
 };
 
 #endif

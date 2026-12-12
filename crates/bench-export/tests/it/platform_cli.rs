@@ -867,6 +867,72 @@ fn the_store_refuses_what_is_not_a_json_object() {
     );
     assert_eq!(lines, vec!["SW 1".to_string()]);
 }
+/// [host.persist-size]'s cap at its edge: a document of exactly 65,536 bytes is written whole and
+/// reads back byte for byte (a document one byte past the cap is refused -- the review's probe
+/// holds that; the run gates the cap before asking, and the platform's own check is the defense in
+/// depth that keeps it).
+#[test]
+fn a_store_document_at_exactly_the_cap_is_written() {
+    if compilers().is_empty() {
+        eprintln!("skipping: no C compiler");
+        return;
+    }
+    let drv = driver();
+    let dir = scratch("cap-edge");
+    let store = dir.join("store.json");
+    let text_file = dir.join("text.json");
+    // The object's shell is 7 bytes; the text inside carries the rest to exactly 65,536.
+    let mut text = String::from("{\"a\":\"");
+    while text.len() < 65_536 - 2 {
+        text.push('x');
+    }
+    text.push_str("\"}");
+    assert_eq!(text.len(), 65_536, "the document is exactly the cap");
+    std::fs::write(&text_file, text.as_bytes()).unwrap();
+    let lines = drive(
+        drv,
+        &["store-write", store.to_str().unwrap(), "p", text_file.to_str().unwrap()],
+    );
+    assert_eq!(lines, vec!["SW 0".to_string()], "the document at the cap is written");
+    assert_eq!(
+        std::fs::read(&store).unwrap(),
+        text.as_bytes(),
+        "the store holds it byte for byte"
+    );
+    let lines = drive(drv, &["store-read", store.to_str().unwrap(), "p"]);
+    assert!(lines[0].starts_with("SR 0 65536"), "it reads back whole: {}", lines[0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The saves' folder a symlink to a folder: the platform writes through it as it does through any
+/// folder, and the files land in the real folder (the folder is made when it is not there, and a
+/// symlink to a folder is a folder that is there).
+#[test]
+fn a_symlink_to_the_saves_folder_is_written_through() {
+    if compilers().is_empty() {
+        eprintln!("skipping: no C compiler");
+        return;
+    }
+    let drv = driver();
+    let dir = scratch("symlink-out");
+    let real = dir.join("real");
+    std::fs::create_dir(&real).unwrap();
+    let out = dir.join("out-link");
+    std::os::unix::fs::symlink(real.as_os_str(), &out).unwrap();
+    let bytes = dir.join("bytes.bin");
+    std::fs::write(&bytes, b"the run's save").unwrap();
+    let lines = drive(
+        drv,
+        &["saveList", out.to_str().unwrap(), bytes.to_str().unwrap(), "report.csv"],
+    );
+    assert!(
+        lines[0].starts_with("SA 0"),
+        "the save lands through the symlink: {lines:?}"
+    );
+    assert_eq!(std::fs::read(real.join("report.csv")).unwrap(), b"the run's save");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The clock's readers: `wb_cli_time` reads `wb run --now`'s form exactly as `wb run` reads it
 /// (`wb_host::parse_instant`), over the anchors, the hostile inputs the brief names and 2,000
 /// random texts; the dates read as noon in zone UTC, so a Program that counts days reads the date.
