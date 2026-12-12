@@ -12,7 +12,7 @@ It runs three parts at the same time and prints one line each, with each failing
 
 | Part | Runs |
 |---|---|
-| `js` | `**/prerelease/*.prerelease.js` (`node --test`): the sleepy-driven probes (slow-probe, gpu-parity, the guide trial's check) and the wasm review files |
+| `js` | `**/prerelease/*.prerelease.js` (`node --test`): the browser-driven probes (slow-probe, gpu-parity, the guide trial's check, `host-conformance` in WebKit and Chrome) and the wasm review files |
 | `rust` | `node scripts/rust-tests/rust-tests.js --prerelease`: every test binary at once, only the tests ignored as `"prerelease"` (as `"release"` too under `--release`); `timed_*` tests alone afterward |
 | `doc` | `cargo test --workspace --doc` |
 
