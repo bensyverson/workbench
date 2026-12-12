@@ -96,16 +96,55 @@ pub fn cap_refusal(why: &str) -> Option<&str> {
 
 /// The file at `path`, read up to `limit` bytes and one more, so a caller can tell a file that fits from one that does
 /// not without holding the rest: a file that grows while it is read, or a stream with no end, costs `limit + 1` bytes
-/// at most. `None` when it cannot be opened or read (a missing file, a folder, no permission).
+/// at most. `None` when it cannot be opened or read (a missing file, a folder, no permission), or when it is a FIFO
+/// planted under its name: the open carries O_NONBLOCK, so a FIFO answers at once instead of blocking until a writer
+/// appears, and is then refused by its type, never held (the C platform's `wb_cli_file` does the same). A stream with
+/// no end is still read, as before: only the FIFO, the one kind of file whose open blocks, is refused.
 pub fn read_up_to(path: &str, limit: u64) -> Option<Vec<u8>> {
     use std::io::Read;
     let mut out = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut out)
-        .ok()?;
+    let file = open_input(path).ok()?;
+    #[cfg(unix)]
+    if is_fifo(&file) {
+        return None;
+    }
+    file.take(limit.saturating_add(1)).read_to_end(&mut out).ok()?;
     Some(out)
+}
+
+/// Opens `path` for reading. On Linux and macOS the open carries O_NONBLOCK, so a FIFO planted under
+/// the name answers at once instead of blocking until a writer appears (`read_up_to` then refuses it);
+/// on any other target the plain open, as before.
+#[cfg(unix)]
+fn open_input(path: &str) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    // O_NONBLOCK's raw value, this crate holding no libc dependency: 0o4000 on Linux, 0x4 on macOS.
+    #[cfg(target_os = "linux")]
+    const O_NONBLOCK: i32 = 0o4000;
+    #[cfg(target_os = "macos")]
+    const O_NONBLOCK: i32 = 0x4;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    const O_NONBLOCK: i32 = 0;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK)
+        .open(path)
+}
+
+/// On a target that is not unix, the plain open, as before (a FIFO planted under a name is not a
+/// thing there).
+#[cfg(not(unix))]
+fn open_input(path: &str) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
+/// Whether the opened file is a FIFO (S_IFIFO): the one kind of file whose open blocks. Judged on
+/// the open file itself (`File::metadata` is an fstat), so a swap between the open and the check
+/// cannot slip one in. A file whose metadata cannot be read is refused, as the read would fail.
+#[cfg(unix)]
+fn is_fifo(file: &std::fs::File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    file.metadata().map(|m| m.mode() & 0o170000 == 0o010000).unwrap_or(true)
 }
 
 /// What `wb run`'s `pick` reads a file with: at most one byte past the blob cap, so a file over it is refused by its
@@ -195,5 +234,63 @@ mod tests {
     #[test]
     fn a_stream_with_no_end_costs_the_limit_and_one_byte() {
         assert_eq!(read_up_to("/dev/zero", 1000).unwrap().len(), 1001);
+    }
+
+    /// Makes a FIFO at `path` (the test's hostile file), as the C platform's probes do.
+    #[cfg(unix)]
+    fn mkfifo(path: &std::path::Path) {
+        let st = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap_or_else(|e| panic!("mkfifo runs: {e}"));
+        assert!(st.success(), "mkfifo {} succeeds", path.display());
+    }
+
+    /// A FIFO planted as the input file: `File::open` on it blocks until a writer appears, so the
+    /// read hung and the run never answered. The open now carries O_NONBLOCK and a FIFO is refused,
+    /// so the read answers within the bound instead of hanging the suite (the C platform's probes'
+    /// right answer, rev_cli_probes.rs's `a_fifo_named_as_the_file_is_refused_not_held`). Bounded by
+    /// a thread and a channel timeout: a hang fails the test instead of hanging the suite.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_named_as_the_input_file_is_refused_not_held() {
+        let dir = std::env::temp_dir().join(format!("wb-core-files-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("pipe.bin");
+        mkfifo(&fifo);
+        let path = fifo.to_str().unwrap().to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_capped(&path));
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(5));
+        assert!(
+            matches!(got, Ok(None)),
+            "a FIFO planted as the input file is refused, not held: {got:?}"
+        );
+        std::fs::remove_file(&fifo).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A symlink AS the input file, to a regular file: the read follows the link today
+    /// (`File::open` does), and must keep working after the non-blocking open (which follows links
+    /// too, and refuses only a FIFO at the name itself).
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_a_regular_file_reads_through() {
+        let dir = std::env::temp_dir().join(format!("wb-core-files-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real.bin");
+        std::fs::write(&real, [1u8, 2, 3]).unwrap();
+        let link = dir.join("link.bin");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(
+            read_up_to(link.to_str().unwrap(), 10),
+            Some(vec![1, 2, 3]),
+            "a link to a regular file reads through"
+        );
+        std::fs::remove_file(&link).unwrap();
+        std::fs::remove_file(&real).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

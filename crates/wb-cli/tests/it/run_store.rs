@@ -75,6 +75,51 @@ impl Dir {
             .expect("write script");
         child.wait_with_output().expect("wait")
     }
+
+    /// `run` with a wall-time bound: `None` when `wb run` did not answer within the bound (a hang on
+    /// a planted file, which is what these probes plant). The bound fails the test instead of
+    /// hanging the suite, as the C platform's probes do (rev_cli_probes.rs's `drive_bounded`).
+    fn run_bounded(&self, args: &[&str], script: &str, bound: std::time::Duration) -> Option<Output> {
+        let file = self.path("habits.bench");
+        let mut child = Command::new(WB)
+            .arg("run")
+            .arg(&file)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn wb");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(script.as_bytes())
+            .expect("write script");
+        let start = std::time::Instant::now();
+        loop {
+            match child.try_wait().expect("wb is waited on") {
+                Some(_) => return Some(child.wait_with_output().expect("the output reads")),
+                None => {
+                    if start.elapsed() > bound {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return None;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        }
+    }
+}
+
+/// Makes a FIFO at `path` (the test's hostile file), as the C platform's probes do.
+fn mkfifo(path: &str) {
+    let st = Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap_or_else(|e| panic!("mkfifo runs: {e}"));
+    assert!(st.success(), "mkfifo {path} succeeds");
 }
 
 fn out(o: &Output) -> String {
@@ -174,4 +219,113 @@ fn a_kept_value_of_another_shape_is_noted_and_fields_the_program_lacks_are_left_
     assert!(out(&o).contains("N027"), "the dropped value is said: {}", out(&o));
     let kept = std::fs::read_to_string(&store).unwrap();
     assert!(kept.contains("\"old\":true") && kept.contains("\"streak\":1"), "{kept}");
+}
+
+/// A symlink somebody planted at the store's temp name `<store>.part`: the write opened it with
+/// O_CREAT|O_TRUNC and no O_EXCL (`std::fs::write`), so the store's text was written through to the
+/// link's target — the person's file, truncated and replaced — and the rename then moved the link
+/// itself over the store. The temp is now made with O_EXCL (`create_new`), so a planted link is
+/// refused and never followed, and the store stays intact (the C platform's answer, platform_cli.c's
+/// `cli_store_write`; the probe beside it: rev_cli_probes.rs's
+/// `a_planted_symlink_at_the_part_name_is_not_written_through`).
+#[test]
+fn a_planted_symlink_at_the_store_temp_is_not_written_through() {
+    let d = Dir::new("part-link");
+    let store = d.path("store.json");
+    let victim = d.path("victim.txt");
+    std::fs::write(&victim, b"precious").unwrap();
+    std::os::unix::fs::symlink(&victim, d.path("store.json.part")).unwrap();
+    let o = d.run(
+        &["--store", &store, "--now", "2026-03-01T09:00:00Z"],
+        &format!("{MARK}expect store=streak value=1\n"),
+    );
+    assert_eq!(o.status.code(), Some(4), "the write is refused: {}{}", out(&o), err(&o));
+    assert!(
+        err(&o).contains("store.json.part"),
+        "the refusal names the temp: {}",
+        err(&o)
+    );
+    assert_eq!(
+        std::fs::read(&victim).unwrap(),
+        b"precious",
+        "the person's file is not written through"
+    );
+    assert!(
+        !std::path::Path::new(&store).exists(),
+        "the store stays intact: it was never made"
+    );
+    let meta = std::fs::symlink_metadata(d.path("store.json.part")).unwrap();
+    assert!(meta.file_type().is_symlink(), "the planted link is left as it is");
+}
+
+/// A FIFO somebody planted at the store's temp name: `open(O_WRONLY)` on it blocks until a reader
+/// appears, so the store write hung and the run never answered. The temp is now made with O_EXCL,
+/// which answers EEXIST for the FIFO at once, and the FIFO is refused instead of written (the C
+/// platform's answer; the probe beside it: rev_cli_probes.rs's
+/// `a_planted_fifo_at_the_part_name_does_not_hang_the_write`). Bounded: a hang fails the test.
+#[test]
+fn a_planted_fifo_at_the_store_temp_answers_instead_of_hanging() {
+    let d = Dir::new("part-fifo");
+    let store = d.path("store.json");
+    mkfifo(&d.path("store.json.part"));
+    let got = d.run_bounded(
+        &["--store", &store, "--now", "2026-03-01T09:00:00Z"],
+        &format!("{MARK}expect store=streak value=1\n"),
+        std::time::Duration::from_secs(30),
+    );
+    let o = got.expect("the run answers within the bound instead of hanging on the FIFO");
+    assert_eq!(o.status.code(), Some(4), "{}{}", out(&o), err(&o));
+    assert!(
+        err(&o).contains("store.json.part"),
+        "the refusal names the temp: {}",
+        err(&o)
+    );
+    assert!(!std::path::Path::new(&store).exists(), "the store was never written");
+    let meta = std::fs::symlink_metadata(d.path("store.json.part")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(meta.mode() & 0o170000, 0o010000, "the planted FIFO is left as it is");
+    }
+}
+
+/// The forms that work today, kept: a regular temp of an earlier crash (the rename never ran) is
+/// replaced — unlinked and remade — and the store is written into place, as `std::fs::write` over an
+/// existing file did before.
+#[test]
+fn a_stale_regular_temp_is_replaced() {
+    let d = Dir::new("part-stale");
+    let store = d.path("store.json");
+    std::fs::write(d.path("store.json.part"), b"stale junk from a crash").unwrap();
+    let o = d.run(
+        &["--store", &store, "--now", "2026-03-01T09:00:00Z"],
+        &format!("{MARK}expect store=streak value=1\n"),
+    );
+    ok(&o);
+    let kept = std::fs::read_to_string(&store).expect("written");
+    assert!(kept.contains("\"streak\":1"), "{kept}");
+    assert!(
+        !std::path::Path::new(&d.path("store.json.part")).exists(),
+        "the temp is renamed into place, not left behind"
+    );
+}
+
+/// The forms that work today, kept: a store path in a folder that does not exist reads as an empty
+/// store (the run goes), and the write is refused with the remedy, as `std::fs::write`'s ENOENT did
+/// before (the temp cannot be made in a folder that is not there).
+#[test]
+fn a_store_in_a_folder_that_does_not_exist_reads_and_its_write_is_refused() {
+    let d = Dir::new("missing-folder");
+    let store = d.path("no/such/folder/store.json");
+    let o = d.run(
+        &["--store", &store, "--now", "2026-03-01T09:00:00Z"],
+        &format!("{MARK}expect store=streak value=1\n"),
+    );
+    assert_eq!(o.status.code(), Some(4), "{}{}", out(&o), err(&o));
+    assert!(
+        err(&o).contains("Name a file in a folder that exists"),
+        "the remedy is said: {}",
+        err(&o)
+    );
+    assert!(out(&o).contains("store streak = 1"), "the run itself went: {}", out(&o));
 }

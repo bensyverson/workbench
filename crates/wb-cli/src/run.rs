@@ -321,6 +321,29 @@ impl<'a> Store<'a> {
     }
 }
 
+/// Opens the store's temp for writing, making it new (`create_new`, O_EXCL), so a symlink planted at
+/// its name is refused and never written through, and a FIFO planted there answers at once instead of
+/// blocking the write (the C platform's `cli_store_write` does the same). A regular temp left by an
+/// earlier crash is unlinked and remade once — unlink never follows a link, and the remake is O_EXCL,
+/// so nothing is written through either way. Anything else planted there (a link, a FIFO) is refused
+/// with `AlreadyExists` and left as it is.
+fn open_store_temp(beside: &str) -> std::io::Result<std::fs::File> {
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(beside) {
+        Ok(file) => Ok(file),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let is_regular = std::fs::symlink_metadata(beside)
+                .map(|m| m.file_type().is_file())
+                .unwrap_or(false);
+            if !is_regular {
+                return Err(e);
+            }
+            std::fs::remove_file(beside)?;
+            std::fs::OpenOptions::new().write(true).create_new(true).open(beside)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Writes what the page now keeps, when it changed: beside the file first, then in its place.
 fn keep(store: &mut Option<Store<'_>>, page: &Page) -> bool {
     let (Some(store), Some(now)) = (store.as_mut(), page.store_text()) else {
@@ -330,16 +353,36 @@ fn keep(store: &mut Option<Store<'_>>, page: &Page) -> bool {
         return true;
     }
     let beside = format!("{}.part", store.path);
-    let written = std::fs::write(&beside, &now).and_then(|()| std::fs::rename(&beside, store.path));
+    let written = write_store_temp(&beside, &now).and_then(|()| std::fs::rename(&beside, store.path));
     if let Err(e) = written {
-        complain(&format!(
-            "cannot write `{}`: {e}. Name a file in a folder that exists.\n",
-            store.path
-        ));
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            // A symlink, FIFO or other non-regular file is planted at the temp's name: the write is
+            // refused rather than written through a link or hung on a pipe, and the store is left alone.
+            complain(&format!(
+                "cannot write `{}`: the temp `{}` is not a regular file, so the store was not written. Remove it, then run `wb run` again.\n",
+                store.path, beside
+            ));
+        } else {
+            complain(&format!(
+                "cannot write `{}`: {e}. Name a file in a folder that exists.\n",
+                store.path
+            ));
+        }
         return false;
     }
     store.text = now;
     true
+}
+
+/// Writes `now` into the store's temp at `beside`, removing the temp if the write fails so a half
+/// written file is never renamed over the store.
+fn write_store_temp(beside: &str, now: &str) -> std::io::Result<()> {
+    let mut file = open_store_temp(beside)?;
+    if let Err(e) = file.write_all(now.as_bytes()) {
+        let _ = std::fs::remove_file(beside);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Runs `wb run <args>` and answers the exit code.
