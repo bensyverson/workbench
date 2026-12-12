@@ -198,3 +198,4 @@ A measurement gap to close before a build decision: the page's in-worker view co
 step, binding and diff (timer hooks in `live_render.rs` would do it), and a resident-session
 timing mode for the compiled engines. Without those, "what compiling views buys in the page"
 rests on extrapolation, which is exactly what this leaf was asked not to do.
+> **Ruled (Ben, 2026-12-12), job `wTLXC1`:** do not compile views. Compile the actual computation and keep the view a light layer on top: per-pixel and other heavy work stays in `step`, which `guide/topics/limits.md` already says. The measured gain from compiling a per-pixel loop is 2 to 3 times, not an order of magnitude, and a view as written cannot lower (its gesture wiring names ui Controls).
