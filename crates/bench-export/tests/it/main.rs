@@ -19,4 +19,5 @@ mod json_edges;
 mod json_parity;
 mod json_reasons;
 mod json_ties;
+mod rev_probes;
 mod sha;
