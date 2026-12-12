@@ -13,6 +13,9 @@ use bench_lir::lir;
 
 use crate::mem::ChildMem;
 
+#[cfg(test)]
+mod tests;
+
 /// `-O1` is as fast as `-O2` on a run's code and compiles in two thirds of the time (the spike).
 const FLAGS: &[&str] = &[
     "-std=c11",
@@ -458,9 +461,23 @@ fn writable(dir: &Path) -> std::io::Result<()> {
     std::fs::remove_file(&probe)
 }
 
+/// This process's effective user id, read from the owner of a file made beside `dir` (std has no
+/// `geteuid` and this crate has no `unsafe`).
+#[cfg(unix)]
+fn effective_uid(dir: &Path) -> std::io::Result<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let beside = dir.parent().unwrap_or(Path::new("."));
+    let probe = beside.join(format!(".wb-uid-{}", std::process::id()));
+    let _ = std::fs::remove_file(&probe);
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&probe)?;
+    let uid = std::fs::symlink_metadata(&probe).map(|m| m.uid());
+    let _ = std::fs::remove_file(&probe);
+    uid
+}
+
 /// The fallback cache folder under the temporary directory, which another user may share: made private
-/// (mode 0700) and one that exists but is writable by others is refused, so no planted file in it can
-/// run as this user's code.
+/// (mode 0700). One that exists is refused unless it is a real folder (no link) owned by this user and not
+/// writable by others, so no planted file in it can run as this user's code.
 fn private(dir: &Path) -> Result<(), Fail> {
     let why = |e: std::io::Error| {
         Fail::Setup(format!(
@@ -481,6 +498,12 @@ fn private(dir: &Path) -> Result<(), Fail> {
         if !meta.is_dir() {
             return Err(Fail::Setup(format!(
                 "`{}` is no folder, so the C engine cannot cache binaries in it. Set WB_C_CACHE to a folder you can write.",
+                dir.display()
+            )));
+        }
+        if meta.uid() != effective_uid(dir).map_err(why)? {
+            return Err(Fail::Setup(format!(
+                "`{}` is a cache folder not owned by you, so another user may have planted programs in it (a mode of 0700 does not stop an ACL granting them access). Remove it, or set WB_C_CACHE to a folder you own.",
                 dir.display()
             )));
         }
