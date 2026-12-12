@@ -88,8 +88,12 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// A decoded picture, its pixels held.
+    /// A decoded picture, its pixels held; a picture past one blob's cap answers `.refused(why: .tooLarge)` and is
+    /// held nowhere, so a record never carries a blob a read would refuse (bench/HOST.md `[host.blob-cap]`).
     pub fn decoded(width: u32, height: u32, rgba: Vec<u8>) -> Outcome {
+        if crate::blobs::picture_refusal(width, height).is_some() {
+            return Outcome::Refused(Refusal::TooLarge);
+        }
         let rgba = blob::put(rgba).0;
         Outcome::Decoded { width, height, rgba }
     }

@@ -212,6 +212,10 @@ The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, 
 - A number or "never", "only", "flat" in a doc or comment needs a probe behind it, or cut it.
 - Bound every test program with a time limit or a sample; your shell sets none.
 - A test of a limit must go past the limit and assert what is left.
+- Think in short steps: decide, then run a command; one turn of more than a few paragraphs of reasoning is cut off and loses the run. Keep a notes file in the worktree (untracked) and update it after every probe; after a context compaction, read it first. Never rerun an unchanged command; after 3 attempts at one failure, stop and report. Run only the test you work on, by name; the whole crate suite once, last. Run pi under `scripts/guide-trial/with-timeout.pl 3600`.
+- **Write the report's skeleton into the notes file before your first probe** (headings: criteria, files, proposed commit message, deviations, what in this brief is wrong, what I guessed), and fill it in as you go; the final message copies it. A run that ends with no report can then be resumed from the file. *(Session 99, to test: qwen-tie's first run found the rule from 1,000+ probes, then stopped with no code and no report.)*
+- **A number in this brief is marked measured (with its command) or unmeasured.** Re-derive an unmeasured one in a command or two before relying on it, and report any that is wrong. *(Session 99: a resume brief's tie counts came from a loose probe and were not reproducible; Qwen caught it.)*
+- **List the forms next to the one you change that work today and keep a test for each.** *(Session 99: qwen-failop's own test caught that refusing the map-key position would have broken a working one.)*
 
 **When the cause of a bug is unknown, add:**
 
@@ -227,3 +231,13 @@ The delegation guide's template (identity, `subagent.md`, TASK, VERIFIED FACTS, 
 - List every variant that holds the thing you are changing (single and composed runs, page and headless) and say what each does after.
 - Before calling something impossible, check whether a change in a caller makes it possible.
 - End with DECISIONS (each choice and the options passed over) and what is NOT met.
+- State what you left out and why: name every field, call or variant you did not draw. A silent omission is a decision. *(Session 99: the blind header draft showed 11 of 24 state fields and so never faced the internal-fields question.)*
+
+**When the leaf is a review, add:**
+
+- Give "what must never happen" and the stakes, not the author's reasoning. Name what is already filed so it is not reported again.
+- When the oracle is another implementation, first write one test that runs the same inputs through both and prints every disagreement, then hand-pick probes for what it cannot reach. *(Session 99, to test: qwen-rev-json found six divergences with hand-picked probes; the fixing Sonnet then found nine more by writing a 114-case comparison.)*
+- A defect becomes a kept red probe marked `#[ignore = "red probe: <one line>"]`; do not fix what you were asked to review. For a clean claim, list the probes that could have failed and how.
+- Budget: about 40 minutes and 12 probes; stop at three distinct defects.
+
+**To resume a run that stopped:** start a new pi run in the same worktree with a "RESUME NOTICE" line first: read the notes file and the untracked probes, here is the finding to verify in two commands (not redo), then do the rest; 30 to 50 minutes.

@@ -79,6 +79,17 @@ pub fn refusal(size: u64, caps: BlobCaps) -> Option<String> {
     })
 }
 
+/// The bytes a `width` x `height` picture's pixels weigh: four bytes a pixel (bench/HOST.md `[host.picture]`),
+/// saturating, so dimensions past what a place can hold refuse instead of wrapping.
+pub fn picture_bytes(width: u32, height: u32) -> u64 {
+    u64::from(width).saturating_mul(u64::from(height)).saturating_mul(4)
+}
+
+/// Why a `width` x `height` picture's pixels may not be held as one blob (N028); `None` when they may.
+pub fn picture_refusal(width: u32, height: u32) -> Option<String> {
+    refusal(picture_bytes(width, height), BlobCaps::DEFAULT)
+}
+
 /// Why blobs of `sizes` (new ones) may not join the `held` bytes a record already carries (N028): one over the blob cap,
 /// or all of them past the record's cap. `None` when they may.
 pub fn refusal_with(held: u64, sizes: &[u64], caps: BlobCaps) -> Option<String> {
