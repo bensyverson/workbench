@@ -1,13 +1,14 @@
 //! The C export of a Bench Program (stage 4 of Chapter 2): what a C build needs beside bench-c's
 //! unit. Host-only: it writes C, it never runs in the page, and no crate the page builds depends on it.
 //!
-//! `desc` and `c/hash.c` are built; the other modules are the later leaves' homes, listed here so
-//! none of them edits this file or `Cargo.toml`.
+//! `desc`, `c/hash.c` and the JSON codec (`json`, `c/json.c`) are built; the other modules are the
+//! later leaves' homes, listed here so none of them edits this file or `Cargo.toml`.
 
 pub mod compose;
 pub mod desc;
 pub mod header;
 pub mod host;
+pub mod json;
 pub mod platform;
 pub mod ports;
 pub mod record;

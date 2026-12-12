@@ -16,16 +16,20 @@ enum {
   BH_CHAR,   /* 4 bytes at off */
   BH_F64,    /* 8 bytes at off, every NaN folded to the quiet one */
   BH_F32,    /* 4 bytes at off, likewise */
-  BH_ENUM,   /* the member index, w bytes at off, written as a LEB128 */
+  BH_ENUM,   /* the member index, w bytes at off, written as a LEB128; the n member names start at names[b] */
   BH_STR,    /* a pointer at off to [count][byte length][code points] then UTF-8: LEB128 length, the bytes */
   BH_BYTES,  /* a pointer at off to a list of u8: LEB128 length, the bytes (the same walk as BH_STR) */
-  BH_SEQ,    /* n children, kids[a..a+n], each at the same `at`: a record, tuple, vector, unit */
+  BH_SEQ,    /* n children, kids[a..a+n], each at the same `at`: a tuple, vector, unit */
+  BH_RECORD, /* as BH_SEQ, and a record: its n field names start at names[off], in field order */
   BH_OPT,    /* presence byte at off, then child a at the same `at` */
-  BH_UNION,  /* tag, w bytes at off; b cases; kids[a + tag] is the index of the case's list [count, children...] */
+  BH_UNION,  /* tag, w bytes at off; b cases; kids[a + tag] is the index of the case's list [1, the case's
+                record node], and the b case names start at names[n]. A name's value (five cases named
+                $int, $float, $string, $bool, $char, one field each) is written by its payload */
   BH_BOX,    /* a pointer at off to [count] then the contents at b: child a, with `at` the contents' */
   BH_LIST,   /* a pointer at off; items from n bytes into the block, b bytes apart, each child a (a set too) */
   BH_MAP,    /* a pointer at off; entries from n bytes in, b apart, each key kids[a] then value kids[a+1] */
-  BH_INTX    /* w bytes at off, n = 1 if signed, extended to 8 bytes: the integer of a name's value */
+  BH_INTX,   /* w bytes at off, n = 1 if signed, extended to 8 bytes: the integer of a name's value */
+  /* BH_INT also carries its signed flag in n (the hash ignores it; the JSON reader ranges by it). */
 };
 
 typedef struct {
@@ -38,13 +42,24 @@ typedef struct {
 } bh_node;
 
 /* One state type's table: static const, made by bench-export's desc.rs. `head` is "BNV", the format's
- * version and the type's schema, the bytes that open every canonical form. */
+ * version and the type's schema, the bytes that open every canonical form. `sizes` is each node's value
+ * size in memory, `tynames` each node's type as the checker shows it and `names` the field, case and
+ * member names, for the JSON codec (c/json.c); the hash reads none of them. `derived` is per node: 0
+ * when the node is not an `out <port> = <path>` field, else 1 + an index into `paths`, a pool of
+ * absolute node indices — the field's path, each path ending in 0xFFFFFFFF, an empty path reading as
+ * nothing. The JSON writer computes a derived field from its path (as bench-rt's `Rec::field` does);
+ * the hash ignores both. */
 typedef struct {
   const bh_node *nodes;
   const uint32_t *kids;
   const uint8_t *head;
   uint32_t head_len;
   uint32_t root;
+  const uint32_t *sizes;
+  const uint32_t *tynames;
+  const char *const *names;
+  const uint32_t *derived;
+  const uint32_t *paths;
 } bh_desc;
 
 /* Pending work of the walk: the caller gives an array of these (a value nested d levels deep needs

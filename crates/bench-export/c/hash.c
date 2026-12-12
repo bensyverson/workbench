@@ -221,6 +221,7 @@ static int visit(walk *x, uint32_t ni, uint32_t at) {
       put(x, x->mem + p + 12u, n);
       return BH_OK;
     case BH_SEQ:
+    case BH_RECORD:
       return push(x, ni, at, nd->n, nd->a, MODE_SEQ);
     case BH_OPT:
       r = load(x, where, 1, &v);

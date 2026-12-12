@@ -60,3 +60,7 @@ pub fn compile(exe: &str, sources: &[&Path], out: &Path, flags: &[&str]) -> Resu
 pub fn hash_c() -> PathBuf {
     c_dir().join("hash.c")
 }
+
+pub fn json_c() -> PathBuf {
+    c_dir().join("json.c")
+}

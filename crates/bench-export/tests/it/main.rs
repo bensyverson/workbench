@@ -13,4 +13,5 @@ mod cc;
 mod fixtures;
 mod hash_edges;
 mod hash_parity;
+mod json_parity;
 mod sha;

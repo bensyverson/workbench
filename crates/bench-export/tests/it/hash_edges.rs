@@ -242,6 +242,10 @@ fn the_tables_are_static_const_and_small() {
             drv.desc.kids.len(),
             drv.desc.bytes()
         );
-        assert!(drv.desc.bytes() < 4096, "{}: {} bytes", fix.name, drv.desc.bytes());
+        // The JSON extension (field, case, member and type names, the derived pool) roughly doubled
+        // the tables — photo-filter 772 -> 1703, habit-tracker 515 -> 1120 bytes; kinds is the
+        // largest at 4281. The bound is headroom, not a target: a table that grows past it is a
+        // finding, not a number to edit quietly.
+        assert!(drv.desc.bytes() < 8192, "{}: {} bytes", fix.name, drv.desc.bytes());
     }
 }
