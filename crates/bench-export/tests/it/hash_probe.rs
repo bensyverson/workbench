@@ -314,8 +314,11 @@ fn chain_session(exe: &str) -> (LirSession, Driver) {
 
 /// Word-for-word aimed pointers: the walker is handed memory whose box pointer was made to name an
 /// ancestor (the value is then a cycle, not a value). Control first: the same memory unchanged hashes.
+/// The aimed word is found from the table at test time, not at a fixed offset: the state's `tree`
+/// field is the one box child of the root record; the aimed word is the first box field inside the
+/// block that pointer names, so it lies inside its own new target by construction.
 #[test]
-#[ignore = "red probe: a box pointer aimed at an ancestor loops forever (a chain through the last field adds no frame, so BH_STACK never fires); hash.c visit/step"]
+#[ignore = "red probe: a box pointer aimed at an ancestor loops forever (a chain through the last field adds no frame, so BH_STACK never fires); no correct fix exists without a signature change (see the 7Gbxx7 report): hash.c visit/step"]
 fn a_pointer_aimed_back_into_the_value_ends_the_walk_with_an_error_not_a_hang() {
     let Some((_, exe)) = compilers().into_iter().next() else {
         return;
@@ -332,15 +335,139 @@ fn a_pointer_aimed_back_into_the_value_ends_the_walk_with_an_error_not_a_hang() 
         run_limited(&drv.bin, &file, Duration::from_secs(5))
     };
     assert!(run(mem).is_ok(), "the control: an unchanged state hashes");
-    // found by scanning every live word against every other (6 of 21,756 pairs hang): the word at
-    // 5980 made a copy of the word at 424, and the other five pairs are of the same shape
-    let (i, j) = (5980usize, 424usize);
+    let word = |addr: usize| u32::from_le_bytes(mem[addr..addr + 4].try_into().unwrap());
+    // the state's tree field: the one box child of the root record
+    let root = &drv.desc.nodes[drv.desc.root as usize];
+    assert_eq!(root.kind, bench_export::desc::Kind::Record, "the root is a record");
+    let boxes: Vec<_> = (root.a..root.a + u32::from(root.n))
+        .map(|k| drv.desc.kids[k as usize])
+        .filter(|&n| drv.desc.nodes[n as usize].kind == bench_export::desc::Kind::Box)
+        .collect();
+    assert_eq!(boxes.len(), 1, "the state has one box field: the tree");
+    let tree = &drv.desc.nodes[boxes[0] as usize];
+    let tree_ptr = at as usize + tree.off as usize;
+    // the block the tree pointer names, and the box field inside it (a field of the root block's case)
+    let block = word(tree_ptr) as usize;
+    let contents = &drv.desc.nodes[tree.a as usize];
+    assert_eq!(contents.kind, bench_export::desc::Kind::Union, "a box holds a union");
+    // the box's contents lie `b` bytes into the block; the union's tag is the first thing there
+    let at_contents = block + tree.b as usize;
+    let tag = {
+        let w = u32::from(contents.w);
+        let mut t = 0u64;
+        for i in 0..w as usize {
+            t |= u64::from(mem[at_contents + contents.off as usize + i]) << (8 * i);
+        }
+        t
+    };
+    // the case's list is [1, the case's record node]: the fields live in that record
+    let case = drv.desc.kids[(contents.a + tag as u32) as usize];
+    let rec = drv.desc.kids[(case + 1) as usize];
+    let rec_node = &drv.desc.nodes[rec as usize];
+    assert_eq!(
+        rec_node.kind,
+        bench_export::desc::Kind::Record,
+        "the case holds a record"
+    );
+    assert!(rec_node.n > 0, "the case record has fields");
+    // The aimed word is the case record's LAST field, and it must be a box. Visiting the last field
+    // pops the record's frame (a chain through a last field), so a cycle back through it adds no
+    // frame and never exhausts them: that is the hang. A box field that is not last keeps its frame
+    // and answers BH_STACK instead, which would not show the defect.
+    let last = rec_node.a + u32::from(rec_node.n) - 1;
+    let inner_node = &drv.desc.nodes[drv.desc.kids[last as usize] as usize];
+    assert_eq!(
+        inner_node.kind,
+        bench_export::desc::Kind::Box,
+        "the last field is a box"
+    );
+    let aimed = at_contents + inner_node.off as usize;
     let mut m = mem.to_vec();
-    let w: [u8; 4] = mem[j..j + 4].try_into().unwrap();
-    m[i..i + 4].copy_from_slice(&w);
+    m[aimed..aimed + 4].copy_from_slice(&word(tree_ptr).to_le_bytes());
     assert_ne!(m, mem, "the memory changed");
     let r = run(&m);
     assert!(r.is_ok(), "{r:?}");
+}
+
+/// Corrupt counts and pointers near 2^32 (memory that is not a value): the walk must answer a
+/// refusal in bounded time. A list or map's count word is a u32 the block can hold any value of;
+/// a pointer word may name an address whose block header lies past the memory. The walk reads the
+/// count and the header where the pointer names them, or refuses: it never reads them from a
+/// wrapped address inside the memory, and never walks past what the memory holds.
+#[test]
+fn corrupt_counts_and_near_u32_max_pointers_are_refused() {
+    let Some((_, exe)) = compilers().into_iter().next() else {
+        return;
+    };
+    let fix = Fixture::kinds();
+    let (mut sess, drv, _) = rig(&exe, &fix, &["-O1"]);
+    let ty = fix.state_ty();
+    let base = Gen::new(fix.ck, 3).value(ty, 0);
+    let s = with(&fix, &base, "names", Val::list(vec![Val::str("a"), Val::str("bb")]));
+    let mut counts = wb_base::OrderedMap::new();
+    counts.insert(Key(Val::str("k")), Val::Int(7));
+    let s = with(&fix, &s, "counts", Val::Map(Rc::new(counts)));
+    assert!(sess.set_state(&s), "the state is written");
+    let (mem, _, at) = sess.memory();
+    let mem = mem.to_vec();
+    let at = at as usize;
+    // the field nodes of the state record, by name
+    let root = &drv.desc.nodes[drv.desc.root as usize];
+    let field_off = |name: &str| -> usize {
+        for i in 0..u32::from(root.n) {
+            let ni = drv.desc.kids[(root.a + i) as usize] as usize;
+            if drv.desc.names[root.off as usize + i as usize] == name {
+                return drv.desc.nodes[ni].off as usize;
+            }
+        }
+        panic!("the state has no field {name}")
+    };
+    let run = |m: &[u8]| {
+        let mut dump = Vec::new();
+        dump.extend((at as u32).to_le_bytes());
+        dump.extend((m.len() as u32).to_le_bytes());
+        dump.extend(m);
+        let file = drv.dir.join("corrupt.bin");
+        std::fs::write(&file, &dump).unwrap();
+        run_limited(&drv.bin, &file, Duration::from_secs(10)).map(|s| s.trim().to_string())
+    };
+    let word = |addr: usize| u32::from_le_bytes(mem[addr..addr + 4].try_into().unwrap());
+    let patched = |addr: usize, v: u32| {
+        let mut m = mem.clone();
+        m[addr..addr + 4].copy_from_slice(&v.to_le_bytes());
+        m
+    };
+    // control: the state hashes
+    assert!(run(&mem).is_ok(), "the control: an unchanged state hashes");
+    // a corrupt count: the items or entries grow past the memory and the walk refuses.
+    // The block's count word lies 4 bytes into the block (block_len reads it at v + 4).
+    for name in ["names", "counts"] {
+        let block = word(at + field_off(name)) as usize;
+        let m = patched(block + 4, 0xffff_ffff);
+        let got = run(&m);
+        assert!(
+            matches!(got.as_deref(), Ok("E1") | Ok("E2")),
+            "a count of 4,294,967,295 on the {name} block: {got:?}"
+        );
+    }
+    // a map count past 2^31: `2u * n` wraps, and a wrapped pop would end the map frame early and
+    // hash the rest of the state as if the map were shorter. The entries grow past the memory
+    // first, so the walk must refuse (here a garbage entry refuses first; either way, a refusal).
+    {
+        let block = word(at + field_off("counts")) as usize;
+        let m = patched(block + 4, 0x8000_0005);
+        let got = run(&m);
+        assert!(
+            matches!(got.as_deref(), Ok("E1") | Ok("E2")),
+            "a map count of 2,147,483,653: {got:?}"
+        );
+    }
+    // a pointer whose block header lies past the memory: refused, not read from a wrapped address
+    for name in ["names", "tree"] {
+        let m = patched(at + field_off(name), 0xffff_fffc);
+        let got = run(&m);
+        assert_eq!(got.as_deref(), Ok("E1"), "the {name} pointer near 2^32: {got:?}");
+    }
 }
 
 /// Kinds and nestings the shared `KINDS` state lacks: an optional of an optional, sets and maps of

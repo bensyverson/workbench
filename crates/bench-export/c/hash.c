@@ -241,11 +241,17 @@ static int visit(walk *x, uint32_t ni, uint32_t at) {
       at_case = x->d->kids[nd->a + (uint32_t)v];
       return push(x, ni, at, x->d->kids[at_case], at_case + 1u, MODE_SEQ);
     }
-    case BH_BOX:
+    case BH_BOX: {
+      uint64_t contents;
       r = load(x, where, 4, &v);
       if (r) return r;
       if (v == 0) return BH_BAD_VALUE;
-      return visit(x, nd->a, (uint32_t)(v + nd->b));
+      /* the contents lie at v + b; a corrupt pointer near 2^32 would wrap that sum into the low
+       * memory, so the address is checked in 64 bits before it is narrowed. */
+      contents = v + nd->b;
+      if (contents > x->len) return BH_BAD_MEMORY;
+      return visit(x, nd->a, (uint32_t)contents);
+    }
     case BH_LIST:
     case BH_SET:
       r = block_len(x, where, &p, &n);
@@ -275,19 +281,28 @@ static int step(walk *x) {
       child = x->d->kids[f->base + i];
       at = f->at;
       break;
-    case MODE_LIST:
+    case MODE_LIST: {
+      /* a corrupt count can drive i so far that at + i*stride wraps u32 into the low memory; the
+       * child's address is computed in 64 bits and refused past the memory. */
+      uint64_t a = (uint64_t)f->at + (uint64_t)i * (uint64_t)f->base;
+      if (a > x->len) return BH_BAD_MEMORY;
       child = f->node;
-      at = f->at + i * f->base;
+      at = (uint32_t)a;
       break;
-    default:
+    }
+    default: {
+      uint64_t a = (uint64_t)f->at + (uint64_t)(i >> 1) * (uint64_t)nd->b;
+      if (a > x->len) return BH_BAD_MEMORY;
       child = x->d->kids[nd->a + (i & 1u)];
-      at = f->at + (i >> 1) * nd->b;
+      at = (uint32_t)a;
       break;
+    }
   }
   f->i = i + 1u;
   if (f->mode == MODE_MAP) {
-    /* a map frame counts keys and values: n entries are 2n children */
-    if (f->i == 2u * f->n) x->top--;
+    /* a map frame counts keys and values: n entries are 2n children. 2*n is computed in 64 bits:
+     * a corrupt count past 2^31 would wrap it in u32 and pop the frame early. */
+    if ((uint64_t)f->i == 2ull * f->n) x->top--;
   } else if (f->i == f->n) {
     x->top--;
   }
