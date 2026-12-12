@@ -20,8 +20,11 @@
 enum { V_NULL, V_BOOL, V_NUM, V_STR, V_ARR, V_OBJ };
 
 typedef struct bj_value bj_value;
+/* An object's entry: the key by its bytes and length, since a key may hold a NUL (`\u0000`) and a
+ * comparison by C string would read it as the shorter name. */
 typedef struct bj_entry {
   char *k;
+  uint32_t klen;
   bj_value *v;
 } bj_entry;
 
@@ -103,7 +106,7 @@ static int arr_push(arena *a, bj_value *arr, bj_value *item) {
   return 1;
 }
 
-static int obj_push(arena *a, bj_value *obj, char *k, bj_value *v) {
+static int obj_push(arena *a, bj_value *obj, char *k, uint32_t klen, bj_value *v) {
   uint32_t cap = obj->u.obj.cap;
   if (obj->u.obj.n == cap) {
     bj_entry *next;
@@ -115,6 +118,7 @@ static int obj_push(arena *a, bj_value *obj, char *k, bj_value *v) {
     obj->u.obj.cap = ncap;
   }
   obj->u.obj.e[obj->u.obj.n].k = k;
+  obj->u.obj.e[obj->u.obj.n].klen = klen;
   obj->u.obj.e[obj->u.obj.n].v = v;
   obj->u.obj.n++;
   return 1;
@@ -203,7 +207,8 @@ static int utf16_cp_cmp(uint32_t ca, uint32_t cb) {
   return na < nb ? -1 : (na > nb ? 1 : 0);
 }
 
-/* Two NUL-terminated UTF-8 strings in JavaScript's default order: by UTF-16 code unit, which differs
+/* Two NUL-terminated UTF-8 strings (the writer's keys are the table's names, which hold no NUL) in
+ * JavaScript's default order: by UTF-16 code unit, which differs
  * from byte and code-point order beyond the basic multilingual plane. */
 static int utf16_cmp(const char *a, const char *b) {
   const uint8_t *pa = (const uint8_t *)a, *pb = (const uint8_t *)b;
@@ -447,7 +452,7 @@ static void canon(writer *w, bj_value *v, uint32_t depth, uint32_t max_depth) {
       w_put(w, "{", 1);
       for (i = 0; i < v->u.obj.n; i++) {
         if (i) w_put(w, ",", 1);
-        w_string(w, (const uint8_t *)v->u.obj.e[i].k, (uint32_t)strlen(v->u.obj.e[i].k));
+        w_string(w, (const uint8_t *)v->u.obj.e[i].k, v->u.obj.e[i].klen);
         w_put(w, ":", 1);
         canon(w, v->u.obj.e[i].v, depth + 1, max_depth);
       }
@@ -546,15 +551,21 @@ static bj_value *p_number(parser *p) {
     if (!p_digits(p)) return 0;
   }
   {
+    /* strtod wants a terminated token: a short one is copied to the stack, a long one (wb_base reads
+     * a token of any length as an f64) to the arena */
     char tmp[64];
+    char *tok = tmp;
     size_t n = p->i - start;
     if (n >= sizeof tmp) {
-      p_fail(p, start, "malformed number");
-      return 0;
+      tok = az(p->a, n + 1u);
+      if (!tok) {
+        p_fail(p, start, "out of memory");
+        return 0;
+      }
     }
-    memcpy(tmp, p->b + start, n);
-    tmp[n] = 0;
-    return vnum(p->a, strtod(tmp, NULL));
+    memcpy(tok, p->b + start, n);
+    tok[n] = 0;
+    return vnum(p->a, strtod(tok, NULL));
   }
 }
 
@@ -799,7 +810,7 @@ static bj_value *p_object(parser *p, uint32_t depth) {
     kbuf = (char *)key->u.str.s;
     klen = key->u.str.len;
     for (i = 0; i < v->u.obj.n; i++)
-      if (strlen(v->u.obj.e[i].k) == klen && memcmp(v->u.obj.e[i].k, kbuf, klen) == 0) {
+      if (v->u.obj.e[i].klen == klen && memcmp(v->u.obj.e[i].k, kbuf, klen) == 0) {
         p_fail(p, key_at, "duplicate key");
         return 0;
       }
@@ -811,7 +822,7 @@ static bj_value *p_object(parser *p, uint32_t depth) {
     p_ws(p);
     val = p_value(p, depth + 1);
     if (!val) return 0;
-    if (!obj_push(p->a, v, kbuf, val)) return 0;
+    if (!obj_push(p->a, v, kbuf, klen, val)) return 0;
     p_ws(p);
     if (p_eat(p, ',')) continue;
     if (p_eat(p, '}')) return v;
@@ -1036,7 +1047,7 @@ static bj_value *mem_to_val(memread *r, uint32_t ni, uint32_t at, uint32_t depth
           if (!arr_push(r->a, v2, cv)) return 0;
         } else {
           const char *fname = d->names[nd->off + i];
-          if (!obj_push(r->a, v2, (char *)fname, cv)) return 0;
+          if (!obj_push(r->a, v2, (char *)fname, (uint32_t)strlen(fname), cv)) return 0;
         }
       }
       return v2;
@@ -1069,7 +1080,8 @@ static bj_value *mem_to_val(memread *r, uint32_t ni, uint32_t at, uint32_t depth
           if (!body) return 0;
           body->t = V_OBJ;
           fields = mem_to_val(r, rec, at, depth + 1);
-          if (!fields || !obj_push(r->a, body, (char *)case_name, fields)) return 0;
+          if (!fields || !obj_push(r->a, body, (char *)case_name, (uint32_t)strlen(case_name), fields))
+            return 0;
           return body;
         }
       }
@@ -1084,7 +1096,8 @@ static bj_value *mem_to_val(memread *r, uint32_t ni, uint32_t at, uint32_t depth
       p = (uint32_t)v;
       return mem_to_val(r, nd->a, p + nd->b, depth + 1);
     }
-    case BH_LIST: {
+    case BH_LIST:
+    case BH_SET: {
       uint32_t p, n, i;
       bj_value *arr;
       if (!mr_block(r, where, &p, &n)) return 0;
@@ -1155,46 +1168,639 @@ int bj_write(const bh_desc *d, const uint8_t *mem, uint32_t mem_len, uint32_t at
  * and a string, a list, a map or a box in a block of its own -- a pointer (a u32 offset into the region)
  * at the node's offset, then [count][length][capacity] and the data, items or entries. The region is
  * measured first (the blocks' sizes do not depend on their contents), then taken from the caller's
- * allocator in one piece and filled; the two walks place every block at the same offset. */
+ * allocator in one piece and filled; the two walks place every block at the same offset.
+ *
+ * Every refusal is found in the measuring walk, so the region is only taken for a text that reads: the
+ * checks that need the arena (a set's or map's repeated member) run in that walk alone (`check`), and
+ * the filling walk, which meets only texts the measure passed, cannot refuse. */
+
+/* One step of the path to the value being placed: a field or case name, or an index. */
+typedef struct {
+  const char *name; /* 0 for an index */
+  uint32_t len;
+  uint32_t idx;
+} seg;
 
 typedef struct {
   const bh_desc *d;
+  arena *a;
   uint8_t *region; /* 0 while measuring */
   uint32_t bump;
   int fill;
+  int check; /* the measuring walk: the arena-backed checks run */
   int failed;
-  char err[512]; /* the first refusal's reason; bj_read reports it */
+  int nomem;
+  seg *segs;
+  uint32_t nseg, cap_seg;
+  char *err; /* the first refusal's reason, in the caller's buffer */
+  uint32_t err_len;
 } placer;
 
 static uint32_t align8(uint32_t x) { return (x + 7u) & ~7u; }
 
-/* Refuse the text: the first refusal's reason is the text's; bj_read reports it. The wordings are
- * bench-rt/src/json.rs's, less the path prefix (the placer does not track one). */
-static void pl_fail(placer *pl, const char *fmt, ...) {
-  va_list ap;
-  if (pl->failed) return;
-  pl->failed = 1;
-  va_start(ap, fmt);
-  vsnprintf(pl->err, sizeof pl->err, fmt, ap);
-  va_end(ap);
+/* ---- the refusal's words: bench-rt/src/json.rs's, with its path prefix ---- */
+
+typedef struct {
+  char *b;
+  uint32_t cap, len;
+} msg;
+
+static void o_put(msg *o, const char *s, size_t n) {
+  size_t room;
+  if (!o->cap) return;
+  room = (size_t)o->cap - 1u - o->len;
+  if (n > room) n = room;
+  memcpy(o->b + o->len, s, n);
+  o->len += (uint32_t)n;
 }
+
+static void o_cstr(msg *o, const char *s) { o_put(o, s, strlen(s)); }
+
+static void o_u32(msg *o, uint32_t x) {
+  char t[16];
+  int n = snprintf(t, sizeof t, "%u", (unsigned)x);
+  o_put(o, t, (size_t)n);
+}
+
+static void o_num(msg *o, double x) {
+  char t[64];
+  int n = f64_text(t, x);
+  o_put(o, t, (size_t)n);
+}
+
+static int o_sink(void *ctx, const char *text, size_t n) {
+  o_put((msg *)ctx, text, n);
+  return 0;
+}
+
+static void o_end(msg *o) {
+  if (o->cap) o->b[o->len] = 0;
+}
+
+/* What the value is, as bench-rt's `found` spells it: a scalar as written (a string of up to 40
+ * characters quoted), a container by kind. */
+static void o_found(msg *o, const bj_value *v) {
+  if (!v) {
+    o_cstr(o, "nothing");
+    return;
+  }
+  switch (v->t) {
+    case V_NULL: o_cstr(o, "null"); break;
+    case V_BOOL: o_cstr(o, v->u.b ? "true" : "false"); break;
+    case V_NUM: o_num(o, v->u.num); break;
+    case V_STR: {
+      uint32_t i, chars = 0;
+      for (i = 0; i < v->u.str.len; i++)
+        if ((v->u.str.s[i] & 0xc0u) != 0x80u) chars++;
+      if (chars <= 40u) {
+        writer w;
+        w.sink = o_sink;
+        w.ctx = o;
+        w.failed = 0;
+        w_string(&w, v->u.str.s, v->u.str.len);
+      } else {
+        o_cstr(o, "a long string");
+      }
+      break;
+    }
+    case V_ARR: o_cstr(o, "an array"); break;
+    default: o_cstr(o, "an object"); break;
+  }
+}
+
+/* Begin the refusal: the first one is the text's, the rest are dropped. It opens with the path of the
+ * value being placed (`$.field[3]`, as bench-rt's reader tracks it) and `: `. */
+static msg fail_begin(placer *pl) {
+  msg o;
+  uint32_t i;
+  o.b = pl->err;
+  o.cap = pl->failed || !pl->err ? 0u : pl->err_len;
+  o.len = 0;
+  if (pl->failed) return o;
+  pl->failed = 1;
+  o_put(&o, "$", 1);
+  for (i = 0; i < pl->nseg; i++) {
+    const seg *s = &pl->segs[i];
+    if (s->name) {
+      o_put(&o, ".", 1);
+      o_put(&o, s->name, s->len);
+    } else {
+      o_put(&o, "[", 1);
+      o_u32(&o, s->idx);
+      o_put(&o, "]", 1);
+    }
+  }
+  o_put(&o, ": ", 2);
+  return o;
+}
+
+static void run_out_of_memory(placer *pl) {
+  pl->failed = 1;
+  pl->nomem = 1;
+}
+
+/* Enter a field or case name (len bytes) or, with name 0, an index. 0 when the path could not grow. */
+static int seg_push(placer *pl, const char *name, uint32_t len, uint32_t idx) {
+  if (pl->nseg == pl->cap_seg) {
+    uint32_t ncap = pl->cap_seg ? pl->cap_seg * 2u : 32u;
+    seg *next = az(pl->a, (size_t)ncap * sizeof *next);
+    if (!next) {
+      run_out_of_memory(pl);
+      return 0;
+    }
+    if (pl->nseg) memcpy(next, pl->segs, (size_t)pl->nseg * sizeof *next);
+    pl->segs = next;
+    pl->cap_seg = ncap;
+  }
+  pl->segs[pl->nseg].name = name;
+  pl->segs[pl->nseg].len = len;
+  pl->segs[pl->nseg].idx = idx;
+  pl->nseg++;
+  return 1;
+}
+
+static void seg_pop(placer *pl) { pl->nseg--; }
 
 /* The node's type as the checker shows it (the table's tynames pool). */
-static const char *ty_name(const bh_desc *d, uint32_t ni) {
-  return d->names[d->tynames[ni]];
+static const char *ty_name(const bh_desc *d, uint32_t ni) { return d->names[d->tynames[ni]]; }
+
+/* `expected <type>, got <what the value is>`, with the reader's note in parentheses when it has one. */
+static void fail_expected_ty(placer *pl, const char *ty, const bj_value *v, const char *note) {
+  msg o = fail_begin(pl);
+  o_cstr(&o, "expected ");
+  o_cstr(&o, ty);
+  o_cstr(&o, ", got ");
+  o_found(&o, v);
+  if (note) {
+    o_put(&o, " (", 2);
+    o_cstr(&o, note);
+    o_put(&o, ")", 1);
+  }
+  o_end(&o);
 }
 
-/* What the value is, as bench-rt's reader names it. */
-static const char *found_of(const bj_value *v) {
-  if (!v) return "nothing";
-  switch (v->t) {
-    case V_NULL: return "null";
-    case V_BOOL: return v->u.b ? "true" : "false";
-    case V_NUM: return "a number";
-    case V_STR: return "a string";
-    case V_ARR: return "an array";
-    default: return "an object";
+static void fail_expected(placer *pl, uint32_t ni, const bj_value *v) {
+  fail_expected_ty(pl, ty_name(pl->d, ni), v, 0);
+}
+
+/* A name from the table (a C string, never holding a NUL) is the key or string of len bytes. */
+static int name_is(const char *name, const uint8_t *s, uint32_t len) {
+  return strlen(name) == len && memcmp(name, s, len) == 0;
+}
+
+/* ---- reading a scalar as bench-rt's reader reads it ---- */
+
+#define NOTE_DIGITS "a whole number in range, written as a string of digits"
+#define NOTE_53 "a number of more than 53 bits is written as a string of digits"
+#define NOTE_WHOLE "not a whole number in range"
+
+/* An integer of w bytes (signed or not), shown as `ty`, read from a number or, for 64 bits, a string
+ * of digits. Returns 1 and the held bits, or 0 with the refusal. */
+static int read_int(placer *pl, const bj_value *v, unsigned w, int sgn, const char *ty, uint64_t *raw) {
+  if (v && v->t == V_STR && w == 8) {
+    const uint8_t *s = v->u.str.s;
+    uint32_t n = v->u.str.len, k = 0;
+    int negative = 0, over = 0;
+    uint64_t m = 0;
+    if (n > 0 && s[0] == '-') {
+      negative = 1;
+      k = 1;
+    }
+    if (k == n) {
+      fail_expected_ty(pl, ty, v, NOTE_DIGITS);
+      return 0;
+    }
+    for (; k < n; k++) {
+      uint64_t digit;
+      if (s[k] < '0' || s[k] > '9') {
+        fail_expected_ty(pl, ty, v, NOTE_DIGITS);
+        return 0;
+      }
+      digit = (uint64_t)(s[k] - '0');
+      if (m > (UINT64_MAX - digit) / 10u) over = 1;
+      m = m * 10u + digit;
+    }
+    if (over || (!sgn && negative && m != 0) || (sgn && negative && m > 9223372036854775808ULL) ||
+        (sgn && !negative && m > 9223372036854775807ULL)) {
+      fail_expected_ty(pl, ty, v, NOTE_DIGITS);
+      return 0;
+    }
+    *raw = negative ? ~m + 1u : m;
+    return 1;
   }
+  if (v && v->t == V_NUM) {
+    double x = v->u.num;
+    /* past 2^53 a 64-bit type reads only a string of digits (an infinity is past it too) */
+    if (w == 8 && fabs(x) >= 9007199254740992.0) {
+      fail_expected_ty(pl, ty, v, NOTE_53);
+      return 0;
+    }
+    if (!isfinite(x) || x != trunc(x) || fabs(x) >= 1.7e38) {
+      fail_expected_ty(pl, ty, v, NOTE_WHOLE);
+      return 0;
+    }
+    if (w == 8) {
+      if (!sgn && x < 0.0) {
+        fail_expected_ty(pl, ty, v, NOTE_WHOLE);
+        return 0;
+      }
+      *raw = (uint64_t)(int64_t)x;
+    } else if (sgn) {
+      double half = (double)(1ull << (8u * w - 1u));
+      if (x < -half || x > half - 1.0) {
+        fail_expected_ty(pl, ty, v, NOTE_WHOLE);
+        return 0;
+      }
+      *raw = (uint64_t)(int64_t)x;
+    } else {
+      double top = (double)((1ull << (8u * w)) - 1ull);
+      if (x < 0.0 || x > top) {
+        fail_expected_ty(pl, ty, v, NOTE_WHOLE);
+        return 0;
+      }
+      *raw = (uint64_t)x;
+    }
+    return 1;
+  }
+  fail_expected_ty(pl, ty, v, 0);
+  return 0;
+}
+
+/* The smallest f64 that rounds to an infinite f32: FLT_MAX plus half its last place. */
+#define F32_OVERFLOW 3.4028235677973366e38
+
+/* A float shown as `ty`: a finite number, or "nan", "inf", "-inf" as a string; an f32 rounds to its
+ * own width and one past the range does not fit. Returns 1 and the value, or 0 with the refusal. */
+static int read_float(placer *pl, const bj_value *v, int is32, const char *ty, double *out_x) {
+  double x;
+  if (v && v->t == V_NUM) {
+    if (!isfinite(v->u.num)) {
+      msg o = fail_begin(pl);
+      o_cstr(&o, "a non-finite number: write \"nan\", \"inf\" or \"-inf\" as a string");
+      o_end(&o);
+      return 0;
+    }
+    x = v->u.num;
+  } else if (v && v->t == V_STR) {
+    const uint8_t *s = v->u.str.s;
+    if (name_is("nan", s, v->u.str.len)) x = NAN;
+    else if (name_is("inf", s, v->u.str.len)) x = INFINITY;
+    else if (name_is("-inf", s, v->u.str.len)) x = -INFINITY;
+    else {
+      fail_expected_ty(pl, ty, v, 0);
+      return 0;
+    }
+  } else {
+    fail_expected_ty(pl, ty, v, 0);
+    return 0;
+  }
+  if (is32) {
+    if (isfinite(x) && fabs(x) >= F32_OVERFLOW) {
+      msg o = fail_begin(pl);
+      o_num(&o, x);
+      o_cstr(&o, " does not fit f32");
+      o_end(&o);
+      return 0;
+    }
+    x = (double)(float)x;
+  }
+  *out_x = x;
+  return 1;
+}
+
+/* Hold a ranged number to its bounds (the table's `ranges`), as the reader does once the base reads. */
+static int in_range(placer *pl, const bh_node *nd, double x) {
+  const bh_range *r;
+  double lo, hi;
+  if (!nd->a) return 1;
+  r = &pl->d->ranges[nd->a - 1u];
+  memcpy(&lo, &r->lo, 8);
+  memcpy(&hi, &r->hi, 8);
+  if (x >= lo && x <= hi) return 1;
+  {
+    msg o = fail_begin(pl);
+    o_num(&o, x);
+    o_cstr(&o, " is outside ");
+    o_cstr(&o, pl->d->names[r->show]);
+    o_end(&o);
+  }
+  return 0;
+}
+
+/* ---- the text's fields, cases and defaults ---- */
+
+/* The value of the object entry named k (len bytes), or 0. */
+static bj_value *obj_field(const bj_value *v, const char *k, uint32_t len) {
+  uint32_t i;
+  if (!v || v->t != V_OBJ) return 0;
+  for (i = 0; i < v->u.obj.n; i++)
+    if (v->u.obj.e[i].klen == len && memcmp(v->u.obj.e[i].k, k, len) == 0) return v->u.obj.e[i].v;
+  return 0;
+}
+
+/* The end of a record's run of defaults, and the entry of a field whose default the host could not run. */
+#define DEF_END 0xFFFFFFFFu
+#define DEF_NONE 0xFFFFFFFFu
+#define DEF_ABSENT 0xFFFFFFFEu
+
+/* The names-pool index of record nd's field i default's JSON text; DEF_NONE when the field has a
+ * default the table does not hold; DEF_ABSENT when it has none. */
+static uint32_t default_of(const bh_desc *d, const bh_node *nd, uint32_t i) {
+  const uint32_t *p;
+  if (!nd->b) return DEF_ABSENT;
+  for (p = &d->defaults[nd->b - 1u]; p[0] != DEF_END; p += 2)
+    if (p[0] == i) return p[1];
+  return DEF_ABSENT;
+}
+
+/* The default of record nd's field i, read from its text; 0 when the field has none to read. */
+static bj_value *default_value(placer *pl, const bh_node *nd, uint32_t i) {
+  uint32_t at = default_of(pl->d, nd, i);
+  parser p;
+  const char *text;
+  if (at == DEF_ABSENT || at == DEF_NONE) return 0;
+  text = pl->d->names[at];
+  memset(&p, 0, sizeof p);
+  p.a = pl->a;
+  return parse_text(&p, text, strlen(text), BJ_MAX_DEPTH);
+}
+
+/* What the text gives record nd's field i: the entry of the object, else the field's default, else 0. */
+static bj_value *field_of(placer *pl, const bh_node *nd, uint32_t i, const bj_value *obj) {
+  const char *name = pl->d->names[nd->off + i];
+  bj_value *v = obj_field(obj, name, (uint32_t)strlen(name));
+  return v ? v : default_value(pl, nd, i);
+}
+
+/* A union's value as the text spells it: a case name, or an object of the one case and its body. */
+static int union_parts(const bj_value *v, const uint8_t **name, uint32_t *len, bj_value **body) {
+  *body = 0;
+  if (v->t == V_STR) {
+    *name = v->u.str.s;
+    *len = v->u.str.len;
+    return 1;
+  }
+  if (v->t == V_OBJ && v->u.obj.n == 1) {
+    *name = (const uint8_t *)v->u.obj.e[0].k;
+    *len = v->u.obj.e[0].klen;
+    *body = v->u.obj.e[0].v;
+    return 1;
+  }
+  return 0;
+}
+
+/* The tag of the case the name spells, or -1. */
+static uint32_t case_tag(const bh_desc *d, const bh_node *nd, const uint8_t *name, uint32_t len) {
+  uint32_t i;
+  for (i = 0; i < nd->b; i++)
+    if (name_is(d->names[nd->n + i], name, len)) return i;
+  return (uint32_t)-1;
+}
+
+/* ---- equality of two read values, as bench-rt's keys hold it (SameValueZero) ---- */
+
+/* The values are ones the placer has already read, so each is of its node's shape; `a` and `b` are
+ * absent only for an optional the text left out. A set's or map's members are told apart by this
+ * equality, which sees through the text's spelling (1 and 1.0, an omitted optional and a null). */
+static int veq(placer *pl, uint32_t ni, const bj_value *a, const bj_value *b);
+static uint64_t vhash(placer *pl, uint32_t ni, const bj_value *v);
+
+static uint64_t mix(uint64_t h, uint64_t x) {
+  h ^= x + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+  return h;
+}
+
+static uint64_t bytes_hash(const uint8_t *s, uint32_t n) {
+  uint64_t h = 1469598103934665603ULL;
+  uint32_t i;
+  for (i = 0; i < n; i++) h = (h ^ s[i]) * 1099511628211ULL;
+  return h;
+}
+
+/* A float's held value for comparing and hashing: -0 is 0, every NaN one NaN. */
+static uint64_t float_bits(double x) {
+  uint64_t bits;
+  if (isnan(x)) return 0x7ff8000000000000ULL;
+  if (x == 0.0) return 0;
+  memcpy(&bits, &x, 8);
+  return bits;
+}
+
+static int float_of(placer *pl, const bh_node *nd, const bj_value *v, double *x) {
+  return read_float(pl, v, nd->kind == BH_F32, "", x);
+}
+
+static int veq_node(placer *pl, uint32_t ni, const bj_value *a, const bj_value *b) {
+  const bh_desc *d = pl->d;
+  const bh_node *nd = &d->nodes[ni];
+  uint32_t i;
+  switch (nd->kind) {
+    case BH_UNIT: return 1;
+    case BH_INT:
+    case BH_INTX: {
+      uint64_t x = 0, y = 0;
+      read_int(pl, a, nd->w, nd->n != 0, "", &x);
+      read_int(pl, b, nd->w, nd->n != 0, "", &y);
+      return x == y;
+    }
+    case BH_BOOL: return a->u.b == b->u.b;
+    case BH_F64:
+    case BH_F32: {
+      double x = 0, y = 0;
+      float_of(pl, nd, a, &x);
+      float_of(pl, nd, b, &y);
+      return float_bits(x) == float_bits(y);
+    }
+    case BH_CHAR:
+    case BH_ENUM:
+    case BH_STR: return a->u.str.len == b->u.str.len && memcmp(a->u.str.s, b->u.str.s, a->u.str.len) == 0;
+    case BH_BYTES:
+      if (a->u.arr.n != b->u.arr.n) return 0;
+      for (i = 0; i < a->u.arr.n; i++)
+        if (a->u.arr.v[i]->u.num != b->u.arr.v[i]->u.num) return 0;
+      return 1;
+    case BH_SEQ:
+      for (i = 0; i < nd->n; i++)
+        if (!veq(pl, d->kids[nd->a + i], a->u.arr.v[i], b->u.arr.v[i])) return 0;
+      return 1;
+    case BH_RECORD:
+      for (i = 0; i < nd->n; i++) {
+        uint32_t child = d->kids[nd->a + i];
+        if (d->derived[child]) continue;
+        if (!veq(pl, child, field_of(pl, nd, i, a), field_of(pl, nd, i, b))) return 0;
+      }
+      return 1;
+    case BH_OPT: return veq(pl, nd->a, a, b);
+    case BH_UNION: {
+      const uint8_t *na, *nb;
+      uint32_t la, lb, ta, tb;
+      bj_value *ba, *bb;
+      union_parts(a, &na, &la, &ba);
+      union_parts(b, &nb, &lb, &bb);
+      ta = case_tag(d, nd, na, la);
+      tb = case_tag(d, nd, nb, lb);
+      if (ta != tb) return 0;
+      return veq(pl, d->kids[d->kids[nd->a + ta] + 1], ba, bb);
+    }
+    case BH_BOX: return veq(pl, nd->a, a, b);
+    case BH_LIST:
+      if (a->u.arr.n != b->u.arr.n) return 0;
+      for (i = 0; i < a->u.arr.n; i++)
+        if (!veq(pl, nd->a, a->u.arr.v[i], b->u.arr.v[i])) return 0;
+      return 1;
+    case BH_SET: {
+      uint32_t j;
+      if (a->u.arr.n != b->u.arr.n) return 0;
+      for (i = 0; i < a->u.arr.n; i++) {
+        int found = 0;
+        for (j = 0; j < b->u.arr.n && !found; j++) found = veq(pl, nd->a, a->u.arr.v[i], b->u.arr.v[j]);
+        if (!found) return 0;
+      }
+      return 1;
+    }
+    default: { /* BH_MAP */
+      uint32_t j;
+      if (a->u.arr.n != b->u.arr.n) return 0;
+      for (i = 0; i < a->u.arr.n; i++) {
+        int found = 0;
+        const bj_value *pa = a->u.arr.v[i];
+        for (j = 0; j < b->u.arr.n && !found; j++) {
+          const bj_value *pb = b->u.arr.v[j];
+          found = veq(pl, d->kids[nd->a], pa->u.arr.v[0], pb->u.arr.v[0]) &&
+                  veq(pl, d->kids[nd->a + 1], pa->u.arr.v[1], pb->u.arr.v[1]);
+        }
+        if (!found) return 0;
+      }
+      return 1;
+    }
+  }
+}
+
+static int veq(placer *pl, uint32_t ni, const bj_value *a, const bj_value *b) {
+  if (pl->d->nodes[ni].kind == BH_OPT) {
+    int pa = a && a->t != V_NULL, pb = b && b->t != V_NULL;
+    if (pa != pb) return 0;
+    return !pa || veq_node(pl, pl->d->nodes[ni].a, a, b);
+  }
+  return veq_node(pl, ni, a, b);
+}
+
+static uint64_t vhash_node(placer *pl, uint32_t ni, const bj_value *v) {
+  const bh_desc *d = pl->d;
+  const bh_node *nd = &d->nodes[ni];
+  uint64_t h = nd->kind;
+  uint32_t i;
+  switch (nd->kind) {
+    case BH_UNIT: return h;
+    case BH_INT:
+    case BH_INTX: {
+      uint64_t x = 0;
+      read_int(pl, v, nd->w, nd->n != 0, "", &x);
+      return mix(h, x);
+    }
+    case BH_BOOL: return mix(h, (uint64_t)(v->u.b != 0));
+    case BH_F64:
+    case BH_F32: {
+      double x = 0;
+      float_of(pl, nd, v, &x);
+      return mix(h, float_bits(x));
+    }
+    case BH_CHAR:
+    case BH_ENUM:
+    case BH_STR: return mix(h, bytes_hash(v->u.str.s, v->u.str.len));
+    case BH_BYTES:
+      for (i = 0; i < v->u.arr.n; i++) h = mix(h, (uint64_t)v->u.arr.v[i]->u.num);
+      return h;
+    case BH_SEQ:
+      for (i = 0; i < nd->n; i++) h = mix(h, vhash(pl, d->kids[nd->a + i], v->u.arr.v[i]));
+      return h;
+    case BH_RECORD:
+      for (i = 0; i < nd->n; i++) {
+        uint32_t child = d->kids[nd->a + i];
+        if (d->derived[child]) continue;
+        h = mix(h, vhash(pl, child, field_of(pl, nd, i, v)));
+      }
+      return h;
+    case BH_OPT: return vhash_node(pl, nd->a, v);
+    case BH_UNION: {
+      const uint8_t *name;
+      uint32_t len, tag;
+      bj_value *body;
+      union_parts(v, &name, &len, &body);
+      tag = case_tag(d, nd, name, len);
+      return mix(mix(h, tag), vhash(pl, d->kids[d->kids[nd->a + tag] + 1], body));
+    }
+    case BH_BOX: return vhash(pl, nd->a, v);
+    case BH_LIST:
+      for (i = 0; i < v->u.arr.n; i++) h = mix(h, vhash(pl, nd->a, v->u.arr.v[i]));
+      return h;
+    case BH_SET: {
+      uint64_t sum = 0;
+      for (i = 0; i < v->u.arr.n; i++) sum += vhash(pl, nd->a, v->u.arr.v[i]);
+      return mix(h, sum);
+    }
+    default: { /* BH_MAP: the members are the entries, in no order */
+      uint64_t sum = 0;
+      for (i = 0; i < v->u.arr.n; i++) {
+        const bj_value *pair = v->u.arr.v[i];
+        sum += mix(vhash(pl, d->kids[nd->a], pair->u.arr.v[0]), vhash(pl, d->kids[nd->a + 1], pair->u.arr.v[1]));
+      }
+      return mix(h, sum);
+    }
+  }
+}
+
+/* An absent or null optional hashes alike, whatever the text spelled. */
+static uint64_t vhash(placer *pl, uint32_t ni, const bj_value *v) {
+  if (pl->d->nodes[ni].kind == BH_OPT) {
+    if (!v || v->t == V_NULL) return 0x0badf00dULL;
+    return mix(1, vhash_node(pl, pl->d->nodes[ni].a, v));
+  }
+  return vhash_node(pl, ni, v);
+}
+
+/* The members seen so far of a set or the keys of a map: an open-addressed table of the members'
+ * hashes, so a repeated one is found without comparing every pair. */
+typedef struct {
+  uint64_t *h;
+  bj_value **val;
+  uint32_t *slot; /* 1 + the member's index; 0 for empty */
+  uint32_t cap;
+} dedup;
+
+static int dedup_init(placer *pl, dedup *t, uint32_t n) {
+  uint32_t cap = 4;
+  if (n > 0x20000000u) {
+    run_out_of_memory(pl);
+    return 0;
+  }
+  while (cap < n * 2u) cap <<= 1;
+  t->h = az(pl->a, (size_t)n * sizeof *t->h);
+  t->val = az(pl->a, (size_t)n * sizeof *t->val);
+  t->slot = az(pl->a, (size_t)cap * sizeof *t->slot);
+  if (!t->h || !t->val || !t->slot) {
+    run_out_of_memory(pl);
+    return 0;
+  }
+  memset(t->slot, 0, (size_t)cap * sizeof *t->slot);
+  t->cap = cap;
+  return 1;
+}
+
+/* Add the member x (the i-th, of node ni's type): 1 when an equal one is already there. */
+static int dedup_add(placer *pl, dedup *t, uint32_t ni, uint32_t i, bj_value *x) {
+  uint64_t h = vhash(pl, ni, x);
+  uint32_t mask = t->cap - 1u;
+  uint32_t s = (uint32_t)(h ^ (h >> 32)) & mask;
+  while (t->slot[s]) {
+    uint32_t j = t->slot[s] - 1u;
+    if (t->h[j] == h && veq(pl, ni, t->val[j], x)) return 1;
+    s = (s + 1u) & mask;
+  }
+  t->slot[s] = i + 1u;
+  t->h[i] = h;
+  t->val[i] = x;
+  return 0;
 }
 
 static void put_u32(placer *pl, uint32_t at, uint32_t v) {
@@ -1209,13 +1815,86 @@ static void put_bytes(placer *pl, uint32_t at, const uint8_t *s, uint32_t n) {
   if (pl->fill) memcpy(pl->region + at, s, n);
 }
 
-/* The value of the object entry named k, or 0. */
-static bj_value *obj_field(bj_value *v, const char *k) {
-  uint32_t i;
-  if (!v || v->t != V_OBJ) return 0;
-  for (i = 0; i < v->u.obj.n; i++)
-    if (strcmp(v->u.obj.e[i].k, k) == 0) return v->u.obj.e[i].v;
-  return 0;
+static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at);
+
+/* An object's fields placed as record node `ni`'s (a record, or the body of a union's case), at `at`.
+ * bench-rt's reader: no member the record lacks, then each field in order: read, else its default, else
+ * none for an optional, else missing. A derived field is computed, so the text may omit it. */
+static void place_fields(placer *pl, uint32_t ni, bj_value *obj, uint32_t at) {
+  const bh_desc *d = pl->d;
+  const bh_node *nd = &d->nodes[ni];
+  uint32_t i, j;
+  for (i = 0; i < obj->u.obj.n; i++) {
+    int known = 0;
+    for (j = 0; j < nd->n && !known; j++)
+      known = name_is(d->names[nd->off + j], (const uint8_t *)obj->u.obj.e[i].k, obj->u.obj.e[i].klen);
+    if (!known) {
+      msg o = fail_begin(pl);
+      o_put(&o, "`", 1);
+      o_put(&o, obj->u.obj.e[i].k, obj->u.obj.e[i].klen);
+      o_cstr(&o, "` is not a field here (");
+      for (j = 0; j < nd->n; j++) {
+        if (j) o_put(&o, ", ", 2);
+        o_cstr(&o, d->names[nd->off + j]);
+      }
+      o_put(&o, ")", 1);
+      o_end(&o);
+      return;
+    }
+  }
+  for (i = 0; i < nd->n; i++) {
+    uint32_t child = d->kids[nd->a + i];
+    const char *fname = d->names[nd->off + i];
+    uint32_t flen = (uint32_t)strlen(fname);
+    bj_value *val;
+    if (d->derived[child]) continue; /* not read from the text; it is computed */
+    val = field_of(pl, nd, i, obj);
+    if (!val) {
+      if (d->nodes[child].kind == BH_OPT) {
+        place(pl, child, 0, at); /* an optional the text leaves out is none */
+        continue;
+      }
+      {
+        msg o = fail_begin(pl);
+        if (default_of(d, nd, i) == DEF_NONE) {
+          o_cstr(&o, "the field `");
+          o_cstr(&o, fname);
+          o_cstr(&o, "` has a default only the built program can run, so the text must give it");
+        } else {
+          o_cstr(&o, "the field `");
+          o_cstr(&o, fname);
+          o_cstr(&o, "` is missing");
+        }
+        o_end(&o);
+      }
+      return;
+    }
+    if (!seg_push(pl, fname, flen, 0)) return;
+    place(pl, child, val, at);
+    seg_pop(pl);
+    if (pl->failed) return;
+  }
+  if (pl->fill) {
+    /* each derived field is computed from its path (bench-rt's `Rec::refresh`): the path's target
+     * lies in the same region, so its bytes are the value */
+    for (i = 0; i < nd->n; i++) {
+      uint32_t child = d->kids[nd->a + i];
+      const uint32_t *p;
+      uint32_t t;
+      if (!d->derived[child]) continue;
+      p = &d->paths[d->derived[child] - 1u];
+      t = p[0];
+      for (j = 0; t != BJ_PATH_END && p[j + 1] != BJ_PATH_END; j++) {
+        if (d->nodes[t].kind != BH_RECORD) {
+          t = BJ_PATH_END;
+          break;
+        }
+        t = p[j + 1];
+      }
+      if (t == BJ_PATH_END) continue; /* the path reads as nothing: the slot stays 0 */
+      memcpy(pl->region + at + d->nodes[child].off, pl->region + at + d->nodes[t].off, d->sizes[t]);
+    }
+  }
 }
 
 /* The value of node ni as it lies at base address at, measuring (fill 0) or filling (fill 1) the
@@ -1228,92 +1907,13 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
   if (pl->failed) return; /* one refusal ends the walk: the region is not placed past it */
   switch (nd->kind) {
     case BH_UNIT:
+      if (!v || v->t != V_NULL) fail_expected(pl, ni, v);
       break;
-    case BH_INT: {
-      /* bench-rt's reader: a 64-bit type reads a string of digits (no '+', in range); a number is
-       * whole, under 1.7e38 and in the type's range, and past 2^53 a 64-bit type takes only a
-       * string */
+    case BH_INT:
+    case BH_INTX: {
       uint64_t raw = 0;
-      if (v && v->t == V_STR && nd->w == 8) {
-        const char *s = (const char *)v->u.str.s;
-        size_t n = v->u.str.len;
-        size_t k = 0;
-        int negative = 0;
-        uint64_t m = 0;
-        int over = 0;
-        if (n > 0 && s[0] == '-') {
-          negative = 1;
-          k = 1;
-        }
-        if (k == n) {
-          pl_fail(pl, "expected %s, got a string (a whole number in range, written as a string of digits)", ty_name(d, ni));
-          return;
-        }
-        for (; k < n; k++) {
-          uint64_t digit;
-          if (s[k] < '0' || s[k] > '9') {
-            pl_fail(pl, "expected %s, got a string (a whole number in range, written as a string of digits)", ty_name(d, ni));
-            return;
-          }
-          digit = (uint64_t)(s[k] - '0');
-          if (m > (UINT64_MAX - digit) / 10u) over = 1;
-          m = m * 10u + digit;
-        }
-        if (over) {
-          pl_fail(pl, "expected %s, got a string (a whole number in range, written as a string of digits)", ty_name(d, ni));
-          return;
-        }
-        if (nd->n) {
-          /* signed 64-bit: -2^63 through 2^63 - 1 */
-          if (negative) {
-            if (m > 9223372036854775808ULL) {
-              pl_fail(pl, "expected %s, got a string (a whole number in range, written as a string of digits)", ty_name(d, ni));
-              return;
-            }
-            raw = m == 9223372036854775808ULL ? 0x8000000000000000ULL : ~m + 1u;
-          } else if (m > 9223372036854775807ULL) {
-            pl_fail(pl, "expected %s, got a string (a whole number in range, written as a string of digits)", ty_name(d, ni));
-            return;
-          } else {
-            raw = m;
-          }
-        } else {
-          raw = m; /* unsigned 64-bit: 0 through 2^64 - 1 (the overflow check refused more) */
-        }
-      } else if (v && v->t == V_NUM) {
-        double x = v->u.num;
-        if (!isfinite(x) || x != trunc(x) || fabs(x) >= 1.7e38) {
-          pl_fail(pl, "expected %s, got %s (not a whole number in range)", ty_name(d, ni), found_of(v));
-          return;
-        }
-        if (nd->w == 8) {
-          /* past 2^53 a 64-bit type reads only a string of digits */
-          if (fabs(x) >= 9007199254740992.0) {
-            pl_fail(pl, "expected %s, got %s (a number of more than 53 bits is written as a string of digits)", ty_name(d, ni), found_of(v));
-            return;
-          }
-          raw = nd->n && x < 0.0 ? (uint64_t)(int64_t)x : (uint64_t)(int64_t)x;
-        } else if (nd->n) {
-          /* signed narrow: -2^(8w-1) through 2^(8w-1) - 1 */
-          double half = (double)(1ull << (8u * nd->w - 1u));
-          if (x < -half || x > half - 1.0) {
-            pl_fail(pl, "expected %s, got %s (not a whole number in range)", ty_name(d, ni), found_of(v));
-            return;
-          }
-          raw = x < 0.0 ? (uint64_t)(int64_t)x : (uint64_t)x;
-        } else {
-          /* unsigned narrow: 0 through 2^(8w) - 1 */
-          double top = (double)((1ull << (8u * nd->w)) - 1ull);
-          if (x < 0.0 || x > top) {
-            pl_fail(pl, "expected %s, got %s (not a whole number in range)", ty_name(d, ni), found_of(v));
-            return;
-          }
-          raw = (uint64_t)x;
-        }
-      } else {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
-        return;
-      }
+      if (!read_int(pl, v, nd->w, nd->n != 0, ty_name(d, ni), &raw)) return;
+      if (!in_range(pl, nd, (double)(int64_t)raw)) return;
       for (i = 0; i < nd->w; i++) {
         if (pl->fill) pl->region[at + nd->off + i] = (uint8_t)(raw >> (8 * i));
       }
@@ -1321,7 +1921,7 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
     }
     case BH_BOOL:
       if (!v || v->t != V_BOOL) {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+        fail_expected(pl, ni, v);
         return;
       }
       if (pl->fill) pl->region[at + nd->off] = v->u.b ? 1 : 0;
@@ -1329,14 +1929,14 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
     case BH_CHAR: {
       uint32_t cp;
       const uint8_t *q;
-      if (!v || v->t != V_STR) {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+      if (!v || v->t != V_STR || v->u.str.len == 0) {
+        fail_expected(pl, ni, v);
         return;
       }
       q = v->u.str.s;
       cp = utf8_next(&q);
       if (q != v->u.str.s + v->u.str.len) {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+        fail_expected(pl, ni, v);
         return;
       }
       for (i = 0; i < 4; i++) {
@@ -1346,34 +1946,9 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
     }
     case BH_F64:
     case BH_F32: {
-      /* bench-rt's reader: a number (finite), or "nan", "inf", "-inf" as a string; an f32 past the
-       * f32 range does not fit */
-      double x;
-      if (v && v->t == V_NUM) {
-        x = v->u.num;
-      } else if (v && v->t == V_STR) {
-        const char *s = (const char *)v->u.str.s;
-        if (v->u.str.len == 3 && strcmp(s, "nan") == 0) x = NAN;
-        else if (v->u.str.len == 3 && strcmp(s, "inf") == 0) x = INFINITY;
-        else if (v->u.str.len == 4 && strcmp(s, "-inf") == 0) x = -INFINITY;
-        else {
-          pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
-          return;
-        }
-      } else {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
-        return;
-      }
-      if (nd->kind == BH_F32) {
-        float f = (float)x;
-        if (isfinite(x) && isinf((double)f)) {
-          char nbuf[64];
-          f64_text(nbuf, x);
-          pl_fail(pl, "%s does not fit f32", nbuf);
-          return;
-        }
-        x = (double)f;
-      }
+      double x = 0;
+      if (!read_float(pl, v, nd->kind == BH_F32, ty_name(d, ni), &x)) return;
+      if (!in_range(pl, nd, x)) return;
       if (pl->fill) {
         if (nd->kind == BH_F64) memcpy(pl->region + at + nd->off, &x, 8);
         else {
@@ -1386,16 +1961,27 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
     case BH_ENUM: {
       uint32_t idx = (uint32_t)-1;
       if (!v || v->t != V_STR) {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+        fail_expected(pl, ni, v);
         return;
       }
       for (i = 0; i < nd->n; i++)
-        if (strcmp(d->names[nd->b + i], (const char *)v->u.str.s) == 0) {
+        if (name_is(d->names[nd->b + i], v->u.str.s, v->u.str.len)) {
           idx = i;
           break;
         }
       if (idx == (uint32_t)-1) {
-        pl_fail(pl, "`%s` is not a member of %s", (const char *)v->u.str.s, ty_name(d, ni));
+        msg o = fail_begin(pl);
+        o_put(&o, "`", 1);
+        o_put(&o, (const char *)v->u.str.s, v->u.str.len);
+        o_cstr(&o, "` is not a member of ");
+        o_cstr(&o, ty_name(d, ni));
+        o_cstr(&o, " (");
+        for (i = 0; i < nd->n; i++) {
+          if (i) o_put(&o, ", ", 2);
+          o_cstr(&o, d->names[nd->b + i]);
+        }
+        o_put(&o, ")", 1);
+        o_end(&o);
         return;
       }
       for (i = 0; i < nd->w; i++) {
@@ -1407,7 +1993,7 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
       uint32_t block_at, len;
       const uint8_t *data;
       if (!v || v->t != V_STR) {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+        fail_expected(pl, ni, v);
         return;
       }
       data = v->u.str.s;
@@ -1430,10 +2016,10 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
       break;
     }
     case BH_BYTES: {
-      /* a Bytes reads as an array of numbers (the writer writes one), each a whole byte */
+      /* a Bytes reads as an array of u8, each read as the integer type it is */
       uint32_t block_at, len, k;
       if (!v || v->t != V_ARR) {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+        fail_expected(pl, ni, v);
         return;
       }
       len = v->u.arr.n;
@@ -1444,86 +2030,37 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
         put_u32(pl, block_at, len);
         put_u32(pl, block_at + 4, len);
         put_u32(pl, block_at + 8, len);
-        for (k = 0; k < len; k++) {
-          bj_value *it = v->u.arr.v[k];
-          double x;
-          if (!it || it->t != V_NUM) {
-            pl_fail(pl, "expected a whole byte 0..255, got %s", found_of(it));
-            return;
-          }
-          x = it->u.num;
-          if (!isfinite(x) || x != trunc(x) || x < 0.0 || x > 255.0) {
-            pl_fail(pl, "expected a whole byte 0..255, got %s", found_of(it));
-            return;
-          }
-          pl->region[block_at + 12u + k] = (uint8_t)x;
-        }
+      }
+      for (k = 0; k < len; k++) {
+        uint64_t raw = 0;
+        if (!seg_push(pl, 0, 0, k)) return;
+        if (!read_int(pl, v->u.arr.v[k], 1, 0, "u8", &raw)) return;
+        seg_pop(pl);
+        if (pl->fill) pl->region[block_at + 12u + k] = (uint8_t)raw;
       }
       break;
     }
-    case BH_SEQ:
-    case BH_RECORD: {
-      if (nd->kind == BH_RECORD) {
-        /* bench-rt's reader: an object of the record's fields, no other and none missing. A field
-         * with a default is a refusal here: the table carries no defaults, only the built program
-         * can evaluate one. A derived field is computed, so the text may omit it. */
-        if (!v || v->t != V_OBJ) {
-          pl_fail(pl, "expected an object of fields, got %s", found_of(v));
-          return;
-        }
-        for (i = 0; i < v->u.obj.n; i++) {
-          uint32_t j;
-          int known = 0;
-          for (j = 0; j < nd->n; j++)
-            if (strcmp(v->u.obj.e[i].k, d->names[nd->off + j]) == 0) {
-              known = 1;
-              break;
-            }
-          if (!known) {
-            pl_fail(pl, "`%s` is not a field here", v->u.obj.e[i].k);
-            return;
-          }
-        }
-        for (i = 0; i < nd->n; i++) {
-          uint32_t child = d->kids[nd->a + i];
-          if (d->derived[child] || d->nodes[child].kind == BH_OPT) continue;
-          if (!obj_field(v, d->names[nd->off + i])) {
-            pl_fail(pl, "the field `%s` is missing", d->names[nd->off + i]);
-            return;
-          }
-        }
+    case BH_SEQ: {
+      /* a tuple or a vector: an array of exactly its parts */
+      if (!v || v->t != V_ARR || v->u.arr.n != nd->n) {
+        fail_expected(pl, ni, v);
+        return;
       }
       for (i = 0; i < nd->n; i++) {
-        uint32_t child = d->kids[nd->a + i];
-        bj_value *cv;
-        if (d->derived[child]) continue; /* a derived field is not read from the text; it is computed */
-        if (nd->kind == BH_RECORD) cv = obj_field(v, d->names[nd->off + i]);
-        else cv = v && v->t == V_ARR && i < v->u.arr.n ? v->u.arr.v[i] : 0;
-        place(pl, child, cv, at);
-      }
-      if (nd->kind == BH_RECORD && pl->fill) {
-        /* each derived field is computed from its path (bench-rt's `Rec::refresh`): the path's target
-         * lies in the same region, so its bytes are the value */
-        for (i = 0; i < nd->n; i++) {
-          uint32_t child = d->kids[nd->a + i];
-          const uint32_t *p;
-          uint32_t t, j;
-          if (!d->derived[child]) continue;
-          p = &d->paths[d->derived[child] - 1u];
-          t = p[0];
-          for (j = 0; t != BJ_PATH_END && p[j + 1] != BJ_PATH_END; j++) {
-            if (d->nodes[t].kind != BH_RECORD) {
-              t = BJ_PATH_END;
-              break;
-            }
-            t = p[j + 1];
-          }
-          if (t == BJ_PATH_END) continue; /* the path reads as nothing: the slot stays 0 */
-          memcpy(pl->region + at + d->nodes[child].off, pl->region + at + d->nodes[t].off, d->sizes[t]);
-        }
+        if (!seg_push(pl, 0, 0, i)) return;
+        place(pl, d->kids[nd->a + i], v->u.arr.v[i], at);
+        seg_pop(pl);
+        if (pl->failed) return;
       }
       break;
     }
+    case BH_RECORD:
+      if (!v || v->t != V_OBJ) {
+        fail_expected(pl, ni, v);
+        return;
+      }
+      place_fields(pl, ni, v, at);
+      break;
     case BH_OPT: {
       int present = v && v->t != V_NULL;
       if (pl->fill) pl->region[at + nd->off] = present ? 1 : 0;
@@ -1531,40 +2068,76 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
       break;
     }
     case BH_UNION: {
-      uint32_t tag = (uint32_t)-1, at_case, rec;
-      const char *case_name = 0;
+      uint32_t tag, at_case, rec;
+      const uint8_t *name = 0;
+      uint32_t nlen = 0;
       bj_value *body = 0;
       if (!v) {
-        pl_fail(pl, "expected %s, got nothing", ty_name(d, ni));
+        fail_expected(pl, ni, v);
         return;
       }
       if (is_name_value(d, nd)) {
         /* a name's value is transparent: its payload decides the case, and the text carries no tag */
-        pl_fail(pl, "%s is a name; only the built program reads it", ty_name(d, ni));
+        msg o = fail_begin(pl);
+        o_cstr(&o, ty_name(d, ni));
+        o_cstr(&o, " is a name; only the built program reads it");
+        o_end(&o);
         return;
       }
-      if (v->t == V_STR) case_name = (const char *)v->u.str.s;
-      else if (v->t == V_OBJ && v->u.obj.n == 1) {
-        case_name = v->u.obj.e[0].k;
-        body = v->u.obj.e[0].v;
-      } else {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+      if (v->t != V_STR && v->t != V_OBJ) {
+        fail_expected(pl, ni, v);
         return;
       }
-      for (i = 0; i < nd->b; i++)
-        if (strcmp(d->names[nd->n + i], case_name) == 0) {
-          tag = i;
-          break;
-        }
+      if (!union_parts(v, &name, &nlen, &body)) {
+        msg o = fail_begin(pl);
+        o_cstr(&o, "expected one case of ");
+        o_cstr(&o, ty_name(d, ni));
+        o_cstr(&o, " as {\"<case>\": {...}}, got ");
+        o_found(&o, v);
+        o_end(&o);
+        return;
+      }
+      tag = case_tag(d, nd, name, nlen);
       if (tag == (uint32_t)-1) {
-        pl_fail(pl, "`%s` is not a case of %s", case_name, ty_name(d, ni));
+        msg o = fail_begin(pl);
+        o_put(&o, "`", 1);
+        o_put(&o, (const char *)name, nlen);
+        o_cstr(&o, "` is not a case of ");
+        o_cstr(&o, ty_name(d, ni));
+        o_cstr(&o, " (");
+        for (i = 0; i < nd->b; i++) {
+          if (i) o_put(&o, ", ", 2);
+          o_cstr(&o, d->names[nd->n + i]);
+        }
+        o_put(&o, ")", 1);
+        o_end(&o);
         return;
       }
       at_case = d->kids[nd->a + tag];
       rec = d->kids[at_case + 1];
+      if (!body && d->nodes[rec].n != 0) {
+        msg o = fail_begin(pl);
+        o_cstr(&o, "case `");
+        o_put(&o, (const char *)name, nlen);
+        o_cstr(&o, "` has fields: write {\"");
+        o_put(&o, (const char *)name, nlen);
+        o_cstr(&o, "\": {...}}");
+        o_end(&o);
+        return;
+      }
       if (pl->fill)
         for (i = 0; i < nd->w; i++) pl->region[at + nd->off + i] = (uint8_t)(tag >> (8 * i));
-      place(pl, rec, body, at);
+      if (!body) break;
+      if (!seg_push(pl, d->names[nd->n + tag], (uint32_t)strlen(d->names[nd->n + tag]), 0)) return;
+      if (body->t != V_OBJ) {
+        msg o = fail_begin(pl);
+        o_cstr(&o, "expected an object of fields, got ");
+        o_found(&o, body);
+        o_end(&o);
+        return;
+      }
+      place_fields(pl, rec, body, at);
+      seg_pop(pl);
       break;
     }
     case BH_BOX: {
@@ -1582,6 +2155,7 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
       pl->bump = virt + d->sizes[nd->a];
       place(pl, nd->a, cv, virt);
       pl->fill = saved_fill;
+      if (pl->failed) return;
       csize = pl->bump - virt;
       pl->bump = saved;
       block_at = align8(pl->bump);
@@ -1596,13 +2170,25 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
       }
       break;
     }
-    case BH_LIST: {
+    case BH_LIST:
+    case BH_SET: {
       uint32_t block_at, count;
+      uint32_t limit = d->limits[ni];
       if (!v || v->t != V_ARR) {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+        fail_expected(pl, ni, v);
         return;
       }
       count = v->u.arr.n;
+      if (nd->kind == BH_LIST && limit && count > limit - 1u) {
+        msg o = fail_begin(pl);
+        o_cstr(&o, ty_name(d, ni));
+        o_cstr(&o, " holds at most ");
+        o_u32(&o, limit - 1u);
+        o_cstr(&o, " items, got ");
+        o_u32(&o, count);
+        o_end(&o);
+        return;
+      }
       block_at = align8(pl->bump);
       pl->bump = block_at + nd->n + count * nd->b;
       put_u32(pl, at + nd->off, block_at);
@@ -1613,14 +2199,38 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
       }
       /* the items are placed in both passes: a string or a value inside them takes blocks of its
        * own, and the measure must know of them */
-      for (i = 0; i < count; i++)
+      for (i = 0; i < count; i++) {
+        if (!seg_push(pl, 0, 0, i)) return;
         place(pl, nd->a, v->u.arr.v[i], block_at + nd->n + i * nd->b);
+        seg_pop(pl);
+        if (pl->failed) return;
+      }
+      if (nd->kind == BH_SET && pl->check && count > 1u) {
+        /* a set holds each member once: the first one met again is the refusal, as the reader inserts
+         * the members in order */
+        dedup t;
+        if (!dedup_init(pl, &t, count)) return;
+        for (i = 0; i < count; i++) {
+          if (dedup_add(pl, &t, nd->a, i, v->u.arr.v[i])) {
+            if (!seg_push(pl, 0, 0, i)) return;
+            {
+              msg o = fail_begin(pl);
+              o_cstr(&o, "a duplicate set member");
+              o_end(&o);
+            }
+            return;
+          }
+        }
+      }
       break;
     }
     default: { /* BH_MAP */
       uint32_t block_at, count;
+      uint32_t limit = d->limits[ni];
+      dedup t;
+      int dedupe;
       if (!v || v->t != V_ARR) {
-        pl_fail(pl, "expected %s, got %s", ty_name(d, ni), found_of(v));
+        fail_expected(pl, ni, v);
         return;
       }
       count = v->u.arr.n;
@@ -1633,15 +2243,45 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
         put_u32(pl, block_at + 8, count);
         put_u32(pl, block_at + 12, 0);
       }
+      dedupe = pl->check && count > 1u;
+      if (dedupe && !dedup_init(pl, &t, count)) return;
       for (i = 0; i < count; i++) {
         bj_value *pair = v->u.arr.v[i];
         uint32_t ent = block_at + nd->n + i * nd->b;
+        if (!seg_push(pl, 0, 0, i)) return;
         if (!pair || pair->t != V_ARR || pair->u.arr.n != 2) {
-          pl_fail(pl, "expected a [key, value] pair, got %s", found_of(pair));
+          msg o = fail_begin(pl);
+          o_cstr(&o, "expected a [key, value] pair, got ");
+          o_found(&o, pair);
+          o_end(&o);
           return;
         }
+        if (!seg_push(pl, 0, 0, 0)) return;
         place(pl, d->kids[nd->a], pair->u.arr.v[0], ent);
+        seg_pop(pl);
+        if (pl->failed) return;
+        if (!seg_push(pl, 0, 0, 1)) return;
         place(pl, d->kids[nd->a + 1], pair->u.arr.v[1], ent);
+        seg_pop(pl);
+        if (pl->failed) return;
+        if (dedupe && dedup_add(pl, &t, d->kids[nd->a], i, pair->u.arr.v[0])) {
+          msg o = fail_begin(pl);
+          o_cstr(&o, "a duplicate map key");
+          o_end(&o);
+          return;
+        }
+        seg_pop(pl);
+      }
+      /* counted once the keys are known to be distinct: a repeated one is its own refusal */
+      if (limit && count > limit - 1u) {
+        msg o = fail_begin(pl);
+        o_cstr(&o, ty_name(d, ni));
+        o_cstr(&o, " holds at most ");
+        o_u32(&o, limit - 1u);
+        o_cstr(&o, " entries, got ");
+        o_u32(&o, count);
+        o_end(&o);
+        return;
       }
       break;
     }
@@ -1649,7 +2289,7 @@ static void place(placer *pl, uint32_t ni, bj_value *v, uint32_t at) {
 }
 
 int bj_read(const bh_desc *d, const char *text, size_t len, uint32_t max_depth, bj_alloc alloc, void *ctx,
-            uint8_t **out, uint32_t *out_len, uint32_t *root_at, char *err, uint32_t err_len,
+            uint8_t **out_region, uint32_t *out_len, uint32_t *root_at, char *err, uint32_t err_len,
             uint32_t *err_off) {
   arena a;
   parser p;
@@ -1666,15 +2306,17 @@ int bj_read(const bh_desc *d, const char *text, size_t len, uint32_t max_depth, 
     if (err_off) *err_off = p.err_off;
     return BJ_BAD_TEXT;
   }
+  memset(&pl, 0, sizeof pl);
   pl.d = d;
-  pl.region = 0;
-  pl.fill = 0;
-  pl.failed = 0;
+  pl.a = &a;
+  pl.check = 1;
+  pl.err = err;
+  pl.err_len = err_len;
   pl.bump = align8(d->sizes[d->root]);
   place(&pl, d->root, v, 0);
   if (pl.failed) {
-    if (err_len) snprintf(err, err_len, "%s", pl.err);
     if (err_off) *err_off = 0;
+    if (pl.nomem) return BJ_NO_MEM;
     return BJ_BAD_TEXT;
   }
   total = pl.bump;
@@ -1684,14 +2326,16 @@ int bj_read(const bh_desc *d, const char *text, size_t len, uint32_t max_depth, 
     memset(region, 0, total + 8u);
     pl.region = region;
     pl.fill = 1;
+    pl.check = 0;
+    pl.nseg = 0;
     pl.bump = align8(d->sizes[d->root]);
     place(&pl, d->root, v, 0);
     if (pl.failed) {
-      if (err_len) snprintf(err, err_len, "%s", pl.err);
+      if (err_len && err) snprintf(err, err_len, "%s", "the text read, then did not");
       if (err_off) *err_off = 0;
-      return BJ_BAD_TEXT;
+      return pl.nomem ? BJ_NO_MEM : BJ_BAD_TEXT;
     }
-    *out = region;
+    *out_region = region;
     *out_len = total;
     *root_at = 0;
   }

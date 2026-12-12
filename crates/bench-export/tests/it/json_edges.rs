@@ -199,7 +199,6 @@ fn edges(exe: &str) -> (Fixture, Env) {
 /// C1: a float field given the bare `NaN`/`Infinity`/`-Infinity` literals. bench-rt's reader holds a
 /// number for a float must be finite — `"nan"`, `"inf"`, `"-inf"` as strings are the way — so it
 /// refuses; the C codec must refuse the same text.
-#[ignore = "red probe: the C reader reads Infinity/-Infinity/NaN for a float field, the Rust reader refuses"]
 #[test]
 fn a_float_field_refuses_the_non_finite_number_literals() {
     let Some((_, exe)) = compilers().into_iter().next() else {
@@ -244,7 +243,6 @@ fn a_float_field_refuses_the_non_finite_number_literals() {
 
 /// C2: a ranged field. The table carries no range (the IR lowers `int in 0...9` to its base type),
 /// so the C codec cannot check one; bench-rt's reader does. It must not read what Rust refuses.
-#[ignore = "red probe: the C reader reads a number past its range, the Rust reader refuses"]
 #[test]
 fn a_range_field_refuses_what_the_rust_reader_refuses() {
     let Some((_, exe)) = compilers().into_iter().next() else {
@@ -281,7 +279,6 @@ fn a_range_field_refuses_what_the_rust_reader_refuses() {
 /// C3: a NUL byte inside a name, spelled `\u0000`. bench-rt's reader compares a whole string; the C
 /// codec compares with `strcmp`/`strlen`, which stop at the NUL, so it reads `"off\u0000"` as the
 /// member `off` and a key `"nm\u0000"` as the field `nm`. It must refuse what Rust refuses.
-#[ignore = "red probe: C's strcmp/strlen comparisons read a NUL-suffixed name as the name itself"]
 #[test]
 fn a_nul_byte_in_a_name_does_not_make_it_the_name() {
     let Some((_, exe)) = compilers().into_iter().next() else {
@@ -324,12 +321,12 @@ fn a_nul_byte_in_a_name_does_not_make_it_the_name() {
     assert!(bad.is_empty(), "{} divergences", bad.len());
 }
 
-/// C6: a refusal's reason. The crate's account (README, the header of c/json.h, the commit) says the
-/// reason is the Rust reader's, less its path prefix. This probe holds C to that: each refusal's text
-/// must equal the Rust reader's reason with the `$...: ` path prefix stripped.
-#[ignore = "red probe: C's refusal reasons differ from bench-rt's wording (found, member lists)"]
+/// C6: a refusal's reason. The crate's account (README, the header of c/json.h) says the reason is the
+/// Rust reader's. This probe holds C to that: each refusal's text must equal the Rust reader's reason,
+/// path included (the probe first stripped the path, from when the C reader tracked none; it tracks one
+/// now, `$.field[3]: ...` as N012 words it).
 #[test]
-fn a_refusals_reason_is_the_rust_readers_reason_less_its_path() {
+fn a_refusals_reason_is_the_rust_readers_reason() {
     let Some((_, exe)) = compilers().into_iter().next() else {
         eprintln!("skipping: no C compiler");
         return;
@@ -358,17 +355,12 @@ fn a_refusals_reason_is_the_rust_readers_reason_less_its_path() {
             Err(e) => e,
             Ok(h) => panic!("{name}: the Rust reader reads it (hash {h}); the case must refuse"),
         };
-        // strip the verdict's own prefix, then the reader's path: "$...: reason" — a field path
-        // holds no ": "
-        let bare = rust_err
+        // the verdict's own prefix is the only thing stripped: the reason keeps the reader's path
+        let want = rust_err
             .strip_prefix("read: ")
             .or_else(|| rust_err.strip_prefix("parse: "))
             .unwrap_or(&rust_err)
             .to_string();
-        let want = match bare.find(": ") {
-            Some(i) => bare[i + 2..].to_string(),
-            None => bare,
-        };
         let got = answer.strip_prefix("E1 ").unwrap_or(answer.as_str()).to_string();
         if got != want {
             bad.push((name.clone(), want, got));
@@ -382,7 +374,6 @@ fn a_refusals_reason_is_the_rust_readers_reason_less_its_path() {
 
 /// C4: a number longer than the C parser's 64-char buffer. bench-rt's reader parses the whole token
 /// as an `f64`, so for a float field a long number reads; the C codec refuses it as malformed.
-#[ignore = "red probe: the C parser refuses numbers of 64 chars or more, the Rust reader parses them"]
 #[test]
 fn a_long_number_reads_where_rust_reads_it() {
     let Some((_, exe)) = compilers().into_iter().next() else {
@@ -415,7 +406,6 @@ fn a_long_number_reads_where_rust_reads_it() {
 
 /// C5: a list or a map past its `max`. The Rust reader refuses it ("holds at most {m} items"); the C
 /// codec reads it, because the table it walks carries no max.
-#[ignore = "red probe: the table carries no list or map max, so C reads past it; Rust refuses"]
 #[test]
 fn a_list_or_map_past_its_max_is_refused_by_both() {
     let Some((_, exe)) = compilers().into_iter().next() else {
@@ -440,6 +430,136 @@ fn a_list_or_map_past_its_max_is_refused_by_both() {
         eprintln!("{name}: rust [{rust}], C [{c}]");
     }
     assert!(bad.is_empty(), "{} divergences", bad.len());
+}
+
+/// A refused read takes nothing from the caller's allocator for the value's region. The text with a
+/// bad `Bytes` item is refused in the measuring walk now, so it costs one allocation less than the
+/// same text with a good item, which reads and takes the region (the check was once made only in the
+/// filling walk, after the region was taken, and the caller's arena kept it).
+#[test]
+fn a_refused_read_does_not_take_the_region() {
+    let Some((_, exe)) = compilers().into_iter().next() else {
+        eprintln!("skipping: no C compiler");
+        return;
+    };
+    let fix = Fixture::source(
+        "bytes",
+        r#"
+record State { raw: Bytes = Bytes([1, 2]), n: int = 0 }
+pub builder E { pad: int = 0 }
+pub language E {
+  fn init(p: E) -> State { return State() }
+  fn step(st: inout State, p: E, t: Time) { st.n += 1 }
+}
+pub let e = E()
+"#,
+    );
+    let (sess, ir) = fix.open();
+    let (_, ir_ty, _) = sess.memory();
+    let desc = describe(fix.ck, fix.state_ty(), &ir.types, ir_ty).unwrap();
+    let src = format!(
+        "{}\n{}\n{}",
+        json::READ_DRIVER_HEAD,
+        desc.to_c("st"),
+        r#"
+/* argv[1]: records of [len u32][text]. Answers, per text, the code and how many times the allocator ran. */
+static unsigned calls;
+
+static void *counting_alloc(void *ctx, size_t n) {
+  (void)ctx;
+  calls++;
+  return malloc(n);
+}
+
+int main(int argc, char **argv) {
+  FILE *f = fopen(argv[1], "rb");
+  (void)argc;
+  for (;;) {
+    uint32_t len, err_off = 0, out_len = 0, root_at = 0;
+    char *text, err[512];
+    uint8_t *region = 0;
+    int rc;
+    if (fread(&len, 4, 1, f) != 1) break;
+    text = (char *)malloc((size_t)len + 1u);
+    if (fread(text, 1, len, f) != len) return 2;
+    calls = 0;
+    rc = bj_read(&st_desc, text, len, BJ_MAX_DEPTH, counting_alloc, 0, &region, &out_len, &root_at, err,
+                 sizeof err, &err_off);
+    printf("%d %u\n", rc, calls);
+  }
+  return 0;
+}
+"#
+    );
+    let dir = crate::cc::scratch("json-alloc");
+    let cfile = dir.join("alloc.c");
+    std::fs::write(&cfile, src).unwrap();
+    let bin = dir.join("alloc");
+    crate::cc::compile(&exe, &[&cfile, &json_c()], &bin, &["-O1"]).unwrap_or_else(|e| panic!("{e}"));
+    let texts = [
+        r#"{"raw":[1,3],"n":0}"#,   // reads: the region is taken
+        r#"{"raw":[1,-5],"n":0}"#,  // refused at the second item
+        r#"{"raw":[1,3],"n":"x"}"#, // refused before the region too, for want of a number
+    ];
+    let mut dump = Vec::new();
+    for t in texts {
+        dump.extend((t.len() as u32).to_le_bytes());
+        dump.extend(t.as_bytes());
+    }
+    let file = dir.join("texts.bin");
+    std::fs::write(&file, &dump).unwrap();
+    let out = Command::new(&bin).arg(&file).output().expect("run");
+    assert!(out.status.success(), "the driver failed: {:?}", out.status);
+    let text = String::from_utf8(out.stdout).unwrap();
+    let rows: Vec<(i32, u32)> = text
+        .lines()
+        .map(|l| {
+            let mut it = l.split(' ').map(|x| x.parse::<i64>().unwrap());
+            (it.next().unwrap() as i32, it.next().unwrap() as u32)
+        })
+        .collect();
+    assert_eq!(rows.len(), 3, "{text}");
+    assert_eq!(rows[0].0, 0, "the good text reads");
+    assert_eq!(rows[1].0, 1, "the bad byte is refused");
+    assert_eq!(
+        rows[1].1 + 1,
+        rows[0].1,
+        "a refused read took the region: {} allocations for the bad text, {} for the good",
+        rows[1].1,
+        rows[0].1
+    );
+}
+
+/// The write side holds a string or a map key by its length, so a NUL inside one (`\u0000`) is written
+/// whole, as the Rust writer writes it: the writer once copied through C strings.
+#[test]
+fn a_nul_in_a_string_or_a_map_key_is_written_whole() {
+    let Some((_, exe)) = compilers().into_iter().next() else {
+        eprintln!("skipping: no C compiler");
+        return;
+    };
+    let (fix, mut env) = edges(&exe);
+    let (_, ir_ty, _) = env.sess.memory();
+    let ir = fix.open().1;
+    let desc = describe(fix.ck, fix.state_ty(), &ir.types, ir_ty).unwrap();
+    let drv = crate::json_parity::JsonDriver::build(&exe, &desc, &["-O1"]);
+    let good = written(&fix, &env);
+    let mut v = parse(&good).expect("the written text parses");
+    if let Value::Object(o) = &mut v {
+        o.insert("m".into(), parse(r#"[["a\u0000b", 1]]"#).unwrap());
+        o.insert("nm".into(), Value::String("x\u{0}y".into()));
+    }
+    let text = canonical(&v);
+    rust_verdict(&mut env, &fix, text.as_bytes()).expect("the Rust reader reads it");
+    let mut dump = Vec::new();
+    crate::hash_parity::record(&mut dump, &env.sess);
+    let want = written(&fix, &env);
+    assert!(
+        want.contains("\\u0000"),
+        "the Rust writer's text holds the NULs: {want}"
+    );
+    let got = drv.run(&dump);
+    assert_eq!(got, vec![want]);
 }
 
 /// The kinds fixture's texts: the written state cut at every length, bytes replaced, and the shapes

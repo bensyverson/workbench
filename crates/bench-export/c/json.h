@@ -8,8 +8,8 @@
  * reader) and lays a value out in memory the C walker (c/hash.c) hashes as the value it came from.
  *
  * A refusal — bad text, a value that does not read as its type, a nest past the caller's bound — comes
- * back as a code and, for the text errors, the reason the Rust reader words it with (`expected f64, got
- * "x"`, less the path prefix: the placer tracks no path) and the byte offset it stopped at. Nothing
+ * back as a code and, for the text errors, the reason the Rust reader words it with (`$.lv: expected f64,
+ * got "x"`, its path included) and the byte offset it stopped at. Nothing
  * here allocates except through the caller's allocator, holds no global state, and recurses no deeper
  * than the bound it is given. */
 #ifndef BENCH_EXPORT_JSON_H

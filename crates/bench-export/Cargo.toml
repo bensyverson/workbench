@@ -11,11 +11,11 @@ bench-check = { path = "../bench-check" }
 bench-ir = { path = "../bench-ir" }
 bench-lir = { path = "../bench-lir" }
 bench-rt = { path = "../bench-rt" }
+bench-syntax = { path = "../bench-syntax" }
+wb-base = { path = "../wb-base" }
 
 [dev-dependencies]
 bench-eval = { path = "../bench-eval" }
-bench-syntax = { path = "../bench-syntax" }
-wb-base = { path = "../wb-base" }
 wb-sweep = { path = "../wb-sweep" }
 
 [lints]

@@ -12,10 +12,13 @@
 //! checker shows it (the error path N012 words with), a record its field names, a union its case names
 //! and each case its field names, an enum its member names. The checked type is followed from the root
 //! through its declaration and its structural parts, so a field of a name kind is shown as the name,
-//! not as the `String` it lowers to. What the checker has no name for the IR shows: a name kind, typed
-//! name or range met inside a pointer target's own type shows as its lowered form (a `[Voice]`'s item
-//! is shown `String`, a range's bounds are dropped), which JSON reads the same either way but words a
-//! refusal differently.
+//! not as the `String` it lowers to. What the checker has no name for the IR shows: a name kind or
+//! typed name met inside a pointer target's own type shows as its lowered form (a `[Voice]`'s item is
+//! shown `String`), which JSON reads the same either way but words a refusal differently.
+//!
+//! The reader's other knowledge comes from the checked type too: a ranged number's bounds, a list's,
+//! set's or map's `max`, a set as its own kind, and the constant default of each record field (the
+//! JSON text of the value the host ran it to, [`describe_with`]). The hash reads none of them.
 
 use bench_check::{Checked, DeclInfo, TyId, TyKind};
 use bench_ir::{Case, FloatTy, IntTy, Ty, TypeId, TypeTable};
@@ -48,6 +51,8 @@ pub enum Kind {
     List,
     Map,
     IntX,
+    /// A set: a list to the walker, a collection of distinct members to the JSON reader.
+    Set,
 }
 
 impl Kind {
@@ -70,6 +75,7 @@ impl Kind {
             Kind::List => "BH_LIST",
             Kind::Map => "BH_MAP",
             Kind::IntX => "BH_INTX",
+            Kind::Set => "BH_SET",
         }
     }
 }
@@ -83,6 +89,9 @@ pub struct Node {
     pub off: u32,
     pub a: u32,
     pub b: u32,
+    /// A list's, set's or map's `max` plus one (0: none), kept beside the node in `Desc::limits`; not a
+    /// column of the C node.
+    pub max: u32,
 }
 
 /// One union's names: the case names, each case's field names, and each field's checked type.
@@ -128,13 +137,52 @@ pub struct Desc {
     /// The derived fields' paths as absolute node indices, each ending in `u32::MAX`; an empty path
     /// (a step that is not a record) reads as nothing, as `walk_path` does.
     pub paths: Vec<u32>,
+    /// Per node: a list's, set's or map's `max` plus one, 0 when it has none (or one no count reaches).
+    pub limits: Vec<u32>,
+    /// The bounds of the ranged numbers: a node of kind int, f64 or f32 names its range as `a` = 1 + an
+    /// index here.
+    pub ranges: Vec<Range>,
+    /// The constant defaults of the record fields JSON may leave out, per record node (`b` = 1 + an
+    /// index here): `(field index, the default's JSON text as an index into `names`)` pairs, then
+    /// `u32::MAX`.
+    pub defaults: Vec<u32>,
     /// `"BNV"`, the format's version and the type's schema.
     pub head: Vec<u8>,
     pub root: u32,
 }
 
+/// A ranged number's bounds (the checker's `lo` and `hi` as `f64` bits) and the range as the checker
+/// shows it (an index into `names`), for the reader's refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Range {
+    pub lo: u64,
+    pub hi: u64,
+    pub show: u32,
+}
+
+/// Runs a field's default expression, as the host that holds the built program does; `Err` when it
+/// cannot (the field then has no default in the table, and a text that leaves it out is refused).
+pub type DefaultFn<'a> =
+    dyn FnMut(bench_check::DeclRef, bench_syntax::ast::ExprId) -> Result<bench_rt::Val, String> + 'a;
+
 /// The descriptor of the state type `ir_ty` of `types`, whose checked type is `ck_ty` (the schema).
 pub fn describe(ck: &Checked, ck_ty: TyId, types: &TypeTable, ir_ty: TypeId) -> Result<Desc, DescError> {
+    describe_with(ck, ck_ty, types, ir_ty, &mut |_, _| {
+        Err("no host to run a default".into())
+    })
+}
+
+/// [`describe`] with the host's way of running a field's default: a record field JSON may leave out
+/// carries its default's JSON text in the table when `defaults` runs it, as bench-rt's reader does
+/// for the built program, and has none (the C reader refuses a text that leaves it out) when it does
+/// not.
+pub fn describe_with(
+    ck: &Checked,
+    ck_ty: TyId,
+    types: &TypeTable,
+    ir_ty: TypeId,
+    defaults: &mut DefaultFn,
+) -> Result<Desc, DescError> {
     let mut head = b"BNV".to_vec();
     head.push(bench_rt::binary::VERSION);
     head.extend(bench_rt::binary::schema(ck, ck_ty).map_err(DescError)?);
@@ -149,9 +197,14 @@ pub fn describe(ck: &Checked, ck_ty: TyId, types: &TypeTable, ir_ty: TypeId) -> 
             names: Vec::new(),
             derived: Vec::new(),
             paths: Vec::new(),
+            limits: Vec::new(),
+            ranges: Vec::new(),
+            defaults: Vec::new(),
             head,
             root: 0,
         },
+        run_default: defaults,
+        default_at: HashMap::new(),
         node_at: HashMap::new(),
         kids_at: HashMap::new(),
         show_at: HashMap::new(),
@@ -163,10 +216,14 @@ pub fn describe(ck: &Checked, ck_ty: TyId, types: &TypeTable, ir_ty: TypeId) -> 
     Ok(b.d)
 }
 
-struct Builder<'a> {
+struct Builder<'a, 'f> {
     ck: &'a Checked,
     types: &'a TypeTable,
     d: Desc,
+    run_default: &'a mut DefaultFn<'f>,
+    /// A field default's JSON text (an index into `d.names`, or none) by the declaration and the
+    /// expression, so a record met twice runs its defaults once.
+    default_at: HashMap<(bench_check::DeclRef, bench_syntax::ast::ExprId), Option<u32>>,
     node_at: HashMap<(Node, u32, u32), u32>,
     kids_at: HashMap<Vec<u32>, u32>,
     show_at: HashMap<String, u32>,
@@ -177,7 +234,7 @@ struct Builder<'a> {
     targets: HashMap<(TypeId, TyId), u32>,
 }
 
-impl<'a> Builder<'a> {
+impl<'a> Builder<'a, '_> {
     /// A finished node with its type's show and size, shared with an equal one.
     fn add(&mut self, n: Node, show: &str, size: u32) -> u32 {
         let s = self.show(show);
@@ -190,6 +247,7 @@ impl<'a> Builder<'a> {
         self.d.sizes.push(size);
         self.d.tynames.push(s);
         self.d.derived.push(0);
+        self.d.limits.push(n.max);
         self.node_at.insert(key, i);
         i
     }
@@ -203,6 +261,7 @@ impl<'a> Builder<'a> {
         self.d.sizes.push(size);
         self.d.tynames.push(s);
         self.d.derived.push(0);
+        self.d.limits.push(n.max);
         i
     }
 
@@ -265,6 +324,15 @@ impl<'a> Builder<'a> {
         ck: Option<TyId>,
         size: Option<u32>,
     ) -> Result<(Node, String, u32), DescError> {
+        // a ranged number is its base type with bounds: the base is the node's type, as bench-rt's
+        // reader reads the base first and checks the range after
+        let (ck, range) = match ck {
+            Some(c) => match self.ck.types.kind(c) {
+                TyKind::Range { base, lo, hi } => (Some(*base), Some((c, *lo, *hi))),
+                _ => (Some(c), None),
+            },
+            None => (None, None),
+        };
         let t = self
             .types
             .get(ty)
@@ -287,6 +355,7 @@ impl<'a> Builder<'a> {
             (Ty::Int(i), Shape::Scalar { offset, mem, .. }) => Node {
                 // `n` is the signed flag the JSON reader ranges a number by; the hash ignores it.
                 n: u16::from(i.signed()),
+                a: self.range_at(range),
                 ..scalar(Kind::Int, *offset, *mem)
             },
             (Ty::Bool, Shape::Scalar { offset, mem, .. }) => scalar(Kind::Bool, *offset, *mem),
@@ -299,7 +368,10 @@ impl<'a> Builder<'a> {
             },
             (Ty::Float(f), Shape::Scalar { offset, mem, .. }) => {
                 let kind = if *f == FloatTy::F32 { Kind::F32 } else { Kind::F64 };
-                scalar(kind, *offset, *mem)
+                Node {
+                    a: self.range_at(range),
+                    ..scalar(kind, *offset, *mem)
+                }
             }
             (Ty::Unit, _) => Node::default(),
             (Ty::Vec(v), Shape::Fields(parts)) => {
@@ -337,6 +409,7 @@ impl<'a> Builder<'a> {
                 let mut names: Vec<String> = Vec::new();
                 let mut ids = Vec::new();
                 let mut derived_at: Vec<(u32, Vec<u32>)> = Vec::new();
+                let mut with_default: Vec<(u32, u32)> = Vec::new();
                 for (f, p) in fields.iter().zip(parts) {
                     let Some(sig) = sigs.get(ids.len()) else {
                         return err("a record with more laid-out parts than declared fields");
@@ -348,6 +421,8 @@ impl<'a> Builder<'a> {
                     };
                     if let Some(path) = &sig.derived {
                         derived_at.push((id, path.clone()));
+                    } else if let Some(text) = self.default_text(*decl, sig) {
+                        with_default.push((ids.len() as u32, text));
                     }
                     ids.push(id);
                     names.push(sig.name.clone());
@@ -358,6 +433,7 @@ impl<'a> Builder<'a> {
                     n: u16::try_from(ids.len()).map_err(|_| de("a record of more than 65,535 fields"))?,
                     off: self.names_base(&names)?,
                     a: self.list(&ids),
+                    b: self.defaults_of(&with_default),
                     ..Node::default()
                 }
             }
@@ -390,6 +466,62 @@ impl<'a> Builder<'a> {
             _ => return err(format!("a value of type #{} does not match its layout", ty.0)),
         };
         Ok((n, show, size))
+    }
+
+    /// The index (plus one) of a range's bounds in `ranges`, shared with an equal one; 0 for none.
+    fn range_at(&mut self, range: Option<(TyId, u64, u64)>) -> u32 {
+        let Some((ty, lo, hi)) = range else {
+            return 0;
+        };
+        let show = self.ck.types.show(ty);
+        let show = self.show(&show);
+        let r = Range { lo, hi, show };
+        match self.d.ranges.iter().position(|x| *x == r) {
+            Some(i) => i as u32 + 1,
+            None => {
+                self.d.ranges.push(r);
+                self.d.ranges.len() as u32
+            }
+        }
+    }
+
+    /// A field default's JSON text as an index into `names`, run through the host once per default;
+    /// `None` for a field with no default, and `Some(u32::MAX)` for one the host cannot run or whose
+    /// value has no JSON form (a name): the table says the field has one, so the reader can say so.
+    fn default_text(&mut self, decl: bench_check::DeclRef, sig: &bench_check::FieldSig) -> Option<u32> {
+        let e = sig.default?;
+        if let Some(t) = self.default_at.get(&(decl, e)) {
+            return *t;
+        }
+        let text = (self.run_default)(decl, e)
+            .and_then(|v| bench_rt::json::val_to_json(self.ck, sig.ty, &v))
+            .ok()
+            .map(|j| wb_base::json::canonical(&j));
+        let at = Some(match text {
+            Some(t) => {
+                let i = self.d.names.len() as u32;
+                self.d.names.push(t);
+                i
+            }
+            None => u32::MAX,
+        });
+        self.default_at.insert((decl, e), at);
+        at
+    }
+
+    /// A record's defaults as its `b`: 1 + the start of its `(field, text)` pairs in `defaults`, 0 when
+    /// no field has one the host could run.
+    fn defaults_of(&mut self, found: &[(u32, u32)]) -> u32 {
+        if found.is_empty() {
+            return 0;
+        }
+        let at = self.d.defaults.len() as u32;
+        for (field, text) in found {
+            self.d.defaults.push(*field);
+            self.d.defaults.push(*text);
+        }
+        self.d.defaults.push(u32::MAX);
+        at + 1
     }
 
     /// Each derived field's path of field indexes resolved to node indices in `paths`, after the
@@ -487,6 +619,13 @@ impl<'a> Builder<'a> {
             }
             _ => return err("a union declaration has no cases to read"),
         }
+        let case_defaults: Vec<Vec<Option<u32>>> = match self.ck.decl(decl) {
+            Some(DeclInfo::Union { cases: sigs }) if sigs.len() == ncases => sigs
+                .iter()
+                .map(|c| c.fields.iter().map(|f| self.default_text(decl, f)).collect())
+                .collect(),
+            _ => cases.iter().map(|c| vec![None; c.fields.len()]).collect(),
+        };
         let names_base = self.names_base(&case_names)?;
         let union_show = match ck {
             Some(c) => self.ck.types.show(c),
@@ -505,7 +644,11 @@ impl<'a> Builder<'a> {
         for (i, (c, shape)) in cases.iter().zip(shapes).enumerate() {
             let mut ids = Vec::new();
             let mut fields: Vec<String> = Vec::new();
+            let mut with_default: Vec<(u32, u32)> = Vec::new();
             for (j, (f, s)) in c.fields.iter().zip(shape).enumerate() {
+                if let Some(text) = case_defaults[i].get(j).copied().flatten() {
+                    with_default.push((j as u32, text));
+                }
                 let ck_f = field_cks[i].get(j).copied().flatten();
                 let (mut n, show, fsize) = self.node(f.ty, s, ck_f, None)?;
                 // a name's value's integer case: bench-rt writes it as 8 bytes whatever the width
@@ -521,6 +664,7 @@ impl<'a> Builder<'a> {
                 n: u16::try_from(ids.len()).map_err(|_| de("a case of more than 65,535 fields"))?,
                 off: self.names_base(&fields)?,
                 a: self.list(&ids),
+                b: self.defaults_of(&with_default),
                 ..Node::default()
             };
             let rec_at = self.add(rec, &union_show, size);
@@ -536,6 +680,7 @@ impl<'a> Builder<'a> {
             off,
             a: table,
             b: ncases as u32,
+            max: 0,
         })
     }
 
@@ -563,7 +708,7 @@ impl<'a> Builder<'a> {
         match t {
             Ty::Str => Ok(at(Kind::Str, 0, 0, 0)),
             Ty::Bytes => Ok(at(Kind::Bytes, 0, 0, 0)),
-            Ty::List { elem, .. } => {
+            Ty::List { elem, max: list_max } => {
                 let l = layout(self.types, *elem).map_err(|e| DescError(format!("{e:?}")))?;
                 let elem_ck = match ck {
                     Some(c) => match self.ck.types.kind(c) {
@@ -576,7 +721,14 @@ impl<'a> Builder<'a> {
                     let n = b.node(*elem, &l.shape, elem_ck, Some(l.size))?;
                     Ok(Target::Built(n))
                 })?;
-                Ok(at(Kind::List, item, align_up(12, l.align) as u16, l.size))
+                let max = match ck.map(|c| self.ck.types.kind(c)) {
+                    Some(TyKind::List { max, .. }) => *max,
+                    _ => list_max.map(u64::from),
+                };
+                Ok(Node {
+                    max: limit(max),
+                    ..at(Kind::List, item, align_up(12, l.align) as u16, l.size)
+                })
             }
             Ty::Set { elem } => {
                 let l = entry_layout(self.types, *elem, None).map_err(|e| DescError(format!("{e:?}")))?;
@@ -591,9 +743,9 @@ impl<'a> Builder<'a> {
                     let n = b.node(*elem, &l.shape, elem_ck, Some(l.size))?;
                     Ok(Target::Built(n))
                 })?;
-                Ok(at(Kind::List, item, align_up(MAP_HEADER, l.align) as u16, l.size))
+                Ok(at(Kind::Set, item, align_up(MAP_HEADER, l.align) as u16, l.size))
             }
-            Ty::Map { key, val, .. } => {
+            Ty::Map { key, val, max: map_max } => {
                 let l = entry_layout(self.types, *key, Some(*val)).map_err(|e| DescError(format!("{e:?}")))?;
                 let Shape::Fields(parts) = &l.shape else {
                     return err("a map entry that is not a pair");
@@ -613,7 +765,14 @@ impl<'a> Builder<'a> {
                     let v = b.node(*val, vs, val_ck, None)?;
                     Ok(Target::Pair((k, v)))
                 })?;
-                Ok(at(Kind::Map, pair, align_up(MAP_HEADER, l.align) as u16, l.size))
+                let max = match ck.map(|c| self.ck.types.kind(c)) {
+                    Some(TyKind::Map(_, _, max)) => *max,
+                    _ => map_max.map(u64::from),
+                };
+                Ok(Node {
+                    max: limit(max),
+                    ..at(Kind::Map, pair, align_up(MAP_HEADER, l.align) as u16, l.size)
+                })
             }
             Ty::Record { .. } | Ty::Union { .. } if is_boxed(self.types, pointee) => {
                 let l = box_contents(self.types, pointee).map_err(|e| DescError(format!("{e:?}")))?;
@@ -647,11 +806,13 @@ impl<'a> Builder<'a> {
             self.d.sizes.push(0);
             self.d.tynames.push(0);
             self.d.derived.push(0);
+            self.d.limits.push(0);
         }
         self.targets.insert(key, reserved);
         match make(self)? {
             Target::Built((n, show, size)) => {
                 self.d.nodes[reserved as usize] = n;
+                self.d.limits[reserved as usize] = n.max;
                 self.d.sizes[reserved as usize] = size;
                 self.d.tynames[reserved as usize] = self.show(&show);
             }
@@ -670,6 +831,14 @@ impl<'a> Builder<'a> {
 enum Target {
     Built((Node, String, u32)),
     Pair(((Node, String, u32), (Node, String, u32))),
+}
+
+/// A `max` as the table's limit: plus one, 0 for none (or one no count of the C reader's reaches).
+fn limit(max: Option<u64>) -> u32 {
+    match max {
+        Some(m) if m < u64::from(u32::MAX) => m as u32 + 1,
+        _ => 0,
+    }
 }
 
 fn scalar(kind: Kind, off: u32, mem: Mem) -> Node {
@@ -728,6 +897,9 @@ impl Desc {
             + self.tynames.len() * 4
             + self.derived.len() * 4
             + self.paths.len() * 4
+            + self.limits.len() * 4
+            + self.ranges.len() * 24
+            + self.defaults.len() * 4
             + self.head.len()
             + self.names.len() * 8
             + self.names.iter().map(|n| n.len() + 1).sum::<usize>()
@@ -799,6 +971,28 @@ impl Desc {
             let _ = writeln!(s, "  {},", row.join(", "));
         }
         let _ = writeln!(s, "}};");
+        let _ = writeln!(s, "static const uint32_t {name}_limits[] = {{");
+        let limits: &[u32] = if self.limits.is_empty() { &[0] } else { &self.limits };
+        for row in limits.chunks(12) {
+            let row: Vec<String> = row.iter().map(|k| format!("{k}u")).collect();
+            let _ = writeln!(s, "  {},", row.join(", "));
+        }
+        let _ = writeln!(s, "}};");
+        let _ = writeln!(s, "static const bh_range {name}_ranges[] = {{");
+        if self.ranges.is_empty() {
+            let _ = writeln!(s, "  {{0u, 0u, 0u}},");
+        }
+        for r in &self.ranges {
+            let _ = writeln!(s, "  {{{}ull, {}ull, {}u}},", r.lo, r.hi, r.show);
+        }
+        let _ = writeln!(s, "}};");
+        let _ = writeln!(s, "static const uint32_t {name}_defaults[] = {{");
+        let defaults: &[u32] = if self.defaults.is_empty() { &[0] } else { &self.defaults };
+        for row in defaults.chunks(12) {
+            let row: Vec<String> = row.iter().map(|k| format!("{k}u")).collect();
+            let _ = writeln!(s, "  {},", row.join(", "));
+        }
+        let _ = writeln!(s, "}};");
         let _ = writeln!(s, "static const uint8_t {name}_head[] = {{");
         for row in self.head.chunks(16) {
             let row: Vec<String> = row.iter().map(|k| format!("0x{k:02x}")).collect();
@@ -807,7 +1001,7 @@ impl Desc {
         let _ = writeln!(s, "}};");
         let _ = writeln!(
             s,
-            "static const bh_desc {name}_desc = {{{name}_nodes, {name}_kids, {name}_head, {}u, {}u, {name}_sizes, {name}_tynames, {name}_names, {name}_derived, {name}_paths}};",
+            "static const bh_desc {name}_desc = {{{name}_nodes, {name}_kids, {name}_head, {}u, {}u, {name}_sizes, {name}_tynames, {name}_names, {name}_derived, {name}_paths, {name}_limits, {name}_ranges, {name}_defaults}};",
             self.head.len(),
             self.root
         );

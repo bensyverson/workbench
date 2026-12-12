@@ -247,6 +247,7 @@ static int visit(walk *x, uint32_t ni, uint32_t at) {
       if (v == 0) return BH_BAD_VALUE;
       return visit(x, nd->a, (uint32_t)(v + nd->b));
     case BH_LIST:
+    case BH_SET:
       r = block_len(x, where, &p, &n);
       if (r) return r;
       put_leb(x, n);
