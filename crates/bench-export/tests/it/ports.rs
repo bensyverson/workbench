@@ -1533,3 +1533,102 @@ fn ports_under_bounds_and_the_sanitizers_leak_nothing() {
     let p = play(&fix, &c, &script, 1, 1 << 22);
     assert_eq!(p[0].close_live, 0, "{}", p[0].tail);
 }
+
+/// A Program with a name kind: its `let` declares the names alpha, beta and gamma, an event record
+/// takes one as text and a value input holds one (not a game: a counter and what it last saw).
+pub const NAMES: &str = r#"
+name Slot
+record Pick { slot: Slot, n: int }
+record State {
+  n: int = 0,
+  cur: Slot,
+  want: Slot,
+  said: String = "",
+}
+pub builder B { slots: [Slot: int] }
+pub language B {
+  fn clock(p: B) -> Clock { return .demand }
+  fn init(p: B) -> State { return State(n: 0, cur: p.slots.keys[0], want: p.slots.keys[0], said: "") }
+  fn step(st: inout State, p: B, pick: [Pick max 4], want: Slot) {
+    st.n += 1
+    for e in pick {
+      st.cur = e.slot
+      st.n += e.n
+    }
+    st.want = want
+    st.said = "{String(st.cur)}:{st.n}:{String(st.want)}"
+  }
+  fn text(st: State, p: B) -> String { return st.said }
+}
+pub let slots3 = B().slots(alpha, 1).slots(beta, 2).slots(gamma, 3)
+"#;
+
+fn names() -> Fixture {
+    Fixture::source("names", NAMES)
+}
+
+/// A name-kind argument is checked against the Program's declared names in the C run as wb-run checks it:
+/// the declared names (the first, a middle, the last) run and agree to the hash and the text, a name the
+/// Program does not declare is refused (WB_REFUSED, as the oracle refuses it with N012) and changes
+/// nothing, and every disagreement is printed, not just the first.
+#[test]
+fn a_name_kind_argument_is_checked_against_the_declarations() {
+    let mut fix = names();
+    let Some(c) = compiled(&mut fix, &["give_pick", "set_want"], &[&["-O0"]]) else {
+        return;
+    };
+    let bin = &c.bins[0].1;
+    let script = [
+        Op::give(
+            "give_pick",
+            "pick",
+            &["slot", "n"],
+            vec![Arg::S("alpha".into()), Arg::I(1)],
+        ),
+        Op::give(
+            "give_pick",
+            "pick",
+            &["slot", "n"],
+            vec![Arg::S("gamma".into()), Arg::I(3)],
+        ),
+        Op::set("set_want", "want", &[], vec![Arg::S("beta".into())]),
+        Op::set("set_want", "want", &[], vec![Arg::S("delta".into())]),
+        Op::Step,
+        Op::give(
+            "give_pick",
+            "pick",
+            &["slot", "n"],
+            vec![Arg::S("delta".into()), Arg::I(0)],
+        ),
+        Op::give(
+            "give_pick",
+            "pick",
+            &["slot", "n"],
+            vec![Arg::S("Alpha".into()), Arg::I(0)],
+        ),
+        Op::Step,
+    ];
+    let (_, bad) = compare_one(&fix, &c, bin, "", &script, 0, 3, 1 << 22);
+    for b in &bad {
+        eprintln!("disagreement: {b}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The check is additive: a Program that passes a name kind through a port emits that kind's membership
+/// check, and a Program with no Name kind at all (slice) emits none.
+#[test]
+fn a_name_check_is_emitted_only_for_a_kind_a_port_takes() {
+    let mut fix = names();
+    let with = build(&mut fix);
+    assert!(
+        with.s.c.contains("bs_nm"),
+        "the name kind's membership check is not emitted"
+    );
+    let mut plain = slice();
+    let without = build(&mut plain);
+    assert!(
+        !without.s.c.contains("bs_nm"),
+        "slice declares no name kind, yet a name check was emitted"
+    );
+}

@@ -6,22 +6,22 @@
 //! block's items, a union's tag) and its type's table from the descriptor (`desc.rs`). [`inputs`] then
 //! writes, for each port that holds something, the walker of the blocks one record holds, and for each
 //! give and set a function that checks its arguments (a range, an enum member, finite numbers, a scalar
-//! value, UTF-8 text: a refusal changes nothing), writes them into a queue slot or the held value by the
-//! table's offsets and copies its text into counted blocks of the run. [`outputs`] reads an event output's
-//! list with the readers.
+//! value, UTF-8 text, a name against the Program's declared names: a refusal changes nothing), writes
+//! them into a queue slot or the held value by the table's offsets and copies its text into counted
+//! blocks of the run. [`outputs`] reads an event output's list with the readers.
 
 use super::readers::{Readers, Which};
 use super::{HookPlan, SessionError, walk_c};
 use crate::desc::{Desc, Kind, describe};
 use crate::header::{Gen, Proto, Scope};
-use bench_check::{Checked, TyId, TyKind};
+use bench_check::{Checked, DeclRef, TyId, TyKind};
 use bench_eval::Program as EvalProgram;
 use bench_ir::{Program as IrProgram, Ty, TypeId};
 use bench_lir::codec::{Codec, CodecMem};
 use bench_lir::layout::layout;
 use bench_lir::lir::{Mem, Program as LirProgram};
 use bench_lir::{Shape, align_up};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
 use wb_run::{Language, PortEffect, PortKind};
 
@@ -263,7 +263,7 @@ struct Fns {
     wr: Option<String>,
 }
 
-struct Writers<'a, 'g> {
+struct Writers<'a, 'g, 'u> {
     g: &'g mut Gen<'a>,
     ck: &'a Checked,
     desc: &'g Desc,
@@ -272,9 +272,14 @@ struct Writers<'a, 'g> {
     memo: HashMap<(u32, TyId), Fns>,
     eqs: HashMap<u32, String>,
     out: String,
+    /// The names of every name kind, by kind in declaration order: a give of a name not among them
+    /// is refused, as the interpreter's reader refuses it.
+    names: &'a [(DeclRef, Vec<String>)],
+    /// The kinds a give or set took a name of, so the export carries a check for each and no others.
+    used: &'u mut BTreeSet<DeclRef>,
 }
 
-impl<'a, 'g> Writers<'a, 'g> {
+impl<'a, 'g, 'u> Writers<'a, 'g, 'u> {
     fn fresh(&mut self, what: &str) -> String {
         self.n += 1;
         format!("bs_{}{what}{}", self.tag, self.n)
@@ -626,6 +631,7 @@ pub fn inputs<'a>(
     alloc_raw: &str,
     free_raw: &str,
     files: &HashMap<usize, String>,
+    names: &'a [(DeclRef, Vec<String>)],
 ) -> Res<Inputs> {
     let plans = &planned.plans;
     let mut code = String::new();
@@ -672,6 +678,7 @@ pub fn inputs<'a>(
     // per port: walker, the nodes' functions, and the function of each give or set
     let mut cfgs: Vec<String> = Vec::new();
     let mut apis = String::new();
+    let mut used: BTreeSet<DeclRef> = BTreeSet::new();
     for (k, p) in plans.iter().enumerate() {
         let desc = &planned.descs[k];
         let _ = writeln!(code, "static void bs_pw{k}(Cx *x, u32 at, bs_visit f) {{");
@@ -686,6 +693,8 @@ pub fn inputs<'a>(
             memo: HashMap::new(),
             eqs: HashMap::new(),
             out: String::new(),
+            names,
+            used: &mut used,
         };
         let eq = if p.kind == PKind::Value {
             let f = w.eq(desc.root)?;
@@ -772,6 +781,26 @@ pub fn inputs<'a>(
             cfgs.join(",\n  ")
         }
     );
+    // the name kinds' membership checks: the names baked in are the Program's own (or its data
+    // file's), read the way wb-run's reader reads one (json_to_val_names); a kind no give or set
+    // takes a name of carries no check and no names
+    for (i, (d, list)) in names.iter().enumerate() {
+        if !used.contains(d) {
+            continue;
+        }
+        if list.is_empty() {
+            let _ = writeln!(code, "BFN int bs_nm{i}(const char *s) {{ (void)s; return 0; }}\n");
+        } else {
+            let _ = writeln!(
+                code,
+                "BFN int bs_nm{i}(const char *s) {{\n  static const char *const bs_nm{i}_names[] = {{{}}};\n  for (u32 i = 0; i < sizeof bs_nm{i}_names / sizeof bs_nm{i}_names[0]; i++) {{\n    const char *a = s, *b = bs_nm{i}_names[i];\n    while (*a && *a == *b) {{ a++; b++; }}\n    if (*a == *b) return 1;\n  }}\n  return 0;\n}}\n",
+                list.iter()
+                    .map(|n| crate::desc::c_string(n))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+    }
     code.push_str(&apis);
     let tail = format!(
         ", bs_{prefix}_ports, {n}u, (u32)sizeof(struct {run_ty}), (u32)offsetof(struct {run_ty}, ps), {alloc}, {alloc_raw}, {free_raw}"
@@ -783,7 +812,7 @@ pub fn inputs<'a>(
     })
 }
 
-impl Writers<'_, '_> {
+impl Writers<'_, '_, '_> {
     /// The function of one give or set the header declares.
     fn api(&mut self, k: usize, p: &PortPlan, wt: &Wanted, proto: &Proto, accept: Option<&str>) -> Res<String> {
         let ck = self.ck;
@@ -861,6 +890,15 @@ impl Writers<'_, '_> {
             } else if nd.kind == Kind::Str {
                 let _ = writeln!(nulls, "  if (!{name}) return WB_BAD_CALL;");
                 let _ = writeln!(utf8, "  if (!bs_utf8({name})) return WB_REFUSED;");
+                // a name kind's text is one of the Program's names or it is refused (name.kind)
+                if let Some(d) = name_kind_of(self.ck, *ty) {
+                    let i = self
+                        .names
+                        .binary_search_by_key(&d, |(d, _)| *d)
+                        .map_err(|_| SessionError::new("a name kind the export has no names for"))?;
+                    let _ = writeln!(utf8, "  if (!bs_nm{i}({name})) return WB_REFUSED;");
+                    self.used.insert(d);
+                }
                 match &file_args {
                     // the file's media type is what the place reports, else what its extension names
                     Some((n, m)) if j == 1 => {
@@ -931,6 +969,14 @@ impl Writers<'_, '_> {
             if is_event { "bs_commit" } else { "bs_vcommit" }
         );
         Ok(s)
+    }
+}
+
+/// The kind a name type is: `<Name>` or `<Name><T>` (name.kind, typed.kind), else none.
+fn name_kind_of(ck: &Checked, ty: TyId) -> Option<DeclRef> {
+    match ck.types.kind(strip_range(ck, ty)) {
+        TyKind::NameKind(d) | TyKind::TypedName(d, _) => Some(*d),
+        _ => None,
     }
 }
 

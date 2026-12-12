@@ -11,8 +11,9 @@
 //! C file: compile it with the header beside it, `-ffp-contract=off`, and `MATH_C` when
 //! [`Session::math`] is not empty.
 //!
-//! Ports (`ports.rs`): an event input, a value input and an event output are served; a port of a name
-//! kind, a `WallTime` or audio is refused by name (the host leaf's, or none yet).
+//! Ports (`ports.rs`): an event input, a value input and an event output are served, a name kind's
+//! names checked against the Program's (`name_lists`); a port per declared name, a `WallTime` or audio
+//! is refused by name (the host leaf's, or none yet).
 
 mod ports;
 mod readers;
@@ -22,11 +23,13 @@ use crate::host;
 use crate::desc::{describe, describe_builder};
 use crate::header::{Header, HeaderError, header_gen};
 use bench_c::{Budgets, Options, emit};
-use bench_check::{Checked, DeclInfo, TyId};
+use bench_check::{Checked, DeclInfo, DeclRef, FileId, TyId, TyKind};
 use bench_eval::{Outcome, Program as EvalProgram};
 use bench_lir::lower::{EntryAbi, entry_abi};
 use bench_lir::region::RUN_BLOCK_AT;
 use bench_lir::{LirSession, Shape, align_up, layout::layout, run_block};
+use bench_rt::Val;
+use bench_syntax::ast::Decl;
 use readers::{Readers, Which};
 use std::collections::HashMap;
 use std::fmt::{self, Write};
@@ -533,6 +536,7 @@ pub fn session(
     let alloc_fns = format!(
         "static u32 bs_{prefix}_alloc(Cx *x, u32 n) {{ return {alloc_s}(x, n).r0; }}\nstatic u32 bs_{prefix}_alloc_raw(Cx *x, u32 n) {{ return {raw_s}(x, n).r0; }}\nstatic void bs_{prefix}_free_raw(Cx *x, u32 p, u32 n) {{ {free_s}(x, p, n); }}\n\n"
     );
+    let names = name_lists(ck, eval, program)?;
     let inputs = ports::inputs(
         &mut g,
         ck,
@@ -546,6 +550,7 @@ pub fn session(
         &format!("bs_{prefix}_alloc_raw"),
         &format!("bs_{prefix}_free_raw"),
         &files,
+        &names,
     )?;
     let requests = ports::requests(ck, &lang, &planned, &prefix)?;
     let kept = host::kept(ck, &lang, &state_desc, state_ty, &ir.types, &lir, &prefix)?;
@@ -682,4 +687,83 @@ fn program_ty(ck: &Checked, eval: &EvalProgram<'_>, program: &str) -> Option<TyI
         DeclInfo::Const { ty } => Some(*ty),
         _ => None,
     }
+}
+
+/// The names of every name kind the Program's files declare, by kind in the order the kinds are
+/// declared: a data kind's names are the checker's copy of its data file's (`[dataname.kind]`), a
+/// Program-declared kind's are the strings of the Program's builder value (`[name.kind]`). The C run
+/// checks a name it is given against these, as the interpreter's reader does (`json_to_val_names`);
+/// a name the C form cannot hold — one with a NUL byte — refuses the export.
+fn name_lists(
+    ck: &Checked,
+    eval: &EvalProgram<'_>,
+    program: &str,
+) -> Result<Vec<(DeclRef, Vec<String>)>, SessionError> {
+    let mut out: Vec<(DeclRef, Vec<String>)> = Vec::new();
+    for (i, file) in ck.files.iter().enumerate() {
+        let file_id = FileId(i as u32);
+        for (j, d) in file.parsed.file.decls.iter().enumerate() {
+            if !matches!(d, Decl::Name { .. }) {
+                continue;
+            }
+            let d = DeclRef {
+                file: file_id,
+                index: j as u32,
+            };
+            let list = match ck.data_names.get(&d) {
+                Some(list) => list.clone(),
+                None => declared_names_of(ck, eval, program, d),
+            };
+            for n in &list {
+                if n.contains('\0') {
+                    return Err(SessionError::new(format!(
+                        "a name of `{}` holds a NUL byte, which the C run's text cannot carry",
+                        ck.decl_name(d).unwrap_or("?")
+                    )));
+                }
+            }
+            out.push((d, list));
+        }
+    }
+    out.sort_by_key(|(d, _)| *d);
+    Ok(out)
+}
+
+/// The names the Program `program` declares for the kind `kind`: the strings of the builder fields
+/// the step signatures key by it — the reading wb-run's ports use for a port per declared name.
+fn declared_names_of(ck: &Checked, eval: &EvalProgram<'_>, program: &str, kind: DeclRef) -> Vec<String> {
+    let Some(decl) = eval.program_decl(program) else {
+        return Vec::new();
+    };
+    let Some(DeclInfo::Const { ty }) = ck.decl(decl) else {
+        return Vec::new();
+    };
+    let TyKind::Record(root) = ck.types.kind(*ty) else {
+        return Vec::new();
+    };
+    let (Some(Val::Record(r)), Some(sigs)) = (eval.constant_value(decl), ck.builders.get(root)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (sig, field) in sigs.iter().zip(&r.fields) {
+        let is_kind = match sig.kind.map(|k| ck.types.kind(k)) {
+            Some(TyKind::NameKind(d)) | Some(TyKind::TypedName(d, _)) => *d == kind,
+            _ => false,
+        };
+        if !is_kind {
+            continue;
+        }
+        match field {
+            Val::List(xs) => out.extend(xs.iter().filter_map(|x| match x {
+                Val::Str(s) => Some(s.to_string()),
+                _ => None,
+            })),
+            Val::Map(m) => out.extend(m.keys().filter_map(|k| match &k.0 {
+                Val::Str(s) => Some(s.to_string()),
+                _ => None,
+            })),
+            _ => {}
+        }
+    }
+    out
 }

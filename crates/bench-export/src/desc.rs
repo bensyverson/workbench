@@ -1065,7 +1065,7 @@ impl Desc {
 
 /// A name as a C string literal: quotes and backslashes escaped, control characters octal, the rest
 /// as it stands (a name is an identifier or a type as source writes it).
-fn c_string(s: &str) -> String {
+pub(crate) fn c_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {
