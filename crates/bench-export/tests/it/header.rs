@@ -1,4 +1,4 @@
-//! The generated header: goldens for four Programs, every corpus Program's header compiled warning-free
+//! The generated header: goldens for six Programs, every corpus Program's header compiled warning-free
 //! (with its generated stub, run), the naming rule, and what is refused by name.
 
 use crate::cc::{c_dir, compile, compilers, scratch};
@@ -113,9 +113,6 @@ fn every_kind_compiles() {
 fn corpus_headers_compile() {
     let mut seen = 0;
     for mut fix in Fixture::corpus() {
-        if fix.name == "photo-filter" {
-            continue;
-        }
         for name in fix.eval.programs() {
             let h = header(fix.ck, &mut fix.eval, &name).unwrap_or_else(|e| panic!("{}: {name}: {e}", fix.name));
             compiles(&h);
@@ -196,12 +193,30 @@ fn prototypes(text: &str) -> Vec<String> {
     out
 }
 
+/// photo-filter pushes `Decode` and `Encode`: they are requests the host table answers, so the header
+/// names them, declares no function for them and carries the golden of the founding example.
 #[test]
-fn photo_filter_is_refused_by_name() {
-    let mut fix = Fixture::example("photo-filter", "photo.bench");
-    let e = make(&mut fix).expect_err("refused");
-    assert!(e.contains("Decode") || e.contains("Encode"), "{e}");
-    assert!(e.contains("refused by name"), "{e}");
+fn golden_photo_filter_names_its_picture_requests() {
+    let h = ok(&mut Fixture::example("photo-filter", "photo.bench"));
+    assert!(h.text.contains("Decode"), "the requests are named:\n{}", h.text);
+    assert!(h.text.contains("Encode"), "{}", h.text);
+    assert!(
+        h.text.contains(".refused(.notOffered)"),
+        "the header says what a missing codec answers"
+    );
+    assert!(!h.text.contains("photo_give_decode"), "no function for a request");
+    golden("photo", &h);
+    compiles(&h);
+}
+
+/// A non-game Program that exercises a picture: a thumbnail maker (a file in, a 64-pixel PNG saved). Its header names
+/// Decode, Encode and Save, and declares no function for any.
+#[test]
+fn a_thumbnail_tool_names_its_picture_requests() {
+    let h = ok(&mut Fixture::source("thumbnail", crate::pictures::THUMBNAIL));
+    assert!(h.text.contains("(Decode, Encode, Save)"), "{}", h.text);
+    assert!(h.text.contains("thumb_give_source"), "the file is a give:\n{}", h.text);
+    compiles(&h);
 }
 
 const NAMES: &str = r#"

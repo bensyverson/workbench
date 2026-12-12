@@ -19,6 +19,7 @@ mod json_edges;
 mod json_parity;
 mod json_reasons;
 mod json_ties;
+mod pictures;
 mod platform_cli;
 mod ports;
 mod rev_probes;

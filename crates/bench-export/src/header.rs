@@ -9,8 +9,7 @@
 //! it. The bodies are the later leaves'. [`Header::stub`] writes the stub library and the main that
 //! touch every declaration, which is how a header is held to compile.
 //!
-//! The naming rule is `names`'. What has no C form is refused by name ([`HeaderError`]): `Decode` and
-//! `Encode` (decided), an audio clock or port, a port record holding a heap value, a function value.
+//! The naming rule is `names`'. What has no C form is refused by name ([`HeaderError`]): an audio clock or port, a port record holding a heap value, a function value.
 
 mod api;
 mod ctypes;

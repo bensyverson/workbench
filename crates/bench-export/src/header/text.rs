@@ -105,6 +105,18 @@ pub(super) fn banner(
             "The Program's requests ({}) are performed by the host table (wb_host) after the instant commits; the caller writes no code for them.\n",
             requests.join(", ")
         ));
+        let pictures: Vec<&str> = requests
+            .iter()
+            .map(String::as_str)
+            .filter(|r| matches!(*r, "Decode" | "Encode"))
+            .collect();
+        if !pictures.is_empty() {
+            s.push_str(&format!(
+                "{} {} answered by the host table's `decode` and `encode` slots (platform_pictures.c fills both; build it, with its two vendored-codec files, only into an export whose Programs ask for pictures). A host with no such slot answers .refused(.notOffered), and the Program handles it.\n",
+                pictures.join(" and "),
+                if pictures.len() == 1 { "is" } else { "are" }
+            ));
+        }
     }
     comment("", &s)
 }

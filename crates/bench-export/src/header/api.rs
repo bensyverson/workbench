@@ -19,22 +19,11 @@ pub enum ClockNote {
 /// Refuses what has no C form, by name, before anything is written.
 pub fn refuse_what_has_no_form(ck: &Checked, lang: &Language) -> Res<()> {
     for p in &lang.ports {
-        match (&p.kind, p.effect) {
-            (PortKind::Audio { .. }, _) => {
-                return Err(HeaderError::new(
-                    format!("the audio output `{}`", p.name),
-                    "has no C form yet: an audio port is written block by block into the host's device, which the C export has no host slot for",
-                ));
-            }
-            (_, Some(PortEffect::Request(e) | PortEffect::Outcome(e)))
-                if e.request == "Decode" || e.request == "Encode" =>
-            {
-                return Err(HeaderError::new(
-                    format!("`{}` (port `{}`)", e.request, p.name),
-                    "is refused by name: the C export has no image codec, so a Program that decodes or encodes pictures is not an export target (decided 2026-12-12; see the design's open question 1)",
-                ));
-            }
-            _ => {}
+        if matches!(p.kind, PortKind::Audio { .. }) {
+            return Err(HeaderError::new(
+                format!("the audio output `{}`", p.name),
+                "has no C form yet: an audio port is written block by block into the host's device, which the C export has no host slot for",
+            ));
         }
     }
     if let Some(t) = lang.state_ty

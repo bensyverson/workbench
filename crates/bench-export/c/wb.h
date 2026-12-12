@@ -99,6 +99,16 @@ typedef enum wb_outcome {
   WB_FAILED       /* tried and failed; the reason is written into `why` */
 } wb_outcome;
 
+/* A picture the host decodes or encodes (the host package's Picture): rows of pixels, top row first,
+ * four bytes a pixel (red, green, blue, alpha, not premultiplied), width * height * 4 bytes. */
+typedef struct wb_picture {
+  uint32_t width, height;
+  uint8_t *rgba; /* a block from malloc that whoever receives the picture frees (see the decode slot) */
+} wb_picture;
+
+/* The file formats `encode` writes (the host package's PictureFormat, in its order). */
+typedef enum wb_picture_format { WB_PICTURE_PNG = 0, WB_PICTURE_JPEG } wb_picture_format;
+
 /* Where a run writes text it streams (its record): appends `len` bytes; answers 0 to go on. */
 typedef int (*wb_sink)(void *ctx, const char *text, size_t len);
 
@@ -127,6 +137,21 @@ typedef struct wb_host {
    * (UTF-8, at most `why_cap` bytes with its NUL) into `why`. */
   wb_outcome (*save)(void *ctx, const char *name, const char *media, const uint8_t *bytes, size_t len,
                      char *why, size_t why_cap);
+
+  /* Pictures: PNG and JPEG by the content of the bytes (HOST.md [host.decode]). NULL: the Program's
+   * request is answered .refused(.notOffered) (WB_NOT_OFFERED).
+   * decode reads the file `bytes` (`len` of them) and, on WB_DONE, sets `out` to the picture with its
+   * longer side at most `fit` (0 keeps the size), a JPEG turned by its EXIF orientation; `out->rgba` is
+   * a block from malloc that the caller frees. WB_TOO_LARGE: past 2^26 pixels, or past the blob cap
+   * (128 MiB of pixels). WB_FAILED: no PNG or JPEG the codec reads, the reason in `why`.
+   * encode writes `picture` as a file of `format` (`quality` 1 to 100, JPEG only; JPEG keeps no alpha,
+   * a clear pixel is written over black) and, on WB_DONE, sets `*out` to a malloc'd block of `*out_len`
+   * bytes that the caller frees. WB_TOO_LARGE past 2^26 pixels; WB_FAILED when `rgba` is not
+   * width * height * 4 bytes or the writer fails. Neither call keeps anything after it returns. */
+  wb_outcome (*decode)(void *ctx, const uint8_t *bytes, size_t len, uint32_t fit, wb_picture *out,
+                       char *why, size_t why_cap);
+  wb_outcome (*encode)(void *ctx, const wb_picture *picture, wb_picture_format format, int quality,
+                       uint8_t **out, size_t *out_len, char *why, size_t why_cap);
 } wb_host;
 
 /* How a run starts. Pass NULL to open for all zero: seed 0, no record. */

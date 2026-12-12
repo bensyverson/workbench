@@ -19,6 +19,11 @@ wb-run = { path = "../wb-run" }
 [dev-dependencies]
 wb-sweep = { path = "../wb-sweep" }
 wb-host = { path = "../wb-host" }
+# The oracle of tests/it/pictures.rs is wb's own codec file (crates/wb-cli/src/pictures.rs, included by path), so
+# its three codecs are built here too; the versions are wb-cli's.
+png = "0.18.1"
+zune-jpeg = "0.5"
+jpeg-encoder = "0.7.1"
 
 [lints]
 workspace = true

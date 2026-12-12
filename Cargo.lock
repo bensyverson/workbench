@@ -67,10 +67,13 @@ dependencies = [
  "bench-lir",
  "bench-rt",
  "bench-syntax",
+ "jpeg-encoder",
+ "png",
  "wb-base",
  "wb-host",
  "wb-run",
  "wb-sweep",
+ "zune-jpeg",
 ]
 
 [[package]]
