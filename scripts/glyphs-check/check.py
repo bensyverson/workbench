@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check .glyphs exports with the real consumers: glyphsLib loads them, glyphsLib.to_ufos converts
-them and ufo2ft.compileTTF compiles them, and the file carries no duplicate glyph name and no
-zero-length segment (two consecutive coincident nodes, the closing pair included).
+them and ufo2ft.compileTTF compiles them, and the file carries at least one glyph, no duplicate
+glyph name and no zero-length segment (a segment with no extent: coincident on-curve nodes, or a
+curve whose start, two handles and end are all one point; a closed path's closing pair included).
 
 Usage: check.py <file.glyphs> [...]
 Exit codes: 0 every file is clean, 1 a file has a finding, 2 the checker cannot run (usage, a
@@ -22,7 +23,9 @@ INSIDE = "GLYPHS_CHECK_INSIDE"
 
 NAME_RE = re.compile(r"^glyphname = (.+);$")
 CLOSED_RE = re.compile(r"^closed = (\d);$")
-NODE_RE = re.compile(r'^"([^" ]+ [^" ]+)')
+NODE_RE = re.compile(r'^"([^" ]+ [^" ]+)(?: ([A-Z]+))?')
+# A node's type describes the segment ending at it; None is a file that names no type.
+ON_CURVE = ("LINE", "CURVE", "QCURVE", None)
 
 
 def venv_hint(python):
@@ -95,7 +98,7 @@ def scan_text(path):
             m = NODE_RE.match(line)
             if m and nodes is not None:
                 x, y = m.group(1).split()
-                nodes.append((float(x), float(y)))
+                nodes.append((float(x), float(y), m.group(2)))
     for name, used in seen.items():
         if len(used) > 1:
             where = " and ".join(str(n) for n in used)
@@ -104,21 +107,41 @@ def scan_text(path):
 
 
 def zero_lengths(glyph, contour, nodes, closed):
-    """One message per pair of consecutive coincident nodes; a closed path's closing pair counts."""
+    """One message per segment that has no extent: a coincident pair of on-curve nodes, or a
+    curve segment whose on-curve start, two handles and end are all one point. A retracted handle
+    on a segment that still has extent is legal and is not flagged. A closed path's closing pair
+    counts; an open path has none."""
+    findings = []
+
+    def flag(i, j):
+        closing = " (the closing segment)" if j == 0 else ""
+        findings.append(
+            "{}: zero-length segment in contour {} between nodes {} and {}{}".format(glyph, contour, i, j, closing)
+        )
+
     pairs = [(i, i + 1) for i in range(len(nodes) - 1)]
     if closed and len(nodes) > 2:
         pairs.append((len(nodes) - 1, 0))
-    out = []
     for i, j in pairs:
-        if nodes[i] == nodes[j]:
-            closing = " (the closing segment)" if j == 0 else ""
-            out.append("{}: zero-length segment in contour {} between nodes {} and {}{}".format(glyph, contour, i, j, closing))
-    return out
+        if nodes[i][2] in ON_CURVE and nodes[j][2] in ON_CURVE and nodes[i][:2] == nodes[j][:2]:
+            flag(i, j)
+    for j in range(3, len(nodes)):
+        if (
+            nodes[j][2] == "CURVE"
+            and nodes[j - 1][2] == "OFFCURVE"
+            and nodes[j - 2][2] == "OFFCURVE"
+            and nodes[j - 3][2] in ON_CURVE
+            and nodes[j][0:2] == nodes[j - 1][0:2] == nodes[j - 2][0:2] == nodes[j - 3][0:2]
+        ):
+            flag(j - 3, j)
+    return findings
 
 
 def check(path):
     """Every finding for one file. A list of findings, or None when the packages are missing."""
     findings, count = scan_text(path)
+    if count == 0:
+        findings.append("the file carries no glyphs")
     try:
         from glyphsLib import GSFont, to_ufos
         from ufo2ft import compileTTF

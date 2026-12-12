@@ -40,6 +40,36 @@ test("a zero-length segment is found, naming the glyph and the contour", { skip:
   assert.match(bad.stdout, /contour 0/);
 });
 
+test("a true zero-length segment is found between consecutive coincident on-curve nodes", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {
+  const bad = run([fixture("zerolen.glyphs")]);
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(bad.stdout, /zero: zero-length segment in contour 0 between nodes 0 and 1\b/);
+});
+
+test("a curve with a retracted handle is clean: coincident handles are not zero-length segments", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {
+  const ok = run([fixture("retracted.glyphs")]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+});
+
+test("a curve whose four points are one point is one zero-length segment, named by its endpoints", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {
+  const bad = run([fixture("allfour.glyphs")]);
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(bad.stdout, /allfour: zero-length segment in contour 1 between nodes 0 and 3\b/);
+  assert.doesNotMatch(bad.stdout, /allfour: zero-length segment in contour 1 between nodes 0 and 1/);
+});
+
+test("a closed path's closing pair of equal on-curve nodes is found", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {
+  const bad = run([fixture("allfour.glyphs")]);
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(bad.stdout, /wrap: zero-length segment in contour 0 between nodes 7 and 0 \(the closing segment\)/);
+});
+
+test("an empty .glyphs is a failure, naming the file", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {
+  const bad = run([fixture("empty.glyphs")]);
+  assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+  assert.match(bad.stdout, /empty\.glyphs: the file carries no glyphs/);
+});
+
 const noPython3 = spawnSync("python3", ["--version"]).error ? "no python3 on PATH" : false;
 
 test("without an interpreter the checker says how to make the venv", { skip: noPython3 }, () => {

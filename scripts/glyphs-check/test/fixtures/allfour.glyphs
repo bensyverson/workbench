@@ -1,0 +1,77 @@
+{
+.appVersion = "1361";
+.formatVersion = 2;
+familyName = Fixture;
+fontMaster = (
+{
+ascender = 750;
+capHeight = 700;
+descender = -200;
+id = m01;
+name = "Regular";
+xHeight = 500;
+}
+);
+glyphs = (
+{
+glyphname = allfour;
+layers = (
+{
+layerId = m01;
+paths = (
+{
+closed = 1;
+nodes = (
+"50 0 LINE",
+"50 700 LINE",
+"550 700 LINE",
+"550 0 LINE"
+);
+},
+{
+closed = 0;
+nodes = (
+"0 0 LINE",
+"0 0 OFFCURVE",
+"0 0 OFFCURVE",
+"0 0 CURVE"
+);
+}
+);
+width = 600;
+}
+);
+},
+{
+glyphname = wrap;
+layers = (
+{
+layerId = m01;
+paths = (
+{
+closed = 1;
+nodes = (
+"100 0 LINE",
+"200 0 LINE",
+"250 50 OFFCURVE",
+"200 100 OFFCURVE",
+"100 100 CURVE",
+"150 80 OFFCURVE",
+"120 40 OFFCURVE",
+"100 0 CURVE"
+);
+}
+);
+width = 300;
+}
+);
+},
+);
+kerning = {
+m01 = {
+};
+};
+unitsPerEm = 1000;
+versionMajor = 1;
+versionMinor = 0;
+}
