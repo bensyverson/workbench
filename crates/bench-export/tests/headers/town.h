@@ -17,13 +17,23 @@ typedef struct town_run town_run;
 /* Handles: values that stay inside the run. Read them with the functions at the end, never by their member. */
 typedef struct { uint32_t at_; } town_list_f64;
 
+/* The whole outbreak, made by init: each list holds days + 1 entries, and entry d is the number of people on day d. */
 typedef struct town_State {
-  town_list_f64 healthy;
-  town_list_f64 ill;
-  town_list_f64 recovered;
-  double peakDay; /* out */
-  double peakSick; /* out */
-  double finalRecovered; /* out */
+  town_list_f64 healthy; /* People who have not had the disease (susceptible). */
+  town_list_f64 ill; /* People who are sick (infected). */
+  town_list_f64 recovered; /* People who have recovered. */
+  /* The day on which the most people are sick.
+   * out
+   */
+  double peakDay;
+  /* How many are sick on that day.
+   * out
+   */
+  double peakSick;
+  /* How many have recovered on the last day.
+   * out
+   */
+  double finalRecovered;
 } town_State;
 
 /* An outbreak: a town of people, how fast the disease spreads and how fast people recover. */

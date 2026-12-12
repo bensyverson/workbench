@@ -9,11 +9,17 @@ use view { Node, View, Color, el, text, send, play }
 
 export builder Habits {}
 
+/// A habit as it is kept: its days are bits (30 to a word), which `rows` unpacks. Read id and name here, and the days from `rows`.
 record Habit {
+  /// From 1; an id is never used again.
   id: int,
+  /// The name as added, trimmed of spaces.
   name: String,
+  /// Internal: the month number (day / 30) that words[0] holds.
   first: int,
+  /// Internal: the days done, 30 bits a word, from month `first` on.
   words: [int max 120] = [],
+  /// Internal: the longest streak of the months that were dropped (about ten years are kept).
   carried: int = 0,
 }
 
@@ -21,25 +27,55 @@ record Habit {
 record Row {
   id: int,
   name: String,
+  /// 7 entries: done[i] is day State.today - 6 + i, so done[6] is today.
   done: [bool],
+  /// Days in a row up to today; a today not yet checked does not break the streak.
   current: int,
+  /// The longest run of days ever.
   longest: int,
 }
 
-record Draft { value: String = "" }
+/// The name being typed.
+record Draft {
+  /// At most 40 characters. Sets State.draft and clears State.said; nothing is added by it.
+  value: String = "",
+}
+
+/// Adds the habit named by State.draft (the latest Draft, which may be from the same step), trimmed of spaces, with the next id; the draft is then emptied. It takes no name of its own. Nothing is added, and State.said says why, when the name is empty, is already tracked, or 20 habits are kept.
 record Add {}
-record Check { id: int in 0...1000000, day: int in 0...1000000 }
+
+/// Toggles habit `id` for `day`: done becomes not done and back. A day after today, or an unknown id, does nothing.
+record Check {
+  /// A habit's id, from State.habits or State.rows.
+  id: int in 0...1000000,
+  /// A day number, as State.today counts: 0 is 1970-01-01, and rows[i].done[k] is day today - 6 + k.
+  day: int in 0...1000000,
+}
+
+/// Marks habit `id` as awaiting confirmation (State.confirm = id), so a view can ask "delete?"; the habit stays.
 record Ask { id: int in 0...1000000 }
+
+/// Deletes habit `id` and its days at once (asking first is not required) and clears State.confirm. An unknown id deletes nothing.
 record Remove { id: int in 0...1000000 }
+
+/// Cancels a removal that was asked (State.confirm back to 0). It saves nothing: the store is written by the step.
 record Keep {}
 
+/// The Program's state. The Program counts days, not instants: a day is a whole number, 0 for 1970-01-01. Before the first step `today` is 0 and `rows` is empty, so step once before reading them; to act on a date, step with that date first.
 record State {
+  /// The habits, in the order added; at most 20.
   persist habits: [Habit max 20] = [],
+  /// The id the next habit takes.
   persist next: int = 1,
+  /// The day of the `now` the last step was given; 0 before the first step. Check takes days in the same count.
   today: int = 0,
+  /// One per habit, in the same order, with the last 7 days. Made by the step that adds, checks or removes, or that meets a new day.
   rows: [Row] = [],
+  /// The name typed so far; "" after an add.
   draft: String = "",
+  /// The id waiting for a removal to be confirmed; 0 for none.
   confirm: int = 0,
+  /// Why the last add did nothing, in a sentence; "" otherwise.
   said: String = "",
 }
 

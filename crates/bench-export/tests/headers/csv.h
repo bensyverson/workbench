@@ -32,38 +32,52 @@ typedef struct csv_File {
   wb_Blob blob;
 } csv_File;
 
+/* The figures of one numeric column over the matching rows. */
 typedef struct csv_Stat {
-  int32_t col;
+  int32_t col; /* The column, counted from 0 as in State.header. */
+  /* How many matching rows hold a number there; empty cells do not count. */
   int32_t count;
   double least;
   double greatest;
   double mean;
 } csv_Stat;
 
+/* The Program's whole state. A file given replaces the one open, and the state starts again. A table is valid to read once `loading` and `filtering` are both false; fields marked internal are working storage. */
 typedef struct csv_State {
-  csv_String name;
-  csv_list_File source;
-  int32_t offset;
+  csv_String name; /* The open file's name; "" before one is given. */
+  csv_list_File source; /* Internal: the file while it is being read; empty after. */
+  int32_t offset; /* Progress: bytes of the file read so far. */
+  /* Progress: the file's size in bytes (offset / size is the fraction read). */
   int32_t size;
+  /* True from the step that takes a file until its last slice is read or a problem stops it. A step reads up to 131,072 bytes, so a 20 MB file takes about 160 steps. Every give but a new file is lost while it is true. */
   bool loading;
+  /* "" or why the file was not taken, in a sentence: a file the Program does not take (over 20,000,000 bytes or 1,500,000 cells, over 200 columns, empty, not UTF-8, a ragged row) is not refused when given. Then loading and filtering are false, and header, rows, shown and stats are empty. */
   csv_String problem;
+  /* The column names, from the file's first line; empty until it is read. */
   csv_list_String header;
+  /* Every data row of the file, in file order, the header row not among them: rows[r][c] is a cell, and every row has as many cells as header. Sorting and filtering never reorder it: read it through `shown`. */
   csv_list_list_String rows;
-  int32_t line;
-  csv_String pending;
-  int32_t pendingLine;
-  int32_t quotes;
-  int32_t blankLine;
+  int32_t line; /* Internal: the line of the file being read. */
+  csv_String pending; /* Internal: a quoted record still open across lines. */
+  int32_t pendingLine; /* Internal: the line where `pending` began. */
+  int32_t quotes; /* Internal: quotes seen in `pending`. */
+  int32_t blankLine; /* Internal: the first blank line seen. */
+  /* Per column: true when every non-empty cell is a number (and one is). Such a column sorts as numbers and has an entry in `stats`. */
   csv_list_bool numeric;
-  int32_t sortCol;
-  bool descending;
+  int32_t sortCol; /* The column sorted by, or -1 for the file's own order. */
+  bool descending; /* The direction of that sort. */
+  /* The column the query is looked for in (the first text column at the start). */
   int32_t filterCol;
-  csv_String query;
-  int32_t scanned;
+  csv_String query; /* The filter text now in force; "" for none. */
+  int32_t scanned; /* Internal: rows the filter job has decided so far. */
+  /* Row numbers (indexes into `rows`, from 0, in file order) that hold the query in column `filterCol`; every row when the query is empty. Valid once `filtering` is false. */
   csv_list_int matches;
+  /* True while the filter and the sort are being made, a slice a step: `shown`, `matches` and `stats` are then stale or empty. */
   bool filtering;
+  /* ALL matching rows, in the order shown (sorted): row numbers, indexes into `rows`, from 0. It is not one page: page p (from 0) is shown[p * perPage] to shown[(p + 1) * perPage - 1], fewer on the last page. */
   csv_list_int shown;
-  csv_list_Stat stats;
+  csv_list_Stat stats; /* One entry per numeric column, over the matching rows. */
+  /* The page shown, from 0; there are max(1, ceil(count of shown / perPage)) pages. A new query, file or sort puts it back to 0. */
   int32_t page;
 } csv_State;
 
@@ -74,6 +88,13 @@ typedef struct csv_Explorer {
   int32_t perPage;
 } csv_Explorer;
 
+/* A button of the table, given with an Act. `at` is a column number, counted from 0 as in
+ * State.header, for `sort` and `column`; the other members ignore it.
+ * sort: sorts by column `at`; the same column again cycles ascending, descending, the file's own order (sortCol -1); another column starts ascending; back to page 0; ignored past the last column. Nothing picks the direction: press until sortCol and descending read as wanted.
+ * column: filters by the text of column `at` (the Query) instead of the column before; sorts nothing; ignored past the last column.
+ * first: page 0. previous: one page back, staying at 0. next: one page on, staying at the last. Nothing goes to page n.
+ * last: the last page. clear: empties the query.
+ */
 typedef enum csv_Do { csv_Do_sort, csv_Do_column, csv_Do_first, csv_Do_previous, csv_Do_next, csv_Do_last, csv_Do_clear } csv_Do;
 
 /* Opens a run in `buffer` (`size` bytes, any alignment; at most 4 GiB of it is used) and runs init. `host` may be NULL (the Program is then offered no files, store or saves), `options` may be NULL. Sets *run, also when init traps, so csv_trap and csv_close work (and to NULL on WB_TOO_SMALL). Answers WB_OK, WB_TRAPPED or WB_TOO_SMALL; size the buffer from CSV_MEMORY_MIN up. */
@@ -107,11 +128,14 @@ wb_status csv_close(csv_run *run);
 wb_status csv_give_source(csv_run *run, const char *name, const char *media, const wb_Blob *blob);
 
 /* act: Table button. An event input. Up to 8 a step; the rest wait for the steps after.
- * `at` is 0 to 199, else WB_REFUSED.
+ * One press of a table button. A page action takes the pages of the table as it is now, so give it after the table has settled.
+ * `at`: The column, counted from 0 as in State.header, for `sort` and `column`; give 0 for the others. `at` is 0 to 199, else WB_REFUSED.
  */
 wb_status csv_give_act(csv_run *run, csv_Do what, int32_t at);
 
-/* query: Filter text. An event input. The step sees the latest 1 given. */
+/* query: Filter text. An event input. The step sees the latest 1 given.
+ * `value`: The text to keep: the rows whose cell in State.filterCol holds it, ignoring case for A to Z only; "" keeps all. A value equal to the query in force does nothing.
+ */
 wb_status csv_give_query(csv_run *run, const char *value);
 
 /* Reading values. An _at, _key or _value past the end answers a zero value; a map's _get answers whether the key is in it and sets *value when it is. */

@@ -4,6 +4,6 @@
   "description": "An SIR epidemic explorer: healthy, sick and recovered over time, with the peak marked.",
   "modules": ["epidemic.bench"],
   "files": {
-    "epidemic.bench": "sha256-MjfnfDBKa1Nb51VbOD0AQ5BF1yzSN9AbSf38q5YTu+U="
+    "epidemic.bench": "sha256-MWOU0MjxtwQjlekwkKOUJ8iAhlQ6MH+WnyYMZYR8A+c="
   }
 }

@@ -23,12 +23,19 @@ union Problem {
   tooManySick(at: Site),
 }
 
+/// The whole outbreak, made by init: each list holds days + 1 entries, and entry d is the number of people on day d.
 record State {
+  /// People who have not had the disease (susceptible).
   healthy: [f64] = [],
+  /// People who are sick (infected).
   ill: [f64] = [],
+  /// People who have recovered.
   recovered: [f64] = [],
+  /// The day on which the most people are sick.
   out peakDay: f64 = 0.0,
+  /// How many are sick on that day.
   out peakSick: f64 = 0.0,
+  /// How many have recovered on the last day.
   out finalRecovered: f64 = 0.0,
 }
 
