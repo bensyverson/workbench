@@ -4,6 +4,8 @@ Hand-written draft headers of `wb export c` (stage 4 of Chapter 2), for the pape
 
 The paper dogfood ran (four blind legs, 2026-12-12); `csv.h`, `habits.h`, `wb.h` and `wb_cli.h` were revised from [its findings](../../project/2026-12-12-stage-4-paper-dogfood-findings.md), and the design doc marks each revision. The comments in them were written by hand from the Programs; the header leaf can write only what a Program's own comments say.
 
+`wb.h` and `wb_cli.h` here are the paper dogfood's copies: the shipped ones are `crates/bench-export/c/wb.h` and `c/wb_cli.h`, which a change edits (copy it back here only to rerun `check.sh`). The generated headers are `crates/bench-export/tests/headers/`.
+
 ## Files
 
 | Path | What | Legs read it |

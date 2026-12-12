@@ -13,9 +13,10 @@ bench-lir = { path = "../bench-lir" }
 bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }
+bench-eval = { path = "../bench-eval" }
+wb-run = { path = "../wb-run" }
 
 [dev-dependencies]
-bench-eval = { path = "../bench-eval" }
 wb-sweep = { path = "../wb-sweep" }
 
 [lints]

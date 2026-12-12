@@ -108,6 +108,11 @@ impl Fixture {
 
     /// A workbench folder of `examples/`: its entry file and `packages/*/`.
     pub fn example(dir: &str, entry: &str) -> Fixture {
+        Fixture::example_program(dir, entry, None)
+    }
+
+    /// A workbench folder of `examples/`, and one of its Programs by name (the first when `None`).
+    pub fn example_program(dir: &str, entry: &str, program: Option<&str>) -> Fixture {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(dir);
         let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         let mut m = MemorySources::new();
@@ -138,7 +143,16 @@ impl Fixture {
         let Ok(built) = EvalProgram::build(ck, Budget::default()) else {
             panic!("{dir} does not build")
         };
-        let program = built.program.programs().remove(0);
+        let program = match program {
+            Some(p) => {
+                assert!(
+                    built.program.programs().iter().any(|n| n == p),
+                    "{dir} has no Program {p}"
+                );
+                p.to_string()
+            }
+            None => built.program.programs().remove(0),
+        };
         Fixture {
             name: dir.to_string(),
             ck,
