@@ -285,6 +285,7 @@ fn driver(b: &Built, fix: &Fixture, inputs: &[String]) -> String {
     } else {
         String::new()
     };
+    // argv[3] is where in the buffer the run starts (3 by default: a review probe opens at another offset)
     format!(
         r#"
 #define WB_TEST_HOOKS 1
@@ -316,10 +317,11 @@ static void report({p}_run *run) {{
 int main(int argc, char **argv) {{
   unsigned seed = argc > 1 ? (unsigned)atoi(argv[1]) : 0u;
   size_t size = argc > 2 ? (size_t)atol(argv[2]) : (size_t)1 << 22;
-  unsigned char *buf = malloc(size + 3);
+  size_t off = argc > 3 ? (size_t)atol(argv[3]) : 3u;
+  unsigned char *buf = malloc(size + 16);
   wb_options o; {p}_run *run = NULL; wb_status s; char line[8192];
   memset(&o, 0, sizeof o); o.seed = seed;
-  s = {p}_open(buf + 3, size, NULL, &o, &run);
+  s = {p}_open(buf + off, size, NULL, &o, &run);
   printf("open %d\n", s);
   if (s != WB_OK) {{ if (run) {p}_close(run); free(buf); return 0; }}
   report(run);
@@ -392,29 +394,31 @@ pub fn compile_driver(b: &Built, main: &str, exe: &str, flags: &[&str]) -> PathB
 }
 
 /// Runs the driver on a script's text; its whole output.
-fn run_driver(bin: &Path, seed: u32, size: usize, script: &str) -> String {
+/// [`run_driver_res`] without the assertions: a review probe reads a failing driver as a finding.
+fn run_driver_res(bin: &Path, seed: u32, size: usize, off: usize, script: &str) -> Result<String, String> {
     let mut child = Command::new(bin)
-        .args([seed.to_string(), size.to_string()])
+        .args([seed.to_string(), size.to_string(), off.to_string()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawns");
+        .map_err(|e| format!("spawns: {e}"))?;
     child
         .stdin
         .take()
         .expect("stdin")
         .write_all(script.as_bytes())
-        .expect("writes");
-    let out = child.wait_with_output().expect("runs");
-    assert!(
-        out.status.success(),
-        "the driver ended {:?}: {}\n{}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr),
-        String::from_utf8_lossy(&out.stdout)
-    );
-    String::from_utf8(out.stdout).expect("utf-8")
+        .map_err(|e| format!("writes: {e}"))?;
+    let out = child.wait_with_output().map_err(|e| format!("runs: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "the driver ended {:?}: {}\n{}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        ));
+    }
+    String::from_utf8(out.stdout).map_err(|e| format!("the output is not utf-8: {e}"))
 }
 
 /// What one step shows: the hash, live blocks (C only), the text and each event output's records as numbers.
@@ -587,9 +591,15 @@ impl Oracle {
 
     /// Runs the instant the C run's step made; what it shows.
     pub fn step(&mut self) -> Seen {
+        self.step_res().expect("the oracle steps")
+    }
+
+    /// [`Oracle::step`] without the panic: the step's view, or the error that stopped the run (a trap,
+    /// N015). A review probe compares a C trap with the oracle's.
+    pub fn step_res(&mut self) -> Result<Seen, wb_run::RunError> {
         let t = self.next();
         let before = self.run.hashes().len();
-        self.run.run_until(t).expect("the oracle steps");
+        self.run.run_until(t)?;
         assert_eq!(
             self.run.hashes().len(),
             before + 1,
@@ -600,7 +610,7 @@ impl Oracle {
         self.gives = 0;
         self.read = self.cur.clone();
         self.carry = self.period.is_none() && self.run.next_instant().is_some();
-        self.seen(Some(t))
+        Ok(self.seen(Some(t)))
     }
 
     pub fn seen(&mut self, at: Option<Seconds>) -> Seen {
@@ -673,16 +683,33 @@ pub fn play(fix: &Fixture, c: &Compiled, script: &[Op], seed: u32, size: usize) 
         .collect()
 }
 
-fn play_one(fix: &Fixture, c: &Compiled, bin: &Path, flags: &str, script: &[Op], seed: u32, size: usize) -> Played {
+/// Plays `script` through one build and the oracle, collecting EVERY disagreement instead of stopping at
+/// the first. Returns the C run's played record (none if it never opened) and the list of mismatches.
+/// This is the one comparison the crate has: [`play_one`] asserts it is empty.
+#[allow(clippy::too_many_arguments)]
+fn compare_one(
+    fix: &Fixture,
+    c: &Compiled,
+    bin: &Path,
+    flags: &str,
+    script: &[Op],
+    seed: u32,
+    off: usize,
+    size: usize,
+) -> (Option<Played>, Vec<String>) {
+    let mut bad: Vec<String> = Vec::new();
     let inputs: Vec<&str> = c.inputs.iter().map(String::as_str).collect();
     let mut text = String::new();
-    for op in script {
+    for (i, op) in script.iter().enumerate() {
         match op {
             Op::Give { func, args, .. } | Op::Set { func, args, .. } | Op::Raw { func, args, .. } => {
-                let k = inputs
-                    .iter()
-                    .position(|f| f == func)
-                    .unwrap_or_else(|| panic!("{func} not in inputs"));
+                let k = match inputs.iter().position(|f| f == func) {
+                    Some(k) => k,
+                    None => {
+                        bad.push(format!("op {i}: `{func}` is not one of the inputs"));
+                        return (None, bad);
+                    }
+                };
                 text.push_str(&format!("G {k}"));
                 for a in args {
                     text.push(' ');
@@ -693,77 +720,171 @@ fn play_one(fix: &Fixture, c: &Compiled, bin: &Path, flags: &str, script: &[Op],
             Op::Step => text.push_str("S\n"),
         }
     }
-    let out = run_driver(bin, seed, size, &text);
-    assert!(
-        out.starts_with("open 0\n"),
-        "{}: {}",
-        fix.name,
-        &out[..out.len().min(300)]
-    );
-    let played = parse(&out);
+    let out = match run_driver_res(bin, seed, size, off, &text) {
+        Ok(out) => out,
+        Err(e) => {
+            bad.push(format!("the driver: {e}"));
+            return (None, bad);
+        }
+    };
+    if !out.starts_with("open 0\n") {
+        bad.push(format!("open: {}", &out[..out.len().min(300)]));
+        return (None, bad);
+    }
+    let played = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parse(&out))) {
+        Ok(p) => p,
+        Err(_) => {
+            bad.push("the driver's output does not parse".to_string());
+            return (None, bad);
+        }
+    };
     let mut oracle = Oracle::new(fix, seed);
-    let init = oracle.seen(None);
-    assert_eq!(played.seen[0].hash, init.hash, "{}: init hash", fix.name);
-    assert_eq!(played.seen[0].text, init.text, "{}: init text", fix.name);
-    let mut report = 1usize; // the next report
-    for (i, op) in script.iter().enumerate() {
-        let (kind, status) = played.statuses[i];
-        match op {
-            Op::Give { .. } | Op::Set { .. } => {
-                assert_eq!(kind, 'g');
-                let verdict = oracle.input(op);
-                match (status, verdict) {
-                    (0, Ok(())) => {}
-                    (3, Err(e)) => assert!(
-                        e.code == "N012" || e.code == "N011",
-                        "{}: op {i} {op:?}: the oracle refuses with {}",
-                        fix.name,
-                        e.code
-                    ),
-                    (s, v) => panic!("{}: op {i} {op:?}: C answered {s}, the oracle {v:?}", fix.name),
-                }
+    let init = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| oracle.seen(None))) {
+        Ok(s) => s,
+        Err(_) => {
+            bad.push("the oracle's init failed".to_string());
+            return (None, bad);
+        }
+    };
+    match played.seen.first() {
+        None => bad.push("no report after the open".to_string()),
+        Some(got) => {
+            if got.hash != init.hash {
+                bad.push(format!("init hash: C {}, the oracle {}", got.hash, init.hash));
             }
-            Op::Raw { status: want, .. } => {
-                assert_eq!(kind, 'g');
-                assert_eq!(status, *want, "{}: op {i} {op:?}", fix.name);
-            }
-            Op::Step => {
-                assert_eq!(kind, 's');
-                let due = oracle.due();
-                if status == 1 {
-                    assert!(!due, "{}: op {i}: C idle but a step is due", fix.name);
-                    // an idle step leaves the state; event outputs are empty
-                    let got = &played.seen[report];
-                    assert_eq!(
-                        got.hash,
-                        played.seen[report - 1].hash,
-                        "{}: op {i}: idle leaves the state",
-                        fix.name
-                    );
-                    report += 1;
-                    assert!(
-                        got.outs.iter().all(|(_, r)| r.is_empty()),
-                        "{}: op {i}: outputs after idle",
-                        fix.name
-                    );
-                    continue;
-                }
-                assert_eq!(status, 0, "{}: op {i}: the step's status", fix.name);
-                assert!(due, "{}: op {i}: C stepped but nothing is due", fix.name);
-                let want = oracle.step();
-                let got = &played.seen[report];
-                report += 1;
-                assert_eq!(got, &want, "{} ({flags:?}): after step {}", fix.name, oracle.steps);
+            if got.text != init.text {
+                bad.push(format!("init text: C {:?}, the oracle {:?}", got.text, init.text));
             }
         }
     }
-    assert_eq!(played.close_live, 0, "{}: close lets every block go\n{}", fix.name, out);
-    played
+    let mut report = 1usize; // the next report
+    let mut trapped = false; // the C run trapped: it is discarded, and close leaves its blocks
+    for (i, op) in script.iter().enumerate() {
+        let (kind, status) = match played.statuses.get(i) {
+            Some(k) => *k,
+            None => {
+                bad.push(format!("op {i}: the driver gave no status for it"));
+                break;
+            }
+        };
+        match op {
+            Op::Give { .. } | Op::Set { .. } => {
+                if kind != 'g' {
+                    bad.push(format!("op {i}: the driver answered a step to a give"));
+                }
+                let verdict = oracle.input(op);
+                match (status, &verdict) {
+                    (0, Ok(())) => {}
+                    (3, Err(e)) if e.code == "N012" || e.code == "N011" => {}
+                    (s, v) => bad.push(format!("op {i} {op:?}: C answered {s}, the oracle {v:?}")),
+                }
+            }
+            Op::Raw { status: want, .. } => {
+                if kind != 'g' {
+                    bad.push(format!("op {i}: the driver answered a step to a give"));
+                }
+                if status != *want {
+                    bad.push(format!("op {i} {op:?}: C answered {status}, wanted {want}"));
+                }
+            }
+            Op::Step => {
+                if kind != 's' {
+                    bad.push(format!("op {i}: the driver answered a give to a step"));
+                    continue;
+                }
+                let due = oracle.due();
+                let got = match played.seen.get(report) {
+                    Some(g) => g,
+                    None => {
+                        bad.push(format!("op {i}: no report after the step"));
+                        break;
+                    }
+                };
+                if status == 1 {
+                    if due {
+                        bad.push(format!("op {i}: C idle but a step is due"));
+                    }
+                    if played.seen.get(report - 1).is_some_and(|prev| got.hash != prev.hash) {
+                        bad.push(format!("op {i}: the idle step changed the state"));
+                    }
+                    for (n, r) in &got.outs {
+                        if !r.is_empty() {
+                            bad.push(format!("op {i}: outputs after idle (`{n}`)"));
+                        }
+                    }
+                    report += 1;
+                    continue;
+                }
+                if status == 2 {
+                    // the C run trapped: the oracle must trap on the same step, or this is a divergence
+                    match oracle.step_res() {
+                        Ok(_) => bad.push(format!("op {i}: C trapped but the oracle's step ran")),
+                        Err(e) => {
+                            eprintln!(
+                                "note: op {i} ({flags:?}): both trapped (the oracle stopped with {})",
+                                e.code
+                            );
+                            trapped = true;
+                        }
+                    }
+                    break;
+                }
+                if status != 0 {
+                    bad.push(format!("op {i}: the step answered {status}"));
+                    report += 1;
+                    continue;
+                }
+                if !due {
+                    bad.push(format!("op {i}: C stepped but nothing is due"));
+                    report += 1;
+                    continue;
+                }
+                let want = match oracle.step_res() {
+                    Ok(w) => w,
+                    Err(e) => {
+                        bad.push(format!("op {i}: C stepped but the oracle stopped with {}", e.code));
+                        trapped = true;
+                        break;
+                    }
+                };
+                if got != &want {
+                    bad.push(format!(
+                        "op {i} ({flags:?}): after step {}: C {got:?}, the oracle {want:?}",
+                        oracle.steps
+                    ));
+                }
+                report += 1;
+            }
+        }
+    }
+    // a trapped run is discarded, not dropped from, so close leaves its blocks: that is not a leak
+    if played.close_live != 0 && !trapped {
+        bad.push(format!("close leaves {} live blocks", played.close_live));
+    }
+    (Some(played), bad)
+}
+
+fn play_one(fix: &Fixture, c: &Compiled, bin: &Path, flags: &str, script: &[Op], seed: u32, size: usize) -> Played {
+    let (played, bad) = compare_one(fix, c, bin, flags, script, seed, 3, size);
+    assert!(bad.is_empty(), "{}: {}", fix.name, bad.join("\n"));
+    played.expect("the run opened")
+}
+
+/// Like [`play`], but collects EVERY disagreement across the builds instead of stopping at the first and
+/// panicking: a review probe reads them all. `off` is where in the buffer the run starts.
+pub fn play_collect(fix: &Fixture, c: &Compiled, script: &[Op], seed: u32, off: usize, size: usize) -> Vec<String> {
+    c.bins
+        .iter()
+        .flat_map(|(flags, bin)| {
+            let (_, bad) = compare_one(fix, c, bin, flags, script, seed, off, size);
+            bad.into_iter().map(move |m| format!("{} ({flags}): {m}", fix.name))
+        })
+        .collect()
 }
 
 // ---- the slice ------------------------------------------------------------------------------------------
 
-fn slice() -> Fixture {
+pub fn slice() -> Fixture {
     Fixture::source("slice", SLICE)
 }
 
@@ -1131,7 +1252,7 @@ const LANGS: [&str; 6] = ["calc", "lisp", "json", "logic", "bf", "own"];
 
 /// A log of a langplay leg: sources, grammars, picks, selects, depths and simplify flags (`prefix` is the
 /// give functions' stem, `give_input_` or `give_play_`).
-fn lang_log(seed: u64, prefix: &str, len: usize) -> Vec<Op> {
+pub fn lang_log(seed: u64, prefix: &str, len: usize) -> Vec<Op> {
     let mut r = Rng(seed.wrapping_mul(0x9e3779b97f4a7c15) | 1);
     let mut v = Vec::new();
     for _ in 0..len {
@@ -1180,7 +1301,7 @@ fn lang_log(seed: u64, prefix: &str, len: usize) -> Vec<Op> {
     v
 }
 
-fn inputs_of(c: &str) -> Vec<String> {
+pub fn inputs_of(c: &str) -> Vec<String> {
     ["source", "grammar", "pick", "select", "depth", "simplify"]
         .iter()
         .map(|n| format!("{c}{n}"))

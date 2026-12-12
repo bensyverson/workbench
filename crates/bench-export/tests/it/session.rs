@@ -19,7 +19,7 @@ use wb_base::OffsetMap;
 
 /// A number Program with a state and no ports: an FM voice, two operators and noise, on a clock of
 /// 1/100 s. Lists, a string, an enum, an optional, a bool and a nested record in its state.
-const VOICE: &str = r#"
+pub const VOICE: &str = r#"
 enum Stage { attack, sustain, release }
 record Osc { phase: f64 = 0.0, level: f64 = 0.0 }
 pub builder Voice {
