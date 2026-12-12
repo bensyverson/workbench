@@ -1,0 +1,9 @@
+{
+  "name": "typeface",
+  "version": "0.1.0",
+  "description": "Faces as published advance widths, adjustable: width, tracking, line spacing, word space, one character.",
+  "modules": ["typeface.bench"],
+  "files": {
+    "typeface.bench": "sha256-zeggPteKia9DI3ghNeiNcPM1bcYXIqDKTCXqvj3BroI="
+  }
+}

@@ -1,0 +1,266 @@
+bench 1
+
+
+
+// Breaks text into words, lines and pages from a metrics table. Plain data in and out; no view and no state.
+
+export enum Align { left, justify, center, right }
+export enum Breaks { firstfit, balanced }
+
+/// The table the typeface sends: `advance[i]` is the width of character code 32 + i, in thousandths of the size.
+export record Metrics {
+  advance: [f64 max 95],
+  line: f64,
+  ascent: f64,
+  fallback: f64,
+  family: String,
+}
+
+pub record Settings {
+  measure: f64,
+  height: f64,
+  size: f64,
+  indent: f64,
+  gap: f64,
+  align: Align,
+  breaks: Breaks,
+  keep: bool,
+}
+
+/// One word set on a page: its box's left edge and top, in points from the text block's corner.
+pub record Placed { page: int, x: f64, y: f64, w: f64, t: String }
+
+pub record Layout {
+  words: [Placed],
+  pages: int,
+  lines: int,
+  /// How many lines each page holds.
+  fill: [int],
+  perPage: int,
+  broken: int,
+  loosest: f64,
+  ragged: f64,
+  leadPt: f64,
+  ascentPt: f64,
+}
+
+record Word { t: String, w: f64 }
+
+/// What the page-by-page pass carries from line to line.
+record Pen {
+  placed: [Placed],
+  page: int,
+  y: f64,
+  lines: int,
+  fill: [int],
+  loosest: f64,
+  raggedSum: f64,
+  raggedLines: int,
+}
+
+let EPS: f64 = 0.000001
+
+fn charW(m: Metrics, scale: f64, c: Char) -> f64 {
+  let code = c.code
+  let w = if code >= 32 && code <= 126 { m.advance.get(code - 32) ?? m.fallback } else { m.fallback }
+  return w * scale
+}
+
+fn widthOf(m: Metrics, scale: f64, cs: [Char]) -> f64 {
+  var sum = 0.0
+  for c in cs {
+    sum += charW(m, scale, c)
+  }
+  return sum
+}
+
+/// A word wider than the room is cut into pieces, each ending in a hyphen but the last.
+fn pieces(m: Metrics, scale: f64, word: String, room: f64) -> [String] {
+  var out: [String] = []
+  var rest = word.chars
+  let hyphen = charW(m, scale, '-')
+  while rest.count > 1 && widthOf(m, scale, rest) > room {
+    var n = 1
+    while n < rest.count - 1 && widthOf(m, scale, rest.slice(0, n + 1)) + hyphen <= room {
+      n += 1
+    }
+    out.push(String(rest.slice(0, n)) + "-")
+    rest = rest.slice(n)
+  }
+  out.push(String(rest))
+  return out
+}
+
+/// The room of line `line`: only a paragraph's first line is indented.
+fn roomOf(measure: f64, first: f64, line: int) -> f64 {
+  return if line == 0 { measure - first } else { measure }
+}
+
+fn firstFit(words: [Word], space: f64, measure: f64, first: f64) -> [[Word]] {
+  var lines: [[Word]] = []
+  var line: [Word] = []
+  var used = 0.0
+  for word in words {
+    let next = if line.count == 0 { word.w } else { used + space + word.w }
+    if line.count > 0 && next > roomOf(measure, first, lines.count) + EPS {
+      lines.push(line)
+      line = [word]
+      used = word.w
+    } else {
+      line.push(word)
+      used = next
+    }
+  }
+  if line.count > 0 {
+    lines.push(line)
+  }
+  return lines
+}
+
+/// Least sum of squared leftover room over every line but the last.
+fn balanced(words: [Word], space: f64, measure: f64, first: f64) -> [[Word]] {
+  let n = words.count
+  var cost: [f64] = List(n + 1, (i) => inf)
+  var end: [int] = List(n, (i) => n)
+  cost[n] = 0.0
+  var i = n - 1
+  while i >= 0 {
+    let room = roomOf(measure, first, if i == 0 { 0 } else { 1 })
+    var used = -space
+    var j = i
+    while j < n {
+      used += space + words[j].w
+      if used > room + EPS && j > i {
+        break
+      }
+      let slack = max(0.0, room - used)
+      let c = (if j == n - 1 { 0.0 } else { slack * slack }) + cost[j + 1]
+      if c < cost[i] {
+        cost[i] = c
+        end[i] = j + 1
+      }
+      j += 1
+    }
+    i -= 1
+  }
+  var lines: [[Word]] = []
+  var k = 0
+  while k < n {
+    lines.push(words.slice(k, end[k]))
+    k = end[k]
+  }
+  return lines
+}
+
+/// How many of a paragraph's remaining lines go on this page; `keep` leaves no lone first or last line.
+fn take(left: int, fit: int, keep: bool, pageEmpty: bool) -> int {
+  if left <= fit {
+    return left
+  }
+  var n = fit
+  if keep {
+    if left - n < 2 {
+      n = left - 2
+    }
+    if n < 2 {
+      n = 0
+    }
+  }
+  if n <= 0 && pageEmpty {
+    return max(1, min(fit, left))
+  }
+  return max(0, n)
+}
+
+/// Sets one line: where each word goes, and how loose the spaces ran.
+fn placeLine(pen: inout Pen, line: [Word], isLast: bool, room: f64, x0: f64, space: f64, s: Settings, lead: f64) {
+  var natural = space * f64(line.count - 1)
+  for w in line {
+    natural += w.w
+  }
+  let slack = max(0.0, room - natural)
+  var gapWidth = space
+  var x = x0
+  if s.align == .justify && !isLast && line.count > 1 {
+    gapWidth = space + slack / f64(line.count - 1)
+    if space > 0.0 {
+      pen.loosest = max(pen.loosest, gapWidth / space)
+    }
+  } else if s.align == .center {
+    x += slack / 2.0
+  } else if s.align == .right {
+    x += slack
+  }
+  if !isLast && s.align != .justify {
+    pen.raggedSum += slack
+    pen.raggedLines += 1
+  }
+  for w in line {
+    pen.placed.push(Placed(page: pen.page, x: x, y: pen.y, w: w.w, t: w.t))
+    x += w.w + gapWidth
+  }
+  pen.y += lead
+  pen.lines += 1
+  while pen.fill.count <= pen.page {
+    pen.fill.push(0)
+  }
+  pen.fill[pen.page] += 1
+}
+
+pub fn setText(text: String, m: Metrics, s: Settings) -> Layout {
+  let scale = s.size / 1000.0
+  let space = charW(m, scale, ' ')
+  let lead = max(0.01, m.line * scale)
+  let perPage = max(1, int(floor((s.height + EPS) / lead)))
+  let paragraphs = text.split("\n").map((l) => l.words()).filter((ws) => ws.count > 0)
+  var pen = Pen(placed: [], page: 0, y: 0.0, lines: 0, fill: [], loosest: 1.0, raggedSum: 0.0, raggedLines: 0)
+  var broken = 0
+  for (pi, paragraph) in paragraphs.indexed() {
+    let first = if pi == 0 || s.align == .center || s.align == .right { 0.0 } else { min(s.indent, s.measure / 2.0) }
+    var words: [Word] = []
+    for word in paragraph {
+      let cut = pieces(m, scale, word, s.measure - first)
+      if cut.count > 1 {
+        broken += 1
+      }
+      for t in cut {
+        words.push(Word(t: t, w: widthOf(m, scale, t.chars)))
+      }
+    }
+    let lines = if s.breaks == .balanced { balanced(words, space, s.measure, first) } else { firstFit(words, space, s.measure, first) }
+    if pen.y > 0.0 {
+      pen.y += s.gap * lead
+    }
+    var done = 0
+    while done < lines.count {
+      let fit = max(0, int(floor((s.height - pen.y + EPS) / lead)))
+      let empty = pen.y == 0.0
+      let n = take(lines.count - done, if empty { perPage } else { fit }, s.keep, empty)
+      if n == 0 {
+        pen.page += 1
+        pen.y = 0.0
+        continue
+      }
+      for _ in 0 ..< n {
+        placeLine(&pen, lines[done], done == lines.count - 1, roomOf(s.measure, first, done), if done == 0 { first } else { 0.0 }, space, s, lead)
+        done += 1
+      }
+      if done < lines.count {
+        pen.page += 1
+        pen.y = 0.0
+      }
+    }
+  }
+  return Layout(
+    words: pen.placed,
+    pages: if pen.placed.count > 0 { pen.page + 1 } else { 0 },
+    lines: pen.lines,
+    fill: pen.fill,
+    perPage: perPage,
+    broken: broken,
+    loosest: pen.loosest,
+    ragged: if pen.raggedLines > 0 { pen.raggedSum / f64(pen.raggedLines) } else { 0.0 },
+    leadPt: lead,
+    ascentPt: m.ascent * scale
+  )
+}

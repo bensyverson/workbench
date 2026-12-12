@@ -1610,6 +1610,11 @@ fn wplay(
 /// harness's statement of what the export cannot do yet, and it is explicit so nothing is skipped silently.
 const REFUSED: &[(&str, &str)] = &[
     ("data-desk:roastery", "port `act` holds `Col?`"),
+    ("page-layout:book", "port `metrics` holds `[f64 max 95]`, a list"),
+    (
+        "page-layout:typesetting",
+        "part `font` has a `.frame` clock (a display part)",
+    ),
     ("fm-synth:epiano", "the audio output `audio` has no C form yet"),
     ("fm-synth:bass", "the audio output `audio` has no C form yet"),
     ("fm-synth:bell", "the audio output `audio` has no C form yet"),

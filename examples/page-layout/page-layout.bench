@@ -1,0 +1,84 @@
+bench 1
+use workbench { Workbench }
+use typeface { Typeface, Cut }
+use setter { Setter }
+
+// Page layout: text set in a box from a face's published widths. The `typeface` package holds the faces and what a
+// person changes about them; the `setter` package breaks the text into lines and pages and draws them. Neither
+// imports the other: the typeface's metrics table crosses one wire. Change any number here, with a Control, or by
+// dragging the dots on the page sheet.
+
+// Advance widths in thousandths of an em, after the standard Times Roman and Helvetica metrics. The typewriter has
+// none: every character takes its `fallback`, so its lines are all alike.
+let font = Typeface()
+  .start("roman")
+  .widen(1.0)
+  .tracking(0.0)
+  .leading(1.0)
+  .wordspace(1.0)
+  .cut(Cut().title("roman").family("Times New Roman, Times, serif").line(1200.0).ascent(900.0).fallback(500.0)
+    .width(chars: "'", width: 180.0)
+    .width(chars: "|", width: 200.0)
+    .width(chars: " ,.", width: 250.0)
+    .width(chars: "/:;\\ijlt", width: 278.0)
+    .width(chars: "!()-I[]`fr", width: 333.0)
+    .width(chars: "Js", width: 389.0)
+    .width(chars: "\"", width: 408.0)
+    .width(chars: "?acez", width: 444.0)
+    .width(chars: "^", width: 469.0)
+    .width(chars: "\{\}", width: 480.0)
+    .width(chars: "#$*0123456789_bdghknopquvxy", width: 500.0)
+    .width(chars: "~", width: 541.0)
+    .width(chars: "FPS", width: 556.0)
+    .width(chars: "+<=>", width: 564.0)
+    .width(chars: "ELTZ", width: 611.0)
+    .width(chars: "BCR", width: 667.0)
+    .width(chars: "ADGHKNOQUVXYw", width: 722.0)
+    .width(chars: "&m", width: 778.0)
+    .width(chars: "%", width: 833.0)
+    .width(chars: "M", width: 889.0)
+    .width(chars: "@", width: 921.0)
+    .width(chars: "W", width: 944.0))
+  .cut(Cut().title("grotesk").family("Helvetica, Arial, sans-serif").line(1250.0).ascent(940.0).fallback(556.0)
+    .width(chars: "'", width: 191.0)
+    .width(chars: "ijl", width: 222.0)
+    .width(chars: "|", width: 260.0)
+    .width(chars: " !,./:;I[\\]ft", width: 278.0)
+    .width(chars: "()-`r", width: 333.0)
+    .width(chars: "\{\}", width: 334.0)
+    .width(chars: "\"", width: 355.0)
+    .width(chars: "*", width: 389.0)
+    .width(chars: "^", width: 469.0)
+    .width(chars: "Jcksvxyz", width: 500.0)
+    .width(chars: "#$0123456789?L_abdeghnopqu", width: 556.0)
+    .width(chars: "+<=>~", width: 584.0)
+    .width(chars: "FTZ", width: 611.0)
+    .width(chars: "&ABEKPSVXY", width: 667.0)
+    .width(chars: "CDHNRUw", width: 722.0)
+    .width(chars: "GOQ", width: 778.0)
+    .width(chars: "Mm", width: 833.0)
+    .width(chars: "%", width: 889.0)
+    .width(chars: "W", width: 944.0)
+    .width(chars: "@", width: 1015.0))
+  .cut(Cut().title("typewriter").family("Courier New, Courier, monospace").line(1200.0).ascent(880.0).fallback(600.0))
+
+let book = Setter()
+  .measure(230.0)
+  .height(300.0)
+  .size(11.0)
+  .margin(28.0)
+  .indent(14.0)
+  .gap(0.0)
+  .align(.justify)
+  .breaks(.balanced)
+  .keep(true)
+  .text("The lighthouse keeper wrote one page every evening, and never more. He measured his lines by the width of the window sill, which was narrow, and his pages by the height of the lamp.\nWhen the winter came he found that the words would not sit still. A wide letter pushed its neighbor onto the next line; the next line pushed the paragraph over the page; and the page, once turned, would not turn back.\nHe tried a plainer hand, then a tighter one. He tried leaving more room between the lines, and less between the words. Each change moved everything that came after it.\nIn spring a visitor asked what he had written all winter. The keeper thought about it for a long while, and said that he had mostly been arranging it.")
+
+pub let typesetting = Workbench()
+  .part(font)
+  .part(book)
+  .wire(from: font.out.metrics, to: book.in.metrics)
+  .show(.row(items: [
+    (3, .column(items: [(2, book.view.draft), (4, .tabs(items: [.controls, font.view.specimen]))])),
+    (5,.tabs(items: [book.view.proof, book.view.desk])),
+  ]))

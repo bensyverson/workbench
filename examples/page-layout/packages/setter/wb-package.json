@@ -1,0 +1,10 @@
+{
+  "name": "setter",
+  "version": "0.1.0",
+  "description": "A text setter: type in a box, set from a metrics table into lines and pages, drawn as sheets.",
+  "modules": ["setter.bench", "layout.bench"],
+  "files": {
+    "layout.bench": "sha256-Waf+Ye1j+VDK8I/2I7+Q6KULUjuJQlf0FwTMmU+WK8g=",
+    "setter.bench": "sha256-T+N75cPSbsSoA1IWrjxJBNYcZrzNRTS44bhN2QdpqOQ="
+  }
+}

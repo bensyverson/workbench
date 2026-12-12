@@ -1,0 +1,205 @@
+bench 1
+
+use view { Node, View, el, text, send }
+
+// The typeface package: a type's published advance widths, and the adjustments a person makes to them (width,
+// tracking, line spacing, word space, one character's width). It knows nothing of text or pages: its one output is
+// the metrics table the setter reads. Widths are thousandths of the type size; character codes 32 to 126 are covered,
+// and any other character takes the face's `fallback`.
+
+/// One run of characters that share an advance width.
+export record Run { chars: String, width: f64 in 0...2000 }
+
+/// page's three font stacks draws it.
+export builder Cut {
+  title: String,
+  family: String = "serif",
+  line: f64 in 800...2000 = 1200.0,
+  ascent: f64 in 400...1500 = 900.0,
+  fallback: f64 in 0...2000 = 500.0,
+  width: [Run max 40],
+}
+
+/// The table the setter reads: `advance[i]` is the width of character code 32 + i.
+export record Metrics {
+  advance: [f64 max 95],
+  line: f64,
+  ascent: f64,
+  fallback: f64,
+  family: String,
+}
+
+export builder Typeface {
+  start: String = "",
+  widen: f64 in 0.5...1.8 = 1.0,
+  tracking: f64 in -60...200 = 0.0,
+  leading: f64 in 0.8...2.2 = 1.0,
+  wordspace: f64 in 0.4...3.0 = 1.0,
+  cut: [Cut min 1 max 8],
+}
+
+union Problem {
+  twoCuts(at: Site, title: String),
+  noStart(at: Site, title: String),
+}
+
+record Choose { index: int in 0...7 }
+record Pick { code: int in 32...126 }
+record Nudge { value: f64 in -300...600 }
+record Reset { all: bool }
+
+record Nudged { face: int, code: int, delta: f64 }
+
+record State {
+  start: String = "",
+  face: int = 0,
+  selected: int = 101,
+  nudge: f64 = 0.0,
+  nudges: [Nudged] = [],
+  out metrics: Metrics = Metrics(advance: [], line: 1200.0, ascent: 900.0, fallback: 500.0, family: "serif"),
+}
+
+fn startOf(p: Typeface) -> int {
+  return p.cut.findIndex((c) => c.title == p.start) ?? 0
+}
+
+fn nudgeOf(st: State, code: int) -> f64 {
+  return st.nudges.find((n) => n.face == st.face && n.code == code)?.delta ?? 0.0
+}
+
+fn metricsOf(st: State, p: Typeface) -> Metrics {
+  let cut = p.cut[min(st.face, p.cut.count - 1)]
+  var widths = [int: f64]()
+  for run in cut.width {
+    for ch in run.chars.chars {
+      widths[ch.code] = run.width
+    }
+  }
+  let adjust = (w: f64) -> f64 => max(0.0, w * p.widen + p.tracking)
+  var advance: [f64 max 95] = []
+  for code in 32 ..< 127 {
+    var w = (widths[code] ?? cut.fallback) + nudgeOf(st, code)
+    if code == 32 {
+      w *= p.wordspace
+    }
+    advance.push(adjust(w))
+  }
+  return Metrics(advance: advance, line: cut.line * p.leading, ascent: cut.ascent + cut.line * (p.leading - 1.0) / 2.0, fallback: adjust(cut.fallback), family: cut.family)
+}
+
+pub language Typeface {
+  fn check(p: Typeface) -> [Problem] {
+    var found: [Problem] = []
+    for (i, c) in p.cut.indexed() {
+      if p.cut.findIndex((o) => o.title == c.title) != i {
+        found.push(.twoCuts(at: site(p.cut[i].title), title: c.title))
+      }
+    }
+    if p.start != "" && p.cut.findIndex((c) => c.title == p.start) == none {
+      found.push(.noStart(at: site(p.start), title: p.start))
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .twoCuts(at, title) => Report(message: "the face \"{title}\" is declared twice", tip: "give each face its own title", at: at)
+      .noStart(at, title) => Report(message: "no face is titled \"{title}\"", tip: "start with the title of one of the faces", at: at)
+    }
+  }
+
+  fn clock(p: Typeface) -> Clock {
+    return .frame
+  }
+
+  fn init(p: Typeface) -> State {
+    var st = State(start: p.start, face: startOf(p))
+    st.metrics = metricsOf(st, p)
+    return st
+  }
+
+  fn step(st: inout State, p: Typeface, choose: [Choose last 1], glyph: [Pick last 1], nudge: [Nudge last 1], reset: [Reset last 1]) {
+    if st.start != p.start || st.face >= p.cut.count {
+      st.start = p.start
+      st.face = startOf(p)
+    }
+    for r in choose {
+      st.face = min(r.index, p.cut.count - 1)
+    }
+    for r in glyph {
+      st.selected = r.code
+    }
+    for r in nudge {
+      let others = st.nudges.filter((n) => !(n.face == st.face && n.code == st.selected))
+      st.nudges = if r.value == 0.0 { others } else { others + [Nudged(face: st.face, code: st.selected, delta: r.value)] }
+    }
+    for r in reset {
+      st.nudges = if r.all { [] } else { st.nudges.filter((n) => !(n.face == st.face && n.code == st.selected)) }
+    }
+    st.nudge = nudgeOf(st, st.selected)
+    let m = metricsOf(st, p)
+    if m != st.metrics {
+      st.metrics = m
+    }
+  }
+
+  fn text(st: State, p: Typeface) -> String {
+    let cut = p.cut[min(st.face, p.cut.count - 1)]
+    return "face {cut.title}, line {st.metrics.line:.0}, space {st.metrics.advance.get(0) ?? 0.0:.0}, selected {st.selected} nudge {st.nudge:.0}; {st.nudges.count} nudged"
+  }
+}
+
+pub ui Typeface {
+  page = .column(items: [(1, .pane(view: specimen)), (1, .controls)])
+
+  /// Width
+  control widen = .number(to: (p) => p.widen, step: 0.01)
+  /// Tracking
+  control tracking = .number(to: (p) => p.tracking, step: 1.0)
+  /// Line spacing
+  control leading = .number(to: (p) => p.leading, step: 0.01)
+  /// Word space
+  control wordspace = .number(to: (p) => p.wordspace, step: 0.05)
+  /// Width of the selected character
+  control nudge = .number(shows: (st) => st.nudge, step: 5.0)
+  control choose = .record()
+  control glyph = .record()
+  control reset = .record()
+
+  /// Specimen
+  /// Pick a face, click a character, then change that character's width.
+  fn specimen(st: State, p: Typeface, v: View) -> Node {
+    let m = st.metrics
+    var faces: [Node] = []
+    for (i, c) in p.cut.indexed() {
+      faces.push(el(.button, .(key: c.title, on: send(choose, Choose(index: i.clamped())), style: if i == st.face { "font-weight:bold" } else { "" }), [text(c.title)]))
+    }
+    var cells: [Node] = []
+    for (i, w) in m.advance.indexed() {
+      let code = i + 32
+      let shown = if code == 32 { "sp" } else { String([Char(code) ?? 'x']) }
+      let mark = if code == st.selected { "border:2px solid #c4410c;" } else { "border:1px solid #ddd;" }
+      let touched = st.nudges.any((n) => n.face == st.face && n.code == code)
+      cells.push(el(.div, .(key: "{code}", on: send(glyph, Pick(code: code.clamped())), style: "font-family:{m.family};{mark}text-align:center;cursor:pointer;padding:2px 0;color:{if touched { "#c4410c" } else { "#222" }}"), [
+        el(.div, .(style: "font-size:18px;line-height:22px"), [text(shown)]),
+        el(.div, .(style: "font:9px system-ui,sans-serif;color:#777"), [text("{w:.0}")]),
+      ]))
+    }
+    let picked = if st.selected == 32 { "space" } else { String([Char(st.selected) ?? 'x']) }
+    return el(.div, .(style: "padding:8px;font:12px system-ui,sans-serif;display:flex;flex-direction:column;gap:8px"), [
+      el(.div, .(style: "display:flex;gap:6px;flex-wrap:wrap"), faces),
+      el(.div, .(style: "font-family:{m.family};font-size:26px"), [text("Hamburgefonstiv 0123")]),
+      el(.div, .(style: "color:#777"), [text("Selected: {picked}, {st.nudge:.0} wider. Numbers are advance widths in thousandths of an em.")]),
+      el(.div, .(style: "display:flex;gap:6px"), [
+        el(.button, .(on: send(reset, Reset(all: false))), [text("Reset this character")]),
+        el(.button, .(on: send(reset, Reset(all: true))), [text("Reset all")]),
+      ]),
+      el(.div, .(style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:2px"), cells),
+    ])
+  }
+
+  preview plain() -> (State, Typeface) {
+    let p = Typeface().cut(Cut().title("plain").width(chars: "i", width: 250.0))
+    return (State(selected: 105, metrics: metricsOf(State(), p)), p)
+  }
+}

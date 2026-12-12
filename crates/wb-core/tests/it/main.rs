@@ -118,6 +118,7 @@ mod package_names;
 mod package_pane;
 mod package_run_files;
 mod package_tests;
+mod page_layout;
 mod panel_drag_identity;
 mod panel_gestures;
 mod panes;

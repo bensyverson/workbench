@@ -1,0 +1,177 @@
+bench 1
+
+use "layout.bench" { Align, Breaks, Metrics, Settings, Layout, Placed, setText }
+use view { Node, View, Extent, hex, el, text, play, grip }
+use units { pt }
+
+// The setter package: text in a box, set from a metrics table into lines and pages. It knows no typeface: the table
+// comes in on the `metrics` input, so any producer of one serves. The box, the type and the breaking are the
+// Program's words, each with a Control that edits them; the typed text is the run's own.
+
+export builder Setter {
+  text: String = "",
+  measure: f64 in 60...420 = 230.0,
+  height: f64 in 60...560 = 300.0,
+  size: f64 in 6...36 = 11.0,
+  margin: f64 in 0...60 = 28.0,
+  indent: f64 in 0...48 = 14.0,
+  gap: f64 in 0...2 = 0.0,
+  align: Align = .justify,
+  breaks: Breaks = .balanced,
+  keep: bool = true,
+}
+
+record Write { value: String }
+
+/// What a layout was made from; the layout is made again only when this changes.
+record Key { text: String, metrics: Metrics, settings: Settings }
+
+record State {
+  keep source: String = "",
+  keep text: String = "",
+  key: Key? = none,
+  layout: Layout = Layout(words: [], pages: 0, lines: 0, fill: [], perPage: 0, broken: 0, loosest: 1.0, ragged: 0.0, leadPt: 0.0, ascentPt: 0.0),
+  out pages: int = 0,
+  out lines: int = 0,
+}
+
+/// What the text is set with when no typeface is wired: every character 600 wide, in monospace.
+let STANDIN: Metrics = Metrics(advance: [], line: 1200.0, ascent: 900.0, fallback: 600.0, family: "monospace")
+
+// The page's size limits, which the Program's ranges above repeat: the drag sheet is drawn to them.
+let MAX_MEASURE: f64 = 420.0
+let MAX_HEIGHT: f64 = 560.0
+let MAX_MARGIN: f64 = 60.0
+let SHOWN: int = 40
+
+fn settingsOf(p: Setter) -> Settings {
+  return Settings(measure: p.measure, height: p.height, size: p.size, indent: p.indent, gap: p.gap, align: p.align, breaks: p.breaks, keep: p.keep)
+}
+
+pub language Setter {
+  fn clock(p: Setter) -> Clock {
+    return .frame
+  }
+
+  fn init(p: Setter) -> State {
+    return State(source: p.text, text: p.text)
+  }
+
+  fn step(st: inout State, p: Setter, write: [Write last 1], metrics: Metrics = STANDIN) {
+    if p.text != st.source {
+      st.source = p.text
+      st.text = p.text
+    }
+    for w in write {
+      st.text = String(w.value.chars.slice(0, 3000))
+    }
+    let key = Key(text: st.text, metrics: metrics, settings: settingsOf(p))
+    if st.key != key {
+      st.key = key
+      st.layout = setText(st.text, metrics, key.settings)
+      st.pages = st.layout.pages
+      st.lines = st.layout.lines
+    }
+  }
+
+  fn text(st: State, p: Setter) -> String {
+    return "{st.layout.pages} pages, {st.layout.lines} lines ({st.layout.fill.map((n) => "{n}").join(", ")} to a page), {st.layout.broken} broken words, loosest justified space x{st.layout.loosest:.2}, raggedness {st.layout.ragged:.0} pt"
+  }
+}
+
+fn plural(n: int, one: String, many: String) -> String {
+  return "{n} {if n == 1 { one } else { many }}"
+}
+
+fn facts(st: State, p: Setter) -> String {
+  let l = st.layout
+  let looseness = if p.align == .justify { "loosest space x{l.loosest:.2}" } else { "average leftover {l.ragged:.1} pt" }
+  let longWords = if l.broken > 0 { ", {plural(l.broken, "long word", "long words")} broken" } else { "" }
+  let cap = if l.pages > SHOWN { ", first {SHOWN} pages shown" } else { "" }
+  return "{plural(l.pages, "page", "pages")}, {plural(l.lines, "line", "lines")}, {l.perPage} lines per page, {looseness}{longWords}{cap}"
+}
+
+/// The words of one page, drawn where the layout put them.
+fn sheet(st: State, p: Setter, family: String, page: int) -> Node {
+  let w = p.measure + 2.0 * p.margin
+  let h = p.height + 2.0 * p.margin
+  var kids: [Node] = [
+    el(.rect, .(x: 0.0, y: 0.0, width: w, height: h, fill: hex(0xfffdf8)), []),
+    el(.rect, .(x: p.margin, y: p.margin, width: p.measure, height: p.height, fill: .noPaint, stroke: hex(0xe3d8c4), dash: [3.0, 3.0]), []),
+  ]
+  for word in st.layout.words.filter((q) => q.page == page) {
+    kids.push(el(.text, .(x: p.margin + word.x, y: p.margin + word.y + st.layout.ascentPt, fontSize: p.size, fill: hex(0x1c1a17)), [text(word.t)]))
+  }
+  return el(.div, .(key: "page{page}", style: "text-align:center"), [
+    el(.svg, .(width: w, height: h, style: "font-family:{family};box-shadow:0 1px 6px rgba(0,0,0,.25)"), kids),
+    el(.div, .(style: "color:#777;padding-top:4px"), [text("{page + 1}")]),
+  ])
+}
+
+/// The sheet in points, from its top left corner, y down.
+frame board: 2 in pt
+
+pub ui Setter {
+  /// Text
+  control write = .text(max: 3000, lines: 8, shows: (st) => st.text)
+  /// Measure
+  control measure = .number(to: (p) => p.measure, step: 1.0, unit: "pt")
+  /// Page height
+  control height = .number(to: (p) => p.height, step: 1.0, unit: "pt")
+  /// Type size
+  control size = .number(to: (p) => p.size, step: 0.5, unit: "pt")
+  /// Margin
+  control margin = .number(to: (p) => p.margin, step: 1.0, unit: "pt")
+  /// Indent
+  control indent = .number(to: (p) => p.indent, step: 1.0, unit: "pt")
+  /// Paragraph gap
+  control gap = .number(to: (p) => p.gap, step: 0.1, unit: "lines")
+  /// Align
+  control align = .choice(to: (p) => p.align, look: .menu)
+  /// Breaking
+  control breaks = .choice(to: (p) => p.breaks, look: .menu)
+  /// No lone lines at page turns
+  control keep = .toggle(to: (p) => p.keep)
+
+  /// The sheet, in points, from its top left corner.
+  frame board(st: State, p: Setter) -> Extent {
+    let side = 2.0 * MAX_MARGIN
+    return Extent(min: vec2(0.0, 0.0), max: vec2(MAX_MEASURE + side, MAX_HEIGHT + side))
+  }
+
+  /// Text and settings
+  fn draft(st: State, p: Setter, v: View) -> Node {
+    return el(.div, .(style: "padding:8px;display:flex;flex-direction:column;gap:6px"), [
+      el(.textarea, .(rows: 10, style: "width:100%;box-sizing:border-box;font:13px/1.5 system-ui,sans-serif;padding:8px", on: play(write, st.text)), []),
+      el(.div, .(style: "font:12px system-ui,sans-serif;color:#444"), [text(facts(st, p))]),
+    ])
+  }
+
+  /// Pages
+  fn proof(st: State, p: Setter, v: View) -> Node {
+    var sheets: [Node] = []
+    for page in 0 ..< min(st.layout.pages, SHOWN) {
+      sheets.push(sheet(st, p, st.key?.metrics.family ?? "monospace", page))
+    }
+    return el(.div, .(style: "padding:12px;background:#d9d5cc;min-height:100%;font:12px system-ui,sans-serif"), [
+      el(.div, .(style: "padding-bottom:10px"), [text(facts(st, p))]),
+      el(.div, .(style: "display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start"), sheets),
+    ])
+  }
+
+  /// Drag the page
+  /// The first page as gray bars. Drag the right dot for the measure, the bottom one for the page height.
+  fn desk(st: State, p: Setter, v: View) -> Node @ board {
+    var kids: [Node] = [
+      el(.rect, .(x: 0.0, y: 0.0, width: p.measure + 2.0 * p.margin, height: p.height + 2.0 * p.margin, fill: hex(0xfffdf8), stroke: hex(0x999999)), []),
+      el(.rect, .(x: p.margin, y: p.margin, width: p.measure, height: p.height, fill: .noPaint, stroke: hex(0xc4410c), dash: [4.0, 3.0]), []),
+    ]
+    for word in st.layout.words.filter((q) => q.page == 0) {
+      kids.push(el(.rect, .(x: p.margin + word.x, y: p.margin + word.y + st.layout.leadPt * 0.3, width: word.w, height: st.layout.leadPt * 0.4, fill: hex(0x6b655b)), []))
+    }
+    kids.push(el(.text, .(at: vec2(p.margin, p.margin + p.height), dx: 2.0, dy: -6.0, fontSize: 11.0, fill: hex(0xc4410c)), [text("{p.measure:.0} x {p.height:.0} pt, page 1 of {st.layout.pages}")]))
+    kids.push(el(.circle, .(at: vec2(p.margin + p.measure, p.margin + p.height / 2.0), r: 8.0, fill: hex(0xc4410c), stroke: hex(0xffffff), strokeWidth: 2.0, on: grip(.length(to: p.measure, axis: vec2(1.0, 0.0)))), []))
+    kids.push(el(.circle, .(at: vec2(p.margin + p.measure / 2.0, p.margin + p.height), r: 8.0, fill: hex(0xc4410c), stroke: hex(0xffffff), strokeWidth: 2.0, on: grip(.length(to: p.height, axis: vec2(0.0, 1.0)))), []))
+    return el(.svg, .(), kids)
+  }
+}
