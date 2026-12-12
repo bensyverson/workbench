@@ -35,6 +35,7 @@ mod png_package;
 mod preview;
 mod release_paths;
 mod render_check;
+mod replay_picks;
 mod rev60a_probes;
 mod review51c_probes;
 mod review52_probes;
