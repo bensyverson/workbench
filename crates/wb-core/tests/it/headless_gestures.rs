@@ -404,3 +404,97 @@ fn a_shot_after_a_grip_drag_shows_the_moved_element() {
     );
     assert!(after.contains("wb-grip"), "the Grips are still there");
 }
+
+// ---- Grips the page draws disabled: a field a top-level `let` feeds (leaf L1jdxx) ----
+
+/// A single-Program page with three handles: one on a field whose literal is at the call (a Grip the page draws
+/// live), one on a field a top-level `let` feeds, and one on a `Param<f64>` field a top-level `let`'s param feeds.
+/// The two the `let` feeds are drawn disabled with H011 (`[path.literal]`: no literal at this call); the headless
+/// page must agree with the page: `names` offers no drag on a disabled Grip, and `drag` refuses it with the code
+/// the page draws, holding nothing.
+const GRIP_LET: &str = r#"bench 1
+use view { Node, Extent, View, el, grip }
+
+// A range the file holds in a `let`: a handle on a field it feeds has no literal at its call.
+let spare: f64 in 0...100 = 40.0
+// A param the file holds in a `let`: its slider writes it by name; a handle on the field cannot.
+let speedAt = param(2.0, in: 0...10)
+
+/// Two units across the board: x right, y up from its corner; the frame a handle's `at` lands in.
+frame board: 2
+
+record State { n: int }
+pub builder GripDesk {
+  gap: f64 in 0...100 = 1.5,
+  held: f64 in 0...100,
+  speed: Param<f64>,
+}
+pub language GripDesk {
+  fn clock(p: GripDesk) -> Clock { return .tick(seconds: 0.25) }
+  fn init(p: GripDesk) -> State { return State(n: 0) }
+  fn step(st: inout State, p: GripDesk) { st.n += 0 }
+}
+pub let desk = GripDesk().gap(1.5).held(spare).speed(speedAt)
+
+pub ui GripDesk {
+  frame board(st: State, p: GripDesk) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(100.0, 100.0))
+  }
+
+  /// Handles
+  fn handles(st: State, p: GripDesk, v: View) -> Node @ board {
+    return el(.svg, .(), [
+      el(.circle, .(at: vec2(20.0, 20.0), r: 6.0, on: grip(.length(to: p.gap, axis: vec2(1.0, 0.0)))), []),
+      el(.circle, .(at: vec2(40.0, 40.0), r: 6.0, on: grip(.length(to: p.held, axis: vec2(1.0, 0.0)))), []),
+      el(.circle, .(at: vec2(60.0, 20.0), r: 6.0, on: grip(.length(to: p.speed.value, axis: vec2(1.0, 0.0)))), []),
+    ])
+  }
+}
+"#;
+
+#[test]
+fn a_grip_the_page_draws_disabled_is_refused_by_drag_with_the_code_the_page_draws() {
+    for addr in ["desk.held", "desk.speed.value"] {
+        let mut page = Page::open(program(GRIP_LET));
+        let b = page.run_script(&format!("drag grip={addr} by=2,0\n"));
+        assert!(
+            failed_with(&b.blocks[0], "H011"),
+            "drag grip={addr}: {}",
+            batch_text(&b)
+        );
+        assert!(
+            edits(&b).is_empty(),
+            "drag grip={addr} wrote something: {}",
+            batch_text(&b)
+        );
+    }
+}
+
+#[test]
+fn a_grip_with_a_literal_at_its_call_still_drags_while_its_neighbours_are_refused() {
+    let mut page = Page::open(program(GRIP_LET));
+    let b = page.run_script("drag grip=desk.gap by=5,0\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+    let e = edits(&b);
+    assert_eq!(e.len(), 1, "one edit of the literal: {}", batch_text(&b));
+    assert!(
+        e[0].3.contains(".gap("),
+        "the edit is of the gap's literal: {}",
+        batch_text(&b)
+    );
+}
+
+#[test]
+fn names_offers_no_drag_on_a_grip_the_page_draws_disabled() {
+    let mut page = Page::open(program(GRIP_LET));
+    let t = batch_text(&page.run_script("names\n"));
+    // the live Grip is offered as it is
+    assert!(t.contains("element drag grip=desk.gap by=0,0"), "{t}");
+    // the two the page draws disabled are not offered as lines that run
+    assert!(!t.contains("element drag grip=desk.held"), "{t}");
+    assert!(!t.contains("element drag grip=desk.speed.value"), "{t}");
+    // but they are listed, as comments, with the reason the page gives
+    assert!(t.contains("# drag grip=desk.held"), "{t}");
+    assert!(t.contains("# drag grip=desk.speed.value"), "{t}");
+    assert!(t.contains("H011"), "the note names the code the page draws: {t}");
+}

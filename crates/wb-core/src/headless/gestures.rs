@@ -371,6 +371,25 @@ pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>
         Ok(t) => t,
         Err(e) => return e,
     };
+    // A Grip the page draws disabled (its `wb-disabled` code) holds nothing on a press: a drag on it is refused with
+    // the code the page draws, rather than answering ok for a gesture that writes nothing (`[grip.disabled]`).
+    if let Some(code) = &t.entry.disabled {
+        let at = t.entry.writes.first().map_or(t.entry.path.as_str(), String::as_str);
+        return match code.as_str() {
+            "H011" => Status::error(
+                "H011",
+                format!(
+                    "the Grip at {at} is drawn disabled on the page: its target has no literal to write, because the path's argument is computed or the step was left out of the Program"
+                ),
+                "write the step in the Program file with a literal: `.<field>(<literal>)`",
+            ),
+            other => Status::error(
+                other,
+                format!("the Grip at {at} is drawn disabled on the page ({other})"),
+                format!("the page draws the handle disabled for this reason; `wb help {other}` says what it means"),
+            ),
+        };
+    }
     let points = match waypoints(&t, cmd) {
         Ok(p) => p,
         Err(e) => return e,

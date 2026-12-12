@@ -69,6 +69,9 @@ pub(super) struct Entry {
     pub(super) point: Option<[f64; 2]>,
     /// The addresses a Grip's move writes.
     pub(super) writes: Vec<String>,
+    /// The code the page's refusal carries on a Grip it draws disabled (`wb-disabled`, `[grip.disabled]`): the target
+    /// has no literal to write, so a press holds nothing and a drag is refused with this code.
+    pub(super) disabled: Option<String>,
     /// For a shape inside a lifted layer: the layer's point and its cover, which is tested in pixels about that point.
     /// The entry's own shapes, bounds and landed point are where they are drawn, in the frame's units about the point.
     pub(super) lifted: Option<([f64; 2], Option<hit::Cover>)>,
@@ -483,6 +486,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
                 .find(|(id, _)| *id == n.id)
                 .map(|(_, t)| t.clone())
                 .unwrap_or_default(),
+            disabled: n.attrs.get("wb-disabled").cloned(),
         }
     }
     let extent = extent_of(root);
@@ -653,16 +657,22 @@ pub(crate) fn element_names(host: &Host) -> Vec<(String, String)> {
                 about.push(format!("label {}", quote_always(l)));
             }
             // a line that would be refused is a comment, so `names` offers nothing that cannot run
-            let line = match (&e.refusal, &e.covered_by) {
-                (Some(step), _) => {
-                    about.push(format!("not reachable: under transform {step}"));
-                    format!("# {line}")
+            let line = if let Some(code) = &e.disabled {
+                // a Grip the page draws disabled holds nothing on a press: its line is refused here too, with the code drawn
+                about.push(format!("not draggable: the page draws its handle disabled ({code})"));
+                format!("# {line}")
+            } else {
+                match (&e.refusal, &e.covered_by) {
+                    (Some(step), _) => {
+                        about.push(format!("not reachable: under transform {step}"));
+                        format!("# {line}")
+                    }
+                    (None, Some(over)) => {
+                        about.push(format!("not reachable: covered by {}", quoted(over)));
+                        format!("# {line}")
+                    }
+                    (None, None) => line,
                 }
-                (None, Some(over)) => {
-                    about.push(format!("not reachable: covered by {}", quoted(over)));
-                    format!("# {line}")
-                }
-                (None, None) => line,
             };
             out.push((line, about.join(" ")));
             if e.own_drop && e.takes != Takes::Drop {
