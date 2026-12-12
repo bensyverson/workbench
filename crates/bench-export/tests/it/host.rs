@@ -533,7 +533,7 @@ fn run_clock(rig: &Rig, k: i64, base: i64) -> i64 {
     base + k * 250
 }
 
-fn habits() -> Fixture {
+pub fn habits() -> Fixture {
     Fixture::example("habit-tracker", "habits.bench")
 }
 
@@ -710,7 +710,7 @@ pub ui Notes {
 pub let notes = Notes()
 "#;
 
-fn notes() -> Fixture {
+pub fn notes() -> Fixture {
     Fixture::source("notes", NOTES)
 }
 
@@ -725,12 +725,12 @@ fn the_notes_program_builds_and_opens() {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-const SAN: &[&str] = &["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"];
+pub const SAN: &[&str] = &["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"];
 
-const E0: i64 = 1_767_268_800_000;
+pub const E0: i64 = 1_767_268_800_000;
 
 /// The wall clock's own Program (the shape of wb-run's `wall_clock` test): every step keeps what it read.
-const WALL: &str = r#"
+pub const WALL: &str = r#"
 use host { WallTime, localMs }
 record State { seen: [i64 max 64] = [], offset: int = 0, steps: int = 0 }
 pub builder B { x: int = 0 }
@@ -871,11 +871,11 @@ fn a_store_never_read_is_never_written() {
     }
 }
 
-fn notes_rig() -> Option<Rig> {
+pub fn notes_rig() -> Option<Rig> {
     rig(notes(), &["give_note", "give_clear", "give_export", "give_source"], SAN)
 }
 
-fn tick(k: i64) -> i64 {
+pub fn tick(k: i64) -> i64 {
     DAY1 + k * 1000
 }
 

@@ -42,7 +42,8 @@ const DRIVER: &str = r#"
 typedef struct { char hash[65]; int64_t size; int id; uint8_t *data; } mb;
 static mb blobs[16];
 static int nb;
-/* what the decode and encode slots are: 0 the picture platform's, 1 NULL, 2 too large, 3 failed, 4 declined */
+/* what the decode and encode slots are: 0 the picture platform's, 1 NULL, 2 too large, 3 failed, 4 declined,
+   5 WB_DONE with no answer (a NULL rgba, a NULL file), 6 a status the table does not name */
 static int dec_mode, enc_mode;
 static const char *outdir;
 static int nsaves;
@@ -96,6 +97,8 @@ static wb_outcome mock_decode(void *ctx, const uint8_t *b, size_t n, uint32_t fi
   printf("decode %zu %u mock\n", n, fit);
   if (dec_mode == 2) return WB_TOO_LARGE;
   if (dec_mode == 3) { snprintf(why, cap, "mock decode failed"); return WB_FAILED; }
+  if (dec_mode == 5) return WB_DONE; /* a done with no picture: `out` is left as the run memset it */
+  if (dec_mode == 6) return (wb_outcome)42;
   return WB_DECLINED;
 }
 static wb_outcome real_decode(void *ctx, const uint8_t *b, size_t n, uint32_t fit, wb_picture *out, char *why, size_t cap) {
@@ -108,6 +111,8 @@ static wb_outcome mock_encode(void *ctx, const wb_picture *p, wb_picture_format 
   printf("encode %ux%u %d %d mock\n", p->width, p->height, (int)f, q);
   if (enc_mode == 2) return WB_TOO_LARGE;
   if (enc_mode == 3) { snprintf(why, cap, "mock encode failed"); return WB_FAILED; }
+  if (enc_mode == 5) { *out = NULL; *len = 0; return WB_DONE; }
+  if (enc_mode == 6) return (wb_outcome)42;
   return WB_DECLINED;
 }
 static wb_outcome real_encode(void *ctx, const wb_picture *p, wb_picture_format f, int q, uint8_t **out, size_t *len, char *why, size_t cap) {
@@ -232,7 +237,7 @@ fn objects() -> Option<&'static Vec<PathBuf>> {
 }
 
 /// One Program built with the driver over the picture platform's objects.
-struct PicRig {
+pub struct PicRig {
     fix: Fixture,
     bin: PathBuf,
     gives: Vec<String>,
@@ -240,7 +245,7 @@ struct PicRig {
     memory_min: usize,
 }
 
-fn rig(mut fix: Fixture, gives: &[&str]) -> Option<PicRig> {
+pub fn rig(mut fix: Fixture, gives: &[&str]) -> Option<PicRig> {
     let (_, exe) = compilers().into_iter().find(|(n, _)| *n == "clang").or_else(|| {
         eprintln!("skipping: no clang");
         None
@@ -307,13 +312,13 @@ fn rig(mut fix: Fixture, gives: &[&str]) -> Option<PicRig> {
 }
 
 /// The driver's output and the files it saved.
-struct Played {
-    out: Out,
+pub struct Played {
+    pub out: Out,
     dir: PathBuf,
 }
 
 impl PicRig {
-    fn give(&self, func: &str, args: &[&str]) -> String {
+    pub fn give(&self, func: &str, args: &[&str]) -> String {
         let k = self
             .gives
             .iter()
@@ -353,14 +358,14 @@ impl PicRig {
         }
     }
 
-    fn play(&self, script: &str) -> Played {
+    pub fn play(&self, script: &str) -> Played {
         self.play_with(1 << 26, script)
     }
 }
 
 impl Played {
     /// The Program's text after each report (the open's first).
-    fn texts(&self) -> Vec<String> {
+    pub fn texts(&self) -> Vec<String> {
         self.out
             .0
             .lines()
@@ -375,7 +380,7 @@ impl Played {
     }
 
     /// The calls the slots saw, as the driver printed them.
-    fn calls(&self, kind: &str) -> Vec<String> {
+    pub fn calls(&self, kind: &str) -> Vec<String> {
         let key = format!("{kind} ");
         self.out
             .0
@@ -527,17 +532,17 @@ impl Oracle {
 // ---- files ----
 
 /// A file the driver holds: its id, its text for the script and the JSON the oracle is played it as.
-struct Held {
-    id: u32,
-    name: String,
-    media: &'static str,
-    hash: String,
-    size: i64,
-    bytes: Vec<u8>,
+pub struct Held {
+    pub id: u32,
+    pub name: String,
+    pub media: &'static str,
+    pub hash: String,
+    pub size: i64,
+    pub bytes: Vec<u8>,
 }
 
 impl Held {
-    fn new(id: u32, name: &str, bytes: Vec<u8>) -> Held {
+    pub fn new(id: u32, name: &str, bytes: Vec<u8>) -> Held {
         let (hash, size) = blob::put(bytes.clone());
         let media = if name.ends_with(".png") {
             "image/png"
@@ -555,13 +560,13 @@ impl Held {
     }
 
     /// The driver's `BLOB` line, writing the bytes where the driver reads them.
-    fn blob_line(&self) -> String {
+    pub fn blob_line(&self) -> String {
         let path = scratch("picwire-file").join(&self.name);
         std::fs::write(&path, &self.bytes).expect("write");
         format!("BLOB {} {} {} {}\n", self.id, self.size, self.hash, path.display())
     }
 
-    fn json(&self) -> String {
+    pub fn json(&self) -> String {
         format!(
             r#"{{"name":"{}","media":"{}","blob":{{"size":{},"hash":"{}"}}}}"#,
             self.name, self.media, self.size, self.hash
@@ -981,7 +986,7 @@ pub ui Probe {
 pub let probe = Probe()
 "#;
 
-fn probe() -> Fixture {
+pub fn probe() -> Fixture {
     Fixture::source("picprobe", PROBE)
 }
 
@@ -1014,7 +1019,7 @@ fn probe_run(rig: &PicRig, dec: u32, enc: u32, answers: (Answer, Answer), bad: b
     (played, want)
 }
 
-fn probe_rig() -> Option<PicRig> {
+pub fn probe_rig() -> Option<PicRig> {
     rig(probe(), &["give_source", "give_bad", "give_loose"])
 }
 
