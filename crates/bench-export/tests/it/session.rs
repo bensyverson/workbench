@@ -1033,6 +1033,9 @@ fn the_corpus_exports_or_is_refused_by_name_and_runs_clean_under_the_sanitizers(
     for r in &refused {
         assert!(
             r.contains("ports leaf")
+                || r.contains("host leaf")
+                || r.contains("one input for each declared name")
+                || r.contains("builder has no descriptor")
                 || r.contains("has no C form")
                 || r.contains("refused by name")
                 || r.contains("Decode")

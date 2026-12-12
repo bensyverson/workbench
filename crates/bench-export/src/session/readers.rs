@@ -19,12 +19,15 @@ type Res<T> = Result<T, SessionError>;
 pub enum Which {
     State,
     P,
+    /// The `i`th port's own table (an event output's item), made by the ports half of the session.
+    Port(u32),
 }
 
 fn at(w: Which) -> usize {
     match w {
         Which::State => 0,
         Which::P => 1,
+        Which::Port(i) => 2 + i as usize,
     }
 }
 
@@ -43,7 +46,7 @@ struct Job {
 pub struct Readers<'a, 'g> {
     g: &'g mut Gen<'a>,
     ck: &'a Checked,
-    descs: [Option<&'g Desc>; 2],
+    descs: Vec<Option<&'g Desc>>,
     memo: HashMap<(usize, u32, TyId), String>,
     protos: String,
     bodies: String,
@@ -70,12 +73,14 @@ fn strip_range(ck: &Checked, mut ty: TyId) -> TyId {
 }
 
 impl<'a, 'g> Readers<'a, 'g> {
-    pub fn new(g: &'g mut Gen<'a>, state: &'g Desc, p: Option<&'g Desc>) -> Readers<'a, 'g> {
+    pub fn new(g: &'g mut Gen<'a>, state: &'g Desc, p: Option<&'g Desc>, ports: &'g [Desc]) -> Readers<'a, 'g> {
         let ck = g.ck;
+        let mut descs = vec![Some(state), p];
+        descs.extend(ports.iter().map(Some));
         Readers {
             g,
             ck,
-            descs: [Some(state), p],
+            descs,
             memo: HashMap::new(),
             protos: String::new(),
             bodies: String::new(),
@@ -86,7 +91,11 @@ impl<'a, 'g> Readers<'a, 'g> {
     }
 
     fn desc(&self, w: Which) -> Res<&'g Desc> {
-        self.descs[at(w)].ok_or_else(|| SessionError::new("a reader of a table that was not made"))
+        self.descs
+            .get(at(w))
+            .copied()
+            .flatten()
+            .ok_or_else(|| SessionError::new("a reader of a table that was not made"))
     }
 
     /// The function reading the value of `ty` at node `node` of table `w`: `T f(const uint8_t *m, u32 at)`.
@@ -239,9 +248,15 @@ impl<'a, 'g> Readers<'a, 'g> {
             return Ok(());
         }
         if c == "int32_t" || c == "double" {
-            return Err(SessionError::new(
-                "a held `Param` field is read through the param table, which the ports leaf's `set_param` owns",
-            ));
+            // a held `Param`: its value is the record's one field (the reference slot after it is no
+            // field); a run of the export holds every param at its build-time value, so the copy is it
+            let k = kids
+                .first()
+                .copied()
+                .ok_or_else(|| SessionError::new("a held Param with no value"))?;
+            let f = self.value_fn(w, k, if c == "double" { F64 } else { INT }, false)?;
+            let _ = writeln!(b, "  return {f}(m, at);");
+            return Ok(());
         }
         let _ = write!(b, "  {c} v;\n  memset(&v, 0, sizeof v);\n");
         let mut scope = Scope::new();

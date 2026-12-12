@@ -11,9 +11,10 @@
 //! C file: compile it with the header beside it, `-ffp-contract=off`, and `MATH_C` when
 //! [`Session::math`] is not empty.
 //!
-//! This leaf handles Programs whose `step` takes `Time`, `Rng` and nothing else; a port of any other
-//! kind is refused by name (the ports leaf's).
+//! Ports (`ports.rs`): an event input, a value input and an event output are served; a port of a name
+//! kind, a `WallTime` or audio is refused by name (the host leaf's, or none yet).
 
+mod ports;
 mod readers;
 
 use crate::desc::{describe, describe_builder};
@@ -81,7 +82,9 @@ fn clock_of(
     program: &str,
     lang: &wb_run::Language,
 ) -> Result<(&'static str, u64, u64), SessionError> {
-    let demand = ("BS_CLOCK_DEMAND", 1, 1);
+    // a demand Program's instants are a millisecond apart (the first one after one): wb-run's carry and
+    // the stamps a run gives a step's inputs
+    let demand = ("BS_CLOCK_DEMAND", 1, 1000);
     if lang.step.is_none() {
         return Ok(("BS_CLOCK_NONE", 1, 1));
     }
@@ -216,14 +219,6 @@ pub fn session(
     let lang = wb_run::language_of(ck, eval, program)
         .ok_or_else(|| SessionError::new(format!("`{program}` is no Program of this source")))?;
     let hooks = hooks_of(&lang);
-    for port in &lang.ports {
-        if !matches!(port.kind, PortKind::Time | PortKind::Rng) {
-            return Err(SessionError::new(format!(
-                "the port `{}` is not a `Time` or an `Rng`: typed ports are the ports leaf's",
-                port.name
-            )));
-        }
-    }
     let clock = clock_of(ck, eval, program, &lang)?;
     let ir = bench_ir::lower_program_with(ck, program, &hooks, eval)
         .map_err(|e| SessionError::new(format!("`{program}` does not lower: {}", e.message)))?;
@@ -266,6 +261,13 @@ pub fn session(
             res_at: 0,
         });
     }
+    let planned = match plans.iter().find(|s| s.name == "step") {
+        Some(step) => ports::plan(ck, eval, &lang, &ir, &lir, step)?,
+        None => ports::Planned {
+            plans: Vec::new(),
+            descs: Vec::new(),
+        },
+    };
     let state_ty = plans
         .iter()
         .find(|s| s.name == "init")
@@ -351,6 +353,9 @@ pub fn session(
             }
             for (i, port) in lang.ports.iter().enumerate() {
                 let k = 2 + i;
+                if !matches!(port.kind, PortKind::Time | PortKind::Rng) {
+                    continue;
+                }
                 let (ty, o) = h.abi.params[k];
                 let l = layout(&ir.types, ty).map_err(|e| SessionError::new(format!("{e:?}")))?;
                 let Shape::Fields(parts) = &l.shape else {
@@ -494,18 +499,45 @@ pub fn session(
     let proto_of = |name: &str| header.protos.iter().find(|p| p.name == name).cloned();
     let state_proto = proto_of(&format!("{prefix}_state")).ok_or_else(|| SessionError::new("no state function"))?;
     let reader_protos: Vec<_> = g.readers.clone();
-    let mut rd = Readers::new(&mut g, &state_desc, p_desc.as_ref().map(|(d, _)| d));
+    // the ports' functions: the inputs write by layout and need no reader, the outputs read with them
+    let rt = lir
+        .runtime
+        .as_ref()
+        .ok_or_else(|| SessionError::new("the program has no runtime"))?;
+    let symbol = |f: bench_lir::FuncId| em.functions[f.0 as usize].symbol.clone();
+    let (alloc_s, raw_s, free_s) = (symbol(rt.alloc), symbol(rt.alloc_raw), symbol(rt.free_raw));
+    let alloc_fns = format!(
+        "static u32 bs_{prefix}_alloc(Cx *x, u32 n) {{ return {alloc_s}(x, n).r0; }}\nstatic u32 bs_{prefix}_alloc_raw(Cx *x, u32 n) {{ return {raw_s}(x, n).r0; }}\nstatic void bs_{prefix}_free_raw(Cx *x, u32 p, u32 n) {{ {free_s}(x, p, n); }}\n\n"
+    );
+    let inputs = ports::inputs(
+        &mut g,
+        ck,
+        &lang,
+        &planned,
+        &lir,
+        &header.protos,
+        &prefix,
+        &header.run_ty,
+        &format!("bs_{prefix}_alloc"),
+        &format!("bs_{prefix}_alloc_raw"),
+        &format!("bs_{prefix}_free_raw"),
+    )?;
+    let mut rd = Readers::new(&mut g, &state_desc, p_desc.as_ref().map(|(d, _)| d), &planned.descs);
     let state_fn = rd.value_fn(Which::State, state_desc.root, ck_state, false)?;
     let builder_fn = match (&p_desc, proto_of(&format!("{prefix}_builder"))) {
         (Some((d, t)), Some(_)) => Some(rd.value_fn(Which::P, d.root, *t, true)?),
         _ => None,
     };
+    let out_api = ports::outputs(&mut rd, &planned, &header.protos, &prefix, inputs.n_inputs)?;
     let (rd_protos, rd_bodies) = rd.finish(&reader_protos)?;
 
     // the public functions
     let run_c = header.run_ty.clone();
     let mut api = String::new();
-    let run_struct = format!("struct {run_c} {{\n  bs_run bs;\n}};\n\n");
+    let run_struct = format!(
+        "struct {run_c} {{\n  bs_run bs;\n  bs_pstate ps[{}];\n}};\n\n",
+        planned.plans.len().max(1)
+    );
     let _ = write!(
         api,
         "wb_status {prefix}_open(void *buffer, size_t size, const wb_host *host, const wb_options *options,\n                    {run_c} **run) {{\n  bs_run *r = NULL;\n  wb_status s;\n  if (!run) return WB_BAD_CALL;\n  s = bs_open(&bs_{prefix}_prog, buffer, size, host, options, &r);\n  *run = ({run_c} *)r;\n  return s;\n}}\n\n"
@@ -551,7 +583,7 @@ pub fn session(
 
     let (kind, pn, pd) = clock;
     let table = format!(
-        "static const uint8_t bs_{prefix}_snap[] = {{{}\n}};\nstatic const uint8_t bs_{prefix}_rb[] = {{{}\n}};\nstatic const bs_site bs_{prefix}_sites[] = {{\n  {}\n}};\n\nstatic void bs_{prefix}_drop(Cx *x, u32 p, u32 heap) {{ (void){drop_symbol}(x, p, heap); }}\n\n{walkers}static const bs_prog bs_{prefix}_prog = {{\n  {}u, bs_{prefix}_snap, {start}u, {}u, {mem_len}u, bs_{prefix}_rb, {}u,\n  {state_home}u, {raw_state_size}u, {p_home}u, {raw_p_size}u,\n  {}, {}, {},\n  bs_walk_state, bs_walk_p, bs_{prefix}_drop, {text_heap}u,\n  {kind}, {pn}u, {pd}u, {}ull, {}ull, {}u,\n  bs_{prefix}_sites, {nsites}u\n}};\n\n",
+        "static const uint8_t bs_{prefix}_snap[] = {{{}\n}};\nstatic const uint8_t bs_{prefix}_rb[] = {{{}\n}};\nstatic const bs_site bs_{prefix}_sites[] = {{\n  {}\n}};\n\nstatic void bs_{prefix}_drop(Cx *x, u32 p, u32 heap) {{ (void){drop_symbol}(x, p, heap); }}\n\n{walkers}static const bs_prog bs_{prefix}_prog = {{\n  {}u, bs_{prefix}_snap, {start}u, {}u, {mem_len}u, bs_{prefix}_rb, {}u,\n  {state_home}u, {raw_state_size}u, {p_home}u, {raw_p_size}u,\n  {}, {}, {},\n  bs_walk_state, bs_walk_p, bs_{prefix}_drop, {text_heap}u,\n  {kind}, {pn}u, {pd}u, {}ull, {}ull, {}u,\n  bs_{prefix}_sites, {nsites}u{}\n}};\n\n",
         bytes_c(&snap),
         bytes_c(rb),
         sites.join(",\n  "),
@@ -564,17 +596,22 @@ pub fn session(
         bench_rt::Budget::default().steps,
         bench_rt::Budget::default().cells,
         bench_rt::Budget::default().depth,
+        inputs.tail,
     );
     let mut c = format!("#include \"{prefix}.h\"\n\n");
     c.push_str(&em.c);
     let _ = write!(c, "\n#define BS_RESULT {result_ty}\n");
+    let _ = writeln!(c, "#define BS_QUEUE_CAP {}u", ports::QUEUE_CAP);
     c.push_str(SESSION_C);
     c.push('\n');
-    c.push_str(&table);
     c.push_str(&run_struct);
+    c.push_str(&alloc_fns);
+    c.push_str(&inputs.code);
+    c.push_str(&table);
     c.push_str(&rd_protos);
     c.push('\n');
     c.push_str(&rd_bodies);
+    c.push_str(&out_api);
     c.push_str(&api);
     Ok(Session {
         header,
