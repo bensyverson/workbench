@@ -22,6 +22,7 @@ mod json_ties;
 mod pictures;
 mod platform_cli;
 mod ports;
+mod rev_cli_probes;
 mod rev_probes;
 mod session;
 mod sha;
