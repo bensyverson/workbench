@@ -4,6 +4,7 @@
 //! functions as `bench_math_<name>`). All of it is the page's wasm only: natively there is no
 //! table to call through, and `wb bench run --engine lir` is the native compiled-code engine.
 
+use crate::chunk_index::AddrIndex;
 use bench_lir::Mem;
 use bench_wasm::engine::{Backend, Compiler};
 use std::cell::UnsafeCell;
@@ -27,11 +28,44 @@ const THREW: i32 = -1;
 /// A list of chunks with no borrow flag. A `RefCell`'s flag would stay set when compiled code
 /// throws (a stack `RangeError` surfaces at any function entry, and a throw runs no destructors),
 /// and every later access would panic; here there is nothing to leave set.
-struct Chunks(UnsafeCell<Vec<Chunk>>);
+struct Chunks(UnsafeCell<Vec<Chunk>>, UnsafeCell<AddrIndex>);
 
 impl Chunks {
     const fn new() -> Chunks {
-        Chunks(UnsafeCell::new(Vec::new()))
+        Chunks(UnsafeCell::new(Vec::new()), UnsafeCell::new(AddrIndex::new()))
+    }
+
+    /// Adds a chunk, and indexes it by address.
+    fn push(&self, c: Chunk) {
+        let list = self.borrow_mut();
+        // SAFETY: as `borrow`; the index is touched only inside these short methods.
+        #[allow(unsafe_code)]
+        unsafe { &mut *self.1.get() }.insert(c.addr(), list.len() as u32);
+        list.push(c);
+    }
+
+    fn clear(&self) {
+        self.borrow_mut().clear();
+        // SAFETY: as `push`.
+        #[allow(unsafe_code)]
+        unsafe { &mut *self.1.get() }.clear();
+    }
+
+    /// Keeps the chunks `keep` says, and indexes the rest again (their places moved).
+    fn retain(&self, keep: impl FnMut(&Chunk) -> bool) {
+        let list = self.borrow_mut();
+        list.retain(keep);
+        // SAFETY: as `push`.
+        #[allow(unsafe_code)]
+        let ix = unsafe { &mut *self.1.get() };
+        ix.rebuild(list.iter().enumerate().map(|(i, c)| (c.addr(), i as u32)));
+    }
+
+    /// The place of the one chunk that can hold `addr` (its end is the caller's to check).
+    fn locate(&self, addr: u32) -> Option<usize> {
+        // SAFETY: as `push`.
+        #[allow(unsafe_code)]
+        unsafe { &*self.1.get() }.at(addr).map(|i| i as usize)
     }
 
     #[allow(unsafe_code)]
@@ -102,7 +136,7 @@ thread_local! {
 fn zero_chunk(list: &'static std::thread::LocalKey<Chunks>, bytes: u32) -> Option<u32> {
     let c = Chunk::new(bytes as usize)?;
     let addr = c.addr();
-    list.with(|l| l.borrow_mut().push(c));
+    list.with(|l| l.push(c));
     Some(addr)
 }
 
@@ -114,7 +148,7 @@ fn region_chunk(bytes: u32) -> Option<u32> {
             let mut c = Chunk::new(bytes as usize)?;
             c.owner = owner;
             let addr = c.addr();
-            KEEP.with(|l| l.borrow_mut().push(c));
+            KEEP.with(|l| l.push(c));
             Some(addr)
         }
     }
@@ -243,10 +277,9 @@ fn find<R>(addr: u32, len: u32, mut f: impl FnMut(&Chunk, std::ops::Range<usize>
     }
     for (k, list) in LISTS.iter().enumerate() {
         let hit = list.with(|l| {
-            l.borrow()
-                .iter()
-                .enumerate()
-                .find_map(|(i, c)| c.slice(addr, len).map(|r| (i, f(c, r))))
+            let i = l.locate(addr)?;
+            let c = l.borrow().get(i)?;
+            c.slice(addr, len).map(|r| (i, f(c, r)))
         });
         if let Some((i, r)) = hit {
             remember(page, k, i);
@@ -271,10 +304,10 @@ fn find_mut<R>(addr: u32, len: u32, f: impl FnOnce(&mut [u8]) -> R) -> Option<R>
     }
     for (k, list) in LISTS.iter().enumerate() {
         let hit = list.with(|l| {
-            l.borrow_mut().iter_mut().enumerate().find_map(|(i, c)| {
-                c.slice(addr, len)
-                    .map(|r| (i, (f.take().expect("once"))(&mut c.mem[r])))
-            })
+            let i = l.locate(addr)?;
+            let c = l.borrow_mut().get_mut(i)?;
+            c.slice(addr, len)
+                .map(|r| (i, (f.take().expect("once"))(&mut c.mem[r])))
         });
         if let Some((i, r)) = hit {
             remember(page, k, i);
@@ -298,10 +331,10 @@ impl Backend for WasmBackend {
         zero_chunk(&STATE, bytes)
     }
     fn state_free(&mut self, addr: u32) {
-        STATE.with(|l| l.borrow_mut().retain(|c| c.addr() != addr));
+        STATE.with(|l| l.retain(|c| c.addr() != addr));
     }
     fn run_free(&mut self) {
-        RUN.with(|l| l.borrow_mut().clear());
+        RUN.with(|l| l.clear());
     }
     fn run_chunk(&mut self, min: u32) -> Option<u32> {
         region_chunk(min)
@@ -316,7 +349,7 @@ impl Backend for WasmBackend {
         OWNER.with(|o| o.set(id));
     }
     fn region_free(&mut self, id: u32) {
-        KEEP.with(|l| l.borrow_mut().retain(|c| c.owner != id));
+        KEEP.with(|l| l.retain(|c| c.owner != id));
     }
     fn call_entry(&mut self, slot: u32, args: u32, result: u32) -> Option<i32> {
         // SAFETY: an import of plain integers; the page's `call` runs slot 0 of a module's

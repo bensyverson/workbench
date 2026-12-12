@@ -2,6 +2,7 @@
 #![allow(unsafe_code, reason = "raw wasm exports: the page hands over memory by pointer")]
 
 pub mod agent;
+pub mod chunk_index;
 #[cfg(target_arch = "wasm32")]
 pub mod compiled;
 mod files;
