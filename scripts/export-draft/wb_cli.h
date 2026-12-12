@@ -31,6 +31,11 @@ wb_WallTime wb_cli_now(void);
  * +<hh>:<mm> or -<hh>:<mm>) into *time. Answers 0, or nonzero when the text is not one. */
 int wb_cli_time(const char *text, wb_WallTime *time);
 
+/* Reads a date written <yyyy>-<mm>-<dd> into *time as that day's noon in zone UTC (offsetMinutes 0), so
+ * a Program that reads the calendar day reads that date, whatever the machine's zone. Answers 0, or
+ * nonzero when the text is not a real date. For a `--date` option; give the result to a step. */
+int wb_cli_date(const char *text, wb_WallTime *time);
+
 /* Frees the host. Close every run that uses it first. */
 void wb_cli_free(wb_cli *cli);
 

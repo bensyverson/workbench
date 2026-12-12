@@ -2,6 +2,8 @@
 
 Hand-written draft headers of `wb export c` (stage 4 of Chapter 2), for the paper dogfood: fresh legs write `main.c` against a header before the generator exists ([the design](../../project/2026-12-12-c-export-design.md), leaf `Sp3dpQ`; the dogfood is leaf `05G0Bk`). Nothing here is built: the stubs answer in the right shapes only.
 
+The paper dogfood ran (four blind legs, 2026-12-12); `csv.h`, `habits.h`, `wb.h` and `wb_cli.h` were revised from [its findings](../../project/2026-12-12-stage-4-paper-dogfood-findings.md), and the design doc marks each revision. The comments in them were written by hand from the Programs; the header leaf can write only what a Program's own comments say.
+
 ## Files
 
 | Path | What | Legs read it |

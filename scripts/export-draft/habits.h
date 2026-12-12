@@ -3,11 +3,21 @@
  *
  * A run: habits_open, then any number of gives and steps, habits_text or habits_state to read it,
  * habits_close. Handles (habits_String, habits_list_*) name values inside the run: read them with their
- * functions below, never by their member. A value read from the run stays valid until the next call that
- * runs the Program (habits_step, habits_text) or habits_close. An _at past the end answers a zero value.
+ * functions below, never by their member; wb.h has the rule for how long a read stays valid. An _at past
+ * the end answers a zero value.
  *
  * Kept values: the fields `habits` and `next` are kept between runs through the host's store, under the
- * name "habits" (wb_host store_read and store_write).
+ * name "habits" (wb_host store_read and store_write). open puts them back; every step that changes one
+ * writes them (nothing to call, and nothing to give: habits_give_keep is something else).
+ *
+ * Days: the Program counts days, not instants. A day is a whole number, 0 for 1970-01-01 (see
+ * wb_WallTime in wb.h for the formula); state.today is the day of the `now` the last step was given,
+ * 0 before the first step, and habits_give_check takes days in the same count. The first habit added
+ * takes id 1, the next 2 and so on (state.next); an id is never used again.
+ *
+ * Starting: after habits_open the kept habits are in state.habits, but state.today is 0 and state.rows
+ * is empty until the first habits_step (which gives the Program its clock). Step once before reading
+ * rows or text; to act on a date, step with that date first.
  *
  * DRAFT (scripts/export-draft, 2026-12-12): hand-written, nothing implements it yet. */
 #ifndef HABITS_H
@@ -28,46 +38,57 @@ typedef struct { uint32_t at_; } habits_list_Row;
 typedef struct { uint32_t at_; } habits_list_int;
 typedef struct { uint32_t at_; } habits_list_bool;
 
+/* A habit as it is kept: its days are bits (30 to a word), which `rows` unpacks. Read id and name
+ * here; read the days from `rows`. */
 typedef struct habits_Habit {
-  int32_t id;
-  habits_String name;
-  int32_t first;
-  habits_list_int words;
-  int32_t carried;
+  int32_t id;              /* from 1, never used again */
+  habits_String name;      /* the name as added (trimmed of spaces) */
+  int32_t first;           /* internal: the month number (day / 30) that words[0] holds */
+  habits_list_int words;   /* internal: the days done, 30 bits a word, from month `first` on */
+  int32_t carried;         /* internal: the longest streak of months that were dropped (about ten years kept) */
 } habits_Habit;
 
 /* What the view shows of one habit, derived from its days. */
 typedef struct habits_Row {
   int32_t id;
   habits_String name;
-  habits_list_bool done;
-  int32_t current;
-  int32_t longest;
+  habits_list_bool done; /* 7 entries: done[i] is day state.today - 6 + i, so done[6] is today */
+  int32_t current;       /* days in a row up to today (today not yet checked does not break it) */
+  int32_t longest;       /* the longest run of days ever */
 } habits_Row;
 
 typedef struct habits_State {
-  habits_list_Habit habits; /* kept */
-  int32_t next;             /* kept */
-  int32_t today;
-  habits_list_Row rows;
-  habits_String draft;
-  int32_t confirm;
-  habits_String said;
+  habits_list_Habit habits; /* kept: the habits, in the order added */
+  int32_t next;             /* kept: the id the next habit takes */
+  int32_t today;            /* the day (see the top) of the last step's `now`; 0 before the first step */
+  habits_list_Row rows;     /* one per habit, in the same order, with the last 7 days; made by the step
+                               that adds, checks or removes, or that meets a new day; empty before the
+                               first step */
+  habits_String draft;      /* the name typed so far (habits_give_draft), "" after an add */
+  int32_t confirm;          /* the id waiting for a removal to be confirmed, 0 for none */
+  habits_String said;       /* why the last add did nothing, in a sentence; "" otherwise */
 } habits_State;
 
 /* Opens a run in `buffer` (`size` bytes, any alignment; at most 4 GiB of it is used), runs init, then
  * puts back the kept values the host's store holds. `host` and `options` may be NULL (then nothing is
- * kept). Sets *run, also when init traps, so habits_trap and habits_close work. Answers WB_OK,
- * WB_TRAPPED or WB_TOO_SMALL. */
+ * kept). Sets *run, also when init traps, so habits_trap and habits_close work (and to NULL on
+ * WB_TOO_SMALL). Answers WB_OK, WB_TRAPPED or WB_TOO_SMALL. A store that cannot be read means nothing is
+ * kept this run; open still answers WB_OK. */
 wb_status habits_open(void *buffer, size_t size, const wb_host *host, const wb_options *options,
                       habits_run **run);
 
 /* Runs the next instant with the wall clock reading `now`: the Program's clock is a tick of 1/4 s, so
- * each call is the next tick. The step sees what was given since the last one. Then writes the kept
- * values, if the step changed one. Answers WB_OK, WB_NOT_KEPT or WB_TRAPPED. */
+ * each call is the next tick. The step sees what was given since the last one, in the order draft, add,
+ * check, ask, keep, remove, so a draft and an add given together work (the add takes that draft). Then
+ * writes the kept values, if the step changed one. Answers WB_OK, WB_NOT_KEPT (the step ran; the store
+ * refused the write or the kept values pass 64 KiB; the next change tries again) or WB_TRAPPED (never
+ * WB_IDLE: a tick clock always runs). To give a date, make `now` with wb_cli_date; wb_cli_now is the
+ * clock. */
 wb_status habits_step(habits_run *run, wb_WallTime now);
 
-/* Runs the Program's text and sets *text to it. Answers WB_OK or WB_TRAPPED. */
+/* Runs the Program's text and sets *text to it: "day <today>, <n> habits", then for each habit
+ * "; <name> <7 marks, x done and . not, oldest first> current <n> longest <n>". Not before the first
+ * step (it reads day 0). Answers WB_OK or WB_TRAPPED. */
 wb_status habits_text(habits_run *run, wb_text *text);
 
 /* The state, as the last step left it. */
@@ -82,22 +103,33 @@ wb_status habits_close(habits_run *run);
 /* Inputs. Each gives the next step one record of a port; a port takes up to its limit a step and the
  * rest wait for the steps after. */
 
-/* draft: New habit. The step sees the latest one given. */
+/* draft: New habit. The name being typed, at most 40 characters (WB_REFUSED past that); it sets
+ * state.draft and clears state.said. Nothing is added by it. The step sees the latest one given. */
 wb_status habits_give_draft(habits_run *run, const char *value);
 
-/* add: Add. One a step. */
+/* add: Add. Adds the habit named by the draft (state.draft: the latest habits_give_draft, which may be
+ * from the same step), trimmed of spaces, with the next id; the draft is then emptied. It takes no
+ * name of its own. Nothing is added, and state.said says why, when the name is empty, is already
+ * tracked, or 20 habits are kept; that is not a refusal. One a step. */
 wb_status habits_give_add(habits_run *run);
 
-/* check: Check. `id` and `day` are 0 to 1000000. Up to 8 a step. */
+/* check: Check. Toggles habit `id` (from state.habits or state.rows) for `day`: done becomes not done and
+ * back. `day` is a day number, as state.today counts (rows[i].done[k] is day today - 6 + k). A day after
+ * today, or an unknown id, does nothing and is not refused. `id` and `day` are 0 to 1000000, else
+ * WB_REFUSED. Up to 8 a step. */
 wb_status habits_give_check(habits_run *run, int32_t id, int32_t day);
 
-/* ask: Ask to remove. `id` is 0 to 1000000. The step sees the latest one given. */
+/* ask: Ask to remove. Marks habit `id` as awaiting confirmation (state.confirm = id), so a view can ask
+ * "delete?"; the habit stays. `id` is 0 to 1000000. The step sees the latest one given. */
 wb_status habits_give_ask(habits_run *run, int32_t id);
 
-/* remove: Remove. `id` is 0 to 1000000. One a step. */
+/* remove: Remove. Deletes habit `id` and its days at once (asking first is not required) and clears
+ * state.confirm. An unknown id deletes nothing. `id` is 0 to 1000000. One a step. */
 wb_status habits_give_remove(habits_run *run, int32_t id);
 
-/* keep: Keep. One a step. */
+/* keep: Keep. Cancels a removal that was asked (state.confirm back to 0): "keep this habit". It does not
+ * save anything: the store is written by the step, so a caller that never asks to remove never gives
+ * this. One a step. */
 wb_status habits_give_keep(habits_run *run);
 
 /* Reading values. */

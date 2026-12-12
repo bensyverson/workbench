@@ -12,7 +12,10 @@ wb_status town_open(void *buffer, size_t size, const wb_host *host, const wb_opt
   (void)options;
   if (run == NULL) return WB_BAD_CALL;
   town_run *r = stub_place(buffer, size, TOWN_MEMORY_MIN);
-  if (r == NULL) return WB_TOO_SMALL;
+  if (r == NULL) {
+    *run = NULL;
+    return WB_TOO_SMALL;
+  }
   r->open = 1;
   *run = r;
   return WB_OK;

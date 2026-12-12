@@ -38,4 +38,10 @@ int wb_cli_time(const char *text, wb_WallTime *time) {
   return 0;
 }
 
+int wb_cli_date(const char *text, wb_WallTime *time) {
+  if (text == NULL || time == NULL || strlen(text) != 10 || text[4] != '-' || text[7] != '-') return 1;
+  *time = wb_cli_now();
+  return 0;
+}
+
 void wb_cli_free(wb_cli *cli) { free(cli); }

@@ -2,6 +2,13 @@
  * the host table, the options of a run, and the host package's records (Blob, WallTime). The same text
  * in every export; each Program's own header includes it.
  *
+ * THE LIFETIME RULE (the one place it is stated). Everything read from a run, that is every wb_text
+ * (from <p>_text or <p>_String_text) and every handle (<p>_String, <p>_list_*) read out of a state, stays
+ * valid until the next call that runs the Program: <p>_step, <p>_text, <p>_close. Copy what you keep
+ * past one. The calls that do not run it leave every read intact: <p>_give_*, <p>_set_*, <p>_state,
+ * <p>_builder, <p>_trap and the accessors. A <p>_State you copied is plain C and stays yours, but the
+ * handles inside it are the run's, so they follow the same rule.
+ *
  * DRAFT (scripts/export-draft, 2026-12-12): hand-written, nothing implements it yet. */
 #ifndef WB_H
 #define WB_H
@@ -10,19 +17,26 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* What a call did. Every function of a Program's header that can fail answers one. */
+/* What a call did. Every function of a Program's header that can fail answers one. Which functions
+ * answer which: WB_BAD_CALL by any of them; WB_IDLE and WB_NOT_KEPT by <p>_step alone; WB_TOO_SMALL by
+ * <p>_open alone; WB_REFUSED by <p>_give_* and <p>_set_* alone. */
 typedef enum wb_status {
-  WB_OK = 0,    /* The call did what it says. */
-  WB_IDLE,      /* step: nothing was due, so no instant ran (a Program on a demand clock with no input waiting). */
+  WB_OK = 0,    /* The call did what it says. For a give: the input is queued for the next step. It says
+                   nothing of what the Program makes of it (a Program may answer in its state: a
+                   `problem`, a `said`). */
+  WB_IDLE,      /* step: nothing was due, so no instant ran. Only a Program on a demand clock answers it,
+                   when nothing was given or set; a Program on a tick or frame clock (csv, habits) never. */
   WB_TRAPPED,   /* The Program trapped. The run is over: <program>_trap says where, and only that and
                    <program>_close still work. */
-  WB_REFUSED,   /* give or set: the value does not fit its port (a number out of its range, text that is not
-                   UTF-8, a file the input does not accept or the host does not hold). Nothing changed. */
+  WB_REFUSED,   /* give or set: the value does not fit its port's type (a number out of its range, text
+                   past its length, text that is not UTF-8, a file the input does not accept or the host
+                   does not hold). Nothing changed. A rule of the Program itself (a duplicate name, a file
+                   that is too large) is never a refusal: it is in the state. */
   WB_NOT_KEPT,  /* step: the instant ran, but the kept values (persist fields) were not written: the store
                    refused them, or they pass 64 KiB as JSON. The next step that changes one tries again. */
-  WB_TOO_SMALL, /* open: the buffer is smaller than <PROGRAM>_MEMORY_MIN. */
-  WB_BAD_CALL   /* The run cannot take this call: a null pointer, or a call after WB_TRAPPED other than
-                   <program>_trap and <program>_close. */
+  WB_TOO_SMALL, /* open: the buffer is smaller than <PROGRAM>_MEMORY_MIN. *run is then NULL. */
+  WB_BAD_CALL   /* Any function: the run cannot take this call. A null pointer, or a call after WB_TRAPPED
+                   other than <program>_trap and <program>_close. */
 } wb_status;
 
 /* What stopped a Program: the language's trap names, in bench-rt's order. */
@@ -53,8 +67,8 @@ typedef struct wb_trap {
   const char *function; /* the Bench function the trap is in */
 } wb_trap;
 
-/* Text the run holds: UTF-8, `len` bytes, NOT ending in a NUL (print it with "%.*s", (int)len, utf8).
- * It stays valid until the next call that runs the Program (open, step, text) or close. */
+/* Text the run holds: UTF-8, `len` bytes, NOT ending in a NUL (print it with "%.*s", (int)len, utf8;
+ * add your own newline). Valid as the lifetime rule at the top says. */
 typedef struct wb_text {
   const char *utf8;
   size_t len;
@@ -66,7 +80,10 @@ typedef struct wb_Blob {
   char hash[65];  /* 64 lowercase hex digits and a NUL */
 } wb_Blob;
 
-/* The host package's WallTime: the wall clock and the person's zone. */
+/* The host package's WallTime: the wall clock and the person's zone. A Program that counts days reads
+ * the zone's calendar day: day = floor((epochMs + offsetMinutes * 60000) / 86400000), the whole days
+ * since 1970-01-01 (so 2026-12-12 is day 20799, whatever the hour or zone that shows 12 December).
+ * wb_cli_now() gives the clock's reading, wb_cli_date() a chosen date. */
 typedef struct wb_WallTime {
   int64_t epochMs;       /* milliseconds since 1970-01-01T00:00Z */
   int32_t offsetMinutes; /* the zone's offset from UTC, east positive (-300 is five hours behind) */

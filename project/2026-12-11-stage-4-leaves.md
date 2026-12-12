@@ -4,7 +4,7 @@ Leaf `oHGrmH`, written by sonnet-plan4 for the main thread. Details stage 4 (`aw
 
 > Imported 2026-12-11 under `awoeat` (17 leaves; `job show awoeat`): the tracker is the plan, not this YAML. The decisions in section 4 (D1 to D6) went in with their recommendations and are for Ben to confirm before the `design` leaf starts; `dec-compose` is a leaf of its own.
 
-> 2026-12-12: the `design` leaf's result is [the C export's interface](2026-12-12-c-export-design.md), with draft headers in `scripts/export-draft/`. It changes three leaf texts below (core: open runs init; host: `WallTime` is a `step` argument, not `host->now`; record: `wb_options.record`, not `<name>_record_*`), and finds habit-tracker's state has no map, optional or union (the hash leaf's "Serves" says it does; photo-filter has an optional, bench-export's KINDS source has the rest).
+> 2026-12-12: the `design` leaf's result is [the C export's interface](2026-12-12-c-export-design.md), with draft headers in `scripts/export-draft/`. The paper dogfood of it (leaf `05G0Bk`: four blind legs) is in [its findings](2026-12-12-stage-4-paper-dogfood-findings.md), and the design and the headers are revised in place from it. It changes three leaf texts below (core: open runs init; host: `WallTime` is a `step` argument, not `host->now`; record: `wb_options.record`, not `<name>_record_*`), and finds habit-tracker's state has no map, optional or union (the hash leaf's "Serves" says it does; photo-filter has an optional, bench-export's KINDS source has the rest).
 
 ## 1. What stage 4 delivers, and what stage 3 already gives it
 

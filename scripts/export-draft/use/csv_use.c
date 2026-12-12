@@ -11,6 +11,8 @@ static void show(const char *what, wb_text t) { printf("%s \"%.*s\"\n", what, (i
 
 int main(void) {
   csv_run *run = NULL;
+  printf("memory for 5 MB, 100000 cells: %zu; for any file: %zu; the Program's file limit: %u\n",
+         (size_t)CSV_MEMORY_FOR(5000000u, 100000u), (size_t)CSV_MEMORY_FILE_MAX, CSV_FILE_MAX_BYTES);
   printf("csv_open %d\n", (int)csv_open(buffer, sizeof buffer, NULL, NULL, &run));
   wb_Blob blob = {3, "0000000000000000000000000000000000000000000000000000000000000000"};
   printf("csv_give_source %d\n", (int)csv_give_source(run, "people.csv", NULL, &blob));

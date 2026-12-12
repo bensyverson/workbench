@@ -16,7 +16,10 @@ wb_status stage_open(void *buffer, size_t size, const wb_host *host, const wb_op
   (void)options;
   if (run == NULL) return WB_BAD_CALL;
   stage_run *r = stub_place(buffer, size, STAGE_MEMORY_MIN);
-  if (r == NULL) return WB_TOO_SMALL;
+  if (r == NULL) {
+    *run = NULL;
+    return WB_TOO_SMALL;
+  }
   memset(r, 0, sizeof *r);
   stage_Lens lens = {70.0, 1.4, 1.5, 36.0};
   r->lens = lens;

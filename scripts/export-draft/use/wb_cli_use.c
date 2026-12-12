@@ -15,6 +15,7 @@ int main(void) {
   printf("wb_cli_now %lld\n", (long long)wb_cli_now().epochMs);
   wb_WallTime t;
   printf("wb_cli_time %d\n", wb_cli_time("2026-12-12T09:00:00Z", &t));
+  printf("wb_cli_date %d %d\n", wb_cli_date("2026-12-12", &t), wb_cli_date("12/12/2026", &t));
   wb_cli_free(cli);
   printf("wb_cli_free done\n");
   return 0;

@@ -1,4 +1,4 @@
-/* csvx <file> [--sort <column>] [--page <n>]: the CSV explorer as a command-line tool, written against
+/* csvx <file> [--sort <column>] [--desc] [--page <n>]: the CSV explorer as a command-line tool, written against
  * csv.h and wb_cli.h alone (criterion 3 of the design leaf). Prints the Program's text, then the page's
  * rows from the state. Not for the paper dogfood's legs: a worked example colors what they write. */
 #include <stdio.h>
@@ -46,13 +46,15 @@ int main(int argc, char **argv) {
   const char *path = NULL;
   const char *sort = NULL;
   int page = 1;
+  bool desc = false;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--sort") == 0 && i + 1 < argc) sort = argv[++i];
+    else if (strcmp(argv[i], "--desc") == 0) desc = true;
     else if (strcmp(argv[i], "--page") == 0 && i + 1 < argc) page = atoi(argv[++i]);
     else path = argv[i];
   }
   if (path == NULL || page < 1) {
-    fprintf(stderr, "usage: csvx <file> [--sort <column>] [--page <n>]\n");
+    fprintf(stderr, "usage: csvx <file> [--sort <column>] [--desc] [--page <n>]\n");
     return 2;
   }
 
@@ -63,7 +65,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "csvx: cannot read %s\n", path);
     return 1;
   }
-  size_t size = 256u << 20;
+  size_t size = CSV_MEMORY_FILE_MAX;
   void *buffer = malloc(size);
   csv_run *run = NULL;
   wb_status s = csv_open(buffer, size, wb_cli_host(cli), NULL, &run);
@@ -79,8 +81,13 @@ int main(int argc, char **argv) {
       csv_close(run);
       return 1;
     }
-    if ((s = csv_give_act(run, csv_Do_sort, col)) != WB_OK) return failed(run, s);
-    if ((s = settle(run)) != WB_OK) return failed(run, s);
+    /* A sort button cycles ascending, descending, file order: press until the state reads as asked. */
+    for (int press = 0; press < 3; press++) {
+      csv_State now = csv_state(run);
+      if (now.sortCol == col && now.descending == desc) break;
+      if ((s = csv_give_act(run, csv_Do_sort, col)) != WB_OK) return failed(run, s);
+      if ((s = settle(run)) != WB_OK) return failed(run, s);
+    }
   }
   for (int p = 1; p < page; p++) {
     int before = csv_state(run).page;
