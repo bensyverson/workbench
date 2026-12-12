@@ -9,6 +9,11 @@ use std::rc::Rc;
 /// memory and one `ImageData` of the page's, so the cap is what a page can carry a frame of, not a taste.
 pub const MAX_PIXELS: u64 = 4096 * 4096;
 
+/// The longest side an image may have. Browsers cap a canvas side, and a canvas past the cap draws nothing without an
+/// error: Chrome and Brave stop at 65535 (measured, `scripts/canvas-limit/`), Firefox at 32767 (documented, not measured
+/// here), so the cap is the lowest, which every browser draws. WebKit on a Mac drew 16,777,216 by 1.
+pub const MAX_SIDE: u64 = 32767;
+
 /// The pixels the page draws, as the size and the bytes of a valid, non-empty image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pixels {
@@ -22,6 +27,8 @@ pub struct Pixels {
 pub enum Refusal {
     /// A width or height under 0.
     Negative { width: i64, height: i64 },
+    /// A width or height past [`MAX_SIDE`].
+    TooLong { width: i64, height: i64 },
     /// More than [`MAX_PIXELS`] pixels.
     TooBig { width: i64, height: i64 },
     /// `rgba` is not `width * height * 4` bytes long.
@@ -35,6 +42,9 @@ impl Refusal {
             Refusal::Negative { width, height } => {
                 format!("an image is {width} by {height} pixels: a size is not negative")
             }
+            Refusal::TooLong { width, height } => {
+                format!("an image of {width} by {height} pixels has a side past the cap of {MAX_SIDE} pixels")
+            }
             Refusal::TooBig { width, height } => {
                 format!("an image of {width} by {height} pixels is past the cap of {MAX_PIXELS} pixels (4096 by 4096)")
             }
@@ -47,6 +57,9 @@ impl Refusal {
     pub fn fix(&self) -> &'static str {
         match self {
             Refusal::Negative { .. } => "give `image` a width and a height of 0 or more",
+            Refusal::TooLong { .. } => {
+                "draw an image with no side over 32767 pixels (and at most 4096 by 4096 pixels in all)"
+            }
             Refusal::TooBig { .. } => "draw a smaller image: at most 4096 by 4096 pixels",
             Refusal::Length { .. } => "make `rgba` four bytes for each pixel: `Bytes(count: <w> * <h> * 4)`",
         }
@@ -57,6 +70,12 @@ impl Refusal {
 pub fn judge(i: &Image) -> Result<Option<Pixels>, Refusal> {
     if i.width < 0 || i.height < 0 {
         return Err(Refusal::Negative {
+            width: i.width,
+            height: i.height,
+        });
+    }
+    if i.width > 0 && i.height > 0 && (i.width as u64 > MAX_SIDE || i.height as u64 > MAX_SIDE) {
+        return Err(Refusal::TooLong {
             width: i.width,
             height: i.height,
         });

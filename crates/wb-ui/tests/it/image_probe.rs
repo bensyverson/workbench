@@ -144,8 +144,13 @@ fn the_size_edges_of_the_cap() {
     };
     assert!(ok(1, 1).unwrap().is_some());
     assert!(ok(1, 1).unwrap().is_some());
-    assert!(ok(16_777_216, 1).unwrap().is_some()); // exactly the cap
-    assert!(ok(1, 16_777_216).unwrap().is_some());
+    // the pixel cap alone no longer admits a thin image: a side is capped too (MAX_SIDE, leaf 4GB33m: browsers cap a
+    // canvas side, and a canvas past it draws nothing)
+    assert!(ok(16_777_216, 1).is_err());
+    assert!(ok(1, 16_777_216).is_err());
+    assert!(ok(32767, 1).unwrap().is_some());
+    assert!(ok(1, 32767).unwrap().is_some());
+    assert!(ok(32768, 1).is_err());
     assert!(ok(4096, 4096).unwrap().is_some());
     let empty = |w: i64, h: i64| {
         judge(&Image {

@@ -307,3 +307,39 @@ fn an_image_in_a_frame_whose_y_runs_up_stands_upright_on_the_origin() {
     let (rect, at) = (m.find("<rect").expect(&m), m.find(flipped).expect(&m));
     assert!(rect < at, "{m}");
 }
+
+#[test]
+fn a_side_past_the_side_cap_is_a_finding_that_names_the_side_and_the_cap() {
+    // a canvas side past 32767 draws nothing in Firefox (documented, unmeasured here); Chrome stops at 65535
+    assert_eq!(wb_ui::image::MAX_SIDE, 32767);
+    for (w, h) in [(32768, 1), (1, 32768), (16_777_216, 1), (1, 16_777_216)] {
+        let bytes = Rc::new(vec![0u8; (w * h * 4) as usize]);
+        let f = misplaced(&image(w, h, &bytes));
+        assert_eq!(f.len(), 1, "{w} by {h}: {f:?}");
+        assert_eq!(f[0].code, "W016");
+        assert!(
+            f[0].message.contains(&w.to_string())
+                && f[0].message.contains(&h.to_string())
+                && f[0].message.contains("32767"),
+            "{}",
+            f[0].message
+        );
+        assert!(f[0].fix.contains("32767"), "{}", f[0].fix);
+        assert!(pixel_patches(&Rig::new().show(&image(w, h, &bytes))).is_empty());
+    }
+}
+
+#[test]
+fn the_thin_extremes_at_the_side_cap_still_draw() {
+    for (w, h) in [(32767, 1), (1, 32767)] {
+        let bytes = Rc::new(vec![0u8; (w * h * 4) as usize]);
+        assert!(misplaced(&image(w, h, &bytes)).is_empty(), "{w} by {h}");
+        assert_eq!(pixel_patches(&Rig::new().show(&image(w, h, &bytes))).len(), 1);
+    }
+}
+
+#[test]
+fn a_long_side_with_no_pixels_is_still_nothing_to_draw() {
+    assert!(misplaced(&image(40000, 0, &Rc::new(Vec::new()))).is_empty());
+    assert!(misplaced(&image(0, 40000, &Rc::new(Vec::new()))).is_empty());
+}

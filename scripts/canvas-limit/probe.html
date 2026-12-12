@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<pre id="out">running</pre>
+<script>
+// Does a canvas of w by h draw? Put one red pixel at the last corner with putImageData (the page's own call for an
+// image node) and read it back.
+function draws(w, h) {
+  try {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    if (c.width !== w || c.height !== h) return false;
+    const x = c.getContext("2d");
+    if (!x) return false;
+    const d = new ImageData(1, 1);
+    d.data.set([255, 0, 0, 255]);
+    x.putImageData(d, w - 1, h - 1);
+    const r = x.getImageData(w - 1, h - 1, 1, 1).data;
+    return r[0] === 255 && r[3] === 255;
+  } catch (e) {
+    return false;
+  }
+}
+// The largest n in [1, hi] with draws(shape(n)), by bisection (draws is monotone in n for a fixed shape).
+function largest(shape, hi) {
+  if (!draws(...shape(1))) return 0;
+  let lo = 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (draws(...shape(mid))) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+const MAX = 16777216;
+const out = { ua: navigator.userAgent, wide: largest((n) => [n, 1], MAX), tall: largest((n) => [1, n], MAX) };
+// Largest side at fixed areas: a side s, the other A / s.
+out.areas = {};
+for (const A of [1 << 16, 1 << 20, 1 << 22, 1 << 24]) {
+  const row = {};
+  for (const side of [1024, 4096, 8192, 16384, 32767, 32768, 65535, 65536, 262144, 4194304, 16777216]) {
+    if (side > A) continue;
+    const other = Math.floor(A / side);
+    row[side + "x" + other] = draws(side, other);
+  }
+  out.areas[A] = row;
+}
+document.getElementById("out").textContent = JSON.stringify(out);
+</script>
