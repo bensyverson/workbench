@@ -9,6 +9,9 @@ import { INSTANCE } from "./dom.js";
  * @typedef {object} Sinks
  * @property {(op: string, args: any[]) => unknown} core
  * @property {(op: string, args: any[]) => unknown} live
+ * @property {(() => (object | null))} [worker] the page's current run worker, if the page tells the relay which one that
+ *   is: a request is stamped with the worker whose frame carried it, and an answer is dropped when that worker is no
+ *   longer current, because a fresh worker's tags restart and an answer for the old one could answer the new one's first request
  * @property {(instance: number, bytes: Uint8Array) => void} keys keeps an instance's key table
  * @property {{ get: (key: string) => { status: number, bytes: Uint8Array }, set: (key: string, bytes: Uint8Array) => boolean }} storage
  * @property {(name: string, bytes: Uint8Array, type: string) => Promise<{ outcome: number, code: string, message: string }>} offer
@@ -81,21 +84,28 @@ const MIME_TYPE = new Map(/** @type {[number, string][]} */ ([
 function carryDownload(f, r, to, back) {
   const name = f.str(r.a, r.b);
   const bytes = blobAt(f, r.c, r.d);
+  // The worker this request came in from: frames only arrive from the worker that is current, so this is it. An
+  // answer after that worker is gone means nothing to the worker that replaced it, whose tags restart: it is dropped (e3B3nx).
+  const workerOf = to.worker;
+  const from = workerOf?.();
+  const current = () => !workerOf || workerOf() === from;
+  /** @type {(tag: number, outcome: number, code: string) => void} */
+  const sent = (tag, outcome, code) => { if (current()) back(tag, outcome, code); };
   if (!bytes) {
     // the core waits on the tag, so a request that names bytes that are not there is refused, not dropped
-    back(r.f, SAVE_OUTCOME.REFUSED, "malformed");
+    sent(r.f, SAVE_OUTCOME.REFUSED, "malformed");
     return;
   }
   // an offer that throws is still an answer: the core waits on the tag
   void to.offer(name, bytes, MIME_TYPE.get(r.e) ?? "text/plain").then(
     (o) => {
       if (o.message) to.say(o.message);
-      back(r.f, o.outcome, o.code);
+      sent(r.f, o.outcome, o.code);
     },
     (err) => {
       const code = String((err && err.message) || err || "unavailable");
       to.say(`${name} was not saved (${code}).`);
-      back(r.f, SAVE_OUTCOME.REFUSED, code);
+      sent(r.f, SAVE_OUTCOME.REFUSED, code);
     },
   );
 }

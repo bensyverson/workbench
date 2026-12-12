@@ -184,8 +184,10 @@ export function makeCore(x) {
     // the audio device's pull (blocks it wants) and its underruns so far
     liveaudiopull: (/** @type {number} */ blocks) => { tellWall(); return x.live_audio_pull(blocks); },
     liveaudiounder: (/** @type {number} */ total) => x.live_audio_underruns(total),
-    // a download's outcome for the run worker, which asked for it
+    // a download's outcome for the run worker, which asked for it. The clock is told first: a dialog can take a long
+    // time, and the outcome step must read the person's own time, not the last event's (qPFO1c).
     livesaved: (/** @type {number} */ tag, /** @type {number} */ outcome, /** @type {string} */ code) => {
+      tellWall();
       const [p, n] = putBytes(new TextEncoder().encode(code));
       try { return x.saved(tag, outcome, p, n); } finally { free(p, n); }
     },

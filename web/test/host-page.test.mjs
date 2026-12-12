@@ -200,7 +200,7 @@ test("a slice that traps is posted as a trap, and the loop stops", async () => {
   assert.match(posted[0].trap, /unreachable/);
 });
 
-test("the page tells the core the browser's clock and zone before a frame, an event, a book link, an audio pull and a job", () => {
+test("the page tells the core the browser's clock and zone before a frame, an event, a book link, an audio pull, a save's answer and a job", () => {
   const told = [];
   const memory = { get buffer() { return new ArrayBuffer(64); } };
   const x = {
@@ -214,6 +214,7 @@ test("the page tells the core the browser's clock and zone before a frame, an ev
     live_event_seen: () => 0,
     live_book: () => 0,
     live_audio_pull: () => 0,
+    saved: () => 0,
     run_job: () => -3,
   };
   const core = makeCore(x);
@@ -225,6 +226,8 @@ test("the page tells the core the browser's clock and zone before a frame, an ev
     ["liveeventseen", [Uint8Array.of(1), Uint8Array.of(2)]],
     ["livebook", ["wb:seek?t=1"]],
     ["liveaudiopull", [2]],
+    // a save's answer can come after a long dialog: the outcome step must read the clock now, not the last event's (qPFO1c)
+    ["livesaved", [1, SAVE_OUTCOME.SAVED, ""]],
     ["runjob", [Uint8Array.of(1)]],
   ]) {
     told.length = 0;

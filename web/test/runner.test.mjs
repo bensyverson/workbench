@@ -7,9 +7,10 @@ import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { instantiateCore } from "./wasm.mjs";
 import { createHost, makeCore } from "../host.js";
-import { REQUEST } from "../abi.js";
+import { REQUEST, SAVE_OUTCOME } from "../abi.js";
 import { requestsOf } from "../dom.js";
 import { createRunner } from "../runner.js";
+import { relayFromRun } from "../relay.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -23,10 +24,13 @@ function installFakeWorker({ hold = false, trap = false, slowBoot = false, trapL
       this.dead = false;
       this.held = [];
       this.core = null;
+      /** What the page posted to it, by op. @type {string[]} */
+      this.ops = [];
       started.push(this);
     }
     reply(m) { if (!this.dead && this.onmessage) this.onmessage({ data: m }); }
     postMessage(m) {
+      this.ops.push(m.op);
       queueMicrotask(async () => {
         if (this.dead) return;
         if (m.op === "boot") {
@@ -236,5 +240,58 @@ test("a live call while the worker is still booting is not posted to it: a real 
   const early = await runner.call("liveframe", [1000]);
   assert.deepEqual(early, {}, "no answer: nothing is up to ask");
   assert.equal(started[0].posted, undefined, "nothing was posted to a worker that has not booted");
+  runner.stop();
+});
+
+test("the runner says which worker is current, and says none when there is none (e3B3nx)", async () => {
+  installFakeWorker();
+  const runner = createRunner(() => "", wasmBytes);
+  runner.spawn();
+  assert.equal(await runner.ready(), true);
+  const first = runner.worker();
+  assert.ok(first, "a worker is current");
+  runner.spawn();
+  assert.equal(await runner.ready(), true);
+  assert.notEqual(runner.worker(), first, "a replacement is a different worker");
+  runner.stop();
+  assert.equal(runner.worker(), null, "a stopped runner has no worker");
+});
+
+test("a download answer for a worker the page replaced never reaches its replacement (e3B3nx)", async () => {
+  installFakeWorker();
+  const runner = createRunner(() => "", wasmBytes);
+  runner.spawn();
+  assert.equal(await runner.ready(), true);
+  // the page's relay: the dialog is held open, and the answer would go back through the runner's call
+  /** @type {((o: { outcome: number, code: string, message: string }) => void) | null} */
+  let held = null;
+  const to = {
+    worker: () => runner.worker(),
+    offer: () => new Promise((res) => { held = res; }),
+    live: (op, args) => runner.call(op, args),
+    say: () => {},
+  };
+  const enc = new TextEncoder();
+  const name = enc.encode("a.html");
+  const body = enc.encode("<!doctype html>");
+  const blob = new Uint8Array(name.length + body.length);
+  blob.set(name, 0);
+  blob.set(body, name.length);
+  const f = { blob, str: (off, len) => new TextDecoder().decode(blob.subarray(off, off + len)) };
+  const r = { kind: REQUEST.DOWNLOAD, a: 0, b: name.length, c: name.length, d: body.length, e: 0, f: 5 };
+  // with no replacement the answer still goes back to the worker that asked
+  assert.equal(relayFromRun(f, r, to), true, "the dialog opens");
+  held?.({ outcome: SAVE_OUTCOME.SAVED, code: "", message: "" });
+  await tick();
+  assert.deepEqual(started[0].ops.filter((op) => op !== "boot"), ["livesaved"], "the asking worker hears it");
+  // a worker replaced while the dialog is open never hears the answer meant for the lost one
+  assert.equal(relayFromRun(f, r, to), true, "the dialog opens again");
+  const asked = started[0];
+  runner.spawn();
+  assert.equal(await runner.ready(), true);
+  assert.notEqual(runner.worker(), asked, "the worker that asked was replaced");
+  held?.({ outcome: SAVE_OUTCOME.SAVED, code: "", message: "" });
+  await tick();
+  assert.deepEqual(started[1].ops.filter((op) => op !== "boot"), [], "the replacement never hears the answer for the lost worker");
   runner.stop();
 });

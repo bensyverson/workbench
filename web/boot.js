@@ -269,6 +269,9 @@ const relayTo = {
   pictures: { decode: decodePicture, encode: encodePicture },
   core: (/** @type {string} */ op, /** @type {any[]} */ args) => send(op, args),
   live: (/** @type {string} */ op, /** @type {any[]} */ args) => live(op, args),
+  // The run worker whose frame a request came in from: the relay stamps a download with it and drops the answer when it is
+  // no longer current (e3B3nx).
+  worker: () => host.runner.worker(),
   keys: (/** @type {number} */ instance, /** @type {Uint8Array} */ bytes) => dom.setKeys(instance, bytes),
   storage,
   offer,

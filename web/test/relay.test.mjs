@@ -197,6 +197,50 @@ test("a download's outcome goes back to the instance that asked, by its tag", as
   assert.equal(fromRun.log[0][3], "text/plain");
 });
 
+/** The sinks of a download test: a dialog the test holds open, and the page's current worker under the test's control. */
+function downloadSinks() {
+  const to = sinks();
+  /** @type {((o: { outcome: number, code: string, message: string }) => void) | null} */
+  let held = null;
+  let current = "w1";
+  to.worker = () => current;
+  to.offer = (name) => { to.log.push(["offer", name]); return new Promise((res) => { held = res; }); };
+  return { to, held: () => held, replace: (/** @type {string | null} */ w) => { current = w; } };
+}
+
+const downloadAsk = () => request(REQUEST.DOWNLOAD, { a: "a.html", c: Uint8Array.of(60, 33), e: 0, f: 5 });
+
+test("a download's answer is dropped when the worker that asked was replaced, even twice over: the new one's tags restart, and an answer for the old one could answer its first request (e3B3nx)", async () => {
+  const { to, held, replace } = downloadSinks();
+  const asked = downloadAsk();
+  assert.equal(relayFromRun(asked.f, asked.r, to), true, "the dialog opens");
+  replace("w2");
+  replace("w3");
+  held()?.({ outcome: SAVE_OUTCOME.SAVED, code: "", message: "" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(to.log, [["offer", "a.html"]], "the answer reached no worker, not even the last one");
+});
+
+test("a download's answer with no replacement still goes back to the worker that asked (e3B3nx)", async () => {
+  const { to, held } = downloadSinks();
+  const asked = downloadAsk();
+  assert.equal(relayFromRun(asked.f, asked.r, to), true, "the dialog opens");
+  held()?.({ outcome: SAVE_OUTCOME.SAVED, code: "", message: "" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(to.log, [["offer", "a.html"], ["live", "livesaved", 5, SAVE_OUTCOME.SAVED, ""]]);
+});
+
+test("an answer stamped with a worker the page never had is dropped: the stamp is the worker at the ask, and nothing else answers (e3B3nx)", async () => {
+  const { to, held, replace } = downloadSinks();
+  replace(null); // no worker when the ask came in (the page's inline core, or none yet)
+  const asked = downloadAsk();
+  assert.equal(relayFromRun(asked.f, asked.r, to), true, "the dialog opens");
+  replace("w1"); // a worker now: the one the ask was stamped with never existed as the page's
+  held()?.({ outcome: SAVE_OUTCOME.SAVED, code: "", message: "" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(to.log, [["offer", "a.html"]], "the answer is for a worker that never existed");
+});
+
 test("a request whose blob range lies outside the frame's blob is dropped, not carried short; a download of one is refused by its tag", async () => {
   const to = sinks();
   const forged = [

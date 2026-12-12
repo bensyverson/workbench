@@ -365,6 +365,10 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     /** The job whose report was handed on and may be held by a worker now gone, once: the page tells the editor core it died. */
     takeHeld: () => { const j = held; held = null; return j; },
     ready: () => ready,
+    // The worker that is current now, or null: the page stamps a request with the worker that is current, and drops
+    // an answer for one that is no longer (a fresh worker's tags restart, so an answer for the old one could answer
+    // the new one's first request).
+    worker: () => worker,
     startMs,
     runs,
   };
