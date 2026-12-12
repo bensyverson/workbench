@@ -1,0 +1,9 @@
+{
+  "name": "board",
+  "version": "1.0.0",
+  "description": "A card board for a drag probe.",
+  "modules": ["board.bench"],
+  "files": {
+    "board.bench": "sha256-WOd8mMujuaN/KY9Hew90gL8KPguqwu82Ul5bHcyi3cM="
+  }
+}

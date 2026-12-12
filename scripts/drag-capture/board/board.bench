@@ -1,0 +1,5 @@
+bench 1
+
+use board { Board }
+
+pub let board = Board()

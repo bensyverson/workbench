@@ -1,0 +1,28 @@
+<!doctype html><meta charset=utf-8>
+<style>
+body{margin:0;font:14px monospace}
+.col{position:absolute;top:20px;width:200px;height:400px;border:1px solid #888}
+#c1{left:20px}#c2{left:300px}
+.card{height:40px;margin:4px;background:#9cf;touch-action:none}
+</style>
+<div class=col id=c1><div class=card id=k1>card</div></div>
+<div class=col id=c2></div>
+<pre id=log></pre>
+<script>
+const log=[];window.log=log;
+const mode=new URLSearchParams(location.search).get('mode')||'move';
+const wire=(el)=>{
+  el.addEventListener('pointerdown',e=>{log.push('down '+e.pointerId);window.pid=e.pointerId;try{el.setPointerCapture(e.pointerId);log.push('captured')}catch(x){log.push('capture failed '+x.message)}});
+  el.addEventListener('pointermove',e=>{log.push('move@'+el.id+' '+Math.round(e.clientX));
+    if(!window.moved && e.clientX>250){window.moved=true;
+      if(mode==='move'){document.getElementById('c2').appendChild(el)}else if(mode==='mb'){document.getElementById('c2').moveBefore(el,null)}
+      else if(mode==='recapture'){const pid=window.pid;document.getElementById('c2').appendChild(el);try{el.setPointerCapture(pid);log.push('recaptured')}catch(x){log.push('recapture failed '+x.message)}}
+      else if(mode==='recreate'){const n=document.createElement('div');n.className='card';n.id='k1';wire(n);el.remove();document.getElementById('c2').appendChild(n)}
+    }});
+  el.addEventListener('pointerup',e=>log.push('up@'+el.id));
+  el.addEventListener('pointercancel',e=>log.push('cancel@'+el.id));
+};
+wire(k1);
+document.addEventListener('gotpointercapture',e=>log.push('gotcapture '+e.pointerId));document.addEventListener('lostpointercapture',e=>log.push('lostcapture '+e.pointerId));
+document.addEventListener('pointermove',e=>log.push('doc-move '+Math.round(e.clientX)));
+</script>

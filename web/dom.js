@@ -198,13 +198,26 @@ export function createDom(root, hooks) {
   const moveTo = (/** @type {number} */ parent, /** @type {Node} */ el, /** @type {number} */ before) => {
     const p = /** @type {any} */ (need(parent));
     const ref = before ? need(before) : null;
-    if (typeof p.moveBefore === "function") {
-      try {
-        p.moveBefore(el, ref);
-        return;
-      } catch { /* not movable in place (a node that is not connected): insert it */ }
+    // a move drops the capture of a handle in the moved subtree (a card dragged into another column is moved there by its
+    // own preview), and a drag whose handle lost its pointer is a cancel: the page takes the pointer again at once
+    const holding = [...captured].filter(([, c]) => c.el === el || /** @type {any} */ (el).contains?.(c.el));
+    try {
+      if (typeof p.moveBefore === "function") {
+        try {
+          p.moveBefore(el, ref);
+          return;
+        } catch { /* not movable in place (a node that is not connected): insert it */ }
+      }
+      p.insertBefore(el, ref);
+    } finally {
+      for (const [pointer, c] of holding) {
+        try {
+          if (c.el.isConnected) /** @type {any} */ (c.el).setPointerCapture?.(pointer);
+        } catch {
+          // the pointer is no longer active (released while the page moved the handle): the browser's own loss says so
+        }
+      }
     }
-    p.insertBefore(el, ref);
   };
 
   /** The id of the nearest node at or above `n` that the core made. @param {Node | null} n */
@@ -366,6 +379,8 @@ export function createDom(root, hooks) {
     doc.addEventListener("lostpointercapture", (/** @type {any} */ lost) => {
       const held = captured.get(lost.pointerId);
       if (!held) return;
+      // the loss a page's own move of the handle caused, reported after the handle took its pointer again (`moveTo`)
+      if (held.el.isConnected && /** @type {any} */ (held.el).hasPointerCapture?.(lost.pointerId)) return;
       unhold(lost.pointerId);
       if (ids.get(held.el) === held.id) return forward(held.el, held.id, EVENT.POINTER_CANCEL, lost, { point: true });
       // removed mid-drag: its box is gone, so the cancel carries no point

@@ -380,6 +380,48 @@ test("a handle removed mid-drag loses its capture at the document, and that stil
   assert.equal(views.length, 2, "once");
 });
 
+test("a handle the page moves to another parent mid-drag takes its pointer again, and the loss the move caused is no cancel (leaf NMZEzs)", () => {
+  const { doc, root, dom, views } = rig();
+  dom.apply(frame([
+    [O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "g"], [O.CREATE, A + 2, A, 1, "g"],
+    [O.CREATE, A + 3, A + 1, 1, "circle"], [O.LISTEN, A + 3, EVENT.POINTER_DOWN], [O.LISTEN, A + 3, EVENT.POINTER_MOVE], [O.LISTEN, A + 3, EVENT.POINTER_UP],
+  ]));
+  const [from, to] = root.childNodes[0].childNodes;
+  const handle = from.childNodes[0];
+  /** the pointers the browser holds at the handle, as a real browser keeps them: a move out of the page drops one */
+  const captures = new Set();
+  const calls = [];
+  handle.setPointerCapture = (id) => { calls.push(id); captures.add(id); };
+  handle.hasPointerCapture = (id) => captures.has(id);
+  handle.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
+  dom.apply(frame([[O.MOVE, A + 3, A + 2, 0]]));
+  assert.equal(handle.parentNode, to, "the handle is in its new column");
+  assert.deepEqual(calls, [4, 4], "the pointer is taken again after the move");
+  // the browser reports the capture the move dropped, after the handle holds the pointer again
+  doc.fire("lostpointercapture", { pointerId: 4 });
+  assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN], "no cancel: the drag goes on");
+  handle.dispatch("pointermove", { pointerId: 4, clientX: 5, clientY: 5 });
+  handle.dispatch("pointerup", { pointerId: 4, clientX: 5, clientY: 5 });
+  assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN, EVENT.POINTER_MOVE, EVENT.POINTER_UP], "its moves and its release still arrive");
+});
+
+test("a move of the handle's ancestor, and a move of another node, work the same: only the held handle's pointer is taken again", () => {
+  const { root, dom } = rig();
+  dom.apply(frame([
+    [O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "g"], [O.CREATE, A + 2, A, 1, "g"],
+    [O.CREATE, A + 3, A + 1, 1, "circle"], [O.LISTEN, A + 3, EVENT.POINTER_DOWN], [O.LISTEN, A + 3, EVENT.POINTER_MOVE],
+    [O.CREATE, A + 4, A + 2, 1, "rect"],
+  ]));
+  const handle = root.childNodes[0].childNodes[0].childNodes[0];
+  const calls = [];
+  handle.setPointerCapture = (id) => calls.push(id);
+  handle.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
+  dom.apply(frame([[O.MOVE, A + 4, A + 1, 0]]));
+  assert.deepEqual(calls, [4], "a move of a node that holds no pointer takes nothing");
+  dom.apply(frame([[O.MOVE, A + 1, A + 2, 0]]));
+  assert.deepEqual(calls, [4, 4], "the column the handle is in moved: the pointer is taken again");
+});
+
 test("a capture lost with no release is forwarded as a cancel, once; a pointer that cannot be captured is left alone", () => {
   const { doc, root, dom, views } = rig();
   dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE]));

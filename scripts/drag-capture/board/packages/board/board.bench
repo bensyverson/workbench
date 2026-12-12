@@ -1,0 +1,47 @@
+bench 1
+use view { Node, View, DragPhase, el, text, drag, over }
+
+enum Col { todo, doing, done }
+record Move { card: int in 0...5, column: Col?, phase: DragPhase = .preview }
+record State { at: [int max 6] = [0, 0, 1, 1, 2, 2], log: [String max 40] = [] }
+
+export builder Board { size: f64 in 0.2...2 = 1.0 }
+
+pub language Board {
+  fn clock(p: Board) -> Clock { return .demand }
+  fn init(p: Board) -> State { return State() }
+  fn step(st: inout State, p: Board, shift: [Move max 8]) {
+    for m in shift {
+      if st.log.count < 40 {
+        st.log.push("{m.card} {m.phase}")
+      }
+      if m.column == Col.todo { st.at[m.card] = 0 }
+      if m.column == Col.doing { st.at[m.card] = 1 }
+      if m.column == Col.done { st.at[m.card] = 2 }
+    }
+  }
+  fn text(st: State, p: Board) -> String { return st.log.join(";") }
+}
+
+fn card(i: int, label: String) -> Node {
+  return el(.div, .(key: "card{i}", style: "margin:6px;padding:10px;background:#cde;border:1px solid #567;touch-action:none;cursor:grab", drag: drag(shift, Move(card: i.clamped()))), [text(label)])
+}
+
+pub ui Board {
+  /// Board
+  fn board(st: State, p: Board, v: View) -> Node {
+    let idx = [0, 1, 2, 3, 4, 5]
+    let names = ["a", "b", "c", "d", "e", "f"]
+    return el(.div, .(style: "display:flex;gap:12px;padding:10px"), [
+      el(.div, .(key: "c0", over: over(Col.todo), style: "flex:1;min-height:300px;background:#eee"), idx.filter((i) => st.at[i] == 0).map((i) => card(i, names[i]))),
+      el(.div, .(key: "c1", over: over(Col.doing), style: "flex:1;min-height:300px;background:#efe"), idx.filter((i) => st.at[i] == 1).map((i) => card(i, names[i]))),
+      el(.div, .(key: "c2", over: over(Col.done), style: "flex:1;min-height:300px;background:#fee"), idx.filter((i) => st.at[i] == 2).map((i) => card(i, names[i]))),
+    ])
+  }
+
+  control shift = .record()
+
+  preview rest() -> (State, Board) {
+    return (State(), Board())
+  }
+}
