@@ -11,7 +11,7 @@ use bench_rt::TrapKind;
 
 use crate::error::EmitError;
 use crate::scalar;
-use crate::unit::Unit;
+use crate::unit::{Budgets, Unit};
 
 type R<T> = Result<T, EmitError>;
 
@@ -366,22 +366,30 @@ impl FnCx<'_, '_> {
             }
             Stmt::Tick(site) => {
                 // bench-wasm's tick also beats (`bench_rt::beat`) every BEAT_STEPS: a C build's parent stops a
-                // runaway by killing the process, so there is no heartbeat to call.
-                let note = self.site_note(*site);
-                let t = self.trap(rb::trap_code(TrapKind::Steps), *site);
-                self.line(d, &format!("{{ /* tick {note} */"));
-                self.line(d + 1, "u64 left = rb_get64(x, RB_STEPS_LEFT);");
-                self.line(d + 1, "rb_set64(x, RB_STEPS_LEFT, left - 1);");
-                self.line(d + 1, &format!("if (left == 0) {t}"));
-                self.line(d, "}");
+                // runaway by killing the process, so there is no heartbeat to call. A stripped build leaves
+                // the steps accounting out: no code at all.
+                if self.u.opts.budgets == Budgets::Keep {
+                    let note = self.site_note(*site);
+                    let t = self.trap(rb::trap_code(TrapKind::Steps), *site);
+                    self.line(d, &format!("{{ /* tick {note} */"));
+                    self.line(d + 1, "u64 left = rb_get64(x, RB_STEPS_LEFT);");
+                    self.line(d + 1, "rb_set64(x, RB_STEPS_LEFT, left - 1);");
+                    self.line(d + 1, &format!("if (left == 0) {t}"));
+                    self.line(d, "}");
+                }
             }
             Stmt::Enter(site) => {
                 let note = self.site_note(*site);
-                let t = self.trap(rb::trap_code(TrapKind::Depth), *site);
                 self.line(d, &format!("{{ /* enter {note} */"));
                 self.line(d + 1, &format!("x->last_enter = {}u;", u64::from(site.0) + 1));
                 self.line(d + 1, "u32 depth = rb_get32(x, RB_DEPTH);");
-                self.line(d + 1, &format!("if ((u64)depth + 1 > rb_get32(x, RB_DEPTH_LIMIT)) {t}"));
+                if self.u.opts.budgets == Budgets::Keep {
+                    let t = self.trap(rb::trap_code(TrapKind::Depth), *site);
+                    self.line(d + 1, &format!("if ((u64)depth + 1 > rb_get32(x, RB_DEPTH_LIMIT)) {t}"));
+                }
+                // A stripped build keeps the depth count and the site the frame ceiling traps at, and
+                // leaves the depth budget out: the ceiling (`bench_push` at every entry) is its only
+                // depth limit, and recursion past the stack is memory unsafety, not a budget.
                 self.line(d + 1, "rb_set32(x, RB_DEPTH, depth + 1);");
                 self.line(
                     d + 1,
@@ -396,25 +404,35 @@ impl FnCx<'_, '_> {
                 self.line(d + 1, "rb_set32(x, RB_DEPTH, depth - 1);");
                 self.line(d, "}");
             }
+            // A stripped build leaves the cells accounting out: `Charge`, `Reserve`, `Hold` and
+            // `Settle` emit no code, and with them the runtime's charge helpers.
             Stmt::Charge { n, site } => {
-                let n = self.opnd(n)?;
-                let tr = self.trap_return();
-                let note = self.site_note(*site);
-                self.line(
-                    d,
-                    &format!("if (rb_charge(x, (u64){n}, {}u)) {tr} /* charge {note} */", site.0),
-                );
+                if self.u.opts.budgets == Budgets::Keep {
+                    let n = self.opnd(n)?;
+                    let tr = self.trap_return();
+                    let note = self.site_note(*site);
+                    self.line(
+                        d,
+                        &format!("if (rb_charge(x, (u64){n}, {}u)) {tr} /* charge {note} */", site.0),
+                    );
+                }
             }
             Stmt::Reserve { n, site } => {
-                let n = self.opnd(n)?;
-                let tr = self.trap_return();
-                let note = self.site_note(*site);
-                self.line(
-                    d,
-                    &format!("if (rb_reserve(x, (u64){n}, {}u)) {tr} /* reserve {note} */", site.0),
-                );
+                if self.u.opts.budgets == Budgets::Keep {
+                    let n = self.opnd(n)?;
+                    let tr = self.trap_return();
+                    let note = self.site_note(*site);
+                    self.line(
+                        d,
+                        &format!("if (rb_reserve(x, (u64){n}, {}u)) {tr} /* reserve {note} */", site.0),
+                    );
+                }
             }
-            Stmt::Hold => self.line(d, "rb_set32(x, RB_HELD, 0u);"),
+            Stmt::Hold => {
+                if self.u.opts.budgets == Budgets::Keep {
+                    self.line(d, "rb_set32(x, RB_HELD, 0u);");
+                }
+            }
             Stmt::Site(site) => {
                 let note = self.site_note(*site);
                 let at = site.0.wrapping_add(1);
@@ -422,9 +440,11 @@ impl FnCx<'_, '_> {
             }
             Stmt::Halt => self.line(d, "bench_halt(x);"),
             Stmt::Settle(site) => {
-                let tr = self.trap_return();
-                let note = self.site_note(*site);
-                self.line(d, &format!("if (rb_settle(x, {}u)) {tr} /* settle {note} */", site.0));
+                if self.u.opts.budgets == Budgets::Keep {
+                    let tr = self.trap_return();
+                    let note = self.site_note(*site);
+                    self.line(d, &format!("if (rb_settle(x, {}u)) {tr} /* settle {note} */", site.0));
+                }
             }
             Stmt::TrapIf { cond, kind, site } => {
                 let c = self.opnd(cond)?;

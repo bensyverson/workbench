@@ -3,7 +3,7 @@
 //! -Wextra -Werror`, and (a sample by default, all in the prerelease sweep) runs as the interpreter runs it.
 
 use crate::cc::{self, Cc};
-use crate::harness::{Case, parity};
+use crate::harness::{Case, parity, parity_stripped, strip_options};
 use crate::run_common::{self, Case as Program, corpus, lowered};
 use bench_c::{Options, emit};
 use bench_check::FileId;
@@ -50,14 +50,19 @@ fn lowered_corpus() -> (Vec<Compiled>, usize) {
         let abi = bench_lir::lower::entry_abi(&ir, fid).unwrap();
         let res_off = abi.args_size.next_multiple_of(16);
         match emit(&lir, &Options::default()) {
-            Ok(_) => out.push(Compiled {
-                name,
-                lir,
-                res: (res_off, abi.result_size),
-                budget,
-            }),
+            Ok(_) => {}
             Err(e) => panic!("{name}: {e}"),
         }
+        // Every program that emits at Keep also emits stripped.
+        if let Err(e) = emit(&lir, &strip_options()) {
+            panic!("{name}: the stripped build: {e}");
+        }
+        out.push(Compiled {
+            name,
+            lir,
+            res: (res_off, abi.result_size),
+            budget,
+        });
     }
     (out, not_lowered)
 }
@@ -79,8 +84,8 @@ fn parallel<T: Sync>(items: &[T], job: impl Fn(&T) + Sync) {
     });
 }
 
-fn syntax_check(cc: &Cc, p: &Compiled, extra: &[&str]) -> Result<(), String> {
-    let em = emit(&p.lir, &Options::default()).map_err(|e| e.to_string())?;
+fn syntax_check(cc: &Cc, p: &Compiled, extra: &[&str], opts: &Options<'_>) -> Result<(), String> {
+    let em = emit(&p.lir, opts).map_err(|e| e.to_string())?;
     let dir = cc::scratch("corpus");
     let src = dir.join("unit.c");
     std::fs::write(&src, &em.c).unwrap();
@@ -92,7 +97,8 @@ fn syntax_check(cc: &Cc, p: &Compiled, extra: &[&str]) -> Result<(), String> {
 }
 
 /// Every program once, and one in eight with `-DBOUNDS` too: that flag changes only the runtime's
-/// memory and division macros, which every unit holds alike.
+/// memory and division macros, which every unit holds alike. Each program goes through as a kept and
+/// as a stripped build: the stripped one leaves the steps and cells accounting out.
 #[test]
 fn every_corpus_program_that_lowers_emits_c_that_compiles_without_a_warning() {
     compile_corpus(8);
@@ -116,13 +122,18 @@ fn compile_corpus(bounds_stride: usize) {
     for c in &ccs {
         let numbered: Vec<(usize, &Compiled)> = progs.iter().enumerate().collect();
         parallel(&numbered, |&(i, p)| {
+            // the Options are made here: `Options` holds a `&dyn Fn`, which is not `Sync`
+            let keep = Options::default();
+            let strip = strip_options();
             let bounds = (i % bounds_stride == 0).then_some(&["-DBOUNDS"][..]);
             for extra in std::iter::once(&["-O1"][..]).chain(bounds) {
-                if let Err(e) = syntax_check(c, p, extra) {
-                    failures
-                        .lock()
-                        .unwrap()
-                        .push(format!("{} {} {extra:?}: {e}", c.name, p.name));
+                for (tag, opts) in [("keep", &keep), ("strip", &strip)] {
+                    if let Err(e) = syntax_check(c, p, extra, opts) {
+                        failures
+                            .lock()
+                            .unwrap()
+                            .push(format!("{} {} {tag} {extra:?}: {e}", c.name, p.name));
+                    }
                 }
             }
         });
@@ -199,6 +210,45 @@ fn every_corpus_program_that_lowers_runs_in_c_as_the_interpreter_runs_it() {
         };
         run_parity_of(pick, flags, exact);
     }
+}
+
+/// Every `stride`th program as a stripped build: where the kept run stayed in budget, it ends the
+/// same way in the stripped build, with the same value, trap record, peak depth, live blocks and the
+/// same state hash (the memory hash with the budget counters left out).
+fn run_stripped_parity(stride: usize) {
+    let (progs, _) = lowered_corpus();
+    let picked: Vec<&Compiled> = progs.iter().step_by(stride).collect();
+    let failures = Mutex::new(Vec::new());
+    parallel(&picked, |p| {
+        let r = std::panic::catch_unwind(|| parity_stripped(&p.lir, &[entry_case(p)], &["-O0"]));
+        if let Err(e) = r {
+            let msg = e
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            failures.lock().unwrap().push(format!("{}: {msg}", p.name));
+        }
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(
+        failures.is_empty(),
+        "{} differ:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    println!("{} programs agree stripped under [\"-O0\"]", picked.len());
+}
+
+#[test]
+fn a_sample_of_the_corpus_runs_stripped_and_agrees_with_the_kept_run() {
+    run_stripped_parity(12);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn every_corpus_program_runs_stripped_and_agrees_with_the_kept_run() {
+    run_stripped_parity(1);
 }
 
 #[test]

@@ -99,12 +99,16 @@ BFN u64 rb_get64(Cx *x, u32 off) { return ld_i64(x, RB_AT + off); }
 BFN void rb_set64(Cx *x, u32 off, u64 v) { st_i64(x, RB_AT + off, v); }
 BFN void rb_trap(Cx *x, u32 kind, u32 site) { rb_set32(x, RB_TRAP_KIND, kind); rb_set32(x, RB_TRAP_SITE, site); }
 
+/* The budget charges over the cells left. A stripped build (the emitter defines
+ * BENCH_BUDGETS_STRIPPED) leaves them out: it never traps `cells`. */
+#ifndef BENCH_BUDGETS_STRIPPED
 BFN int rb_charge_now(Cx *x, u64 n, u32 site) {
   u64 left = rb_get64(x, RB_CELLS_LEFT);
   rb_set64(x, RB_CELLS_LEFT, left - n);
   if (n > left) { rb_trap(x, TRAP_CELLS, site); return 1; }
   return 0;
 }
+#endif
 /* ---- the frame ceiling (the interpreter's MAX_FRAMES and MAX_STACK_WORDS) ----
  * Every function pushes on entry and pops before it returns. A call past either bound traps `depth`
  * at the latest Enter's site, from any depth, as the Halt does; with no Enter yet it is an internal
@@ -119,6 +123,7 @@ BFN void bench_push(Cx *x, u32 words) {
 }
 BFN void bench_pop(Cx *x, u32 words) { x->frames--; x->words -= words; }
 
+#ifndef BENCH_BUDGETS_STRIPPED
 /* the LIR's Charge: held while a hold is open (saturating at i32::MAX), else counted; 1 on a trap */
 BFN int rb_charge(Cx *x, u64 n, u32 site) {
   i32 held = (i32)rb_get32(x, RB_HELD);
@@ -142,6 +147,7 @@ BFN int rb_reserve(Cx *x, u64 n, u32 site) {
   rb_trap(x, TRAP_CELLS, site);
   return 1;
 }
+#endif
 
 /* ---- scalar operations (ops.rs) ---- */
 #if defined(__GNUC__) || defined(__clang__)

@@ -19,6 +19,23 @@ pub struct Options<'a> {
     /// A source line for a byte offset of a file (`SrcSpan`'s file number and range start), so a trap
     /// site's comment can say `line 12`. Without it the comment gives the span's bytes.
     pub line_of: Option<&'a dyn Fn(u32, usize) -> Option<usize>>,
+    /// What the build does with the run's step and cell budgets (default: [`Budgets::Keep`]).
+    pub budgets: Budgets,
+}
+
+/// What a build does with the run's step and cell budgets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Budgets {
+    /// The run counts as the interpreter does: `Tick`, `Charge`, `Reserve`, `Hold` and `Settle` emit, and
+    /// a run traps `steps` or `cells` past its budget.
+    #[default]
+    Keep,
+    /// The accounting is left out: `Tick`, `Charge`, `Reserve`, `Hold` and `Settle` emit no code, the
+    /// runtime's charge helpers go with them, and `Enter`/`Leave` keep only the depth count. A stripped
+    /// build never traps `steps` or `cells` and runs on past the budget a kept build would trap at; the
+    /// checked arithmetic, the bounds checks, `fail` and `trap` statements, the out-of-memory trap and
+    /// the frame ceiling all stay. For timing a program that does not trap: never a product mode.
+    Strip,
 }
 
 /// The emitted C and what it needs around it.
@@ -38,6 +55,9 @@ pub struct Emitted {
     pub functions: Vec<FnInfo>,
     /// Bytes of `c` that are the Program's functions (not the runtime): a size to watch.
     pub functions_bytes: usize,
+    /// Which budgets this build was made with: [`Budgets::Strip`] left the steps and cells accounting
+    /// out, so this build never traps `steps` or `cells`.
+    pub budgets: Budgets,
 }
 
 /// A function as C names it: `symbol(Cx *x, <params as u32, u64, float, double>)` returns `result`.
@@ -251,6 +271,11 @@ pub fn emit(lir: &Program, opts: &Options<'_>) -> Result<Emitted, EmitError> {
     c.push_str("#include <math.h>\n#include <setjmp.h>\n#include <stdint.h>\n#include <string.h>\n\n");
     c.push_str(&constants(data_base));
     c.push('\n');
+    if opts.budgets == Budgets::Strip {
+        c.push_str(
+            "/* A stripped build: the steps and cells accounting is left out. */\n#define BENCH_BUDGETS_STRIPPED 1\n\n",
+        );
+    }
     c.push_str(crate::RUNTIME_C);
     c.push('\n');
     c.push_str(&u.math_decls());
@@ -284,5 +309,6 @@ pub fn emit(lir: &Program, opts: &Options<'_>) -> Result<Emitted, EmitError> {
         platform,
         functions,
         functions_bytes,
+        budgets: opts.budgets,
     })
 }

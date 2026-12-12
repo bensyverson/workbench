@@ -658,3 +658,183 @@ fn the_emitted_unit_has_no_mutable_globals() {
         }
     }
 }
+
+// ---- stripped budgets: the accounting leaves out, the meaning stays ----
+
+/// A divide by zero as the lowering writes it: a trap-if statement, which a stripped build keeps.
+fn divz_program() -> Program {
+    let mut p = Program::default();
+    let s_div = site(&mut p, &[TrapKind::DivisionByZero], "divz");
+    let mut b = FuncBuilder::new("divz", &[I32, I32], &[I32], true);
+    let zero = b.let_(I32, Op::Bin(BinKind::Eq, I32, l(1), i32c(0)));
+    b.emit(Stmt::TrapIf {
+        cond: zero.into(),
+        kind: TrapKind::DivisionByZero,
+        site: s_div,
+    });
+    let q = b.let_(I32, Op::Bin(BinKind::DivS, I32, l(0), l(1)));
+    b.emit(Stmt::Return(vec![q.into()]));
+    p.add_func(b.finish());
+    p
+}
+
+/// A counted recursion, one frame per level: `Enter`, recurse, `Leave`, as the lowering writes it.
+fn recursion_program() -> Program {
+    let mut p = Program::default();
+    let s = p.add_site(Site {
+        kinds: vec![TrapKind::Depth, TrapKind::Steps],
+        at: bench_ir::SrcSpan::new(0, 0, 1),
+        function: "rec".into(),
+    });
+    let mut b = FuncBuilder::new("rec", &[I32], &[], true);
+    let n = b.param(0);
+    b.emit(Stmt::Enter(s));
+    let more = b.let_(I32, Op::Bin(BinKind::GtS, I32, n.into(), i32c(0)));
+    b.if_(more, |b| {
+        let m = b.let_(I32, Op::Bin(BinKind::Sub, I32, n.into(), i32c(1)));
+        let st = b.local(I32);
+        b.emit(Stmt::Call {
+            dsts: vec![st],
+            callee: Callee::Func(FuncId(0)),
+            args: vec![m.into()],
+        });
+    });
+    b.emit(Stmt::Leave);
+    p.add_func(b.finish());
+    p
+}
+
+/// The traps the language means stay in a stripped build: a divide-by-zero trap-if fires as in the
+/// interpreter and the kept build, and a division that is not by zero still returns its value.
+#[test]
+fn a_stripped_build_still_traps_divide_by_zero() {
+    let p = divz_program();
+    let cases = [
+        Case::new("divz", &[Const::I32(7), Const::I32(2)], big()),
+        Case::new("divz", &[Const::I32(7), Const::I32(0)], big()),
+    ];
+    parity(&p, &cases, &["-O0"], true);
+    let wants = parity_stripped(&p, &cases, &["-O0"]);
+    assert_eq!(wants[1].end, End::Trap, "the kept build traps the divide by zero");
+    let (code, _) = wants[1].trap.expect("a trap record");
+    assert_eq!(
+        code,
+        bench_lir::run_block::trap_code(TrapKind::DivisionByZero),
+        "the trap's kind"
+    );
+    for (name, gots) in stripped_runs(&p, &cases, &["-O0"]) {
+        assert_eq!(gots[1].end, End::Trap, "{name}: the stripped build traps it too");
+        assert_eq!(gots[1].trap, wants[1].trap, "{name}: the trap record");
+        assert_eq!(gots[0].values, wants[0].values, "{name}: the other division's value");
+    }
+}
+
+/// The frame ceiling is the interpreter's, and it stays: a counted recursion past `MAX_FRAMES` frames
+/// traps `depth` at the latest `Enter`'s site in the stripped build as in the kept one, and one frame
+/// below finishes in both. The depth budget is far above the ceiling, so the trap is the ceiling's.
+#[test]
+fn a_stripped_build_still_traps_depth_at_the_interpreters_frame_counts() {
+    let p = recursion_program();
+    let budget = Budget {
+        steps: 10_000_000,
+        depth: 400_000,
+        cells: 10,
+    };
+    let max = bench_lir::MAX_FRAMES as i32;
+    // `rec(n)` stacks n + 1 frames.
+    let mut cases = Vec::new();
+    for n in [5, max - 1, max, 300_000] {
+        let mut case = Case::new("rec", &[Const::I32(n)], budget);
+        case.stack = Some(bench_rt::NATIVE_STACK_CAP);
+        cases.push(case);
+    }
+    let wants = parity(&p, &cases, &["-O0"], true);
+    let ends: Vec<End> = wants.iter().map(|o| o.end.clone()).collect();
+    assert_eq!(ends, [End::Value, End::Value, End::Trap, End::Trap]);
+    for (name, gots) in stripped_runs(&p, &cases, &["-O0"]) {
+        for (want, got) in wants.iter().zip(&gots) {
+            assert_eq!(got.end, want.end, "{name}: how it ended");
+            assert_eq!(got.trap, want.trap, "{name}: the trap record");
+            assert_eq!(got.counts.2, want.counts.2, "{name}: the peak depth");
+            assert_eq!(got.mem_len, want.mem_len, "{name}: memory in use");
+            assert_eq!(got.state, want.state, "{name}: state hash");
+        }
+    }
+}
+
+/// Out of memory is a trap the language means: a list that outgrows the memory limit traps `memory`
+/// at its push in the stripped build as in the kept one, at the same record, with the same state
+/// behind it (the budget counters left out of the hash, which the two do not share).
+#[test]
+fn a_stripped_build_still_traps_out_of_memory() {
+    let src = "fn main() -> int {\n  var xs: [int] = []\n  for i in 0 ..< 100000 {\n    xs.push(i)\n  }\n  return xs.count\n}\n";
+    let c = crate::run_common::checked(src);
+    let p = crate::run_common::lowered(&c, "main").expect("lowers");
+    let lir = bench_lir::lower::lower(&p, &["main"]).expect("compiles");
+    let fid = p.entries.iter().find(|(n, _)| n == "main").expect("main").1;
+    let abi = bench_lir::lower::entry_abi(&p, fid).expect("abi");
+    let mut case = Case::new(
+        "entry$main",
+        &[],
+        Budget {
+            steps: 10_000_000,
+            depth: 60,
+            cells: 10_000_000,
+        },
+    );
+    case.entry = Some((abi.args_size.next_multiple_of(16), abi.result_size));
+    case.limit = 48 << 10;
+    let want = interpret(&lir, &case);
+    assert_eq!(want.end, End::Trap);
+    let (kind, _) = want.trap.expect("a trap record");
+    assert_eq!(
+        bench_lir::run_block::trap_kind(kind),
+        Some(TrapKind::Memory),
+        "the interpreter's kind"
+    );
+    parity_stripped(&lir, &[case], &["-O0"]);
+}
+
+/// A budget that exhausts at Keep runs on to its value stripped: the steps, cells and depth budgets
+/// leave no trap to stop the run, and the run reaches the value it had all along (what the same
+/// program returns with room in its budget).
+#[test]
+fn a_stripped_build_runs_on_past_the_budget_that_exhausts_it_at_keep() {
+    let p = budget_program();
+    // spin(10) ticks ten times: four steps stop it at Keep.
+    let spin = Case::new("spin", &[Const::I32(10)], Budget { steps: 4, ..big() });
+    // cells(3, 4, 5) holds and charges 3 + 4, settles, reserves and charges 3: six cells stop it at Keep.
+    let cells = Case::new(
+        "cells",
+        &[Const::I32(3), Const::I32(4), Const::I32(5)],
+        Budget { cells: 6, ..big() },
+    );
+    // down(5) enters six frames: a depth budget of three stops it at Keep.
+    let down = Case::new("down", &[Const::I32(5)], Budget { depth: 3, ..big() });
+    let cases = [spin, cells, down];
+    let kinds = [TrapKind::Steps, TrapKind::Cells, TrapKind::Depth];
+    let wants: Vec<Outcome> = cases.iter().map(|c| interpret(&p, c)).collect();
+    for ((case, want), kind) in cases.iter().zip(&wants).zip(&kinds) {
+        assert_eq!(want.end, End::Trap, "{}: the kept build ends it", case.func);
+        let (code, _) = want.trap.expect("a trap record");
+        assert_eq!(
+            code,
+            bench_lir::run_block::trap_code(*kind),
+            "{}: the trap's kind",
+            case.func
+        );
+    }
+    // The values with room in the budget are the stripped builds' values.
+    let roomy = [
+        Case::new("spin", &[Const::I32(10)], big()),
+        Case::new("cells", &[Const::I32(3), Const::I32(4), Const::I32(5)], big()),
+        Case::new("down", &[Const::I32(5)], Budget { depth: 50, ..big() }),
+    ];
+    let roomy_wants: Vec<Outcome> = roomy.iter().map(|c| interpret(&p, c)).collect();
+    for (name, gots) in stripped_runs(&p, &cases, &["-O0"]) {
+        for (got, want) in gots.iter().zip(&roomy_wants) {
+            assert_eq!(got.end, want.end, "{name}: how it ended");
+            assert_eq!(got.values, want.values, "{name}: the value it ran on to");
+        }
+    }
+}

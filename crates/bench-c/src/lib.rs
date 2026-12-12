@@ -7,7 +7,7 @@ mod scalar;
 mod unit;
 
 pub use error::EmitError;
-pub use unit::{Emitted, FnInfo, Options, emit};
+pub use unit::{Budgets, Emitted, FnInfo, Options, emit};
 
 /// The runtime text every emitted unit starts with (`c/runtime.c`), kept so a reader can open it.
 pub const RUNTIME_C: &str = include_str!("../c/runtime.c");

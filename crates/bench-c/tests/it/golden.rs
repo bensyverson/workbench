@@ -3,7 +3,7 @@
 //! runtime is `c/runtime.c`, a file of its own.
 
 use crate::forms::{budget_program, conv_program, ctl_program, math_program, mem_program};
-use bench_c::{Options, emit};
+use bench_c::{Budgets, Options, emit};
 use bench_lir::*;
 
 use ScalarTy::I32;
@@ -48,6 +48,7 @@ fn budget_goldens_with_lines() {
     let line_of = |_file: u32, at: usize| Some(at / 4 + 1);
     let opts = Options {
         line_of: Some(&line_of),
+        ..Default::default()
     };
     golden("budgets.c", &program_part(&budget_program(), &opts));
 }
@@ -55,6 +56,83 @@ fn budget_goldens_with_lines() {
 #[test]
 fn math_goldens() {
     golden("math.c", &program_part(&math_program(), &Options::default()));
+}
+
+/// The unit's text after `bench_begin`, which writes the run block's budgets in both builds (a
+/// stripped build's run block keeps the budgets it was begun with, untouched): the Program's functions.
+fn after_begin(c: &str) -> &str {
+    let at = c.find("memcpy(x->mem + BENCH_DATA_BASE").expect("bench_begin") + "memcpy(x->mem + BENCH_DATA_BASE".len();
+    let end = at + c[at..].find("}\n").expect("bench_begin's end") + 2;
+    &c[end..]
+}
+
+/// The budget program as a stripped build: a golden of its own, beside the kept one.
+#[test]
+fn budget_golden_stripped() {
+    let line_of = |_file: u32, at: usize| Some(at / 4 + 1);
+    let opts = Options {
+        line_of: Some(&line_of),
+        budgets: Budgets::Strip,
+    };
+    golden("budgets_strip.c", &program_part(&budget_program(), &opts));
+}
+
+/// What a stripped build holds and what it leaves out: no steps or cells accounting in the Program's
+/// functions (`bench_begin` lays the run block out in both builds), the charge helpers left out of
+/// the stripped unit's compile (the emitter defines the guard that skips them), the depth count and
+/// the frame ceiling kept, the trap-if statements kept, and the record's `budgets` field saying which
+/// was built.
+#[test]
+fn a_stripped_build_leaves_out_the_accounting_and_keeps_the_meaning() {
+    let p = budget_program();
+    let keep_em = emit(&p, &Options::default()).unwrap();
+    let strip_em = emit(
+        &p,
+        &Options {
+            budgets: Budgets::Strip,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(keep_em.budgets, Budgets::Keep);
+    assert_eq!(strip_em.budgets, Budgets::Strip);
+    let keep = after_begin(&keep_em.c);
+    let strip = after_begin(&strip_em.c);
+    // The kept build counts steps, charges and reserves cells through the runtime's helpers, reads
+    // the depth limit and holds. (The cells left are counted in the runtime's `rb_charge_now`, not
+    // here, so `RB_CELLS_LEFT` names no kept function either.)
+    for held in [
+        "RB_STEPS_LEFT",
+        "rb_charge(",
+        "rb_reserve(",
+        "rb_settle(",
+        "RB_HELD",
+        "RB_DEPTH_LIMIT",
+    ] {
+        assert!(keep.contains(held), "the kept build lost {held}");
+    }
+    // The stripped build holds none of it: not the counter, not the calls of the charge helpers, not
+    // the depth limit check, not the held.
+    for gone in [
+        "RB_STEPS_LEFT",
+        "rb_charge",
+        "rb_reserve",
+        "rb_settle",
+        "RB_HELD",
+        "RB_DEPTH_LIMIT",
+    ] {
+        assert!(!strip.contains(gone), "the stripped build still holds {gone}");
+    }
+    // What the language means stays: the depth count and the sites the frame ceiling traps at, the
+    // frame ceiling itself in every function, and the trap-if statements.
+    for kept in ["x->last_enter", "RB_DEPTH", "bench_push", "rb_trap"] {
+        assert!(strip.contains(kept), "the stripped build lost {kept}");
+    }
+    // The runtime's charge helpers are left out of the stripped unit's compile: the guard is defined.
+    assert!(strip_em.c.contains("#define BENCH_BUDGETS_STRIPPED"));
+    assert!(strip_em.c.contains("#ifndef BENCH_BUDGETS_STRIPPED"));
+    // The kept unit holds the guarded runtime text but never defines the guard.
+    assert!(!keep_em.c.contains("#define BENCH_BUDGETS_STRIPPED"));
 }
 
 /// The heap statements as calls of the prelude's functions, which are stubs here so the text stays short.

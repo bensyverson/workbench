@@ -4,10 +4,10 @@
 //! the emitted unit (the host side a later stage owns).
 
 use crate::cc::{self, Cc};
-use bench_c::{EmitError, Emitted, Options, emit};
+use bench_c::{Budgets, EmitError, Emitted, Options, emit};
 use bench_lir::lir::*;
 use bench_lir::{Imports, Machine, Returned, ops, region, run_block as rb};
-use bench_rt::Budget;
+use bench_rt::{Budget, TrapKind};
 use std::fmt::Write;
 use std::path::Path;
 use std::process::Command;
@@ -66,12 +66,31 @@ pub struct Outcome {
     pub copies: u32,
     pub mem_len: u32,
     pub hash: u64,
+    /// The state hash: the memory hash with the run block's budget counters left out (the steps and
+    /// cells left, and the held), which a stripped build never touches.
+    pub state: u64,
     pub bytes: Vec<u8>,
 }
 
 fn fnv(bytes: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for b in bytes {
+        h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// The same hash over the run block's budget counters left out: `bytes` starts at `region::NULL_GUARD`,
+/// which is the run block's address, so a byte at run-block offset `o` is `bytes[o]`. The counters are
+/// the steps and cells left (a run's `Tick` and `Charge` count them down) and the held: a stripped
+/// build leaves all three where `bench_begin` wrote them, and nothing else may differ.
+fn fnv_state(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for (k, b) in bytes.iter().enumerate() {
+        let o = k as u32;
+        if o < rb::CELLS_LEFT + 8 || (rb::HELD..rb::HELD + 4).contains(&o) {
+            continue;
+        }
         h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
     }
     h
@@ -139,6 +158,9 @@ pub fn interpret(lir: &Program, case: &Case) -> Outcome {
     let hash = region
         .bytes(region::NULL_GUARD, mem_len - region::NULL_GUARD)
         .map_or(0, fnv);
+    let state = region
+        .bytes(region::NULL_GUARD, mem_len - region::NULL_GUARD)
+        .map_or(0, fnv_state);
     Outcome {
         end: end.clone(),
         values,
@@ -148,6 +170,7 @@ pub fn interpret(lir: &Program, case: &Case) -> Outcome {
         copies: region.copies(),
         mem_len,
         hash,
+        state,
         bytes: case
             .entry
             .filter(|_| matches!(end, End::Value | End::Failed))
@@ -273,6 +296,12 @@ pub fn harness(lir: &Program, em: &Emitted, cases: &[Case]) -> String {
         s.push_str("  printf(\"heap %u %u\\n\", rb_get32(&x, RB_LIVE), rb_get32(&x, RB_COPIES));\n");
         s.push_str("  { u64 h = 0xcbf29ce484222325ull; for (u32 i = BENCH_GUARD; i < x.mem_len; i++) h = (h ^ x.mem[i]) * 0x100000001b3ull;\n");
         s.push_str("    printf(\"mem %u %llx\\n\", x.mem_len, (unsigned long long)h); }\n");
+        s.push_str(
+            "  { u64 s = 0xcbf29ce484222325ull; for (u32 i = BENCH_GUARD; i < x.mem_len; i++) { u32 o = i - RB_AT;\n",
+        );
+        s.push_str("    if (o < RB_CELLS_LEFT + 8u || (o >= RB_HELD && o < RB_HELD + 4u)) continue;\n");
+        s.push_str("    s = (s ^ x.mem[i]) * 0x100000001b3ull; }\n");
+        s.push_str("    printf(\"state %llx\\n\", (unsigned long long)s); }\n");
         if let Some((_, res_size)) = case.entry {
             let _ = writeln!(
                 s,
@@ -315,6 +344,7 @@ fn parse_one(out: &str) -> Outcome {
         copies: 0,
         mem_len: 0,
         hash: 0,
+        state: 0,
         bytes: Vec::new(),
     };
     for line in out.lines() {
@@ -340,6 +370,7 @@ fn parse_one(out: &str) -> Outcome {
                 o.mem_len = w[1].parse().unwrap();
                 o.hash = hex(w[2]);
             }
+            "state" => o.state = hex(w[1]),
             "bytes" => o.bytes = w[1..].iter().map(|t| u8::from_str_radix(t, 16).unwrap()).collect(),
             _ => {}
         }
@@ -356,7 +387,18 @@ fn parse(out: &str) -> Vec<Outcome> {
 
 /// Emits C for `lir`, wraps it in the test's host, compiles it with `flags` (warnings are errors), runs it.
 pub fn run_c(lir: &Program, cases: &[Case], cc: &Cc, flags: &[&str]) -> Result<Vec<Outcome>, String> {
-    let em = emit(lir, &Options::default()).map_err(|e| e.to_string())?;
+    run_c_with(lir, cases, cc, flags, &Options::default())
+}
+
+/// [`run_c`] with the emitter's [`Options`], so a stripped build goes through the same host.
+pub fn run_c_with(
+    lir: &Program,
+    cases: &[Case],
+    cc: &Cc,
+    flags: &[&str],
+    opts: &Options<'_>,
+) -> Result<Vec<Outcome>, String> {
+    let em = emit(lir, opts).map_err(|e| e.to_string())?;
     let dir = cc::scratch("run");
     let src = dir.join("unit.c");
     std::fs::write(&src, format!("{}{}", em.c, harness(lir, &em, cases))).unwrap();
@@ -381,6 +423,75 @@ pub fn run_c(lir: &Program, cases: &[Case], cc: &Cc, flags: &[&str]) -> Result<V
         eprintln!("kept {}", dir.display());
     }
     result
+}
+
+/// Whether a run stayed in budget: it did not trap the step, cell or depth budget. A stripped build
+/// never traps those, so it is held to the kept run's end only where the kept run did not.
+fn stays_in_budget(o: &Outcome) -> bool {
+    let budget = [
+        rb::trap_code(TrapKind::Steps),
+        rb::trap_code(TrapKind::Cells),
+        rb::trap_code(TrapKind::Depth),
+    ];
+    o.trap.is_none_or(|(kind, _)| !budget.contains(&kind))
+}
+
+/// The emitter's [`Options`] of a stripped build.
+pub fn strip_options() -> Options<'static> {
+    Options {
+        budgets: Budgets::Strip,
+        ..Default::default()
+    }
+}
+
+/// The cases as a stripped build runs them: one list of outcomes per compiler found, under `flags`.
+pub fn stripped_runs(lir: &Program, cases: &[Case], flags: &[&str]) -> Vec<(String, Vec<Outcome>)> {
+    let opts = strip_options();
+    cc::compilers()
+        .into_iter()
+        .map(|c| {
+            let gots = run_c_with(lir, cases, &c, flags, &opts).unwrap_or_else(|e| panic!("{} {flags:?}: {e}", c.name));
+            assert_eq!(gots.len(), cases.len(), "{} {flags:?}: a case printed nothing", c.name);
+            (c.name.to_string(), gots)
+        })
+        .collect()
+}
+
+/// A stripped build against the interpreter's runs: for every case that stayed in budget, the stripped
+/// C agrees on how it ended, its values, the trap record, the peak depth, the live blocks and copies,
+/// the memory in use, its result bytes and the state hash — the memory hash with the budget counters
+/// left out, which the stripped build leaves where `bench_begin` wrote them. A case that trapped a
+/// budget at Keep is passed over: the stripped build runs on past it (its own test rules on that).
+pub fn parity_stripped(lir: &Program, cases: &[Case], flags: &[&str]) -> Vec<Outcome> {
+    assert!(bench_lir::verify::verify(lir).is_empty(), "the LIR does not verify");
+    assert!(!cc::compilers().is_empty(), "no C compiler on PATH");
+    let wants: Vec<Outcome> = cases.iter().map(|c| interpret(lir, c)).collect();
+    for (name, gots) in stripped_runs(lir, cases, flags) {
+        for ((case, want), got) in cases.iter().zip(&wants).zip(&gots) {
+            if !stays_in_budget(want) {
+                continue;
+            }
+            let f = lir.func(lir.find_func(&case.func).unwrap()).unwrap();
+            let ctx = format!("{} {flags:?} {} {:?} {:?}", name, case.func, case.args, case.budget);
+            assert_eq!(got.end, want.end, "{ctx}: how it ended");
+            assert_eq!(got.trap, want.trap, "{ctx}: the trap record");
+            assert_eq!(got.counts.2, want.counts.2, "{ctx}: the peak depth");
+            assert_eq!(
+                (got.live, got.copies),
+                (want.live, want.copies),
+                "{ctx}: live blocks, copies"
+            );
+            if want.end == End::Value || want.end == End::Failed {
+                let a: Vec<u64> = got.values.iter().zip(&f.results).map(|(b, t)| canon(*b, *t)).collect();
+                let b: Vec<u64> = want.values.iter().zip(&f.results).map(|(b, t)| canon(*b, *t)).collect();
+                assert_eq!(a, b, "{ctx}: values");
+            }
+            assert_eq!(got.mem_len, want.mem_len, "{ctx}: memory in use");
+            assert_eq!(got.state, want.state, "{ctx}: state hash");
+            assert_eq!(got.bytes, want.bytes, "{ctx}: result bytes");
+        }
+    }
+    wants
 }
 
 /// Canonical form for comparing at an optimization level that may pick another NaN: every NaN of a
