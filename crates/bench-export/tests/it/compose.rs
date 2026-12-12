@@ -237,7 +237,7 @@ pub fn workbench(entry: &str, packages: &[(&str, &str)]) -> Fixture {
     }
 }
 
-fn composed(fix: &mut Fixture, name: &str) -> Composed {
+pub fn composed(fix: &mut Fixture, name: &str) -> Composed {
     let c = wb_workbench::compose(fix.ck, &mut fix.eval, name);
     let errors: Vec<String> = c
         .diagnostics
@@ -270,9 +270,9 @@ fn lens_bench() -> (Fixture, Composed) {
 // ---- the C side ----
 
 /// What the composition built, with its files in a scratch folder.
-struct Built {
-    comp: Composition,
-    bin: PathBuf,
+pub struct Built {
+    pub comp: Composition,
+    pub bin: PathBuf,
 }
 
 fn state_desc(fix: &Fixture, part: &str) -> String {
@@ -367,7 +367,7 @@ int main(int argc, char **argv) {{
 }
 
 /// Exports `composed`, writes and compiles every file with `flags`. `None` without a C compiler.
-fn build(fix: &mut Fixture, composed: &Composed, tag: &str, flags: &[&str]) -> Option<Built> {
+pub fn build(fix: &mut Fixture, composed: &Composed, tag: &str, flags: &[&str]) -> Option<Built> {
     let Some((_, exe)) = compilers().into_iter().next() else {
         eprintln!("skipping: no C compiler");
         return None;
@@ -458,7 +458,7 @@ pub enum Op {
     Step,
 }
 
-fn call(func: &str, input: &str, kind: Kind, fields: &[&'static str], args: Vec<Arg>) -> Op {
+pub fn call(func: &str, input: &str, kind: Kind, fields: &[&'static str], args: Vec<Arg>) -> Op {
     Op::Call {
         func: func.into(),
         input: input.into(),
@@ -484,21 +484,21 @@ fn json_of(fields: &[&str], args: &[Arg]) -> wb_base::Value {
 
 /// What the C driver printed for one step.
 #[derive(Debug, Default, Clone, PartialEq)]
-struct Instant {
-    status: i32,
-    ms: u64,
+pub struct Instant {
+    pub status: i32,
+    pub ms: u64,
     /// Each part: stepped, stopped, hash.
-    parts: Vec<(String, bool, bool, String)>,
+    pub parts: Vec<(String, bool, bool, String)>,
 }
 
-struct Played {
-    gives: Vec<i32>,
-    steps: Vec<Instant>,
-    open: i32,
-    run_bytes: usize,
+pub struct Played {
+    pub gives: Vec<i32>,
+    pub steps: Vec<Instant>,
+    pub open: i32,
+    pub run_bytes: usize,
 }
 
-fn run_c(b: &Built, script: &[Op], seed: u32, size: usize) -> Played {
+pub fn run_c(b: &Built, script: &[Op], seed: u32, size: usize) -> Played {
     let mut text = String::new();
     for op in script {
         match op {
@@ -526,13 +526,12 @@ fn run_c(b: &Built, script: &[Op], seed: u32, size: usize) -> Played {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawns");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(text.as_bytes())
-        .expect("writes");
+    // The script can outgrow the pipe buffer: the child fills its stdout while the parent is
+    // still writing stdin, and neither side drains, so both sleep. Feed stdin from a thread.
+    let mut stdin = child.stdin.take().expect("stdin");
+    let writer = std::thread::spawn(move || stdin.write_all(text.as_bytes()));
     let out = child.wait_with_output().expect("runs");
+    writer.join().expect("the stdin writer").expect("writes");
     assert!(
         out.status.success(),
         "the driver ended {:?}: {}",
@@ -583,19 +582,19 @@ fn run_c(b: &Built, script: &[Op], seed: u32, size: usize) -> Played {
 }
 
 /// What the oracle saw of a script.
-struct Report {
-    stopped: Vec<String>,
-    overflowed: Vec<u64>,
+pub struct Report {
+    pub stopped: Vec<String>,
+    pub overflowed: Vec<u64>,
     /// Each instant and the parts that stepped in it.
-    instants: Vec<(u64, Vec<String>)>,
-    states: Vec<(String, wb_base::Value)>,
+    pub instants: Vec<(u64, Vec<String>)>,
+    pub states: Vec<(String, wb_base::Value)>,
     /// The codes of what the run noted and went on from (a delivery its consumer refused).
-    notes: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 /// Plays the script through the oracle and the C run; every give's verdict, every step's instant, the parts
 /// that stepped, each one's hash and the parts stopped must agree.
-fn parity(
+pub fn parity(
     ck: &'static bench_check::Checked,
     composed: &Composed,
     b: &Built,
@@ -689,6 +688,12 @@ fn parity(
                                 );
                             }
                         }
+                        // [wb.order]: within an instant the parts step in wire order, a producer
+                        // before its consumer; C's order of the parts that stepped must be the
+                        // oracle's, not merely the same set.
+                        let c_order: Vec<&str> = c.parts.iter().filter(|p| p.1).map(|p| p.0.as_str()).collect();
+                        let o_order: Vec<&str> = want.iter().map(|(p, _)| p.as_str()).collect();
+                        assert_eq!(c_order, o_order, "op {n} at {ms} ms: the order the parts stepped");
                         let mut so: Vec<String> = run.stopped().into_iter().map(|(n, _)| n).collect();
                         so.sort();
                         let mut sc: Vec<String> = c.parts.iter().filter(|p| p.2).map(|p| p.0.clone()).collect();
@@ -729,27 +734,27 @@ fn parity(
 // ---- seeded logs ----
 
 /// A xorshift stream, so a log is its seed (`WB_SEED=<n>` replays one).
-struct Rng(u64);
+pub struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64) -> Rng {
+    pub fn new(seed: u64) -> Rng {
         Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
     }
-    fn next(&mut self) -> u64 {
+    pub fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0
     }
-    fn below(&mut self, n: u64) -> u64 {
+    pub fn below(&mut self, n: u64) -> u64 {
         self.next() % n
     }
-    fn unit(&mut self) -> f64 {
+    pub fn unit(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1u64 << 53) as f64
     }
 }
 
-fn seed_base() -> u64 {
+pub fn seed_base() -> u64 {
     std::env::var("WB_SEED")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -1208,7 +1213,7 @@ fn a_buffer_under_the_minimum_is_too_small() {
 
 // ---- what each wire feature does, in a workbench built for the test ----
 
-fn state_of<'r>(r: &'r Report, part: &str) -> &'r wb_base::Value {
+pub fn state_of<'r>(r: &'r Report, part: &str) -> &'r wb_base::Value {
     &r.states
         .iter()
         .find(|(n, _)| n == part)
