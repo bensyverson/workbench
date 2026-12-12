@@ -33,7 +33,7 @@ Prerelease on 7a17e6fe: **passes** (js 216 s, rust 75 s, doc 18 s; `npm run test
 
 ## In flight
 
-Nothing is running. The `sonnet-scrub` worktree and branch are kept on purpose (the unlanded checkpoint policy, see below). `qwen-json` and `qwen-strip` worktrees are removable after you read this (their work landed): `git worktree remove --force .claude/worktrees/qwen-json` and `qwen-strip`, then `git branch -D wt/qwen-json wt/qwen-strip`.
+Nothing is running. The `sonnet-scrub` worktree and branch are kept on purpose (the unlanded checkpoint policy, see below); every other session worktree is removed.
 
 ## Review
 
@@ -63,6 +63,8 @@ Nothing is running. The `sonnet-scrub` worktree and branch are kept on purpose (
 - Ben's earlier line "if the fix needs a public signature change, stop and report" held; one run added a public field (`f32` on `CallTarget::RangeConvert`), flagged it and offered to revert.
 
 ## Traps met
+
+- **The commit hook can fail at random on `bench-export it` (`json_parity`)**: the sampled middle draws a fresh seed per run, and `WB_SEED=3535161906` replays a real defect (C writes an f32 exact tie's shortest digits differently from Rust; issue under `awoeat`, filed this session). Rerun the commit; fix the issue before building more on the JSON codec.
 
 - **Never chain `job done` after `git commit` with `;`**: the commit hook can reject a squash (it did twice, on flakes) and the leaf still closes. Check `git log -1` first.
 - **A commit run in the background shows the hook's output on failure only in the task output file**: read it with `tail` before assuming the commit landed.
