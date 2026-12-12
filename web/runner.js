@@ -69,6 +69,10 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   /** The one job not yet posted: a newer one replaces it (latest wins). @type {{ job: number, bytes: Uint8Array, res: (r: RunResult) => void } | null} */
   let next = null;
   let pumping = false;
+  /** The job of the last report handed to the page while no newer job has been posted: the run worker may still hold it (the
+   * report said `DEFERRED`: it waits for the store or a replay), which the page cannot read, so the editor core may still
+   * have it out. Said by `takeHeld` when the worker is replaced with no run pending. @type {number | null} */
+  let held = null;
   const watchdogMs = hooks.watchdogMs ?? WATCHDOG_MS;
   const updatingMs = hooks.updatingMs ?? UPDATING_MS;
   /** The calls posted and not answered, by message id, each with when it was posted: the worker owes the page each. @type {Map<number, number>} */
@@ -171,7 +175,10 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
           if (m.trap !== undefined) {
             p.res({ failed: m.panic || m.trap });
             replace();
-          } else if (m.buf instanceof ArrayBuffer) p.res({ report: m.buf });
+          } else if (m.buf instanceof ArrayBuffer) {
+            held = p.job;
+            p.res({ report: m.buf });
+          }
           else p.res({ failed: "the run worker refused the job" });
           void pump();
         }
@@ -185,6 +192,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
           pending = null;
           if (p) p.res({ failed: "the run worker stopped" });
           // One that worked and then died is replaced; one that never started is not tried again.
+          hooks.onReplaced?.();
           if (up) spawn(true);
         }
       };
@@ -305,6 +313,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     if (!up || !worker) return n.res({ unavailable: true });
     const id = ++nextId;
     const trace = { job: n.job, post: now(), done: 0, cancelled: false };
+    held = null;
     pending = { id, job: n.job, res: n.res, trace };
     post({ id, op: "runjob", args: [n.bytes] });
   }
@@ -330,6 +339,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   function reset() {
     drain();
     epoch++;
+    held = null;
     const p = pending;
     pending = null;
     if (p) {
@@ -352,6 +362,8 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     reset,
     stop: () => { off = true; drain(); if (worker) worker.terminate(); worker = null; },
     busy: () => pending !== null,
+    /** The job whose report was handed on and may be held by a worker now gone, once: the page tells the editor core it died. */
+    takeHeld: () => { const j = held; held = null; return j; },
     ready: () => ready,
     startMs,
     runs,

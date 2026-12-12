@@ -142,3 +142,74 @@ test("each slice's frame re-arms the watch: slices that each arrive in time are 
   assert.equal(lost, 0);
   runner.stop();
 });
+
+// leaf 481KL9: a job whose report the page handed on may be held by the run worker (deferred for the store or a replay), so
+// the core still has it out; a worker lost with no run pending must let the page say that job died (`takeHeld`).
+async function runnerWithReportedJob(hooks = {}) {
+  installFakeWorker();
+  const runner = createRunner(() => "", new ArrayBuffer(8), hooks);
+  runner.spawn();
+  await runner.ready();
+  const run = runner.run(7, Uint8Array.of(1));
+  await tick();
+  started[0].reply({ id: 1, buf: Uint8Array.of(9).buffer });
+  assert.ok((await run).report);
+  return runner;
+}
+
+test("a trap in a live call, with no run pending, reports the last reported job as held", async () => {
+  let replaced = 0;
+  const runner = await runnerWithReportedJob({ onReplaced: () => { replaced++; } });
+  const asked = runner.call("liveframe", [0]);
+  await tick();
+  started[0].reply({ id: 2, trap: "unreachable", panic: "x" });
+  await asked;
+  assert.equal(replaced, 1);
+  assert.equal(runner.takeHeld(), 7);
+  assert.equal(runner.takeHeld(), null, "said once");
+  runner.stop();
+});
+
+test("a worker that dies after its job's report, with no run pending, reports the job as held", async () => {
+  let replaced = 0;
+  const runner = await runnerWithReportedJob({ onReplaced: () => { replaced++; } });
+  started[0].onerror({});
+  assert.equal(replaced, 1, "the page is told the worker is gone");
+  assert.equal(runner.takeHeld(), 7);
+  runner.stop();
+});
+
+test("a watchdog loss with no run pending reports the held job", async () => {
+  installFakeWorker();
+  const runner = createRunner(() => "", new ArrayBuffer(8), { watchdogMs: 20 });
+  runner.spawn();
+  await runner.ready();
+  const run = runner.run(7, Uint8Array.of(1));
+  await tick();
+  started[0].reply({ id: 1, buf: Uint8Array.of(9).buffer });
+  await run;
+  void runner.call("liveframe", [0]);
+  await sleep(60);
+  assert.equal(runner.takeHeld(), 7);
+  runner.stop();
+});
+
+test("a run still pending when the worker is replaced is answered failed, and nothing is held", async () => {
+  installFakeWorker();
+  const runner = createRunner(() => "", new ArrayBuffer(8));
+  runner.spawn();
+  await runner.ready();
+  const run = runner.run(7, Uint8Array.of(1));
+  await tick();
+  started[0].reply({ id: 0, more: true, trap: "unreachable", panic: "p" });
+  assert.deepEqual(await run, { failed: "p" });
+  assert.equal(runner.takeHeld(), null);
+  runner.stop();
+});
+
+test("a core restart forgets the held job", async () => {
+  const runner = await runnerWithReportedJob();
+  runner.reset();
+  assert.equal(runner.takeHeld(), null);
+  runner.stop();
+});

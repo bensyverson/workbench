@@ -334,6 +334,17 @@ function forgetRun() {
   lock.set(false);
 }
 
+/**
+ * The run worker was replaced. A job it had reported as deferred (waiting for the store or a replay) died with it, and no
+ * run is pending to say so: the editor core is told it failed, or it would read "checking..." until the next edit. The core
+ * ignores a job that is not the one it has out.
+ */
+function runReplaced() {
+  forgetRun();
+  const job = host.runner.takeHeld();
+  if (job !== null) void send("runfailed", [job, "the run worker was replaced"]);
+}
+
 const deviceFeed = createDeviceFeed({
   navigator,
   send: (event) => { void live("liveevent", [event]); },
@@ -506,7 +517,7 @@ async function main() {
     onPanic: (m) => { void recover(m); },
     onLive: (buf) => { void applyLive(buf); },
     onRunLost: () => { void runLost(); },
-    onRunReplaced: forgetRun,
+    onRunReplaced: runReplaced,
     // a run worker that owes an answer past a quarter second: the views it drew show their last drawing, marked updating
     onRunBusy: (busy) => dom.updating(busy, gestureNode),
   });
