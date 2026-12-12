@@ -25,9 +25,10 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 The last commit of the session adds this handoff, the guideline, the plan corrections and the Qwen brief's updates.
 
-**Prerelease (`npm run test:prerelease`) on 90fe6119: FAILED, and took 1,607 s (the last good run took about 5 minutes).** Two causes, neither a regression in the C export:
-- The ignored test `corpus::every_corpus_program_runs_stripped_and_agrees_with_the_kept_run` (crates/bench-c, added with strippable budgets in b7f25e38, so the previous prerelease predated it) runs every corpus program with budgets stripped and has no time limit: a compiled C `unit` spun at 99% CPU for 26 minutes in an infinite loop (budget::L26), and four more died with SIGSEGV (budget::L54, budget::L45, engine::L85, rev48_probes::L148). I stopped the spinning child; the run then finished. A program whose kept run ends in a budget trap cannot be run stripped by definition; whether any of the four SIGSEGVs is a real defect (D4 says the frame ceiling stays on) is for the diagnosis. Sonnet agent `sonnet-prerelease` (worktree `.claude/worktrees/prerelease`, branch `wt/prerelease`) is fixing it: a per-program time limit in the bench-c harness, a stated skip rule, a wall-clock cap per binary in scripts/rust-tests, and the numbers. Integrate it first.
-- The JS leg failed only on the stale-wasm trap (`bench_wasm_check.wasm is older than the Rust sources`): rebuild and touch the three wasm-dev artifacts (project/README.md Traps). The doc leg passed.
+**Prerelease (`npm run test:prerelease`): the first run, on 90fe6119, FAILED and took 1,607 s; after 659a708b it took 104 s (js 101 s, rust 60 s, doc 17 s).**
+- The first run's cause: the ignored test `corpus::every_corpus_program_runs_stripped_and_agrees_with_the_kept_run` (crates/bench-c, added with strippable budgets in b7f25e38, after the previous prerelease) had no time limit, and one compiled C program (`while true {}`) spun for 26 minutes; four more died with SIGSEGV. No product defect: a program whose kept run ends in a steps or depth trap cannot run stripped (nothing stops it, or it recurses to the frame ceiling on the test host's 8 MiB stack; a new test runs the four recursions on a 256 MiB stack and they trap depth, as D4 says). Fixed in 659a708b: a 20 s limit per compiled program (kills the process group), a named skip list of seven programs, a 600 s cap per Rust test binary and a 1500 s cap per prerelease part. **Lesson: check a long run at the time the last run took, not when it finishes; a notification only fires on exit.**
+- The JS leg failed both times on the stale-wasm trap: `bench_wasm_check.wasm is older than the Rust sources` (the artifact was current, only its mtime was older than a source). `touch target/wasm32-unknown-unknown/wasm-dev/{wb_wasm,bench_wasm_check}.wasm target/wasm32-unknown-unknown/wasm-dev/examples/wasm_replay.wasm` and the 14 `bench-wasm-check` prerelease tests pass. The prerelease runner could check freshness itself; nobody has made it.
+- Rust and doc legs: ok.
 
 ## The mistake to know about
 
@@ -35,7 +36,7 @@ The stage 4 plan said the export refuses `Decode`/`Encode`, and it was passed on
 
 ## In flight
 
-`sonnet-prerelease` (see above) may still be running: its worktree is `.claude/worktrees/prerelease`; check `job`/`git worktree list` and integrate by the squash recipe in project/agents/delegation.md. No other worktrees except `sonnet-scrub` (kept on purpose, the unlanded scrub-policy checkpoint; see `s6evyB`). The Qwen runs' jsonl and the blind legs' folders are in `~/wb-trials/2026-12-12-stage4-paper/` (the legs' `main.c`, and `qwen-header-draft/`, a blind Qwen header draft kept for comparison and not landed).
+Nothing. No worktrees except `sonnet-scrub` (kept on purpose, the unlanded scrub-policy checkpoint; see `s6evyB`). The Qwen runs' jsonl and the blind legs' folders are in `~/wb-trials/2026-12-12-stage4-paper/` (the legs' `main.c`, and `qwen-header-draft/`, a blind Qwen header draft kept for comparison and not landed).
 
 ## Next (stage 4's critical path, `job ls awoeat`)
 
