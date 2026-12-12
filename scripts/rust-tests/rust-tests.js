@@ -50,13 +50,27 @@ export function countsOf(output) {
   return counts;
 }
 
+/** How long one binary may run before it is killed, in seconds: `WB_RUST_TEST_TIMEOUT_SECS`, else ten minutes. */
+export const DEFAULT_TIMEOUT_SECONDS = 600;
+
+/** @returns {number} */
+function timeoutFromEnv() {
+  const raw = process.env.WB_RUST_TEST_TIMEOUT_SECS;
+  if (raw === undefined) return DEFAULT_TIMEOUT_SECONDS;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`WB_RUST_TEST_TIMEOUT_SECS=${raw}: not a positive number of seconds`);
+  return n;
+}
+
 /**
- * Runs one binary in its folder, its stdout and stderr kept together.
+ * Runs one binary in its folder, its stdout and stderr kept together. Past `timeoutSeconds` its whole process group
+ * is killed (a test binary's own children go with it) and the result says `timed out: <name>`.
  * @param {Binary} bin
  * @param {string[]} args
+ * @param {number} timeoutSeconds
  * @returns {Promise<Result>}
  */
-function runOne(bin, args) {
+function runOne(bin, args, timeoutSeconds) {
   const started = performance.now();
   const start = Date.now();
   return new Promise((resolve) => {
@@ -72,15 +86,32 @@ function runOne(bin, args) {
         start,
         end: Date.now(),
       });
-    const child = spawn(bin.exe, args, { cwd: bin.dir, env: { ...process.env, CARGO_MANIFEST_DIR: bin.dir } });
+    const child = spawn(bin.exe, args, {
+      cwd: bin.dir,
+      env: { ...process.env, CARGO_MANIFEST_DIR: bin.dir },
+      detached: true,
+    });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      output += `timed out: ${bin.name} after ${timeoutSeconds} s (killed)\n`;
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+    }, timeoutSeconds * 1000);
     child.stdout.on("data", (d) => (output += d));
     child.stderr.on("data", (d) => (output += d));
     child.on("error", (e) => {
+      clearTimeout(timer);
       output += `could not start ${bin.exe}: ${e.message}\n`;
       done(127);
     });
     // a binary killed by a signal has no code: a failure all the same
     child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (timedOut) return done(124);
       if (signal) output += `killed by ${signal}\n`;
       done(code ?? 128);
     });
@@ -90,17 +121,17 @@ function runOne(bin, args) {
 /**
  * Runs every binary, at most `jobs` at a time, and gives the results in the binaries' order.
  * @param {Binary[]} bins
- * @param {{ jobs: number, args: string[] }} options
+ * @param {{ jobs: number, args: string[], timeoutSeconds?: number }} options
  * @returns {Promise<Result[]>}
  */
-export async function runAll(bins, { jobs, args }) {
+export async function runAll(bins, { jobs, args, timeoutSeconds = timeoutFromEnv() }) {
   /** @type {Result[]} */
   const results = new Array(bins.length);
   let next = 0;
   const worker = async () => {
     while (next < bins.length) {
       const i = next++;
-      results[i] = await runOne(bins[i], args);
+      results[i] = await runOne(bins[i], args, timeoutSeconds);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, bins.length)) }, worker));
@@ -163,6 +194,8 @@ export function summary(results, wall, top) {
  * @returns {string} the complaint, or "" when the count holds
  */
 export function droppedTests(results, expected) {
+  // a binary that failed or timed out took its tests with it: the failure is the report, not the count
+  if (results.some((r) => r.code !== 0)) return "";
   const passed = results.reduce((n, r) => n + r.counts.passed, 0);
   return passed < expected ? `rust-tests: ${passed} tests passed but ${expected} are ignored as prerelease: a test was dropped\n` : "";
 }

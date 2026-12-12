@@ -65,3 +65,12 @@ test("emit writes the whole report to a pipe before the process ends, and exits 
   assert.equal(code, 1);
   assert.equal(bytes, 5_000_001);
 });
+
+test("runJobs kills a part that runs past its time limit and says which one", async () => {
+  const sh = (/** @type {string} */ name, /** @type {string} */ script) => ({ name, cmd: "/bin/sh", args: ["-c", script] });
+  const started = Date.now();
+  const outcomes = await runJobs([sh("slow", "sleep 300")], {}, "/", 1);
+  assert.ok(Date.now() - started < 20_000);
+  assert.equal(outcomes[0].code, 124);
+  assert.match(outcomes[0].output, /timed out: slow after 1 s/);
+});

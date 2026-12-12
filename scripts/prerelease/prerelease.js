@@ -13,7 +13,7 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 /** The jobs of the suite, by name. */
 export const JOBS = /** @type {Job[]} */ ([
-  { name: "js", cmd: process.execPath, args: ["--test", "**/prerelease/*.prerelease.js"] },
+  { name: "js", cmd: process.execPath, args: ["--test", "--test-timeout=600000", "**/prerelease/*.prerelease.js"] },
   { name: "rust", cmd: process.execPath, args: ["scripts/rust-tests/rust-tests.js", "--prerelease"] },
   { name: "doc", cmd: "cargo", args: ["test", "--workspace", "--doc", "--no-fail-fast", "--quiet"] },
 ]);
@@ -32,14 +32,19 @@ export function plan({ release, only, env }) {
   return { jobs, env: shared };
 }
 
+/** How long one part may run before it is killed, in seconds: `WB_PRERELEASE_TIMEOUT_SECS`, else 25 minutes. */
+export const DEFAULT_TIMEOUT_SECONDS = 1500;
+
 /**
- * Runs the jobs at once and keeps each one's output.
+ * Runs the jobs at once and keeps each one's output. A part past `timeoutSeconds` is killed with its process group
+ * and reported as `timed out: <name>` (exit 124).
  * @param {Job[]} jobs
  * @param {Record<string, string | undefined>} env
  * @param {string} cwd
+ * @param {number} [timeoutSeconds]
  * @returns {Promise<Outcome[]>}
  */
-export function runJobs(jobs, env, cwd) {
+export function runJobs(jobs, env, cwd, timeoutSeconds = Number(env.WB_PRERELEASE_TIMEOUT_SECS ?? DEFAULT_TIMEOUT_SECONDS)) {
   return Promise.all(
     jobs.map(
       (job) =>
@@ -48,14 +53,27 @@ export function runJobs(jobs, env, cwd) {
           let output = "";
           /** @param {number} code */
           const done = (code) => resolve({ job, code, output, seconds: (performance.now() - started) / 1000 });
-          const child = spawn(job.cmd, job.args, { cwd, env });
+          const child = spawn(job.cmd, job.args, { cwd, env, detached: true });
+          let timedOut = false;
+          const timer = setTimeout(() => {
+            timedOut = true;
+            output += `timed out: ${job.name} after ${timeoutSeconds} s (killed)\n`;
+            try {
+              if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+            } catch {
+              child.kill("SIGKILL");
+            }
+          }, timeoutSeconds * 1000);
           child.stdout.on("data", (d) => (output += d));
           child.stderr.on("data", (d) => (output += d));
           child.on("error", (e) => {
+            clearTimeout(timer);
             output += `could not start ${job.cmd}: ${e.message}\n`;
             done(127);
           });
           child.on("close", (code, signal) => {
+            clearTimeout(timer);
+            if (timedOut) return done(124);
             if (signal) output += `killed by ${signal}\n`;
             done(code ?? 128);
           });

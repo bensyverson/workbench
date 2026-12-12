@@ -2,7 +2,7 @@
 // folder, counts each one's results and fails when any binary fails.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { binariesOf, countsOf, droppedTests, runAll, runPhased, summary } from "../rust-tests.js";
@@ -166,6 +166,34 @@ test("a prerelease run that passed fewer tests than the sources ignore as prerel
   assert.equal(droppedTests(ran(60), 60), "");
   assert.equal(droppedTests(ran(61), 60), "");
   assert.match(droppedTests(ran(59), 60), /59 tests passed but 60 are ignored as prerelease/);
+});
+
+test("a binary that runs past its time limit is killed with its children and reported as timed out", async () => {
+  const { root, make } = fakes();
+  const hung = make("hung", 0, 0);
+  const pidFile = join(root, "child.pid");
+  writeFileSync(hung.exe, `#!/bin/sh\nsleep 300 &\necho $! > ${pidFile}\nsleep 300\n`);
+  const fine = make("fine", 0, 0);
+  const started = Date.now();
+  const results = await runAll([hung, fine], { jobs: 2, args: [], timeoutSeconds: 1 });
+  assert.ok(Date.now() - started < 20_000, "the hung binary was not cut off");
+  assert.equal(results[0].code, 124);
+  assert.match(results[0].output, /timed out: hung after 1 s/);
+  assert.equal(results[1].code, 0, "a binary that ends in time is untouched");
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.throws(() => process.kill(pid, 0), /ESRCH/, "the child kept running");
+  const done = summary(results, 1, 3);
+  assert.equal(done.ok, false);
+  assert.match(done.text, /timed out: hung/);
+});
+
+test("a prerelease run whose binary failed does not also claim a test was dropped", () => {
+  const bin = { exe: "x", dir: "/", name: "a b" };
+  const failed = [
+    { bin, code: 124, output: "", counts: { passed: 0, failed: 0, ignored: 0 }, seconds: 1, start: 0, end: 1 },
+  ];
+  assert.equal(droppedTests(failed, 60), "");
 });
 
 test("a run of no binaries is a failure: a gate that ran nothing must not pass", () => {

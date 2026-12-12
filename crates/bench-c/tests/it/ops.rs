@@ -7,8 +7,7 @@ use crate::harness::canon;
 use bench_c::{Options, emit};
 use bench_lir::lir::*;
 use bench_lir::ops;
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use ScalarTy::{F32, F64, I32, I64};
 
@@ -299,16 +298,7 @@ fn run(cc: &Cc, flags: &[&str]) {
             }
         }
     }
-    let mut child = Command::new(&exe)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    // write on a thread: the child's output fills its pipe before all the input is in
-    let mut stdin = child.stdin.take().unwrap();
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()).unwrap());
-    let out = child.wait_with_output().unwrap();
-    writer.join().unwrap();
+    let out = cc::run_limited(&mut Command::new(&exe), Some(input.into_bytes()), cc::run_limit()).unwrap();
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
     let got: Vec<&str> = text.lines().collect();

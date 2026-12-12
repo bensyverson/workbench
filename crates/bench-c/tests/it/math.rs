@@ -92,7 +92,7 @@ fn run_with(cc: &Cc, opt: &[&str]) {
     write_generated(&dir);
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench-math/tests/golden");
     for (d, names) in [(golden.as_path(), GOLDEN_FNS), (dir.as_path(), GENERATED_FNS)] {
-        let out = Command::new(&exe).arg(d).args(names).output().unwrap();
+        let out = cc::run_limited(Command::new(&exe).arg(d).args(names), None, cc::run_limit()).unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(
             out.status.success(),

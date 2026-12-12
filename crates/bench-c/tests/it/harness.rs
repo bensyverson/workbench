@@ -411,7 +411,7 @@ pub fn run_c_with(
     }
     let built = cc::compile(cc, &sources, &exe, flags);
     let result = built.and_then(|()| {
-        let out = Command::new(&exe).output().map_err(|e| e.to_string())?;
+        let out = cc::run_limited(&mut Command::new(&exe), None, cc::run_limit())?;
         if !out.status.success() {
             return Err(format!("the program failed: {:?}", out.status));
         }
@@ -427,13 +427,23 @@ pub fn run_c_with(
 
 /// Whether a run stayed in budget: it did not trap the step, cell or depth budget. A stripped build
 /// never traps those, so it is held to the kept run's end only where the kept run did not.
-fn stays_in_budget(o: &Outcome) -> bool {
+pub fn stays_in_budget(o: &Outcome) -> bool {
     let budget = [
         rb::trap_code(TrapKind::Steps),
         rb::trap_code(TrapKind::Cells),
         rb::trap_code(TrapKind::Depth),
     ];
     o.trap.is_none_or(|(kind, _)| !budget.contains(&kind))
+}
+
+/// Whether a stripped build of a program whose kept run was `o` may not stop: its kept run trapped
+/// `steps` or `depth`, and with the budget gone a loop never ends and a recursion runs to the frame
+/// ceiling, which a stack of the test process's size cannot hold. A `cells` trap is not among them:
+/// the allocator's limit still stops it, so that program runs stripped (and ends in the out-of-memory
+/// trap, not compared with the kept run).
+pub fn unbounded_stripped(o: &Outcome) -> bool {
+    o.trap
+        .is_some_and(|(kind, _)| kind == rb::trap_code(TrapKind::Steps) || kind == rb::trap_code(TrapKind::Depth))
 }
 
 /// The emitter's [`Options`] of a stripped build.
@@ -461,13 +471,22 @@ pub fn stripped_runs(lir: &Program, cases: &[Case], flags: &[&str]) -> Vec<(Stri
 /// C agrees on how it ended, its values, the trap record, the peak depth, the live blocks and copies,
 /// the memory in use, its result bytes and the state hash — the memory hash with the budget counters
 /// left out, which the stripped build leaves where `bench_begin` wrote them. A case that trapped a
-/// budget at Keep is passed over: the stripped build runs on past it (its own test rules on that).
+/// budget at Keep is passed over, and one that trapped steps or depth is not run stripped at all (see [`unbounded_stripped`]); the interpreter's runs of all the cases are returned.
 pub fn parity_stripped(lir: &Program, cases: &[Case], flags: &[&str]) -> Vec<Outcome> {
     assert!(bench_lir::verify::verify(lir).is_empty(), "the LIR does not verify");
     assert!(!cc::compilers().is_empty(), "no C compiler on PATH");
     let wants: Vec<Outcome> = cases.iter().map(|c| interpret(lir, c)).collect();
-    for (name, gots) in stripped_runs(lir, cases, flags) {
-        for ((case, want), got) in cases.iter().zip(&wants).zip(&gots) {
+    let (run_cases, run_wants): (Vec<Case>, Vec<&Outcome>) = cases
+        .iter()
+        .zip(&wants)
+        .filter(|(_, w)| !unbounded_stripped(w))
+        .map(|(c, w)| (c.clone(), w))
+        .unzip();
+    if run_cases.is_empty() {
+        return wants;
+    }
+    for (name, gots) in stripped_runs(lir, &run_cases, flags) {
+        for ((case, want), got) in run_cases.iter().zip(run_wants.iter().copied()).zip(&gots) {
             if !stays_in_budget(want) {
                 continue;
             }

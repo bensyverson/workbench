@@ -3,7 +3,7 @@
 //! -Wextra -Werror`, and (a sample by default, all in the prerelease sweep) runs as the interpreter runs it.
 
 use crate::cc::{self, Cc};
-use crate::harness::{Case, parity, parity_stripped, strip_options};
+use crate::harness::{Case, interpret, parity, parity_stripped, strip_options, stripped_runs, unbounded_stripped};
 use crate::run_common::{self, Case as Program, corpus, lowered};
 use bench_c::{Options, emit};
 use bench_check::FileId;
@@ -212,12 +212,56 @@ fn every_corpus_program_that_lowers_runs_in_c_as_the_interpreter_runs_it() {
     }
 }
 
+/// The corpus programs whose kept run ends in a steps or depth trap, so a stripped build is not run
+/// (see [`run_stripped_parity`]): three step traps (`budget::L26` is an infinite loop) and four
+/// runaway recursions.
+const BUDGET_TRAPPED: &[&str] = &[
+    "budget::L26",
+    "budget::L45",
+    "budget::L54",
+    "budget::L77",
+    "files::L46",
+    "engine::L85",
+    "rev48_probes::L148",
+];
+
 /// Every `stride`th program as a stripped build: where the kept run stayed in budget, it ends the
 /// same way in the stripped build, with the same value, trap record, peak depth, live blocks and the
 /// same state hash (the memory hash with the budget counters left out).
+///
+/// **The rule: a program whose kept run ends in a steps or depth trap is not run stripped.**
+/// Removing the budget removes what stopped it: a loop never ends, and a recursion runs to the frame
+/// ceiling (the one limit a stripped build keeps), which needs a host stack the plain test process
+/// does not give (`stripped_runaway_recursion_traps_depth_on_a_big_stack` runs those on one). A cells
+/// trap is not skipped: the allocator's limit still stops it. Those programs are named in [`BUDGET_TRAPPED`] and the test asserts
+/// the skipped set is exactly that list, so a new program cannot drop out of the check unseen.
 fn run_stripped_parity(stride: usize) {
     let (progs, _) = lowered_corpus();
-    let picked: Vec<&Compiled> = progs.iter().step_by(stride).collect();
+    let mut skipped = Vec::new();
+    let mut picked: Vec<&Compiled> = Vec::new();
+    for p in progs.iter().step_by(stride) {
+        let o = interpret(&p.lir, &entry_case(p));
+        if !unbounded_stripped(&o) {
+            picked.push(p);
+        } else {
+            skipped.push(p.name.clone());
+        }
+    }
+    let unknown: Vec<&String> = skipped
+        .iter()
+        .filter(|n| !BUDGET_TRAPPED.contains(&n.as_str()))
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "{unknown:?} end in a budget trap and are not in BUDGET_TRAPPED (add one only after reading why its kept run traps)"
+    );
+    if stride == 1 {
+        assert_eq!(
+            skipped.len(),
+            BUDGET_TRAPPED.len(),
+            "a program of BUDGET_TRAPPED no longer traps a budget"
+        );
+    }
     let failures = Mutex::new(Vec::new());
     parallel(&picked, |p| {
         let r = std::panic::catch_unwind(|| parity_stripped(&p.lir, &[entry_case(p)], &["-O0"]));
@@ -238,6 +282,28 @@ fn run_stripped_parity(stride: usize) {
         failures.join("\n")
     );
     println!("{} programs agree stripped under [\"-O0\"]", picked.len());
+}
+
+/// The four runaway recursions of [`BUDGET_TRAPPED`], stripped on a stack that holds the frame
+/// ceiling: they end in a `depth` trap (the ceiling, as design decision D4 keeps it), not a crash.
+#[test]
+fn stripped_runaway_recursion_traps_depth_on_a_big_stack() {
+    let depth = bench_lir::run_block::trap_code(bench_rt::TrapKind::Depth);
+    let (progs, _) = lowered_corpus();
+    let mut n = 0;
+    for p in progs.iter().filter(|p| BUDGET_TRAPPED.contains(&p.name.as_str())) {
+        let kept = interpret(&p.lir, &entry_case(p));
+        if kept.trap.map(|t| t.0) != Some(depth) {
+            continue;
+        }
+        let mut case = entry_case(p);
+        case.stack = Some(bench_rt::NATIVE_STACK_CAP);
+        for (name, gots) in stripped_runs(&p.lir, &[case], &["-O0"]) {
+            assert_eq!(gots[0].trap.map(|t| t.0), Some(depth), "{}: {name}", p.name);
+        }
+        n += 1;
+    }
+    assert_eq!(n, 4, "the four runaway recursions");
 }
 
 #[test]

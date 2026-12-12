@@ -84,6 +84,7 @@ wasm, where a call is dearer).
 
 ## Traps
 
+- **A compiled test program hangs or dies of SIGSEGV stripped** → every program runs under `cc::run_limited` (20 s, `WB_C_RUN_LIMIT_SECS`; the process group is killed). A kept run that ends in a steps or depth trap is not run stripped (`BUDGET_TRAPPED` in `tests/it/corpus.rs`): no budget stops a loop, and recursion to the frame ceiling needs `Case::stack`. (confirmed 2026-12-12)
 - **A raw memory hash differs between the interpreter and C only where a NaN's sign bit differs** → expected at `-O1` and above (the optimizer picks the operand order when two NaNs meet); compare memory exactly at `-O0` only, as `harness::parity` does. (confirmed 2026-12-09)
 - **A test of C's output pipe hangs** → write the child's stdin on a thread: its output fills the pipe before the input is all in. (confirmed 2026-12-09)
 - **`clang: error: -lm: 'linker' input unused` under `-Werror`** → leave `-lm` off a `-fsyntax-only` compile. (confirmed 2026-12-09)

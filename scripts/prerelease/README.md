@@ -28,3 +28,5 @@ A test that sweeps a domain draws its cases from `wb_sweep::Sweep` ([crate READM
 
 - **A sampled prerelease run is green and the release run is red** → a failure in the middle that the sample missed; run the test with `WB_SWEEP=full`, fix it, and add the case to the sweep's extremes. (confirmed 2026-12-10)
 - **`test:prerelease` takes minutes longer in a fresh worktree** → the JS probes build `wb` and the core in release (`cargo build --release`), cold once. (confirmed 2026-12-10)
+- **The js part fails "wasm older than the Rust sources" (or a missing wasm)** → the `wasm-dev` artifacts are stale after any Rust edit: build and touch the three, as the Traps of [project/README.md](../../project/README.md) say; the runner does not check freshness. (confirmed 2026-12-12)
+- **A part or test binary hangs the run** → each part is killed at `WB_PRERELEASE_TIMEOUT_SECS` (default 1500) and each Rust test binary at `WB_RUST_TEST_TIMEOUT_SECS` (default 600, `rust-tests` process group), reported as `timed out: <name>`; bench-c's compiled programs get 20 s (`WB_C_RUN_LIMIT_SECS`). (confirmed 2026-12-12)
