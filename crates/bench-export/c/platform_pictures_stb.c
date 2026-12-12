@@ -1,13 +1,20 @@
 /* platform_pictures_stb.c: stb_image_write (vendor/stb_image_write.h, v1.19) behind wbp_stb_png and
- * wbp_stb_jpeg. No stdio, every stb function static: this file adds two symbols to a link. Compile it
- * without -Werror and -pedantic: the vendored header is not written to them. */
+ * wbp_stb_jpeg. No stdio, every stb function static: this file adds two symbols to a link. The vendored
+ * header defines static functions this glue does not call (the other formats' wrappers and the flip
+ * setter), and -Wall warns of those; the warning is switched off for the include alone, with the
+ * diagnostic pragma both clang and gcc understand, so this file builds warning-free as printed. The
+ * header's four writable setting ints stay writable: they are plain `static int` in the header with no
+ * macro that could make them const, and the file is never edited. */
 #include <stdlib.h>
 #include <string.h>
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
 #define STBI_WRITE_NO_STDIO
 #include "vendor/stb_image_write.h"
+#pragma GCC diagnostic pop
 
 #include "platform_pictures.h"
 

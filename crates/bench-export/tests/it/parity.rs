@@ -654,7 +654,7 @@ struct Flavor {
     cc: Vec<String>,
     flags: Vec<&'static str>,
     budgets: Budgets,
-    /// Whether the warnings in `KNOWN_WARNINGS` are let through (the red probes build without them).
+    /// Whether the warnings in `KNOWN_WARNINGS` are let through (the defect probes build without them).
     known: bool,
 }
 
@@ -676,15 +676,15 @@ fn flavor(name: &'static str, cc: &[&str], flags: &[&'static str], budgets: Budg
     }
 }
 
-/// Targets whose export does not build warning-free yet, with the flag that lets it through here: each is a defect
-/// of the export, and a red probe (`#[ignore = "red probe: ..."]`) holds the strict build.
-const KNOWN_WARNINGS: &[(&str, &str)] = &[
-    ("playground:playground", "-Wno-unused-parameter"),
-    ("playground:playground", "-Wno-unused-function"),
-];
+/// Targets whose export does not build warning-free, with the flag that lets it through here: each is a defect
+/// of the export, held by a red probe until it is fixed. Empty today: the wire-less workbench builds
+/// warning-free (leaf nwXHM3), and its probe holds that.
+const KNOWN_WARNINGS: &[(&str, &str)] = &[];
 
 /// The units that include a vendored single-file library: compiled apart, without warnings (README, Traps).
-const LAX: [&str; 1] = ["platform_pictures_stb.c"];
+/// Empty today: the stb glue scopes the vendored header's unused-function warning to the include, so it
+/// builds like any other unit (leaf nwXHM3).
+const LAX: [&str; 0] = [];
 
 const SANITIZE: [&str; 3] = ["-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"];
 
@@ -755,8 +755,7 @@ fn build(
                 args.extend(["-o".to_string(), "bin".to_string()]);
             }
             other if fl.known && LAX.contains(&other) => {
-                // the vendored header's own warnings (static functions the wrapper does not call) are not ours:
-                // this unit alone is compiled without them, the way README's Traps say
+                // a vendored unit listed in LAX is compiled apart, without warnings (none is listed today)
                 let mut c = vec![
                     "-std=c11".to_string(),
                     "-w".to_string(),
@@ -2279,7 +2278,9 @@ fn no_unit_of_any_export_folder_has_a_mutable_file_scope_object() {
 /// The one unit of an export folder with a writable section: `platform_pictures_stb.c` includes the vendored
 /// `stb_image_write.h`, which has four `static int` settings (`stbi_write_png_compression_level`,
 /// `stbi_write_tga_with_rle`, `stbi_write_force_png_filter`, `stbi__flip_vertically_on_write`) that nothing here
-/// writes. The vendored file is never edited (README), so this is a finding, not a fix: reported with the harness.
+/// writes. The vendored file is never edited (README), and no macro reaches the settings: they are plain
+/// `static int` under `STB_IMAGE_WRITE_STATIC`, not behind `STBIWDEF`, and a `#define` rename only renames the
+/// writable static (leaf nwXHM3's probe). This is a finding, not a fix: reported with the harness.
 const VENDORED_WRITABLE: &[&str] = &["platform_pictures_stb.c"];
 
 /// dyh, in the assembly: no unit of any folder puts anything in a writable section (`.data`, `.bss`, a common
@@ -2367,13 +2368,12 @@ fn no_unit_of_any_export_folder_has_a_writable_section() {
     assert!(work.len() >= 20, "{} units scanned", work.len());
 }
 
-// ---- red probes: what the harness found ----
+// ---- the probes of the defects the harness found (all fixed; the names hold) ----
 
-/// A composition's own unit warns under `-Wall -Wextra -Werror`: `playground_send` and `playground_flush` take the
-/// run `w` and never read it (a workbench with no wire has nothing to send). The corpus run lets this one warning
-/// through for this target alone (`KNOWN_WARNINGS`); this is the strict build.
+/// A workbench with no wires builds warning-free under `-Wall -Wextra -Werror` as printed: the schedule leaves
+/// the delivery machinery out when there is nothing to deliver (fixed by leaf nwXHM3; the red probe it replaces
+/// held the defect, and `playground` is the corpus's wire-less workbench).
 #[test]
-#[ignore = "red probe: a workbench with no wire warns under -Wextra (unused parameter `w` of <w>_send and <w>_flush, an unused <w>_push)"]
 fn a_workbench_with_no_wire_builds_warning_free() {
     let mut fl = flavor("clang-O1-strict", &["clang"], &["-O1"], Budgets::Keep);
     fl.known = false;
@@ -2381,11 +2381,10 @@ fn a_workbench_with_no_wire_builds_warning_free() {
     assert!(o.bad.is_empty(), "{}", o.bad.join("\n"));
 }
 
-/// The folder of a Program that encodes pictures builds under `-Wall -Wextra -Werror` as printed: it does not, since
-/// `platform_pictures_stb.c` includes the vendored `stb_image_write.h`, whose five unused static functions warn
-/// (`-Wunused-function`). The corpus run compiles that one unit without warnings (`LAX`, README's Traps).
+/// The folder of a Program that encodes pictures builds warning-free under `-Wall -Wextra -Werror` as printed:
+/// the stb glue scopes the vendored header's unused-function warning to the include (fixed by leaf nwXHM3; the
+/// red probe it replaces held the defect).
 #[test]
-#[ignore = "red probe: platform_pictures_stb.c warns under -Wall -Wextra -Werror (unused static functions of stb_image_write.h)"]
 fn a_picture_folder_builds_warning_free_as_printed() {
     let mut fl = flavor("clang-O1-strict", &["clang"], &["-O1"], Budgets::Keep);
     fl.known = false;

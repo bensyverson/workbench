@@ -110,18 +110,24 @@ pub(super) fn unit(composed: &Composed, ctx: &Ctx, plan: &Plan) -> Res<String> {
     }
     c.push_str("};\n\n");
     let t = |s: &str| s.replace("$W", w);
-    // what wb-run's `Run` answers for a part
-    c.push_str(&t("static void $W_say(const $W_run *w, const char *code, const char *message) {\n  if (w->opt.note) w->opt.note(w->opt.note_ctx, code, message);\n}\n\n"));
-    let _ = writeln!(c, "static {w}_pend *{w}_pq({w}_run *w, uint32_t to, uint32_t *cap) {{");
-    c.push_str(&switch(
-        ctx,
-        "to",
-        |i, _| format!("*cap = {}u; return w->q{i};", pend_cap(plan, i)),
-        "*cap = 0; return NULL;",
-    ));
-    c.push_str("}\n\n");
-    // `deliver`: a value wire's newer value at the same stamp replaces its older one, and so does a slider's
-    c.push_str(&t("static void $W_push($W_run *w, uint32_t to, const $W_pend *e, int replace) {\n  uint32_t cap, k;\n  $W_pend *q = $W_pq(w, to, &cap);\n  if (!q) return;\n  if (replace)\n    for (k = 0; k < w->nq[to]; k++)\n      if (q[k].wire == e->wire && q[k].at == e->at) {\n        q[k] = *e;\n        return;\n      }\n  if (w->nq[to] < cap) q[w->nq[to]++] = *e;\n  else $W_say(w, \"N012\", \"a delivery found no room and was dropped\");\n}\n\n"));
+    // A workbench with no wire and no param wire has nothing to deliver: the delivery machinery
+    // (_say, _pq, _push) and the two dispatchers would be static functions no one calls, which
+    // -Wall -Wextra warns of, so they are not emitted at all.
+    let has_delivery = !plan.wires.is_empty() || !plan.params.is_empty();
+    if has_delivery {
+        // what wb-run's `Run` answers for a part
+        c.push_str(&t("static void $W_say(const $W_run *w, const char *code, const char *message) {\n  if (w->opt.note) w->opt.note(w->opt.note_ctx, code, message);\n}\n\n"));
+        let _ = writeln!(c, "static {w}_pend *{w}_pq({w}_run *w, uint32_t to, uint32_t *cap) {{");
+        c.push_str(&switch(
+            ctx,
+            "to",
+            |i, _| format!("*cap = {}u; return w->q{i};", pend_cap(plan, i)),
+            "*cap = 0; return NULL;",
+        ));
+        c.push_str("}\n\n");
+        // `deliver`: a value wire's newer value at the same stamp replaces its older one, and so does a slider's
+        c.push_str(&t("static void $W_push($W_run *w, uint32_t to, const $W_pend *e, int replace) {\n  uint32_t cap, k;\n  $W_pend *q = $W_pq(w, to, &cap);\n  if (!q) return;\n  if (replace)\n    for (k = 0; k < w->nq[to]; k++)\n      if (q[k].wire == e->wire && q[k].at == e->at) {\n        q[k] = *e;\n        return;\n      }\n  if (w->nq[to] < cap) q[w->nq[to]++] = *e;\n  else $W_say(w, \"N012\", \"a delivery found no room and was dropped\");\n}\n\n"));
+    }
     for (name, ret, args, call) in [
         ("pstep", "wb_status", ", uint64_t ms", "_wbx_step(w->r{i}, ms)"),
         ("pdue", "int", "", "_wbx_due(w->r{i})"),
@@ -194,32 +200,34 @@ pub(super) fn unit(composed: &Composed, ctx: &Ctx, plan: &Plan) -> Res<String> {
         }
         c.push_str("}\n\n");
     }
-    let _ = writeln!(
-        c,
-        "/* after part `i` stepped at `t`: its wires, then its param wires; a delayed wire and a param wire deliver a\n * millisecond later */\nstatic void {w}_send({w}_run *w, uint32_t i, uint64_t t) {{\n  (void)t;"
-    );
-    c.push_str(&switch(
-        ctx,
-        "i",
-        |i, _| {
-            let mut s = String::new();
-            for (j, wire) in plan.wires.iter().enumerate().filter(|(_, x)| x.from == i) {
-                let _ = write!(s, "{w}_sw{j}(w, {}); ", if wire.delay { "t + 1u" } else { "t" });
-            }
-            for k in plan
-                .params
-                .iter()
-                .enumerate()
-                .filter(|(_, x)| x.from == i)
-                .map(|(k, _)| k)
-            {
-                let _ = write!(s, "{w}_pw{k}(w, t + 1u); ");
-            }
-            s + "break;"
-        },
-        "break;",
-    ));
-    c.push_str("}\n\n");
+    if has_delivery {
+        let _ = writeln!(
+            c,
+            "/* after part `i` stepped at `t`: its wires, then its param wires; a delayed wire and a param wire deliver a\n * millisecond later */\nstatic void {w}_send({w}_run *w, uint32_t i, uint64_t t) {{\n  (void)t;"
+        );
+        c.push_str(&switch(
+            ctx,
+            "i",
+            |i, _| {
+                let mut s = String::new();
+                for (j, wire) in plan.wires.iter().enumerate().filter(|(_, x)| x.from == i) {
+                    let _ = write!(s, "{w}_sw{j}(w, {}); ", if wire.delay { "t + 1u" } else { "t" });
+                }
+                for k in plan
+                    .params
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, x)| x.from == i)
+                    .map(|(k, _)| k)
+                {
+                    let _ = write!(s, "{w}_pw{k}(w, t + 1u); ");
+                }
+                s + "break;"
+            },
+            "break;",
+        ));
+        c.push_str("}\n\n");
+    }
     // `flush`: what waits for part `i` at `t` is handed over, an overflow policy keeping what one step takes
     for (i, p) in ctx.parts.iter().enumerate() {
         let into: Vec<usize> = (0..nw).filter(|j| plan.wires[*j].to == i).collect();
@@ -290,24 +298,26 @@ pub(super) fn unit(composed: &Composed, ctx: &Ctx, plan: &Plan) -> Res<String> {
         }
         c.push_str("    default: break;\n    }\n  }\n}\n\n");
     }
-    c.push_str(&format!(
-        "static void {w}_flush({w}_run *w, uint32_t i, uint64_t t) {{\n  (void)t;\n"
-    ));
-    c.push_str(&switch(
-        ctx,
-        "i",
-        |i, _| {
-            let has = plan.wires.iter().any(|x| x.to == i)
-                || plan.params.iter().any(|x| x.readers.iter().any(|(r, _)| *r == i));
-            if has {
-                format!("{w}_flush{i}(w, t); break;")
-            } else {
-                "break;".to_string()
-            }
-        },
-        "break;",
-    ));
-    c.push_str("}\n\n");
+    if has_delivery {
+        c.push_str(&format!(
+            "static void {w}_flush({w}_run *w, uint32_t i, uint64_t t) {{\n  (void)t;\n"
+        ));
+        c.push_str(&switch(
+            ctx,
+            "i",
+            |i, _| {
+                let has = plan.wires.iter().any(|x| x.to == i)
+                    || plan.params.iter().any(|x| x.readers.iter().any(|(r, _)| *r == i));
+                if has {
+                    format!("{w}_flush{i}(w, t); break;")
+                } else {
+                    "break;".to_string()
+                }
+            },
+            "break;",
+        ));
+        c.push_str("}\n\n");
+    }
     // `instant`
     let order: Vec<String> = composed
         .order
@@ -327,7 +337,14 @@ pub(super) fn unit(composed: &Composed, ctx: &Ctx, plan: &Plan) -> Res<String> {
     );
     c.push_str(&t("static void $W_instant($W_run *w, uint64_t t) {\n  uint32_t o, i;\n  wb_status s;\n  memset(w->stepped, 0, sizeof w->stepped);\n  for (o = 0; o < "));
     let _ = writeln!(c, "{}u; o++) {{\n    i = {w}_order[o];", order.len());
-    c.push_str(&t("    if (!w->stopped[i]) {\n      $W_flush(w, i, t);\n      if ($W_pdue(w, i)) {\n        s = $W_pstep(w, i, t);\n        if (s == WB_OK) {\n          w->stepped[i] = 1;\n          $W_send(w, i, t);\n        } else {\n          w->stopped[i] = 1;\n        }\n      }\n    }\n    if (w->stopped[i]) w->nq[i] = 0;\n  }\n  w->ran = 1;\n  w->last_ms = t;\n}\n\n"));
+    // a workbench with no delivery has nothing to flush or send: the two calls are left out with them
+    let flush_call = if has_delivery { "$W_flush(w, i, t);\n" } else { "" };
+    let send_call = if has_delivery { "$W_send(w, i, t);\n" } else { "" };
+    c.push_str(&t("    if (!w->stopped[i]) {\n      "));
+    c.push_str(&t(flush_call));
+    c.push_str(&t("      if ($W_pdue(w, i)) {\n        s = $W_pstep(w, i, t);\n        if (s == WB_OK) {\n          w->stepped[i] = 1;\n          "));
+    c.push_str(&t(send_call));
+    c.push_str(&t("        } else {\n          w->stopped[i] = 1;\n        }\n      }\n    }\n    if (w->stopped[i]) w->nq[i] = 0;\n  }\n  w->ran = 1;\n  w->last_ms = t;\n}\n\n"));
     c.push_str(&t("wb_status $W_step($W_run *w) {\n  uint64_t t;\n  uint32_t i;\n  if (!w) return WB_BAD_CALL;\n  t = w->ran ? w->last_ms + 1u : 0u;\n  if (w->ran) {\n    int any = 0;\n    for (i = 0; i < "));
     let _ = writeln!(
         c,

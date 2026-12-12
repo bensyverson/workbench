@@ -138,6 +138,78 @@ pub let ticked = Workbench()
   .show(.row(items: [(1, slow), (1, beat)]))
 "#;
 
+/// Odd shapes of a schedule (leaf nwXHM3): a workbench with no wires at all did not build warning-free
+/// until that leaf - the generated unit kept the delivery machinery nothing calls, and -Wall -Wextra
+/// warned of it.
+/// Each shape below is two or three parts of the pipe Program (numbers, an enum and a flag, not a game):
+/// one part and no wires, two parts and no wires, three parts and no wires, two wires both delayed, two
+/// wires neither delayed.
+pub const SOLO: &str = r#"bench 1
+use workbench { Workbench }
+use pipe { Pipe }
+let gain = param(1.0, in: 0.0...100.0)
+let a = Pipe().gain(gain)
+pub let solo = Workbench()
+  .part(a)
+  .show(.row(items: [(1, a)]))
+"#;
+
+pub const PAIR: &str = r#"bench 1
+use workbench { Workbench }
+use pipe { Pipe }
+let gain = param(1.0, in: 0.0...100.0)
+let a = Pipe().gain(gain)
+let b = Pipe().gain(gain)
+pub let pair = Workbench()
+  .part(a)
+  .part(b)
+  .show(.row(items: [(1, a), (1, b)]))
+"#;
+
+pub const TRIO: &str = r#"bench 1
+use workbench { Workbench }
+use pipe { Pipe }
+let gain = param(1.0, in: 0.0...100.0)
+let a = Pipe().gain(gain)
+let b = Pipe().gain(gain)
+let c = Pipe().gain(gain)
+pub let trio = Workbench()
+  .part(a)
+  .part(b)
+  .part(c)
+  .show(.row(items: [(1, a), (1, b), (1, c)]))
+"#;
+
+/// An event wire and a value wire, both delayed: each delivers a millisecond after its instant.
+pub const ALL_DELAYED: &str = r#"bench 1
+use workbench { Workbench }
+use pipe { Pipe }
+let gain = param(1.0, in: 0.0...100.0)
+let a = Pipe().gain(gain)
+let b = Pipe().gain(gain)
+pub let delayed = Workbench()
+  .part(a)
+  .part(b)
+  .wire(from: a.out.sent, to: b.in.hits, delay: true, overflow: .keepLast)
+  .wire(from: a.out.level, to: b.in.warm, delay: true)
+  .show(.row(items: [(1, a), (1, b)]))
+"#;
+
+/// The same two wires, neither delayed: each delivers in its own instant.
+pub const NO_DELAY: &str = r#"bench 1
+use workbench { Workbench }
+use pipe { Pipe }
+let gain = param(1.0, in: 0.0...100.0)
+let a = Pipe().gain(gain)
+let b = Pipe().gain(gain)
+pub let plain = Workbench()
+  .part(a)
+  .part(b)
+  .wire(from: a.out.sent, to: b.in.hits, overflow: .keepFirst)
+  .wire(from: a.out.level, to: b.in.warm)
+  .show(.row(items: [(1, a), (1, b)]))
+"#;
+
 /// A workbench written in the test, its packages beside it.
 pub fn workbench(entry: &str, packages: &[(&str, &str)]) -> Fixture {
     let mut m = MemorySources::new();
@@ -1246,6 +1318,71 @@ fn a_trap_stops_its_part_and_not_the_workbench() {
         "{:?}",
         r.instants
     );
+}
+
+// ---- the odd shapes of a schedule ----
+
+/// The odd shapes build warning-free (build compiles with -Wall -Wextra -Werror) and agree with
+/// the oracle: a workbench with no wires has nothing to send, so the generator leaves the delivery
+/// machinery out rather than emit it unused; the two wired shapes keep every wire feature on one wire.
+/// Each is given a poke per part (no wire feeds a poke here) and stepped; the oracle answers every
+/// give's verdict, every step's instant, the parts that stepped and each part's hash.
+#[test]
+fn an_oddly_wired_workbench_builds_warning_free_and_agrees_with_the_oracle() {
+    let odd: [(&str, &str, &str, &[&str]); 5] = [
+        ("solo", SOLO, "solo", &["a"]),
+        ("pair", PAIR, "pair", &["a", "b"]),
+        ("trio", TRIO, "trio", &["a", "b", "c"]),
+        ("delayed", ALL_DELAYED, "delayed", &["a", "b"]),
+        ("plain", NO_DELAY, "plain", &["a", "b"]),
+    ];
+    for (tag, entry, name, pokes) in odd {
+        let mut fix = workbench(entry, &[("pipe", PIPE)]);
+        let c = composed(&mut fix, name);
+        let Some(b) = build(&mut fix, &c, tag, &["-O0", "-pedantic"]) else {
+            continue;
+        };
+        let mut script: Vec<Op> = Vec::new();
+        for p in pokes {
+            script.push(call(
+                &format!("{tag}_give_{p}_poke"),
+                &format!("{p}.poke"),
+                Kind::Event,
+                &["n"],
+                vec![Arg::I(3)],
+            ));
+        }
+        for _ in 0..5 {
+            script.push(Op::Step);
+        }
+        let r = parity(fix.ck, &c, &b, &script, 1, 1 << 24);
+        assert!(r.stopped.is_empty(), "{tag}: nothing traps");
+        let first = r.instants.first().expect("the first instant ran");
+        for p in pokes {
+            assert!(
+                first.1.contains(&p.to_string()),
+                "{tag}: `{p}` stepped at 0 ms: {:?}",
+                first.1
+            );
+        }
+        match tag {
+            // a delayed wire delivers a millisecond after its instant: b steps again for it
+            "delayed" => assert!(
+                r.instants
+                    .iter()
+                    .any(|(ms, parts)| *ms == 1 && parts.iter().any(|p| p == "b")),
+                "{tag}: the delayed wire delivered at 1 ms: {:?}",
+                r.instants
+            ),
+            // an undelayed wire delivers in its instant: both parts stepped together at 0
+            "plain" => assert!(
+                first.1.contains(&"b".to_string()),
+                "{tag}: b stepped in a's instant: {:?}",
+                first.1
+            ),
+            _ => {}
+        }
+    }
 }
 
 // ---- what is refused, by the part's name ----
