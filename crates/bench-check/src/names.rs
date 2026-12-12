@@ -26,8 +26,16 @@ impl Cx<'_> {
             TyKind::TypedName(d, _) => self.sema.types.intern(TyKind::NameKind(d)),
             _ => return None,
         };
+        // A typed name is a name of its kind (`[typed.is-a-name]`): a `<Name><f64>` local fits a place
+        // that takes any name of the kind.
+        let fits = |cx: &Self, ty: TyId| {
+            ty == kind
+                || ty == plain
+                || (kind == plain
+                    && matches!(cx.sema.types.kind(ty), TyKind::TypedName(d, _) if matches!(cx.sema.types.kind(plain), TyKind::NameKind(p) if p == d)))
+        };
         match self.find_local(name) {
-            Some(id) if self.locals[id.0 as usize].ty == kind || self.locals[id.0 as usize].ty == plain => None,
+            Some(id) if fits(self, self.locals[id.0 as usize].ty) => None,
             _ => {
                 // Where a place takes any name of the kind, the name still has the type its declaring
                 // field fixed (`[typed.declaring-field]`): a read of it gives that type.

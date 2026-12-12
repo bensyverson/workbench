@@ -694,16 +694,13 @@ ok!(
     prog!(".num(a, 1).num(b, 2).keep((r) => r[a] != none).calc(c, (r) => unwrap(r[a], r[b], (x, y) => x * y))")
 );
 
-// P5 (adjacent quirk, refused today): binding the name to a typed local and reading by the local
-// does not work inside a Program lambda: in a name place a local wins only when its type is
-// exactly the place's or the bare kind ([decide.name-vs-local]'s "fits" is an exact check,
-// names.rs), and a `Col<f64>` local is neither, so `k` reads as an undeclared Program name
-// (A066). An untyped `let k: Col` does resolve as a local, but then the read is a `Col.Value`
-// the calc field refuses (A009). The workarounds that check today are `unwrap` (P6) and `??`.
-bad!(
+// P5 (leaf o3xNyG, now fixed): binding the name to a typed local and reading by the local works
+// inside a Program lambda. A typed name is a name of its kind (`[typed.is-a-name]`), so a
+// `Col<f64>` local fits a place typed `Col` (`[decide.name-vs-local]`) and `r[k]` is an `f64?`
+// (`[typed.read]`). This test pinned the old A066 refusal; o3xNyG changes it on purpose.
+ok!(
     abwzak_probe_bound_typed_local_key,
     "absent.narrowing-places",
-    codes::NAME_UNKNOWN,
     prog!(
         ".num(a, 1).keep((r) => r[a] != none).calc(c, (r) => {\nlet k: Col<f64> = a\nif r[k] != none { return r[k] * 2.0 }\nreturn 0.0\n})"
     )
