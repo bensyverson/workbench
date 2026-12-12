@@ -48,7 +48,8 @@ test("without an interpreter the checker says how to make the venv", { skip: noP
     env: { ...process.env, GLYPHS_PYTHON: join(homedir(), "wb-trials", "no-such-venv", "bin", "python") },
   });
   assert.equal(missing.status, 2, missing.stdout + missing.stderr);
-  assert.match(missing.stdout + missing.stderr, /python3 -m venv/);
+  assert.match(missing.stdout + missing.stderr, /python3 -m venv \S*glyphs-venv\n/);
+  assert.doesNotMatch(missing.stdout + missing.stderr, /-m venv \S*\/bin\/python/);
 });
 
 test("a file that cannot be read is exit 2, the checker could not run on it", { skip: existsSync(interpreter) ? false : noInterpreter }, () => {

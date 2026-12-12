@@ -17,6 +17,7 @@ import re
 import sys
 
 DEFAULT_PYTHON = os.path.expanduser("~/wb-trials/glyphs-venv/bin/python")
+DEFAULT_VENV = os.path.dirname(os.path.dirname(DEFAULT_PYTHON))
 INSIDE = "GLYPHS_CHECK_INSIDE"
 
 NAME_RE = re.compile(r"^glyphname = (.+);$")
@@ -30,7 +31,7 @@ def venv_hint(python):
         "Make the venv with:\n"
         "  python3 -m venv {}\n"
         "  {} -m pip install glyphsLib fontTools ufo2ft\n"
-        "or point GLYPHS_PYTHON at one that does.".format(python, DEFAULT_PYTHON, DEFAULT_PYTHON)
+        "or point GLYPHS_PYTHON at one that does.".format(python, DEFAULT_VENV, DEFAULT_PYTHON)
     )
 
 
