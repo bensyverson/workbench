@@ -940,8 +940,11 @@ pub fn is_host(ck: &Checked, ty: TyId, name: &str) -> bool {
         if ck.file(d.file).pkg.as_deref() == Some("host") && ck.decl_name(*d) == Some(name))
 }
 
-/// The `accept` list of the `.file` Control called `port` as the checked Program declares it (entries one to
-/// a line; empty for none, or a port no `.file` Control plays).
+/// The `accept` list of the `.file` Control called `port` as the checked Program declares it, as the C run
+/// carries it: each entry trimmed of whitespace (Rust's `str::trim`, the page's rule in wb-ui) and carried as
+/// its length in eight hex digits then its bytes, so an entry holds a newline or a backslash, and an entry
+/// empty after trimming is one entry that takes no file rather than the empty list, which takes any file.
+/// Empty for none, or a port no `.file` Control plays.
 pub fn file_accept(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, port: &str) -> String {
     let Ok(Some(decl)) = eval.control_decl_for(port, program) else {
         return String::new();
@@ -961,14 +964,16 @@ pub fn file_accept(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, port
         .position(|f| f.name == "accept")
         .and_then(|i| rec.fields.get(i));
     match accept {
-        Some(bench_rt::Val::List(xs)) => xs
-            .iter()
-            .filter_map(|x| match x {
-                bench_rt::Val::Str(s) => Some(s.to_string()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
+        Some(bench_rt::Val::List(xs)) => {
+            let mut s = String::new();
+            for x in xs.iter() {
+                let bench_rt::Val::Str(t) = x else { continue };
+                let t = t.trim();
+                let _ = write!(s, "{:08x}", t.len());
+                s.push_str(t);
+            }
+            s
+        }
         _ => String::new(),
     }
 }

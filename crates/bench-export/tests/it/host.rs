@@ -1095,6 +1095,103 @@ fn accept_filtering_matches_the_page_for_twelve_name_and_media_cases() {
     }
 }
 
+/// A Program whose `.file` Control's accept list holds the odd entries: the punctuation entries `.` and `*` and `/`,
+/// a whitespace-only entry, entries with leading NBSP and U+2000 (whitespace Rust's `str::trim` trims, as wb-ui's
+/// rule does), an entry with a newline inside it (one entry to the page's rule, not two), and a media type with
+/// parameters.
+fn picker_odd() -> Fixture {
+    let accept =
+        "[\".\", \"*\", \"/\", \" \", \"\u{a0}.csv\", \"a\\nb\", \"text/csv; charset=utf-8\", \"\u{2000}image/*\"]";
+    let src = r#"
+use host { File }
+use view { Node, View, text }
+
+record State { picked: int = 0, name: String = "", media: String = "" }
+
+pub builder Picker3 {}
+
+pub language Picker3 {
+  fn clock(p: Picker3) -> Clock { return .tick(seconds: 1) }
+  fn init(p: Picker3) -> State { return State() }
+  fn step(st: inout State, p: Picker3, source: [File last 1]) {
+    for f in source {
+      st.picked += 1
+      st.name = f.name
+      st.media = f.media
+    }
+  }
+}
+
+pub ui Picker3 {
+  page = .pane(view: shown)
+  control source = .file(accept: ODDACCEPT)
+  fn shown(st: State, p: Picker3, v: View) -> Node {
+    return text("picked")
+  }
+}
+
+pub let picker3 = Picker3()
+"#;
+    Fixture::source("picker_odd", &src.replace("ODDACCEPT", accept))
+}
+
+/// `[host.file-control]`: the accept rule's odd entries agree with the page's, held to `wb_ui::file_accept`:
+/// punctuation entries, a whitespace entry, entries whitespace trims from (NBSP, U+2000), an entry with a newline
+/// inside it and a media type with parameters.
+#[test]
+fn the_accept_rule_takes_odd_entries_as_the_page_takes_them() {
+    let Some(rig) = rig(picker_odd(), &["give_source"], SAN) else {
+        return;
+    };
+    let cases: [(&str, &str); 11] = [
+        ("a.csv", ""),                        // the NBSP entry trims to `.csv`
+        ("a.txt", ""),                        // nothing takes it
+        ("odd.", ""),                         // the `.` entry takes a name ending with a dot
+        ("odd..", ""),                        // ... and so it takes this
+        ("x", "*"),                           // the `*` entry takes a file of the type `*`
+        ("x", "/"),                           // the `/` entry takes a file of the type `/`
+        ("a\nb", "a\nb"),                     // the entry with a newline inside it is one type, not two
+        ("p.png", "image/png"),               // the U+2000 entry trims to `image/*`
+        ("p.png", "text/csv"),                // the trimmed `image/*` still takes it: its extension names image/png
+        ("q.csv", "text/csv; charset=utf-8"), // the entry with parameters is the type itself
+        ("q.CSV", "text/csv; charset=utf-8"), // the case-insensitive extension still takes it
+    ];
+    let mut script = String::from("OPEN\nBLOB 1 10 0 0\n");
+    for (name, media) in cases {
+        script += &rig.give("give_source", &[&hex_arg(name), &hex_arg(media), "1"]);
+    }
+    let out = rig.play(&script);
+    let accept: Vec<String> = [
+        ".",
+        "*",
+        "/",
+        " ",
+        "\u{a0}.csv",
+        "a\nb",
+        "text/csv; charset=utf-8",
+        "\u{2000}image/*",
+    ]
+    .iter()
+    .map(|s| (*s).to_string())
+    .collect();
+    let mut bad = Vec::new();
+    let got = out.statuses("give");
+    for (i, (name, media)) in cases.iter().enumerate() {
+        let want = if wb_ui::file_accept::accepts(&accept, name, &wb_ui::file_accept::media_for(name, media)) {
+            0u32
+        } else {
+            3u32
+        };
+        if got.get(i) != Some(&want) {
+            bad.push(format!(
+                "{name} / {media}: C {}, the page {want}",
+                got.get(i).copied().unwrap_or(9)
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "the accept rule diverges:\n{}", bad.join("\n"));
+}
+
 /// A file played through the host table's blob slots: the Program reads it a slice at a time, and what it makes of
 /// it is what the headless run makes.
 #[test]
@@ -1206,35 +1303,198 @@ fn a_save_is_performed_after_its_step_and_its_outcome_is_the_next_steps_input() 
     }
 }
 
-/// A name with a folder, no extension or a control character is the attempt failing (`.failed`) and nothing is offered.
+/// A name with a folder, no extension or a control character is the attempt failing (`.failed`) and nothing is
+/// offered, and the reason is wb-core's word for word — the name quoted as Rust's Debug writes it — so a Program
+/// that stores the reason hashes the same on every engine.
 #[test]
 fn a_save_name_the_place_cannot_write_fails_and_nothing_is_offered() {
     let Some(rig) = notes_rig() else {
         return;
     };
-    let names = [
-        "a/b.txt",
-        "back\\slash.txt",
-        "noext",
-        ".hidden",
-        "trailing.",
-        "tab\there.txt",
+    // The reason each name gets is wb-core's, from `name_problem` in
+    // crates/wb-core/src/session_run/effects.rs:
+    //     format!("the file name {name:?} needs an extension and no `/`, `\\` or control character")
+    // wb-core is not a dev-dependency of bench-export and the function is private, so the exact strings are
+    // copied here (each one checked against `rustc`'s `{:?}` for its name): a change to effects.rs must change
+    // these too. The oracle is told the reason wb-core gives, and the C run's state must hold the same text.
+    let cases: [(&str, &str); 11] = [
+        (
+            "a/b.txt",
+            "the file name \"a/b.txt\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "back\\slash.txt",
+            "the file name \"back\\\\slash.txt\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "noext",
+            "the file name \"noext\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            ".hidden",
+            "the file name \".hidden\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "trailing.",
+            "the file name \"trailing.\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "tab\there.txt",
+            "the file name \"tab\\there.txt\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "",
+            "the file name \"\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "sa\"id",
+            "the file name \"sa\\\"id\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "u\u{1}x.txt",
+            "the file name \"u\\u{1}x.txt\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "del\u{7f}x.txt",
+            "the file name \"del\\u{7f}x.txt\" needs an extension and no `/`, `\\` or control character",
+        ),
+        (
+            "c1\u{85}x.txt",
+            "the file name \"c1\\u{85}x.txt\" needs an extension and no `/`, `\\` or control character",
+        ),
     ];
     let mut script = format!("OPEN\nSTEP {} 0\n", tick(0));
-    for (k, name) in names.iter().enumerate() {
+    for (k, (name, _)) in cases.iter().enumerate() {
         script += &rig.give("give_export", &[&hex_arg(name)]);
         script += &format!("STEP {} 0\nSTEP {} 0\n", tick(2 * k as i64 + 1), tick(2 * k as i64 + 2));
     }
     let out = rig.play(&script);
     assert!(out.saves().is_empty(), "nothing offered: {:?}", out.saves());
     let mut oracle = Headless::open(&rig.fix, DAY1, None);
-    oracle.save = Outcome::Failed("the file name needs an extension and no `/`, `\\` or control character".to_string());
     let mut want = vec![oracle.step(&[])];
-    for name in names {
-        want.push(oracle.step(&[("export", &format!(r#"{{"name":{name:?}}}"#))]));
+    for (name, why) in cases {
+        oracle.save = Outcome::Failed(why.to_string());
+        let input = canonical(&Value::object([("name", Value::string(name))]));
+        want.push(oracle.step(&[("export", &input)]));
         want.push(oracle.step(&[]));
     }
     assert_eq!(&out.hashes()[1..], &want[..]);
+}
+
+/// A Program of its own that pushes `n` Saves on every step and takes at most `m` outcomes back (not a game: no
+/// view, counters, the last outcome's name and a list). With `m` equal to `n` every outcome of a step is the next
+/// step's input; with `m` below `n` the queue's backlog grows. The state keeps the last outcome's name, so which
+/// outcomes a step read shows in its hash, not only how many.
+pub fn bulk_of(n: usize, m: usize) -> Fixture {
+    let mut s = format!(
+        r#"
+use host {{ Save, Saved }}
+record State {{ saved: int = 0, refused: int = 0, failed: int = 0, last: String = "" }}
+pub builder Bulk {{}}
+pub language Bulk {{
+  fn clock(p: Bulk) -> Clock {{ return .tick(seconds: 1) }}
+  fn init(p: Bulk) -> State {{ return State() }}
+  fn step(st: inout State, p: Bulk, saves: inout [Save max {n}], outcomes: [Saved max {m}]) {{
+"#
+    );
+    for i in 0..n {
+        s.push_str(&format!(
+            "    saves.push(Save(name: \"f{i}.txt\", media: \"text/plain\", bytes: Bytes([65])))\n"
+        ));
+    }
+    s.push_str(
+        r#"    for o in outcomes {
+      match o {
+        .done(request) => {
+          st.saved += 1
+          st.last = request.name
+        }
+        .refused(request, why) => { st.refused += 1 }
+        .failed(request, why) => { st.failed += 1 }
+      }
+    }
+  }
+}
+pub let bulk = Bulk()
+"#,
+    );
+    Fixture::source("bulk", &s)
+}
+
+/// `[host.outcome]`: a step of Saves within the outcome queue's 256 slots (1, 255 and 256 of them) and past it (300):
+/// every request's outcome reaches the Program as `wb-run` answers it, and the state after every step is wb-run's.
+#[test]
+fn every_save_outcome_reaches_the_program_up_to_and_past_the_queues_256_slots() {
+    for n in [1usize, 255, 256, 300] {
+        let Some(rig) = rig(bulk_of(n, n), &[], SAN) else {
+            return;
+        };
+        let script = String::from("OPEN\nSTEP 0 0\nSTEP 1000 0\nSTEP 2000 0\nDUMP\nCLOSE\n");
+        let out = rig.play(&script);
+        assert!(
+            out.statuses("step").iter().all(|s| *s == 0),
+            "n={n}: every step ran: {}",
+            out.0
+        );
+        assert_eq!(
+            out.saves().len(),
+            3 * n,
+            "n={n}: the host was asked for every save (300 a step)"
+        );
+        let mut oracle = Headless::open(&rig.fix, E0, None);
+        let want = [oracle.step(&[]), oracle.step(&[]), oracle.step(&[])];
+        let got = out.hashes();
+        let mut bad = Vec::new();
+        for (i, (g, w)) in got.iter().skip(1).zip(&want).enumerate() {
+            if g != w {
+                bad.push(format!("step {i}: C {g}, oracle {w}"));
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "n={n}: the outcomes the Program reads diverge:\n{}",
+            bad.join("\n")
+        );
+    }
+}
+
+/// `[host.outcome]` and wb-run's unbounded queues: a step that makes more requests than it takes outcomes back (300
+/// Saves, 100 outcomes) grows the outcome queue past what one step makes — wb-run answers every request and its
+/// queue holds them all, so the C run's queue grows in the run's memory instead of dropping.
+#[test]
+fn a_backlog_of_outcomes_grows_the_queue_as_wb_run_answers_them_all() {
+    let Some(rig) = rig(bulk_of(300, 100), &[], SAN) else {
+        return;
+    };
+    let mut script = String::from("OPEN\n");
+    for k in 0..5i64 {
+        script += &format!("STEP {} 0\n", k * 1000);
+    }
+    script += "CLOSE\n";
+    let out = rig.play(&script);
+    assert!(
+        out.statuses("step").iter().all(|s| *s == 0),
+        "every step ran: {}",
+        out.0
+    );
+    assert_eq!(out.saves().len(), 1500, "the host was asked for every save");
+    let mut oracle = Headless::open(&rig.fix, E0, None);
+    let mut want = Vec::new();
+    for _ in 0..5 {
+        want.push(oracle.step(&[]));
+    }
+    let got = out.hashes();
+    let mut bad = Vec::new();
+    for (i, (g, w)) in got.iter().skip(1).zip(&want).enumerate() {
+        if g != w {
+            bad.push(format!("step {i}: C {g}, oracle {w}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "the backlog the Program reads diverge:\n{}",
+        bad.join("\n")
+    );
 }
 
 fn writable_section(l: &str) -> bool {

@@ -79,8 +79,14 @@ typedef struct bs_pcfg {
 
 /* What a port holds in the run object. */
 typedef struct bs_pstate {
-  u32 q;       /* event input: the queue's block; value input: the held value's */
-  u32 q2;      /* value input: what the last step read; event output: the list the last step pushed */
+  u32 q; /* event input: the queue's block; value input: the held value's */
+  /* One word, and no port is two of these kinds: a value input's copy of what the last step read; an event
+   * output's list the last step pushed; an event input's queue capacity in records (grown past BS_QUEUE_CAP
+   * as a backlog outgrows it, the run object's 16 bytes per port in the header's estimate allowing no more). */
+  union {
+    u32 q2;
+    u32 qcap;
+  };
   u32 count;   /* event input: records queued */
   uint8_t has; /* value input: a value was set */
   uint8_t has_read;
@@ -412,6 +418,7 @@ static wb_status bs_ports_open(bs_run *r) {
     bs_pstate *s = bs_ps(r, i);
     if (c->kind == BS_P_EVENT || c->kind == BS_P_LAST) {
       s->q = pg->alloc_raw(x, bs_qcap(c) * c->slot);
+      s->qcap = bs_qcap(c);
     } else if (c->kind == BS_P_VALUE) {
       s->q = pg->alloc_raw(x, c->slot);
       s->q2 = pg->alloc_raw(x, c->slot);
@@ -426,6 +433,28 @@ BFUNC wb_status bs_slot(bs_run *r, u32 i, u32 *at) {
   const bs_pcfg *c = &r->prog->ports[i];
   bs_pstate *s = bs_ps(r, i);
   if (s->count >= bs_qcap(c)) return WB_REFUSED;
+  *at = s->q + s->count * c->slot;
+  mem_fill(&r->x, *at, 0, c->slot);
+  return WB_OK;
+}
+
+/* The next free slot of an event input's queue, grown in the run's memory when it is full: wb-run's queues are
+ * unbounded, so an outcome the host answers is never dropped ([host.outcome]). A give's refusal of a full
+ * queue (bs_slot) is unchanged, and a `last` port is bounded by design and still refuses. Memory exhaustion
+ * is the run's loud `memory` trap. */
+BFUNC wb_status bs_slot_grow(bs_run *r, u32 i, u32 *at) {
+  const bs_pcfg *c = &r->prog->ports[i];
+  bs_pstate *s = bs_ps(r, i);
+  u32 cap = s->qcap;
+  if (s->count >= cap) {
+    if (c->kind == BS_P_LAST) return WB_REFUSED;
+    u32 ncap = cap * 2u, block = r->prog->alloc_raw(&r->x, ncap * c->slot);
+    memcpy(r->x.mem + block, r->x.mem + s->q, (size_t)cap * c->slot);
+    r->prog->free_raw(&r->x, s->q, (size_t)cap * c->slot);
+    s->q = block;
+    s->qcap = ncap;
+    cap = ncap;
+  }
   *at = s->q + s->count * c->slot;
   mem_fill(&r->x, *at, 0, c->slot);
   return WB_OK;
@@ -577,7 +606,7 @@ static void bs_ports_close(bs_run *r) {
     bs_pstate *s = bs_ps(r, i);
     if (c->kind == BS_P_EVENT || c->kind == BS_P_LAST) {
       for (k = 0; k < s->count; k++) c->walk(x, s->q + k * c->slot, bs_drop_one);
-      if (s->q) pg->free_raw(x, s->q, bs_qcap(c) * c->slot);
+      if (s->q) pg->free_raw(x, s->q, s->qcap * c->slot);
     } else if (c->kind == BS_P_VALUE) {
       if (s->has) c->walk(x, s->q, bs_drop_one);
       if (s->has_read) c->walk(x, s->q2, bs_drop_one);
@@ -857,34 +886,47 @@ BFN const char *bs_media_for(const char *name, const char *reported) {
   return reported[0] ? reported : bs_media_of(name);
 }
 
-/* Whether a `.file` Control with this `accept` list (entries separated by a newline; empty takes any file)
- * takes a file called `name` of media type `media` (already `bs_media_for`). */
+/* Whether a `.file` Control with this `accept` list takes a file called `name` of media type `media`
+ * (already `bs_media_for`). The export carries the list as consecutive entries, each its length in eight hex
+ * digits then its bytes, each already trimmed of whitespace (Rust's `str::trim`, the page's rule in wb-ui), so
+ * an entry holds a newline or a backslash; an entry empty after trimming takes no file. The empty list — which
+ * takes any file — is carried as the empty string. */
 BFN int bs_accepts(const char *accept, const char *name, const char *media) {
   const char *named = bs_media_of(name);
   size_t nl = strlen(name), ml = strlen(media), tl = strlen(named);
-  const char *p = accept;
+  const char *p = accept, *end = accept + strlen(accept);
   if (!accept[0]) return 1;
-  for (;;) {
-    const char *end = strchr(p, '\n');
-    size_t len = end ? (size_t)(end - p) : strlen(p);
-    const char *a = p;
-    while (len && (*a == ' ' || *a == '\t')) {
-      a++;
-      len--;
+  while (end - p >= 8) {
+    u32 len = 0;
+    int k;
+    for (k = 0; k < 8; k++) {
+      char c = p[k];
+      u32 d = (c >= '0' && c <= '9')   ? (u32)(c - '0')
+              : (c >= 'a' && c <= 'f') ? (u32)(c - 'a' + 10u)
+              : (c >= 'A' && c <= 'F') ? (u32)(c - 'A' + 10u)
+                                       : 0xffffffffu;
+      if (d == 0xffffffffu) return 0; /* a malformed list takes nothing */
+      len = len * 16u + d;
     }
-    while (len && (a[len - 1] == ' ' || a[len - 1] == '\t')) len--;
-    if (len && a[0] == '.') {
-      if (nl >= len && bs_eq_ci(name + nl - len, a, len)) return 1;
-    } else if (len >= 2 && a[len - 1] == '*' && a[len - 2] == '/') {
-      size_t k = len - 2;
-      if ((ml > k && bs_eq_ci(media, a, k) && media[k] == '/') || (tl > k && bs_eq_ci(named, a, k) && named[k] == '/'))
+    p += 8;
+    if ((size_t)(end - p) < len) return 0; /* a malformed list takes nothing */
+    {
+      const char *a = p;
+      if (len == 0) {
+        /* an entry empty after trimming takes no file */
+      } else if (a[0] == '.') {
+        if (nl >= len && bs_eq_ci(name + nl - len, a, len)) return 1;
+      } else if (len >= 2 && a[len - 1] == '*' && a[len - 2] == '/') {
+        size_t i = len - 2;
+        if ((ml > i && bs_eq_ci(media, a, i) && media[i] == '/') || (tl > i && bs_eq_ci(named, a, i) && named[i] == '/'))
+          return 1;
+      } else if ((ml == len && bs_eq_ci(media, a, len)) || (tl == len && bs_eq_ci(named, a, len))) {
         return 1;
-    } else if (len) {
-      if ((ml == len && bs_eq_ci(media, a, len)) || (tl == len && bs_eq_ci(named, a, len))) return 1;
+      }
     }
-    if (!end) return 0;
-    p = end + 1;
+    p += len;
   }
+  return 0;
 }
 
 #ifdef BS_KEPT
@@ -1237,6 +1279,62 @@ static int bs_save_name_ok(const uint8_t *s, u32 n) {
   return dot != n && dot != 0u && dot + 1u != n;
 }
 
+/* Appends `v` as Rust writes it in a Debug escape: `\u{...}`, the fewest lowercase hex digits. Returns the
+ * offset past it. */
+static u32 bs_hexu(uint8_t *m, u32 k, u32 v) {
+  char d[7];
+  u32 n = 0;
+  m[k++] = '\\';
+  m[k++] = 'u';
+  m[k++] = '{';
+  do {
+    d[n++] = "0123456789abcdef"[v & 0xfu];
+    v >>= 4;
+  } while (v);
+  while (n) m[k++] = d[--n];
+  m[k++] = '}';
+  return k;
+}
+
+/* Appends `s` (nl bytes, UTF-8) at offset k of `m` as Rust's Debug writes a str's characters: `\"`, `\\`,
+ * `\n`, `\r`, `\t`, the C1 controls as `\u{...}`, and everything else as written. Past ASCII passes through:
+ * Rust's printability table is not carried here, so a name a place rejects for a non-ASCII character alone
+ * would word its reason differently (the rejection itself agrees). Returns the offset past. The block holds
+ * nl * 8 + 96 bytes at least. */
+static u32 bs_dbg_name(uint8_t *m, u32 k, const uint8_t *s, u32 n) {
+  u32 i = 0;
+  while (i < n) {
+    uint8_t c = s[i];
+    if (c < 0x80u) {
+      if (c == '"' || c == '\\') {
+        m[k++] = '\\';
+        m[k++] = c;
+      } else if (c == '\n') {
+        m[k++] = '\\';
+        m[k++] = 'n';
+      } else if (c == '\r') {
+        m[k++] = '\\';
+        m[k++] = 'r';
+      } else if (c == '\t') {
+        m[k++] = '\\';
+        m[k++] = 't';
+      } else if (c < 0x20u || c == 0x7fu) {
+        k = bs_hexu(m, k, c);
+      } else {
+        m[k++] = c;
+      }
+      i++;
+    } else if (c == 0xc2u && i + 1u < n && s[i + 1u] >= 0x80u && s[i + 1u] <= 0x9fu) {
+      k = bs_hexu(m, k, 0x80u + (s[i + 1u] - 0x80u));
+      i += 2;
+    } else {
+      m[k++] = c;
+      i++;
+    }
+  }
+  return k;
+}
+
 /* The answer to one `Save` at `item` of its port, queued on the outcome input as the next step reads it. */
 static void bs_save_one(bs_run *r, const bs_req *q, u32 item) {
   Cx *x = &r->x;
@@ -1247,12 +1345,13 @@ static void bs_save_one(bs_run *r, const bs_req *q, u32 item) {
   u32 bl = bs_str_bytes(r, bs_u32(r, item + q->bytes_off), &bytes);
   wb_outcome o = WB_NOT_OFFERED;
   char why[200];
+  int named = 0; /* the name itself is the reason, in wb-core's words, not the host's */
   u32 at, tag;
   why[0] = 0;
   /* a Bytes is a list of u8: its count is at +4 and its bytes from +12, as a string's are */
   if (r->host && r->host->save) {
     if (!bs_save_name_ok(name, nl)) {
-      snprintf(why, sizeof why, "the file name needs an extension and no `/`, `\\` or control character");
+      named = 1;
       o = WB_FAILED;
     } else {
       u32 tmp = pg->alloc_raw(x, nl + 1u + ml + 1u);
@@ -1266,7 +1365,7 @@ static void bs_save_one(bs_run *r, const bs_req *q, u32 item) {
       why[sizeof why - 1u] = 0;
     }
   }
-  if (bs_slot(r, q->answer, &at) != WB_OK) return;
+  if (bs_slot_grow(r, q->answer, &at) != WB_OK) return;
   tag = o == WB_DONE ? q->tag_done : (o == WB_FAILED ? q->tag_failed : q->tag_refused);
   bs_wru(x, A(at, q->tag_at), tag, q->tag_w);
   {
@@ -1275,7 +1374,25 @@ static void bs_save_one(bs_run *r, const bs_req *q, u32 item) {
     pg->ports[q->port].walk(x, item, bs_lend_one); /* the request's blocks are the outcome's too */
   }
   if (o == WB_FAILED) {
-    st_i32(x, A(at, q->why_failed), bs_str_new(r, bs_utf8(why) ? why : "the host's reason is not UTF-8"));
+    if (!named) {
+      st_i32(x, A(at, q->why_failed), bs_str_new(r, bs_utf8(why) ? why : "the host's reason is not UTF-8"));
+    } else {
+      /* wb-core's words for the name (session_run/effects.rs's name_problem), the name quoted as Rust's Debug
+       * writes it, so a Program that stores the reason hashes the same on every engine. Built in the run's
+       * memory: exhaustion is the run's loud `memory` trap. */
+      static const char PREFIX[] = "the file name ", SUFFIX[] = " needs an extension and no `/`, `\\` or control character";
+      u32 cap = nl * 8u + 96u, blk = pg->alloc_raw(x, cap), k = 0;
+      memcpy(x->mem + blk + k, PREFIX, sizeof PREFIX - 1);
+      k += (u32)(sizeof PREFIX - 1);
+      x->mem[blk + k++] = '"';
+      k = bs_dbg_name(x->mem + blk, k, name, nl);
+      x->mem[blk + k++] = '"';
+      memcpy(x->mem + blk + k, SUFFIX, sizeof SUFFIX - 1);
+      k += (u32)(sizeof SUFFIX - 1);
+      x->mem[blk + k] = 0;
+      st_i32(x, A(at, q->why_failed), bs_str_new(r, (const char *)x->mem + blk));
+      pg->free_raw(x, blk, cap);
+    }
   } else if (o != WB_DONE) {
     u32 refusal = o == WB_DECLINED ? 1u : (o == WB_TOO_LARGE ? 2u : 0u);
     bs_wru(x, A(at, q->why_refused), refusal, q->why_refused_w);
@@ -1303,7 +1420,7 @@ static void bs_pic_answer(bs_run *r, const bs_req *q, u32 item, wb_outcome o, co
   Cx *x = &r->x;
   const bs_prog *pg = r->prog;
   u32 at, tag, block = 0;
-  if (bs_slot(r, q->answer, &at) != WB_OK) {
+  if (bs_slot_grow(r, q->answer, &at) != WB_OK) {
     free(buf);
     return;
   }

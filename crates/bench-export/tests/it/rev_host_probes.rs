@@ -5,7 +5,7 @@
 //! answer in a comment; no product code is changed to make a probe pass.
 
 use crate::fixtures::Fixture;
-use crate::host::{DAY1, E0, Headless, SAN, WALL, hex_arg, notes, notes_rig, rig, tick};
+use crate::host::{DAY1, E0, Headless, SAN, WALL, bulk_of, hex_arg, notes, notes_rig, rig, tick};
 use crate::pictures::{busy, opaque, png};
 use crate::picwire::{Held, probe_rig};
 use wb_base::Value;
@@ -437,11 +437,10 @@ fn picker_empty() -> Fixture {
 
 /// `[host.file-control]`: an accept list that holds one empty entry. The page's rule (wb-ui) takes no file
 /// (the list is not empty, and an empty entry is no media type, no `<type>/*` and no extension); the C run
-/// takes every file, because the list reaches it as one newline-joined string and an all-empty list joins to
-/// the empty string, which means "no list". The right answer: the two agree, and a file the page refuses is
-/// refused by the run too (either the join keeps the distinction, or the checker refuses an empty entry).
+/// took every file, because the list reached it as one newline-joined string and an all-empty list joins to
+/// the empty string, which means "no list". The list now reaches it length-prefixed per entry, so the
+/// distinction holds and a file the page refuses is refused by the run too.
 #[test]
-#[ignore = "red probe: accept: [\"\"] takes every file in C and none in the page"]
 fn an_accept_list_of_empty_entries_is_taken_by_the_page_as_it_is_by_the_run() {
     let Some(rig) = rig(picker_empty(), &["give_source"], SAN) else {
         return;
@@ -520,13 +519,10 @@ fn the_picture_slots_answers_the_contract_does_not_name_are_memory_safe() {
 // ---------------------------------------------------------------------------------------------------------------
 // outcomes past the outcome queue's capacity
 
-/// `[host.outcome]`: a step that pushes more `Save`s than the outcome input's queue holds (256 slots, a `max`
-/// input's capacity): the outcomes past the capacity are dropped silently in the C run, while `wb-run`'s
-/// queues are unbounded, so the two runs end in different states. The right answer: every request's outcome
-/// reaches the Program (the interpreter's queue is unbounded, and a give's refusal is documented but an
-/// outcome's silent loss is not).
+/// `[host.outcome]`: a step that pushes more `Save`s than the outcome input's queue held (256 slots, a `max`
+/// input's capacity) while `wb-run`'s queues are unbounded: the outcome queue now grows in the run's memory,
+/// so every request's outcome reaches the Program.
 #[test]
-#[ignore = "red probe: outcomes past the 256-slot queue are dropped silently, wb-run answers all 300"]
 fn more_outcomes_than_the_queue_holds_reach_the_program_as_wb_run_answers_them() {
     let Some(rig) = rig(bulk(), &[], SAN) else {
         return;
@@ -560,34 +556,5 @@ fn more_outcomes_than_the_queue_holds_reach_the_program_as_wb_run_answers_them()
 }
 
 fn bulk() -> Fixture {
-    let mut s = String::from(
-        r#"
-use host { Save, Saved }
-record State { saved: int = 0, refused: int = 0, failed: int = 0 }
-pub builder Bulk {}
-pub language Bulk {
-  fn clock(p: Bulk) -> Clock { return .tick(seconds: 1) }
-  fn init(p: Bulk) -> State { return State() }
-  fn step(st: inout State, p: Bulk, saves: inout [Save max 300], outcomes: [Saved max 300]) {
-"#,
-    );
-    for i in 0..300 {
-        s.push_str(&format!(
-            "    saves.push(Save(name: \"f{i}.txt\", media: \"text/plain\", bytes: Bytes([65])))\n"
-        ));
-    }
-    s.push_str(
-        r#"    for o in outcomes {
-      match o {
-        .done(request) => { st.saved += 1 }
-        .refused(request, why) => { st.refused += 1 }
-        .failed(request, why) => { st.failed += 1 }
-      }
-    }
-  }
-}
-pub let bulk = Bulk()
-"#,
-    );
-    Fixture::source("bulk", &s)
+    bulk_of(300, 300)
 }
