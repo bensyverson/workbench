@@ -40,8 +40,8 @@ int main(int argc, char **argv) {
 /// The C driver for one state type, built.
 pub struct Driver {
     pub desc: Desc,
-    bin: PathBuf,
-    dir: PathBuf,
+    pub bin: PathBuf,
+    pub dir: PathBuf,
 }
 
 impl Driver {
