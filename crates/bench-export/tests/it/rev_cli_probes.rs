@@ -464,9 +464,10 @@ fn the_store_reads_agree_with_wb_runs_reader_on_every_text() {
 }
 
 /// (1, 2, 3) The platform's blob path against wb run's file rules on the same files: an empty file,
-/// a small one, a file met twice (held once), a folder and an unreadable file (both refused), and
-/// the cap refusal's words against `wb_run::blobs::refusal` — the reason wb run gives for a file
-/// past the cap, word for word.
+/// an empty stream (/dev/null), a small one, a file met twice (held once), a symlink to a regular
+/// file, a folder and an unreadable file (both refused), a stream with no end (/dev/zero) refused
+/// with wb run's words, and the cap refusal's words against `wb_run::blobs::refusal` — the reason
+/// wb run gives for a file past the cap, word for word.
 #[test]
 fn the_blob_path_agrees_with_wb_runs_file_rules() {
     if compilers().is_empty() {
@@ -486,6 +487,21 @@ fn the_blob_path_agrees_with_wb_runs_file_rules() {
     assert_eq!(p[3], sha256_hex(b""), "held by the empty content's sha256");
     assert_eq!(p[4], "revempty.bin", "the name without its folder");
     assert_eq!(p[5], "0", "the host answers the size");
+    // A stream with no content (/dev/null): wb run's pick takes it as an empty file — read_capped
+    // reads 0 bytes, the cap check passes, and the empty file plays (probed: `wb run`'s pick answers
+    // ok for /dev/null) — and C reads it the same, holding it by the empty content's sha256.
+    if Path::new("/dev/null").exists() {
+        let (lines, err) = drive(drv, &[OsStr::new("fl"), OsStr::new("/dev/null")]);
+        assert_eq!(err, "", "the empty stream is read");
+        let p: Vec<&str> = lines[0].split(' ').collect();
+        assert_eq!(&p[..2], &["F", "0"], "the empty stream reads as an empty file");
+        assert_eq!(p[2], "0", "its size is 0");
+        assert_eq!(p[3], sha256_hex(b""), "held by the empty content's sha256");
+        assert_eq!(p[4], "null", "the name without its folder");
+        assert_eq!(p[5], "0", "the host answers the size");
+    } else {
+        eprintln!("skipping the empty stream: no /dev/null");
+    }
     // A small file: the bytes, the hash and the name agree with wb run's reading of it.
     let small = dir.join("revsmall.csv");
     std::fs::write(&small, b"a,b\n1,2\n").unwrap();
@@ -520,6 +536,39 @@ fn the_blob_path_agrees_with_wb_runs_file_rules() {
         eprintln!("skipping the unreadable file: root reads any file");
     }
     std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o644)).unwrap();
+    // A symlink to a regular file: the open follows the link (wb run's File::open does, and its
+    // read_up_to refuses only a FIFO, judged on the opened file), and the file reads through under
+    // the link's own name, as wb run's pick names it.
+    {
+        let real = dir.join("revreal.bin");
+        std::fs::write(&real, b"a,b\n9,9\n").unwrap();
+        let link = dir.join("revlink.bin");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (lines, err) = drive(drv, &[OsStr::new("fl"), link.as_os_str()]);
+        assert_eq!(err, "", "the symlink is read");
+        let p: Vec<&str> = lines[0].split(' ').collect();
+        assert_eq!(&p[..2], &["F", "0"], "a symlink to a regular file reads through");
+        assert_eq!(p[2], "8");
+        assert_eq!(p[3], sha256_hex(b"a,b\n9,9\n"));
+        assert_eq!(p[4], "revlink.bin", "the name is the link's own");
+        std::fs::remove_file(&link).unwrap();
+        std::fs::remove_file(&real).unwrap();
+    }
+    // A stream with no end (/dev/zero): wb run's pick reads it to the cap plus one byte
+    // (read_capped) and refuses it with the cap refusal's words; C reads it the same and refuses
+    // with the same words, judged without being held ([host.blob-cap]).
+    if Path::new("/dev/zero").exists() {
+        let (lines, err) = drive(drv, &[OsStr::new("fl"), OsStr::new("/dev/zero")]);
+        assert_eq!(lines, vec!["F 1".to_string()], "the stream with no end is refused");
+        let why = refusal(MAX_BLOB_BYTES + 1, wb_run::blobs::BlobCaps::DEFAULT).unwrap();
+        assert_eq!(
+            err,
+            format!("N028 {why}\n"),
+            "the stream is refused with wb run's own words"
+        );
+    } else {
+        eprintln!("skipping the stream with no end: no /dev/zero");
+    }
     // The cap refusal's words: a file one byte past the cap, against wb run's own reason. wb run
     // reads one byte past the cap to judge it (read_capped); C refuses it whole, naming both.
     let over = dir.join("revover.bin");
@@ -939,11 +988,13 @@ fn the_platform_folds_every_bmp_name_to_the_case_wb_run_folds_it_to() {
 }
 
 /// (4) A FIFO the person names as the file to read: `open(O_RDONLY)` on it blocks until a writer
-/// appears, so the blob path hung. The path now opens without blocking and refuses anything that is
-/// not a regular file. wb run's `read_capped` (`File::open`) blocks the same way —
-/// shown here with the oracle's own call — so the oracle shares the hang; a `.file` Control's pick
-/// never names one, but `wb run pick` and a caller of the table can. The right answer: refuse
-/// without holding (the file is not a regular file), instead of hanging.
+/// appears, so the blob path hung. The path now opens without blocking and refuses a FIFO (the one
+/// kind of file whose open blocks; a socket and a folder go with it) instead of holding it, while a
+/// stream with no end (a character device such as /dev/zero) is read to the cap, as wb run's
+/// read_capped reads it. wb run's `read_capped` opens with O_NONBLOCK and refuses the FIFO too (a
+/// plain `File::open`, shown here with the oracle's own call, blocks: the hazard's shape); a
+/// `.file` Control's pick never names one, but `wb run pick` and a caller of the table can. The
+/// right answer: refuse without holding, instead of hanging.
 #[test]
 fn a_fifo_named_as_the_file_is_refused_not_held() {
     if compilers().is_empty() {
@@ -952,7 +1003,9 @@ fn a_fifo_named_as_the_file_is_refused_not_held() {
     }
     let drv = driver();
     let dir = scratch("revcli-fifo");
-    // The oracle first: File::open on a FIFO blocks (wb run's read_capped would block the same).
+    // The oracle first: a plain File::open on a FIFO blocks until a writer appears. wb run's
+    // read_capped avoids the block (O_NONBLOCK, then the FIFO is refused by its type), as the
+    // platform does; the plain open is the hazard's shape, so the bound below means something.
     let fifo = dir.join("revpipe.csv");
     mkfifo(&fifo);
     let (tx, rx) = std::sync::mpsc::channel();
@@ -963,7 +1016,7 @@ fn a_fifo_named_as_the_file_is_refused_not_held() {
     });
     assert!(
         rx.recv_timeout(Duration::from_secs(2)).is_err(),
-        "wb run's own open blocks on the FIFO: the oracle shares the hang"
+        "a plain File::open blocks on the FIFO: the hazard is real"
     );
     // The platform.
     let got = drive_bounded(drv, &[OsStr::new("fl"), fifo.as_os_str()], Duration::from_secs(5));

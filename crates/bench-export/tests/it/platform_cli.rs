@@ -15,6 +15,7 @@ use wb_base::Value;
 use wb_base::json::canonical;
 use wb_base::sha256_hex;
 use wb_host::{DEFAULT_NOW_EPOCH_MS, parse_instant};
+use wb_run::blobs::{BlobCaps, MAX_BLOB_BYTES, refusal};
 use wb_sweep::Sweep;
 
 const DRIVER_C: &str = r#"/* The test driver of the CLI platform (c/platform_cli.c): one operation per argv, one line of
@@ -742,10 +743,19 @@ fn every_error_path_answers_a_status() {
     // A folder.
     let lines = drive(drv, &["file", dir.to_str().unwrap()]);
     assert_eq!(lines, vec!["F 1".to_string()]);
-    // A stream with no end, like a file that grows while read: judged at the cap, held nowhere.
+    // A stream with no end, like a file that grows while read: judged at the cap, held nowhere,
+    // with the refusal wb run's own pick answers for it: the platform reads the stream to the cap
+    // plus one byte (as wb run's read_capped does) and refuses with N028 naming the size and the
+    // cap, in wb run's own words.
     if Path::new("/dev/zero").exists() {
-        let lines = drive(drv, &["file", "/dev/zero"]);
+        let (lines, err) = drive_all(drv, &["file", "/dev/zero"]);
         assert_eq!(lines, vec!["F 1".to_string()]);
+        let why = refusal(MAX_BLOB_BYTES + 1, BlobCaps::DEFAULT).unwrap();
+        assert_eq!(
+            err,
+            format!("N028 {why}\n"),
+            "the stream is refused with wb run's own words"
+        );
     } else {
         eprintln!("skipping the stream: no /dev/zero");
     }

@@ -170,22 +170,27 @@ int wb_cli_file(wb_cli *cli, const char *path, wb_Blob *blob, const char **name)
   const wb_cli_blob *held;
   if (cli == NULL || path == NULL || blob == NULL || name == NULL) return 1;
   /* O_NONBLOCK: a FIFO planted as the file answers at once instead of blocking until a writer
-   * appears. */
+   * appears (wb run's read opens the same way). */
   fd = open(path, O_RDONLY | O_NONBLOCK);
   if (fd < 0) {
     fprintf(stderr, "cannot read '%s': %s\n", path, strerror(errno));
     return 1;
   }
-  /* Anything that is not a regular file is refused here, never held: a FIFO would hang the read
-   * (wb run's own open blocks the same; the platform answers instead of hanging), and a stream is
-   * not a file to hold. */
-  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+  /* Only a file or a device is read: a FIFO would hang the read (it is the one kind of file whose
+   * open blocks, and wb run's read refuses it too), a socket is not a file to hold, and a folder
+   * cannot be read. A stream with no end (a character device such as /dev/zero) is not refused
+   * here: it is read below, judged against the cap without being held ([host.blob-cap], as wb run
+   * reads a pick). */
+  if (fstat(fd, &st) != 0 || !(S_ISREG(st.st_mode) || S_ISCHR(st.st_mode) || S_ISBLK(st.st_mode))) {
     close(fd);
     fprintf(stderr, "cannot read '%s': it is not a regular file\n", path);
     return 1;
   }
-  /* A file over the blob cap is refused whole before a byte is read, with its true size named. */
-  if ((int64_t)st.st_size > WB_CLI_BLOB_CAP) {
+  /* A regular file over the blob cap is refused whole before a byte is read, with its true size
+   * named; a device's st_size says nothing of what a read answers (a stream with no end never
+   * ends, an empty one ends at once), so a character or block device goes to the read below, up
+   * to the cap, as wb run's read_capped reads it. */
+  if (S_ISREG(st.st_mode) && (int64_t)st.st_size > WB_CLI_BLOB_CAP) {
     close(fd);
     fprintf(stderr,
             "N028 a blob of %lld bytes is over the cap of %lld bytes for one blob; hold a smaller file, or take "
