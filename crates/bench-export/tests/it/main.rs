@@ -31,6 +31,7 @@ mod record;
 mod rev_cli_probes;
 mod rev_host_probes;
 mod rev_probes;
+mod rev_record_probes;
 mod rev_run_probes;
 mod session;
 mod sha;
