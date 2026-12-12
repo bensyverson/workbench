@@ -155,6 +155,8 @@ Footprints from `wb check <wrapper>.bench --target esp32-c3` (its "memory at lea
 > 6. **`params` is not in the record** (an export's params are constants; a record without it is not compared on them).
 > 7. **The run object grew** (`RUN_OBJECT_BASE` 512 to 640; the six header goldens say 128 more in `MEMORY_MIN`): the record's state is in it. Every export now carries the JSON codec and the hash (about 3,000 lines of C a Program that records and keeps nothing would not otherwise need); a flag to leave them out is a later leaf's, once `wb export c` has options.
 > 8. **No record loader in the page core**: `wb-wasm` exports `live_record` (the page's own record) and a recovery replay of a log, but nothing that takes a record, and `play log=` of a native log on the habit tracker left the page at T = 0 with none of its inputs applied (the page's run is `display`-paced, the native log `nominal`: the likely cause, not run down). The criterion's page-core replay is the verb layer the core links (`wb_commands::run_cli`, over a host that holds the one document, as `wb-core`'s `OpenDoc` does); a live page load is the dogfood leaf's.
+>
+> **Corrected 2026-12-12 (session 101, qwen-playlog):** the T = 0 and "display-paced vs nominal" guess above was wrong. `SessionRun::recover` opened the replay run with empty package sources, so a Program that `use`s a file package (the habit tracker's `habits`) failed its check and no replay ran: the page's own log fails the same way, and a native record is not involved. Fixed in the commit that closes `onOW3d`.
 
 ### 12. A composed export, beside a single Program's
 

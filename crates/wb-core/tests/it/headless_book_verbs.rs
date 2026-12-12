@@ -454,6 +454,90 @@ fn play_plays_a_log_of_the_book_from_the_start() {
     assert!(matches!(&b.blocks[0].status, Status::Error { code, .. } if code == "M007"));
 }
 
+/// The T values a batch's `Row::At` rows hold.
+fn at_of(b: &Batch) -> Vec<f64> {
+    b.blocks
+        .iter()
+        .flat_map(|bl| bl.rows.iter())
+        .filter_map(|r| match r {
+            Row::At(t) => Some(*t),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Records a Program's run log through the page itself: drive it, `record file=`, and hand back the record's inner log.
+/// The `wb-run-record` a batch's `record file=` wrote, and the run log inside it.
+fn record_log_of(b: &Batch) -> wb_base::Value {
+    b.blocks
+        .iter()
+        .flat_map(|bl| bl.rows.iter())
+        .find_map(|r| match r {
+            Row::File { bytes, .. } => Some(wb_base::parse(&String::from_utf8_lossy(bytes)).expect("a record")),
+            _ => None,
+        })
+        .and_then(|rec| rec.get("log").cloned())
+        .expect("a record with a log")
+}
+
+fn page_log_of(page: &mut Page, script: &str) -> wb_base::Value {
+    let b = page.run_script(script);
+    ok(&b);
+    record_log_of(&b)
+}
+
+/// A page log plays back on a Program whose packages are files, not built-ins. The recovery replay opens the fresh run on
+/// the job's files (`sources_of`): an empty `MemorySources` would fail the check of any Program that `use`s a file package,
+/// and the log would play nowhere — the page would stay at T = 0 with none of its inputs applied (the symptom session 100
+/// found on the habit tracker, where `play log=` of a native record left the page at T = 0; the cause was never the log's
+/// pacing: both page runs are display-paced).
+#[test]
+fn play_log_applies_a_page_log_on_a_program_with_file_packages() {
+    let mut first = Page::open(example("habit-tracker", "habits.bench"));
+    let b0 = first.run_script(
+        "now at=2026-01-01T12:00:00Z\ncontrol name=draft value=Run\nwait for=1\ncontrol name=add\nwait for=2\nprint\nrecord file=r.json\n",
+    );
+    ok(&b0);
+    assert!(
+        batch_text(&b0).contains("1 habits"),
+        "the log to play must be one that added a habit: {}",
+        batch_text(&b0)
+    );
+    let log = record_log_of(&b0);
+    let files = [("book/story.json".to_owned(), wb_base::canonical(&log))];
+    let mut page = Page::open(example("habit-tracker", "habits.bench")).with_book(&files);
+    let b = page.run_script("play log=book/story.json\nprint\n");
+    ok(&b);
+    let ts = at_of(&b);
+    assert!(
+        ts.first().is_some_and(|t| *t > 0.0),
+        "the log's last input is past T = 0, so the run must stand past it: {ts:?}"
+    );
+    let text = batch_text(&b);
+    assert!(text.contains("1 habits"), "the log's add applied: {text}");
+}
+
+/// The form that works today keeps working: a Program whose packages are built-ins (dev.bench uses `view`) replays its
+/// page log and stands where the log ends.
+#[test]
+fn play_log_advances_t_on_a_program_with_builtin_packages() {
+    let mut first = dev();
+    let log = page_log_of(
+        &mut first,
+        "control name=rate value=4\nwait for=1\nrecord file=r.json\n",
+    );
+    let files = [("book/story.json".to_owned(), wb_base::canonical(&log))];
+    let mut page = dev().with_book(&files);
+    let b = page.run_script("play log=book/story.json\nprint\n");
+    ok(&b);
+    let ts = at_of(&b);
+    assert!(
+        ts.first().is_some_and(|t| *t > 0.0),
+        "a clocked Program's page log advances T: {ts:?}"
+    );
+    assert!(last_text(&b).contains("rate 4.0"), "{}", batch_text(&b));
+}
+
 /// Lens Bench with the `.controls` pane left out of its `.show`: the Controls have no form to play.
 fn lens_without_controls() -> Page {
     let mut open = example("lens-bench", "lens-bench.bench");

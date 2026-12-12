@@ -712,7 +712,7 @@ impl SessionRun {
             }
             None => (job.name.clone(), job.text.clone()),
         };
-        match Live::open_on(&name, &text, bench_check::MemorySources::new(), self.hooks) {
+        match Live::open_on(&name, &text, sources_of(&job.files), self.hooks) {
             Ok(Some(live)) => {
                 self.replace(live, &name);
                 // the editor core holds this log: only what follows it is sent
