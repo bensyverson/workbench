@@ -743,8 +743,12 @@ pub fn inputs<'a>(
             PKind::Value => "BS_P_VALUE",
             PKind::Out => "BS_P_OUT",
         };
+        // the port's table writes its values as JSON for the record (c/record.c)
+        let tab = format!("bs_{prefix}_pt{k}");
+        code.push_str(&desc.to_c(&tab));
+        code.push_str("\n\n");
         cfgs.push(format!(
-            "{{ {kind}, {}u, {}u, {}u, {}u, {}u, {}u, {}u, {case_max}, {}u, {}u, {}u, {dflt}, bs_pw{k}, {eq} }}",
+            "{{ {kind}, {}u, {}u, {}u, {}u, {}u, {}u, {}u, {case_max}, {}u, {}u, {}u, {dflt}, bs_pw{k}, {eq}, {}, &{tab}_desc }}",
             p.stride,
             p.slot,
             p.arg,
@@ -755,6 +759,7 @@ pub fn inputs<'a>(
             p.tag_at,
             p.tag_w,
             p.list_heap,
+            crate::host::c_text(&lang.ports[p.port].name),
         ));
     }
     let n = plans.len();

@@ -73,6 +73,8 @@ typedef struct bs_pcfg {
   const uint8_t *dflt; /* a value input's default as bytes (NULL: it has none) */
   void (*walk)(Cx *x, u32 at, bs_visit f);              /* the counted blocks one record or value holds */
   int (*eq)(const struct bs_run *r, u32 a, u32 b);      /* two held values equal (a value input) */
+  const char *name;  /* the port's name, as the record logs an input of it */
+  const void *desc;  /* the table of its item's type (c/hash.h), which writes its values as JSON for the record */
 } bs_pcfg;
 
 /* What a port holds in the run object. */
@@ -161,7 +163,7 @@ typedef struct bs_prog {
   const char *program;      /* the Program's name: its key in the host's store */
   const bs_kept *kept;      /* the state's `persist` fields */
   u32 nkept;
-  const void *sdesc;        /* the state's descriptor table (c/hash.h), when it keeps values */
+  const void *sdesc;        /* the state's descriptor table (c/hash.h): the record hashes with it, kept values read by it */
   const bs_req *reqs;       /* the requests the Program pushes */
   u32 nreqs;
 } bs_prog;
@@ -197,9 +199,29 @@ typedef struct bs_run {
   /* the blobs the run was given: a raw array of (64 hex digits, size), each hash once ([host.blob-cap]) */
   u32 blobs, nblobs, cblobs;
   u64 blob_bytes;
+  /* the record (record.c): the inputs' text so far, the step that waits for its entry, the hash frames */
+  uint8_t rec_on, rec_dead, rec_p_has, rec_p_hashed, rec_cp_has, rec_stop_has;
+  u32 rec_in, rec_in_len, rec_in_cap, rec_fr, rec_fr_n;
+  u32 rec_n, rec_cur_first, rec_steps, rec_p_first, rec_p_count;
+  u64 rec_at, rec_p_at, rec_cp, rec_reached, rec_stop;
+  uint8_t rec_p_hash[32];
 } bs_run;
 
 enum { BS_INIT = 0, BS_STEP = 1, BS_TEXT = 2, BS_CLOSE = 3 };
+
+/* THE RECORD (record.c, appended after this file): where this file calls it. `open` starts it after `init`
+ * (and before the kept values are read), a step begins and ends it (an input it applies is logged where it is
+ * taken from its port or the clock), `close` finishes it before anything is let go. */
+static wb_status bs_rec_open(bs_run *r);
+static void bs_rec_begin(bs_run *r);
+static void bs_rec_step(bs_run *r);
+static void bs_rec_stopped(bs_run *r);
+static void bs_rec_event(bs_run *r, u32 port, u32 at);
+static void bs_rec_value(bs_run *r, u32 port);
+static void bs_rec_wall(bs_run *r, i64 ms);
+static void bs_rec_store(bs_run *r, u32 applied);
+static void bs_rec_close(bs_run *r);
+static void bs_rec_free(bs_run *r);
 
 static const char *const bs_trap_names[] = {"",
                                             "index",
@@ -484,7 +506,9 @@ static void bs_ports_in(bs_run *r, const bs_hook *h) {
     bs_pstate *s = bs_ps(r, i);
     if (c->kind == BS_P_EVENT || c->kind == BS_P_LAST) {
       u32 n = c->kind == BS_P_LAST ? s->count : bs_deliverable(r, c, s), k;
-      u32 list = pg->alloc(x, c->items_at + n * c->stride);
+      u32 list;
+      for (k = 0; k < n; k++) bs_rec_event(r, i, s->q + k * c->slot);
+      list = pg->alloc(x, c->items_at + n * c->stride);
       st_i32(x, A(list, 4u), n);
       st_i32(x, A(list, 8u), n);
       for (k = 0; k < n; k++) bs_copy(x, list + c->items_at + k * c->stride, s->q + k * c->slot, c->stride);
@@ -494,6 +518,7 @@ static void bs_ports_in(bs_run *r, const bs_hook *h) {
     } else if (c->kind == BS_P_VALUE) {
       u32 to = h->args_at + c->arg;
       if (s->has) {
+        if (!s->has_read || !c->eq(r, s->q, s->q2)) bs_rec_value(r, i);
         bs_copy(x, to, s->q, c->stride);
         c->walk(x, to, bs_lend_one);
         if (s->has_read) c->walk(x, s->q2, bs_drop_one);
@@ -585,6 +610,7 @@ static void bs_wall_see(bs_run *r, i64 ms) {
   r->wall_has = 1;
   r->wall_origin = n->epochMs - ms;
   r->wall_off = n->offsetMinutes;
+  bs_rec_wall(r, ms);
 }
 
 /* One call that runs the Program: a hook, or (BS_CLOSE) the release of what the run holds. Answers WB_OK
@@ -630,6 +656,7 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
   }
   bs_copy(x, h->args_at + h->p_arg, pg->p_home, pg->p_size);
   pg->walk_p(x, pg->p_home, bs_lend_one);
+  if (which == BS_STEP) bs_rec_begin(r);
   if (h->time_arg != BS_NONE) {
     /* a demand clock's first instant is one period in: it has none at 0 (wb-run) */
     u64 k = r->tick + (pg->clock == BS_CLOCK_DEMAND ? 1u : 0u);
@@ -669,6 +696,7 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
     bs_copy(x, pg->state_home, h->res_at + h->state_res, pg->state_size);
     if (h->rng_arg != BS_NONE) r->rng = ld_i32(x, (u64)h->res_at + h->rng_res + h->rng_slot);
     bs_ports_out(r, h);
+    bs_rec_step(r);
     r->tick++;
   } else {
     u32 s = ld_i32(x, (u64)h->res_at + h->value_res);
@@ -1067,7 +1095,7 @@ static void bs_keep_read(bs_run *r) {
   bj_doc *doc = NULL;
   wb_text json;
   char err[200], msg[360];
-  u32 i;
+  u32 i, applied = 0;
   int rc;
   if (!pg->nkept || !h || !h->store_read) return;
   json.utf8 = "";
@@ -1104,9 +1132,11 @@ static void bs_keep_read(bs_run *r) {
     k->walk(&r->x, pg->state_home, bs_drop_one);
     memcpy(r->x.mem + pg->state_home + k->lo, reg + k->lo, k->hi - k->lo);
     bs_imp(r, d, reg, rlen, k->node, pg->state_home, 0u);
+    applied |= 1u << i;
   }
   bs_arena_free(&a);
   r->kept_read = 1;
+  bs_rec_store(r, applied);
   r->doc = bs_hold(r, (const uint8_t *)json.utf8, (u32)json.len);
   r->doc_len = (u32)json.len;
   bs_hold_kept(r);
@@ -1439,6 +1469,7 @@ static void bs_host_close(bs_run *r) {
   if (r->held) pg->free_raw(&r->x, r->held, r->held_len);
   if (r->doc) pg->free_raw(&r->x, r->doc, r->doc_len);
   r->blobs = r->held = r->doc = 0;
+  bs_rec_free(r);
 }
 
 /* The buffer is laid out as: padding to 16, the run object, then the linear memory to the end. The whole
@@ -1472,6 +1503,12 @@ static wb_status bs_open(const bs_prog *pg, void *buffer, size_t size, const wb_
   r->host = host;
   if (options) r->opt = *options;
   r->rng = r->opt.seed;
+  if (r->opt.record && pg->nreqs) {
+    /* a Save's or a picture's outcome is an input of the log, and the record does not write them yet: a record
+     * of such a run would not replay past its first request, so none is made */
+    bs_say(r, "record", "this Program asks the host for saves or pictures, whose outcomes the record does not log yet, so it cannot be recorded");
+    return WB_BAD_CALL;
+  }
   *out = r;
   if (setjmp(x->fail)) {
     bs_stop(r, 1, bs_hook_site(pg, BS_INIT));
@@ -1484,6 +1521,7 @@ static wb_status bs_open(const bs_prog *pg, void *buffer, size_t size, const wb_
   {
     wb_status s = bs_call(r, BS_INIT, NULL);
     if (s == WB_OK && pg->nports) s = bs_ports_open(r);
+    if (s == WB_OK) s = bs_rec_open(r);
 #ifdef BS_KEPT
     if (s == WB_OK && pg->nkept) s = bs_keep_open(r);
 #endif
@@ -1504,7 +1542,9 @@ BFUNC wb_status bs_step(bs_run *r, const wb_WallTime *now) {
   r->due = 0;
   if (now) r->now = *now;
   s = bs_call(r, BS_STEP, NULL);
-  return s == WB_OK ? bs_after(r) : s;
+  if (s == WB_OK) s = bs_after(r);
+  if (s == WB_TRAPPED) bs_rec_stopped(r);
+  return s;
 }
 
 BFUNC wb_status bs_text(bs_run *r, wb_text *text) {
@@ -1515,6 +1555,7 @@ BFUNC wb_status bs_text(bs_run *r, wb_text *text) {
 static wb_status bs_close(bs_run *r) {
   wb_status s = WB_OK;
   if (!r || r->closed) return WB_BAD_CALL;
+  bs_rec_close(r);
   if (!r->trapped) s = bs_call(r, BS_CLOSE, NULL);
   r->closed = 1;
   return s == WB_TRAPPED ? WB_OK : s;

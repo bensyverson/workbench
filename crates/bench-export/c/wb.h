@@ -165,7 +165,11 @@ typedef void (*wb_note)(void *ctx, const char *code, const char *message);
 typedef struct wb_options {
   uint32_t seed;     /* the seed of the Program's Rng */
   wb_sink record;    /* NULL, or where the run streams its record (a wb-run-record that `wb play
-                        --replay` reads); the record is whole once close has returned */
+                        --replay` reads); the record is whole once close has returned. The run holds
+                        the text of its inputs in its own buffer until then (about 100 bytes each, and
+                        what an input's value takes) and 6 KiB to hash its state: give it room, or a
+                        step traps WB_TRAP_MEMORY. A Program that saves or decodes pictures cannot be
+                        recorded yet: open answers WB_BAD_CALL and says why through `note`. */
   void *record_ctx;  /* passed to `record` */
   wb_note note;      /* NULL, or where the run says what it dropped or refused */
   void *note_ctx;    /* passed to `note` */

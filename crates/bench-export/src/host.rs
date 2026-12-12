@@ -69,8 +69,8 @@ pub fn route_platform(c: &str, platform: &[String]) -> Res<String> {
     Ok(out)
 }
 
-/// The JSON codec as one piece of the unit: the descriptor's types, the codec's, and its text, with each
-/// public name given the Program's prefix so two exports link into one program.
+/// The JSON codec and the state hash as one piece of the unit: the descriptor's types, the codec's and the
+/// hash's text, with each public name given the Program's prefix so two exports link into one program.
 pub fn json_unit(prefix: &str) -> String {
     let strip = |text: &str, include: &str| {
         text.lines()
@@ -79,10 +79,26 @@ pub fn json_unit(prefix: &str) -> String {
             .join("\n")
     };
     let mut s = String::new();
-    for name in ["bj_write", "bj_read", "bj_parse"] {
+    for name in [
+        "bj_write",
+        "bj_read",
+        "bj_parse",
+        "bj_doc_parse",
+        "bj_doc_empty",
+        "bj_doc_has",
+        "bj_doc_read",
+        "bj_doc_write",
+        "bj_doc_unknown",
+        "bh_sha_init",
+        "bh_sha_update",
+        "bh_sha_final",
+        "bh_state_hash",
+    ] {
         let _ = writeln!(s, "#define {name} bs_{prefix}_{name}");
     }
     s.push_str(crate::HASH_H);
+    s.push('\n');
+    s.push_str(&strip(crate::HASH_C, "#include \"hash.h\""));
     s.push('\n');
     s.push_str(&strip(crate::json::JSON_H, "#include \"hash.h\""));
     s.push('\n');
@@ -109,13 +125,18 @@ pub fn span(shape: &Shape) -> Option<(u32, u32)> {
     }
 }
 
+/// The C name of the state's table (`bs_<prefix>_sd`): the run writes it into the unit always, since the kept
+/// values and the record both read the state by it.
+pub fn state_desc_name(prefix: &str) -> String {
+    format!("bs_{prefix}_sd")
+}
+
 /// What a Program with `persist` fields adds to the unit.
 pub struct Kept {
-    /// The state's table, the fields' walkers and the `bs_kept` table, ahead of the `bs_prog` table.
+    /// The fields' walkers and the `bs_kept` table, ahead of the `bs_prog` table (the state's table is `state_desc_name`'s).
     pub code: String,
     /// The table's C name.
     pub table: String,
-    pub desc: String,
     pub n: usize,
 }
 
@@ -150,10 +171,7 @@ pub fn kept(
         ));
     }
     let table = format!("bs_{prefix}_kept");
-    let desc_name = format!("bs_{prefix}_sd");
     let mut code = String::new();
-    code.push_str(&desc.to_c(&desc_name));
-    code.push_str("\n\n");
     let mut rows = Vec::new();
     for (i, f) in lang.kept.iter().enumerate() {
         let at = f.index as u32;
@@ -183,7 +201,6 @@ pub fn kept(
     Ok(Some(Kept {
         code,
         table,
-        desc: format!("&{desc_name}_desc"),
         n: lang.kept.len(),
     }))
 }
@@ -207,11 +224,15 @@ pub fn c_text(s: &str) -> String {
 
 /// The `bs_prog` fields after the ports: the Program's name (the store's key), the kept fields, the state's
 /// table and the requests (`reqs` is the name of their table, empty for none).
-pub fn tail(program: &str, kept: Option<&Kept>, reqs: Option<(&str, usize)>) -> String {
-    let (k, kn, d) = match kept {
-        Some(k) => (k.table.as_str(), k.n, k.desc.as_str()),
-        None => ("NULL", 0, "NULL"),
+pub fn tail(program: &str, kept: Option<&Kept>, reqs: Option<(&str, usize)>, prefix: &str) -> String {
+    let (k, kn) = match kept {
+        Some(k) => (k.table.as_str(), k.n),
+        None => ("NULL", 0),
     };
     let (r, rn) = reqs.unwrap_or(("NULL", 0));
-    format!(", {}, {k}, {kn}u, {d}, {r}, {rn}u", c_text(program))
+    format!(
+        ", {}, {k}, {kn}u, &{}_desc, {r}, {rn}u",
+        c_text(program),
+        state_desc_name(prefix)
+    )
 }

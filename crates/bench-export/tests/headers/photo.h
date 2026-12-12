@@ -10,10 +10,10 @@
 
 #include "wb.h"
 
-/* The least buffer photo_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 9280 for the Program once its init has run (bench-lir's footprint is 9280), 720 for the run object, 45216 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.
+/* The least buffer photo_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 9280 for the Program once its init has run (bench-lir's footprint is 9280), 848 for the run object, 45216 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.
  * A picture (the result of a Decode, the input of an Encode) comes out of the same buffer, so add it to PHOTO_MEMORY_MIN: width * height * 4 bytes, rounded up to a power of two (the allocator's size class), for each copy the Program keeps; a file read for a Decode is the host's own memory.
  */
-#define PHOTO_MEMORY_MIN 71600u
+#define PHOTO_MEMORY_MIN 71728u
 
 /* A run of the Program. Lives inside the buffer given to open. */
 typedef struct photo_run photo_run;

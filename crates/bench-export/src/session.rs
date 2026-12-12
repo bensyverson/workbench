@@ -618,7 +618,8 @@ pub fn session(
         host::tail(
             program,
             kept.as_ref(),
-            requests.as_ref().map(|r| (r.table.as_str(), r.n))
+            requests.as_ref().map(|r| (r.table.as_str(), r.n)),
+            &prefix
         )
     );
     let (kind, pn, pd) = clock;
@@ -642,15 +643,19 @@ pub fn session(
     c.push_str(&unit);
     let _ = write!(c, "\n#define BS_RESULT {result_ty}\n");
     let _ = writeln!(c, "#define BS_QUEUE_CAP {}u", ports::QUEUE_CAP);
-    if kept.is_some() {
-        // the JSON codec reads and writes the kept fields, by the state's table
-        c.push_str("#define BS_KEPT 1\n");
-        c.push_str(&host::json_unit(&prefix));
-    }
+    // the JSON codec and the hash read the state and the ports' values by their tables: the kept fields and
+    // the record both need them, so every export carries them (`BS_KEPT` names the section of `c/session.c`
+    // that reads and writes kept values; a Program that keeps none has its table of none)
+    c.push_str("#define BS_KEPT 1\n");
+    c.push_str(&host::json_unit(&prefix));
     c.push_str(SESSION_C);
+    c.push('\n');
+    c.push_str(crate::record::RECORD_C);
     c.push('\n');
     c.push_str(&run_struct);
     c.push_str(&alloc_fns);
+    c.push_str(&state_desc.to_c(&host::state_desc_name(&prefix)));
+    c.push_str("\n\n");
     c.push_str(&inputs.code);
     if let Some(k) = &kept {
         c.push_str(&k.code);

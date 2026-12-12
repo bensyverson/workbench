@@ -27,6 +27,8 @@ jpeg-encoder = "0.7.1"
 wb-ui = { path = "../wb-ui" }
 # The composed record the compose tests export is made by the composition check.
 wb-workbench = { path = "../wb-workbench" }
+# The verbs the page core runs (`wb_commands::run_cli`): a native record is replayed through them (tests/it/record.rs).
+wb-commands = { path = "../wb-commands", default-features = false }
 
 [lints]
 workspace = true

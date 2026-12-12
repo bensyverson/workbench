@@ -8,8 +8,8 @@
 
 #include "wb.h"
 
-/* The least buffer b_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8576 for the Program once its init has run (bench-lir's footprint is 8576), 512 for the run object, 0 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less. */
-#define B_MEMORY_MIN 25472u
+/* The least buffer b_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8576 for the Program once its init has run (bench-lir's footprint is 8576), 640 for the run object, 0 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less. */
+#define B_MEMORY_MIN 25600u
 
 /* A run of the Program. Lives inside the buffer given to open. */
 typedef struct b_run b_run;

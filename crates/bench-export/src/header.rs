@@ -33,9 +33,10 @@ pub const WB_H: &str = include_str!("../c/wb.h");
 /// `c/wb_cli.h`: the CLI platform's host and clock helpers.
 pub const WB_CLI_H: &str = include_str!("../c/wb_cli.h");
 
-/// The run object (`bs_run`, whose `jmp_buf` is the platform's) in bytes, rounded up from the 344 measured on
-/// macOS arm64 (`the_run_object_fits_the_headers_estimate` checks the real size against this, per Program).
-pub const RUN_OBJECT_BASE: u64 = 512;
+/// The run object (`bs_run`, whose `jmp_buf` is the platform's) in bytes, rounded up from the 568 measured on
+/// macOS arm64 (`the_run_object_fits_the_headers_estimate` checks the real size against this, per Program); the
+/// record's state in it (c/record.c) is about 80 of them.
+pub const RUN_OBJECT_BASE: u64 = 640;
 /// What each port that holds something adds to the run object (`bs_pstate`: 16 bytes).
 pub const RUN_OBJECT_PER_PORT: u64 = 16;
 /// How many records an event input's queue holds: a `max` input's backlog is unbounded in the interpreter

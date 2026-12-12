@@ -1,0 +1,422 @@
+/* record.c: the run's record, the same for every Program. It is appended to the unit after `c/session.c`
+ * (src/record.rs), which calls it at the places listed in its "THE RECORD" comment, and writes a
+ * `wb-run-record` (crates/wb-run/src/log.rs: RECORD_FORMAT) to `wb_options.record` as the run goes. A record
+ * a native run wrote replays in the page, under `wb play --replay` on every engine, and the page's own record
+ * of the same run is the same record (see the README, "The record", for what differs).
+ *
+ * WHAT IS WRITTEN, AND WHEN. The opening is written by `open` (the format, the hash of `init`'s state, `hashes`
+ * begun); one entry of `hashes` for each step, in order, a step late (the last step's waits for `close`, which
+ * hashes it); the rest at `close`: the inputs (`log`), the instant the run reached (`T`), where it stopped, and
+ * the blobs. Two arrays grow while a run goes (the steps and the inputs), and a JSON text cannot be written in
+ * one pass with both, so the steps are streamed and the inputs are held in a block of the run's memory (the
+ * text of each, about 100 bytes and what its value takes) until `close`. The keys are not in `canonical`'s sorted
+ * order, which no reader depends on (wb-run reads by key).
+ *
+ * WHAT A STEP LOGS. Every input the step applies, at the step's instant: the wall clock when it moved
+ * (`host.date`, [host.date-log]), each event the step takes, a value input's value when it differs from what
+ * the last step read. The kept values read at `open` are the first entry (`host.store`, T = 0). A give has no
+ * stamp of its own in C: the instant that takes it stamps it, which is what a replay does. Hashes: `hashEvery`
+ * is `checkpoints`: the state is hashed after the first step, after a step a second or more past the last
+ * hashed one (wb-run's `checkpoint_every`), and after the last step at `close`; the other steps keep their
+ * instant and their inputs and no hash, as the page's record does.
+ *
+ * THE COST. The inputs' text and a table of hash frames are blocks of the run's memory, so a run that records
+ * needs room for them: a trap `memory` is what a run too small for its record answers. The sink may be slow
+ * and may refuse (a nonzero answer): the run says so once through `note` (code `record`), writes nothing more, and
+ * goes on; the record is then incomplete and says nothing of it. */
+
+#define BS_REC_FRAMES 256u         /* the hash walk's frames, to start (grown to BS_REC_FRAMES_MAX) */
+#define BS_REC_FRAMES_MAX 262144u
+
+typedef void (*bs_rput)(bs_run *r, const char *t, size_t n);
+
+/* Text to the sink. After a refusal the rest is dropped. */
+static void bs_rec_out(bs_run *r, const char *t, size_t n) {
+  if (r->rec_dead || !n) return;
+  if (r->opt.record(r->opt.record_ctx, t, n) != 0) {
+    r->rec_dead = 1;
+    bs_say(r, "record", "the record's sink refused text, so the record is incomplete");
+  }
+}
+
+/* Text to the inputs' block, which grows by doubling inside the run's memory. */
+static void bs_rec_buf(bs_run *r, const char *t, size_t n) {
+  Cx *x = &r->x;
+  if (r->rec_dead || !n) return;
+  if ((u64)r->rec_in_len + n > r->rec_in_cap) {
+    u32 cap = r->rec_in_cap ? r->rec_in_cap : 1024u, grown;
+    while ((u64)cap < (u64)r->rec_in_len + n) cap *= 2u;
+    grown = r->prog->alloc_raw(x, cap);
+    if (r->rec_in_len) memcpy(x->mem + grown, x->mem + r->rec_in, r->rec_in_len);
+    if (r->rec_in) r->prog->free_raw(x, r->rec_in, r->rec_in_cap);
+    r->rec_in = grown;
+    r->rec_in_cap = cap;
+  }
+  memcpy(x->mem + r->rec_in + r->rec_in_len, t, n);
+  r->rec_in_len += (u32)n;
+}
+
+static int bs_rec_bufsink(void *ctx, const char *t, size_t n) {
+  bs_rec_buf((bs_run *)ctx, t, n);
+  return 0;
+}
+
+static void bs_rec_text(bs_run *r, bs_rput put, const char *s) { put(r, s, strlen(s)); }
+
+static void bs_rec_num(bs_run *r, bs_rput put, u64 v) {
+  char b[24];
+  int n = snprintf(b, sizeof b, "%llu", (unsigned long long)v);
+  put(r, b, (size_t)n);
+}
+
+/* A string as JSON text (the names written here are identifiers, but a Program's name is the author's). */
+static void bs_rec_str(bs_run *r, bs_rput put, const char *s) {
+  put(r, "\"", 1);
+  for (; *s; s++) {
+    char b[8];
+    unsigned char c = (unsigned char)*s;
+    if (c == '"' || c == '\\') {
+      b[0] = '\\';
+      b[1] = (char)c;
+      put(r, b, 2);
+    } else if (c < 0x20u) {
+      int n = snprintf(b, sizeof b, "\\u%04x", (unsigned)c);
+      put(r, b, (size_t)n);
+    } else {
+      put(r, s, 1);
+    }
+  }
+  put(r, "\"", 1);
+}
+
+static u64 bs_rec_gcd(u64 a, u64 b) {
+  while (b) {
+    u64 t = a % b;
+    a = b;
+    b = t;
+  }
+  return a;
+}
+
+/* `"<n>/<d>"` reduced, as the record keeps a stamp. */
+static void bs_rec_secs(bs_run *r, bs_rput put, u64 n, u64 d) {
+  u64 g = bs_rec_gcd(n, d);
+  if (!g) g = 1;
+  put(r, "\"", 1);
+  bs_rec_num(r, put, n / g);
+  put(r, "/", 1);
+  bs_rec_num(r, put, d / g);
+  put(r, "\"", 1);
+}
+
+static void bs_rec_hex(bs_run *r, bs_rput put, const uint8_t *h, u32 n) {
+  static const char dig[] = "0123456789abcdef";
+  char b[64];
+  u32 i;
+  for (i = 0; i < n; i++) {
+    b[2u * i] = dig[h[i] >> 4];
+    b[2u * i + 1u] = dig[h[i] & 15u];
+  }
+  put(r, b, 2u * n);
+}
+
+/* The run's instants are whole multiples of 1/den seconds: the clock's period, a millisecond for a demand
+ * Program or an instant a composition named. The next step's instant is `at` of them. */
+static u64 bs_rec_den(const bs_run *r) { return r->at_set ? 1000u : r->prog->period_d; }
+
+static u64 bs_rec_next(const bs_run *r) {
+  if (r->at_set) return r->at_ms;
+  return (r->tick + (r->prog->clock == BS_CLOCK_DEMAND ? 1u : 0u)) * r->prog->period_n;
+}
+
+/* The state's hash, by the table. A walk that needs more frames than there are asks for four times as many
+ * (the block is the run's, so this may trap `memory`; `grow` is 0 where a trap cannot be caught). */
+static int bs_rec_hash(bs_run *r, uint8_t out[32], int grow) {
+  Cx *x = &r->x;
+  const bs_prog *pg = r->prog;
+  for (;;) {
+    int rc;
+    if (!r->rec_fr) return BH_STACK;
+    rc = bh_state_hash((const bh_desc *)pg->sdesc, x->mem, x->mem_len, pg->state_home,
+                       (bh_frame *)(x->mem + r->rec_fr), r->rec_fr_n, out);
+    if (rc == BH_STACK && grow && r->rec_fr_n < BS_REC_FRAMES_MAX) {
+      u32 n = r->rec_fr_n * 4u, at = pg->alloc_raw(x, n * (u32)sizeof(bh_frame));
+      pg->free_raw(x, r->rec_fr, r->rec_fr_n * (u32)sizeof(bh_frame));
+      r->rec_fr = at;
+      r->rec_fr_n = n;
+      continue;
+    }
+    return rc;
+  }
+}
+
+/* A state that does not hash is the run's trap: it is no state the page could replay. */
+static void bs_rec_hash_or_die(bs_run *r, uint8_t out[32]) {
+  if (bs_rec_hash(r, out, 1) != BH_OK) bench_die(&r->x, "the state does not hash, so it cannot be recorded");
+}
+
+/* ---- the opening ---- */
+
+/* `open` has run `init`: the record's head, with the hash of that state (before the kept values are read). */
+static wb_status bs_rec_open(bs_run *r) {
+  Cx *x = &r->x;
+  uint8_t h[32];
+  if (!r->opt.record) return WB_OK;
+  if (setjmp(x->fail)) {
+    bs_stop(r, 1, bs_hook_site(r->prog, BS_INIT));
+    return WB_TRAPPED;
+  }
+  r->rec_fr_n = BS_REC_FRAMES;
+  r->rec_fr = r->prog->alloc_raw(x, BS_REC_FRAMES * (u32)sizeof(bh_frame));
+  bs_rec_hash_or_die(r, h);
+  r->rec_on = 1;
+  bs_rec_text(r, bs_rec_out, "{\"catchUp\":\"1/15\",\"format\":\"wb-run-record\",\"hashEvery\":\"checkpoints\",\"init\":\"");
+  bs_rec_hex(r, bs_rec_out, h, 32);
+  bs_rec_text(r, bs_rec_out, "\",\"pacing\":\"nominal\",\"rebuildInits\":[],\"hashes\":[");
+  return WB_OK;
+}
+
+/* ---- the inputs ---- */
+
+/* `{"T":"<at>","kind":"<kind>","name":"<name>","value":` , after a comma when it is not the first. */
+static void bs_rec_input_head(bs_run *r, const char *kind, const char *name, u64 n, u64 d) {
+  if (r->rec_n) bs_rec_text(r, bs_rec_buf, ",");
+  bs_rec_text(r, bs_rec_buf, "{\"T\":");
+  bs_rec_secs(r, bs_rec_buf, n, d);
+  bs_rec_text(r, bs_rec_buf, ",\"kind\":\"");
+  bs_rec_text(r, bs_rec_buf, kind);
+  bs_rec_text(r, bs_rec_buf, "\",\"name\":");
+  bs_rec_str(r, bs_rec_buf, name);
+  bs_rec_text(r, bs_rec_buf, ",\"value\":");
+}
+
+static void bs_rec_input_end(bs_run *r) {
+  bs_rec_text(r, bs_rec_buf, "}");
+  r->rec_n++;
+}
+
+/* The value of port `i` at `at` of the run's memory, as its type's JSON. A value that does not write ends
+ * the record (it says so): a log with a hole replays as another run. */
+static void bs_rec_port_value(bs_run *r, u32 i, u32 at, const char *kind) {
+  const bs_pcfg *c = &r->prog->ports[i];
+  u32 mark = r->rec_in_len, n = r->rec_n;
+  bs_arena a;
+  int rc;
+  char err[120];
+  if (!r->rec_on || r->rec_dead) return;
+  bs_rec_input_head(r, kind, c->name, r->rec_at, bs_rec_den(r));
+  bs_arena_init(&a, r);
+  err[0] = 0;
+  rc = bj_write((const bh_desc *)c->desc, r->x.mem, r->x.mem_len, at, BJ_MAX_DEPTH, bs_arena_take, &a, bs_rec_bufsink,
+                r, err, sizeof err, NULL);
+  bs_arena_free(&a);
+  if (rc != BJ_OK) {
+    r->rec_in_len = mark;
+    r->rec_n = n;
+    r->rec_dead = 1;
+    bs_say(r, "record", "an input does not write as JSON, so the record is incomplete");
+    return;
+  }
+  bs_rec_input_end(r);
+}
+
+/* A step is about to take the event at `at` of port `i`. */
+static void bs_rec_event(bs_run *r, u32 i, u32 at) { bs_rec_port_value(r, i, at, "event"); }
+
+/* A step is about to read value input `i`, which holds a value the last step did not read. */
+static void bs_rec_value(bs_run *r, u32 i) { bs_rec_port_value(r, i, bs_cps(r, i)->q, "value"); }
+
+/* The wall clock the step reads moved: `host.date` says what it reads at this instant ([host.date-log]). */
+static void bs_rec_wall(bs_run *r, i64 ms) {
+  char b[40];
+  int n;
+  if (!r->rec_on || r->rec_dead) return;
+  bs_rec_input_head(r, "value", "host.date", r->rec_at, bs_rec_den(r));
+  bs_rec_text(r, bs_rec_buf, "{\"epochMs\":\"");
+  n = snprintf(b, sizeof b, "%lld", (long long)(r->wall_origin + ms));
+  bs_rec_buf(r, b, (size_t)n);
+  n = snprintf(b, sizeof b, "\",\"offsetMinutes\":%d}", (int)r->wall_off);
+  bs_rec_buf(r, b, (size_t)n);
+  bs_rec_input_end(r);
+}
+
+/* The kept values `open` restored (`host.store`, [host.persist]): every field the store was read for and
+ * the value of each that it held and that read, `applied` a bit for each of the Program's kept fields. */
+static void bs_rec_store(bs_run *r, u32 applied) {
+  const bs_prog *pg = r->prog;
+  bj_member m[BS_MAX_KEPT];
+  bs_arena a;
+  u32 i, nm = 0, mark = r->rec_in_len, n = r->rec_n;
+  int rc;
+  if (!r->rec_on || r->rec_dead) return;
+  for (i = 0; i < pg->nkept; i++)
+    if (applied & (1u << i)) {
+      m[nm].name = pg->kept[i].name;
+      m[nm].node = pg->kept[i].node;
+      nm++;
+    }
+  bs_rec_input_head(r, "value", "host.store", 0u, 1u);
+  bs_rec_text(r, bs_rec_buf, "{\"kept\":");
+  bs_arena_init(&a, r);
+  rc = bj_doc_write((const bh_desc *)pg->sdesc, r->x.mem, r->x.mem_len, pg->state_home, m, nm, NULL, 0, BJ_MAX_DEPTH,
+                    bs_arena_take, &a, bs_rec_bufsink, r);
+  bs_arena_free(&a);
+  if (rc != BJ_OK) {
+    r->rec_in_len = mark;
+    r->rec_n = n;
+    r->rec_dead = 1;
+    bs_say(r, "record", "the kept values do not write as JSON, so the record is incomplete");
+    return;
+  }
+  bs_rec_text(r, bs_rec_buf, ",\"read\":[");
+  for (i = 0; i < pg->nkept; i++) {
+    if (i) bs_rec_text(r, bs_rec_buf, ",");
+    bs_rec_str(r, bs_rec_buf, pg->kept[i].name);
+  }
+  bs_rec_text(r, bs_rec_buf, "]}");
+  bs_rec_input_end(r);
+}
+
+/* ---- the steps ---- */
+
+/* The entry of the step that waits: its instant, its hash if it has one, the inputs it applied (the log's
+ * entries from `first`). */
+static void bs_rec_entry(bs_run *r) {
+  u32 k;
+  if (!r->rec_p_has) return;
+  r->rec_p_has = 0;
+  if (r->rec_steps++) bs_rec_text(r, bs_rec_out, ",");
+  bs_rec_text(r, bs_rec_out, "{\"T\":");
+  bs_rec_secs(r, bs_rec_out, r->rec_p_at, bs_rec_den(r));
+  if (r->rec_p_hashed) {
+    bs_rec_text(r, bs_rec_out, ",\"hash\":\"");
+    bs_rec_hex(r, bs_rec_out, r->rec_p_hash, 32);
+    bs_rec_text(r, bs_rec_out, "\"");
+  }
+  bs_rec_text(r, bs_rec_out, ",\"inputs\":[");
+  for (k = 0; k < r->rec_p_count; k++) {
+    if (k) bs_rec_text(r, bs_rec_out, ",");
+    bs_rec_num(r, bs_rec_out, (u64)r->rec_p_first + k);
+  }
+  bs_rec_text(r, bs_rec_out, "]}");
+}
+
+/* The step about to run: the instant its inputs are stamped at, and the first of them. The step before it
+ * has its entry written now, with no hash unless it was a checkpoint's. */
+static void bs_rec_begin(bs_run *r) {
+  if (!r->rec_on) return;
+  bs_rec_entry(r);
+  r->rec_at = bs_rec_next(r);
+  r->rec_cur_first = r->rec_n;
+}
+
+/* The step ran: it waits for its entry. It is hashed when it is the first step or a second after the last
+ * one that was (wb-run's checkpoint). */
+static void bs_rec_step(bs_run *r) {
+  if (!r->rec_on) return;
+  r->rec_p_has = 1;
+  r->rec_p_hashed = 0;
+  r->rec_p_at = r->rec_at;
+  r->rec_p_first = r->rec_cur_first;
+  r->rec_p_count = r->rec_n - r->rec_cur_first;
+  r->rec_reached = r->rec_at;
+  if (!r->rec_cp_has || r->rec_at >= r->rec_cp + bs_rec_den(r)) {
+    bs_rec_hash_or_die(r, r->rec_p_hash);
+    r->rec_p_hashed = 1;
+    r->rec_cp_has = 1;
+    r->rec_cp = r->rec_at;
+  }
+}
+
+/* The step trapped (or what it left to do did): where the run stopped. */
+static void bs_rec_stopped(bs_run *r) {
+  if (!r->rec_on) return;
+  r->rec_stop_has = 1;
+  r->rec_stop = r->rec_at;
+}
+
+/* ---- the end ---- */
+
+/* The blobs the inputs name, each read from the host and written as base64: hash to bytes, checked against
+ * the hash by whoever reads the record. */
+static void bs_rec_blobs(bs_run *r) {
+  const wb_host *h = r->host;
+  u32 i, first = 1;
+  static const char dig[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  for (i = 0; i < r->nblobs; i++) {
+    const uint8_t *e = r->x.mem + r->blobs + i * BS_BLOB_ENTRY;
+    const uint8_t *in = r->x.mem + r->rec_in;
+    u32 k, named = 0;
+    char hash[65];
+    i64 size, from;
+    memcpy(hash, e, 64);
+    hash[64] = 0;
+    /* only a blob an input names: a file given and never taken is no part of the log */
+    for (k = 0; k + 64u <= r->rec_in_len; k++)
+      if (in[k] == (uint8_t)hash[0] && memcmp(in + k, hash, 64) == 0) {
+        named = 1;
+        break;
+      }
+    if (!named || !h || !h->blob_read) continue;
+    memcpy(&size, e + 64, 8);
+    bs_rec_text(r, bs_rec_out, first ? ",\"blobs\":{\"" : ",\"");
+    first = 0;
+    bs_rec_text(r, bs_rec_out, hash);
+    bs_rec_text(r, bs_rec_out, "\":\"");
+    for (from = 0; from < size; from += 3072) {
+      uint8_t raw[3072];
+      char b64[4096];
+      size_t n = (size_t)(size - from < 3072 ? size - from : 3072), j, o = 0;
+      if (h->blob_read(h->ctx, hash, from, raw, n) != 0) {
+        bs_say(r, "record", "a blob could not be read back from the host, so the record is incomplete");
+        r->rec_dead = 1;
+        return;
+      }
+      for (j = 0; j < n; j += 3) {
+        u32 v = (u32)raw[j] << 16 | (j + 1 < n ? (u32)raw[j + 1] << 8 : 0u) | (j + 2 < n ? raw[j + 2] : 0u);
+        b64[o++] = dig[(v >> 18) & 63u];
+        b64[o++] = dig[(v >> 12) & 63u];
+        b64[o++] = j + 1 < n ? dig[(v >> 6) & 63u] : '=';
+        b64[o++] = j + 2 < n ? dig[v & 63u] : '=';
+      }
+      bs_rec_out(r, b64, o);
+    }
+    bs_rec_text(r, bs_rec_out, "\"");
+  }
+  if (!first) bs_rec_text(r, bs_rec_out, "}");
+}
+
+/* `close` writes what was waiting for the end: the last step's entry (hashed here unless the run trapped),
+ * the inputs, where the run stopped and the instant it reached, and the blobs. The record is whole when this
+ * returns. */
+static void bs_rec_close(bs_run *r) {
+  uint8_t h[32];
+  if (!r->rec_on) return;
+  r->rec_on = 0;
+  if (r->rec_p_has && !r->rec_p_hashed && !r->trapped && bs_rec_hash(r, h, 0) == BH_OK) {
+    memcpy(r->rec_p_hash, h, 32);
+    r->rec_p_hashed = 1;
+  }
+  bs_rec_entry(r);
+  bs_rec_text(r, bs_rec_out, "],\"log\":{\"format\":\"wb-run-log\",\"inputs\":[");
+  if (r->rec_in_len) bs_rec_out(r, (const char *)r->x.mem + r->rec_in, r->rec_in_len);
+  bs_rec_text(r, bs_rec_out, "],\"program\":");
+  bs_rec_str(r, bs_rec_out, r->prog->program);
+  bs_rec_text(r, bs_rec_out, ",\"seed\":");
+  bs_rec_num(r, bs_rec_out, r->opt.seed);
+  bs_rec_text(r, bs_rec_out, "},\"stopped\":");
+  if (r->rec_stop_has) bs_rec_secs(r, bs_rec_out, r->rec_stop, bs_rec_den(r));
+  else bs_rec_text(r, bs_rec_out, "null");
+  bs_rec_text(r, bs_rec_out, ",\"T\":");
+  bs_rec_secs(r, bs_rec_out, r->rec_stop_has ? r->rec_stop : r->rec_reached, bs_rec_den(r));
+  bs_rec_blobs(r);
+  bs_rec_text(r, bs_rec_out, "}\n");
+}
+
+/* What the record holds in the run's memory, let go with the rest. */
+static void bs_rec_free(bs_run *r) {
+  const bs_prog *pg = r->prog;
+  if (r->rec_in) pg->free_raw(&r->x, r->rec_in, r->rec_in_cap);
+  if (r->rec_fr) pg->free_raw(&r->x, r->rec_fr, r->rec_fr_n * (u32)sizeof(bh_frame));
+  r->rec_in = r->rec_fr = 0;
+}
