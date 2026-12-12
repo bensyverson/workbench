@@ -8,9 +8,9 @@ A workbench is a page where a person writes short Programs in a small language a
 
 ## Write the Program first
 
-A Program is the text a person types: your domain's own words, a chain of builder steps. Write the one a person would type first, then build the language that reads it.
+A Program is the text a person types: your domain's own words, a chain of builder steps. Write that first, then the language that reads it.
 
-A workbench is one person's page. For a request that needs a network, other users, accounts, a microphone or video, offer the workbench *about* it (`wb help limits`).
+A workbench is one person's page. For a request needing a network, other users, accounts, a microphone or video, offer the workbench *about* it (`wb help limits`).
 
 ```bench-shape
 pub let <name> = <Domain>()
@@ -34,7 +34,7 @@ Keep every word a person would change in the Program, even while it runs (`guide
   <workbench>.bench              only to compose packages (guide/topics/composing.md)
 ```
 
-**Copy `guide/skeleton/` to start** and rename every name to your domain's. A stale hash is a K006 warning: `wb package hash packages/<package>`. One file also works, every declaration `pub` (`export` is A054), but the editor then shows the machinery: prefer the package.
+**Copy `guide/skeleton/` to start** and rename every name to your domain's. A stale hash is a K006 warning: `wb package hash packages/<package>`. One file also works (every declaration `pub`; `export` is A054) but shows the machinery: prefer the package.
 
 ```bench-shape
 export builder <B> {
@@ -52,10 +52,10 @@ pub language <B> {
 pub ui <B> { <views, panels, Controls, previews, page> }
 ```
 
-- **The builder** is the language: a Program is a chain of its steps. `export` it; `pub` shares only inside the package (`[pkg.export]`).
-- **A function field** holds a Program's behavior; a hook calls it as `p.<rule>(<x>)` (`[value.holds-functions]`).
+- **The builder** is the language: a Program chains its steps. `export` it; `pub` shares only inside the package (`[pkg.export]`).
+- **A function field** holds behavior; a hook calls it as `p.<rule>(<x>)` (`[value.holds-functions]`).
 - **The State** is what running changes. Hooks and views get the Program as `p`: read it there, do not copy it into the state. An `out` field is an output.
-- **`init`** runs once, **`step`** on each tick of the `clock`. The parameters of `step` after `st` and `p` are its inputs (`[port.params]`). `check` and `describe` hooks report a Program's own mistakes (`[check.list]`).
+- **`init`** runs once, **`step`** on each tick of the `clock`. The parameters of `step` after `st` and `p` are its inputs (`[port.params]`). `check`/`describe` hooks report the Program's mistakes (`[check.list]`).
 
 ## Bench is not JavaScript
 
@@ -120,5 +120,6 @@ pub fn demo(xs: [f64]) -> String {
     a person's file or photo, today, memory, saving    guide/topics/host.md
     a catalog or data files, CSV, JSON, dates          guide/topics/data-files.md
     no page: a sweep, a render, a file out             guide/topics/batch.md
+    a command-line tool or native program              guide/topics/native.md
 
 If you need more than a few lines of a reference, say so in your report: the guide is missing something.

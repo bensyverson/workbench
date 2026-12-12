@@ -107,6 +107,11 @@ pub(crate) const PAGES: &[Page] = &[
         "topics/batch.md",
         "headless work, no page: a sweep, a render, a long run; the C engine; a result to a file"
     ),
+    page!(
+        "native",
+        "topics/native.md",
+        "a command-line tool or native program: `wb export c`, the header as the API, the cc line, the record"
+    ),
 ];
 
 /// The topics, one row each.

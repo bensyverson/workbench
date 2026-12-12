@@ -45,6 +45,8 @@ With `topics/batch.md` (leaf `qxWfzS`, 2026-12-11), by the test's estimate: `top
 
 With the photo rerun's changes (2026-12-11), by the test's estimate: `topics/host.md` gained the full-size-in-slices shape and the `--engine c` clause, and gave its `csv`/`json`/`png`/`date` API section to `topics/data-files.md` (so host.md is 2,781 and data-files.md 2,435, neither the largest); `start.md` 2,919 (the `&&`/`||`/`!` line, with its two table rows updated, paid for by three tightened clauses); the first read 8,098. Not measured by the API counter.
 
+With `topics/native.md` (leaf `rOeKKe`, 2026-12-12; the topic is `native` because `wb help export` is the verb's help), by the test's estimate: `topics/native.md` about 1,500 (not the largest); `start.md` gained the topic row and paid for it with six tightened clauses, so the first read is just under 8,100. Not measured by the API counter.
+
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
 With the csv ceiling and the book's stdin rule (leaves `6DNYEg`, `WAImmx`, 2026-12-10), by the test's estimate: `topics/host.md` 2,895 — under `views-and-controls.md`, so the first read did not move: the csv ceiling (about 2 MB, cells) and the sliced reader went into the `csv` row, paid for by merging the headless script's general verb lines into one pointer and tightening four clauses. `start.md` 2,910 (`int(<f>)` wants `floor()` first; the duplicate "fix the first finding" clause and the trap-title pointer gave it back), `topics/book.md` 2,138 (the empty-page Quick Start rule, `--book`'s stdin), and the first read 8,089. Not measured by the API counter.
