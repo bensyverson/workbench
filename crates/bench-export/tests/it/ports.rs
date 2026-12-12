@@ -1002,7 +1002,7 @@ fn a_stale_stamp_is_the_oracles_n021_and_the_c_give_has_no_stamp() {
 /// steps then take them out two at a time as the oracle does.
 #[test]
 fn a_full_queue_refuses_the_give_and_loses_nothing() {
-    let cap = 256usize;
+    let cap = bench_export::header::EVENT_QUEUE_CAP as usize;
     let mut script: Vec<Op> = (0..cap)
         .map(|i| tap((i % 10) as f64 / 10.0, (i % 3) as u32, i as i64, ""))
         .collect();
@@ -1023,7 +1023,7 @@ fn a_full_queue_refuses_the_give_and_loses_nothing() {
     );
     assert!(
         p.statuses.iter().any(|(k, s)| *k == 'g' && *s == 3),
-        "the 257th was refused"
+        "the give past the capacity was refused"
     );
 }
 

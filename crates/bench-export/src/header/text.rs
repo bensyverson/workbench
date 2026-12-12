@@ -2,6 +2,7 @@
 
 use super::api::ClockNote;
 use super::ctypes::{Gen, Proto, comment};
+use super::{KEPT_FACTOR, MemoryNeed};
 use bench_check::Checked;
 use bench_syntax::ast::Decl;
 use wb_run::{Language, Port};
@@ -184,4 +185,29 @@ pub(super) fn state_doc(step: bool) -> String {
     format!(
         "The state, {after}: every field of the Program's State in declaration order (the Program's own working storage is among them; only the Program's `///` comments, above, say which). Handles in it are the run's: see wb.h."
     )
+}
+
+/// The comment on `<P>_MEMORY_MIN`: what the number is made of, and what a caller's own data adds (a line
+/// only for what the Program has: pictures when it asks for `Decode` or `Encode`, a document when it keeps
+/// values). Measured by `tests/it/memory.rs` and `tests/it/picwire.rs`.
+pub fn memory_doc(open: &str, min: &str, m: &MemoryNeed, pictures: bool, kept: bool) -> String {
+    let mut s = format!(
+        "The least buffer {open} takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is {init} for the Program once its init has run (bench-lir's footprint is {footprint}), {run} for the run object, {queues} for the ports' queues and held values and {step} for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.",
+        init = m.init,
+        footprint = m.footprint,
+        run = m.run_object,
+        queues = m.queues,
+        step = m.step,
+    );
+    if pictures {
+        s.push_str(&format!(
+            "\nA picture (the result of a Decode, the input of an Encode) comes out of the same buffer, so add it to {min}: width * height * 4 bytes, rounded up to a power of two (the allocator's size class), for each copy the Program keeps; a file read for a Decode is the host's own memory."
+        ));
+    }
+    if kept {
+        s.push_str(&format!(
+            "\nKept values come out of it as well: add up to {KEPT_FACTOR} times the size of the stored document to {min} (14 times measured: the document's tree is built in the run's memory when the store is read and again when it is written, beside the values restored from it; the document is at most 64 KiB, so at most 1 MiB)."
+        ));
+    }
+    s
 }

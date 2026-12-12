@@ -757,7 +757,7 @@ fn the_run_object_fits_the_headers_estimate() {
     let out = Command::new(bin).output().expect("runs");
     let bytes: u64 = String::from_utf8(out.stdout).unwrap().trim().parse().unwrap();
     eprintln!("the run object is {bytes} bytes");
-    assert!(bytes + 16 <= bench_export::header::RUN_OBJECT_ESTIMATE, "{bytes}");
+    assert!(bytes + 16 <= b.s.header.memory.run_object, "{bytes}");
 }
 
 /// What the readers give: the epidemic's state read through the generated accessors equals the

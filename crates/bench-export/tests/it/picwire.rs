@@ -1164,6 +1164,47 @@ fn a_picture_that_does_not_fit_the_runs_memory_traps_the_run_and_leaks_nothing()
     assert_eq!(played.out.statuses("step"), [0, 0], "{}", played.out.0);
 }
 
+/// What a picture adds to the buffer: `<P>_MEMORY_MIN` plus width * height * 4 bytes, rounded up to a power of
+/// two (the allocator's size class), for the one copy a decode leaves the Program holding. Bisected on the
+/// 200 x 200 file of the test above: 313,040 bytes where MEMORY_MIN is 71,600 and the block 262,144.
+#[test]
+fn a_decoded_picture_needs_its_pixels_over_memory_min_and_no_more() {
+    let Some(rig) = rig(photo(), PHOTO_GIVES) else {
+        return;
+    };
+    let file = Held::new(1, "big.png", png(&opaque(busy(200, 200))));
+    let mut script = file.blob_line();
+    script += "OPEN\n";
+    script += &rig.give("give_source", &[&hex_arg("big.png"), "-", "1"]);
+    script += "STEP\nSTEP\n";
+    let works = |size: usize| rig.play_with(size, &script).out.statuses("step") == [0, 0];
+    let (mut lo, mut hi) = (rig.memory_min / 16, (1usize << 24) / 16);
+    assert!(works(hi * 16), "a large buffer holds it");
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2;
+        if works(mid * 16) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let need = hi * 16;
+    let pixels = 200 * 200 * 4;
+    eprintln!(
+        "PICTURE need {need} min {} pixels {pixels} extra {}",
+        rig.memory_min,
+        need - rig.memory_min
+    );
+    assert!(
+        need > rig.memory_min + pixels,
+        "the pixels are held in the run's memory"
+    );
+    assert!(
+        need <= rig.memory_min + pixels.next_power_of_two(),
+        "a picture needs its pixels, in one power-of-two block, over MEMORY_MIN: {need}"
+    );
+}
+
 /// A `fit` below 0 asks for no scaling, as 0 does: the slot is asked for fit 0 and the picture keeps its size.
 #[test]
 fn a_negative_fit_asks_for_the_pictures_own_size() {

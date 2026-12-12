@@ -33,9 +33,46 @@ pub const WB_H: &str = include_str!("../c/wb.h");
 /// `c/wb_cli.h`: the CLI platform's host and clock helpers.
 pub const WB_CLI_H: &str = include_str!("../c/wb_cli.h");
 
-/// The run object's share of `<P>_MEMORY_MIN`: an estimate (queues are sized from port types) that the
-/// core leaf replaces with a measure.
-pub const RUN_OBJECT_ESTIMATE: u64 = 4096;
+/// The run object (`bs_run`, whose `jmp_buf` is the platform's) in bytes, rounded up from the 344 measured on
+/// macOS arm64 (`the_run_object_fits_the_headers_estimate` checks the real size against this, per Program).
+pub const RUN_OBJECT_BASE: u64 = 512;
+/// What each port that holds something adds to the run object (`bs_pstate`: 16 bytes).
+pub const RUN_OBJECT_PER_PORT: u64 = 16;
+/// How many records an event input's queue holds: a `max` input's backlog is unbounded in the interpreter
+/// (`max` is a per-step delivery limit, not a capacity), so C takes a fixed one; a `last <n>` input holds
+/// `n + 1`. A give past it is `WB_REFUSED` and loses nothing.
+pub const EVENT_QUEUE_CAP: u32 = 256;
+/// What `<P>_MEMORY_MIN` adds for the first step: the most a step grew a corpus Program's memory in the
+/// measure (12,288 bytes, in `tests/it/memory.rs`), rounded up. A step that builds more traps `memory`.
+pub const STEP_ALLOWANCE: u64 = 16_384;
+
+/// How many times the stored document's size a Program that keeps values needs of the run's memory over what it
+/// needs with none: 14 measured (`tests/it/memory.rs`, a kept list of strings), rounded up.
+pub const KEPT_FACTOR: u64 = 16;
+
+/// What `<P>_MEMORY_MIN` is made of, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryNeed {
+    /// bench-lir's footprint: the memory a session holds once opened, nothing run.
+    pub footprint: u64,
+    /// The memory the interpreter holds after `init` has run (what `open` needs of the Program itself): the
+    /// footprint, and what `init` built. Equals the footprint when `init` cannot be run here.
+    pub init: u64,
+    /// The run object, with its ports.
+    pub run_object: u64,
+    /// The event queues and held values `open` makes: `EVENT_QUEUE_CAP` slots of each `max` input's record,
+    /// `n + 1` of each `last` input's, and two of each value input's.
+    pub queues: u64,
+    /// [`STEP_ALLOWANCE`].
+    pub step: u64,
+}
+
+impl MemoryNeed {
+    /// `<P>_MEMORY_MIN`.
+    pub fn min(&self) -> u64 {
+        self.init + self.run_object + self.queues + self.step
+    }
+}
 
 /// Why a Program has no header: what has no C form, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,8 +123,10 @@ pub struct Header {
     pub text: String,
     /// bench-lir's footprint of the Program (`bench_lir::footprint`), in bytes.
     pub footprint: u64,
-    /// `<PREFIX>_MEMORY_MIN`: the footprint plus [`RUN_OBJECT_ESTIMATE`].
+    /// `<PREFIX>_MEMORY_MIN`: [`MemoryNeed::min`].
     pub memory_min: u64,
+    /// Its parts.
+    pub memory: MemoryNeed,
     /// Every function the header declares, in order.
     pub protos: Vec<Proto>,
     /// Every struct and enum, for the stub's main to touch.
@@ -128,9 +167,9 @@ pub fn header_gen<'a>(
         )
     })?;
     api::refuse_what_has_no_form(ck, &lang)?;
-    let footprint = api::footprint(ck, eval, program, &lang)?;
+    let memory = api::memory_need(ck, eval, program, &lang)?;
     let clock = api::clock(ck, eval, program, &lang)?;
     let mut g = Gen::new(ck, program);
-    let out = api::build(&mut g, eval, program, &lang, footprint, &clock)?;
+    let out = api::build(&mut g, eval, program, &lang, memory, &clock)?;
     Ok((out, g))
 }

@@ -8,8 +8,8 @@
 
 #include "wb.h"
 
-/* The least buffer stage_open takes, in bytes: the Program's memory once opened (8512, from bench-lir's footprint) plus 4096 for the run itself (an estimate the export's core replaces with a measure). What the Program builds afterward needs more: a run that fills its buffer traps WB_TRAP_MEMORY. */
-#define STAGE_MEMORY_MIN 12608u
+/* The least buffer stage_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8512 for the Program once its init has run (bench-lir's footprint is 8512), 576 for the run object, 2128 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less. */
+#define STAGE_MEMORY_MIN 27600u
 
 /* A run of the Program. Lives inside the buffer given to open. */
 typedef struct stage_run stage_run;

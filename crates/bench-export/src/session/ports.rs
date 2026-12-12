@@ -29,7 +29,7 @@ type Res<T> = Result<T, SessionError>;
 
 /// The queue of an event input holds this many records (a `last` input one more than it keeps); a give past
 /// it is `WB_REFUSED` and nothing changes. The glue defines `BS_QUEUE_CAP` as this before `c/session.c`.
-pub const QUEUE_CAP: u32 = 256;
+pub const QUEUE_CAP: u32 = crate::header::EVENT_QUEUE_CAP;
 
 const NO_LIMIT: u32 = u32::MAX;
 

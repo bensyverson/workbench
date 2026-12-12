@@ -3,10 +3,14 @@
 
 use super::ctypes::{CTy, Gen, Param, Proto, Res, comment};
 use super::ports::{port_label, record_doc, union_cases};
-use super::text::{banner, open_doc, render, state_doc, step_doc};
-use super::{Header, HeaderError, RUN_OBJECT_ESTIMATE};
+use super::text::{banner, memory_doc, open_doc, render, state_doc, step_doc};
+use super::{EVENT_QUEUE_CAP, Header, HeaderError, MemoryNeed, RUN_OBJECT_BASE, RUN_OBJECT_PER_PORT, STEP_ALLOWANCE};
 use bench_check::{Checked, DeclInfo, TyKind};
 use bench_eval::{Outcome, Program as EvalProgram};
+use bench_ir::Ty;
+use bench_lir::lower::entry_abi;
+use bench_lir::{LirSession, align_up, layout::layout};
+use std::rc::Rc;
 use wb_run::{Clock, Language, Port, PortEffect, PortKind};
 
 /// What the Program's `clock` says, for the comment on `step`.
@@ -50,24 +54,85 @@ fn hooks_of(lang: &Language) -> Vec<&'static str> {
         .collect()
 }
 
-/// bench-lir's footprint of the Program's hooks, in bytes.
-pub fn footprint(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, lang: &Language) -> Res<u64> {
+/// What `<P>_MEMORY_MIN` is made of (see [`MemoryNeed`]): bench-lir's footprint, the interpreter's memory
+/// after `init` (the C run's `open` ends at the same place: the lowering and the allocator are one), the run
+/// object and the ports' queues from the layout of each port's record.
+pub fn memory_need(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, lang: &Language) -> Res<MemoryNeed> {
     let hooks = hooks_of(lang);
-    let ir = bench_ir::lower_program_with(ck, program, &hooks, eval).map_err(|e| {
-        HeaderError::new(
-            format!("`{program}`"),
-            format!("does not lower, so its memory cannot be read: {}", e.message),
-        )
-    })?;
+    let no = |what: &str, e: String| HeaderError::new(format!("`{program}`"), format!("{what}: {e}"));
+    let ir = bench_ir::lower_program_with(ck, program, &hooks, eval)
+        .map_err(|e| no("does not lower, so its memory cannot be read", e.message))?;
     let lir = bench_lir::lower::lower(&ir, &hooks).map_err(|e| {
-        HeaderError::new(
-            format!("`{program}`"),
-            format!("does not lower to memory form, so its memory cannot be read: {e}"),
+        no(
+            "does not lower to memory form, so its memory cannot be read",
+            e.to_string(),
         )
     })?;
-    bench_lir::footprint::footprint(&ir, &lir, &hooks)
+    let footprint = bench_lir::footprint::footprint(&ir, &lir, &hooks)
         .map(|f| f.total())
-        .map_err(|e| HeaderError::new(format!("`{program}`"), format!("has no footprint: {e}")))
+        .map_err(|e| no("has no footprint", e.to_string()))?;
+
+    // the slots of the queues, from the step's own calling convention
+    let mut queues = 0u64;
+    if let Some((_, fid)) = ir.entries.iter().find(|(n, _)| n == "step")
+        && let Ok(abi) = entry_abi(&ir, *fid)
+    {
+        for (i, port) in lang.ports.iter().enumerate() {
+            let (slots, value) = match &port.kind {
+                PortKind::EventIn { .. } => (u64::from(EVENT_QUEUE_CAP), false),
+                PortKind::EventLast { last } => (*last as u64 + 1, false),
+                PortKind::Value { .. } => (2, true),
+                _ => continue,
+            };
+            let Some((ty, _)) = abi.params.get(2 + i) else { continue };
+            let item = match (value, ir.types.get(*ty)) {
+                (true, _) => *ty,
+                (false, Some(Ty::List { elem, .. })) => *elem,
+                _ => continue,
+            };
+            if let Ok(l) = layout(&ir.types, item) {
+                // size classes are powers of two from 16 bytes, and a block of 4 KiB or more takes a chunk
+                // of its own, leaving the rest of the one before it (up to 4 KiB) unused
+                let slot = u64::from(align_up(l.size.max(1), 8));
+                let block = |n: u64| {
+                    let b = n.next_power_of_two().max(16);
+                    if b >= 4096 { b + 4096 } else { b }
+                };
+                queues += if value { 2 * block(slot) } else { block(slots * slot) };
+            }
+        }
+    }
+
+    // what init builds: the interpreter's memory after it ran (the footprint when it cannot run here)
+    let init = Some(Rc::new(ir))
+        .and_then(|ir| {
+            let mut sess = LirSession::open_lowered(ir.clone(), lir, &hooks).ok()?;
+            let done = sess.call("init", vec![], bench_rt::Budget::default(), Some(ck));
+            done.result.ok()?;
+            Some(u64::from(sess.memory_len()))
+        })
+        .unwrap_or(footprint)
+        .max(footprint);
+    let nports = lang
+        .ports
+        .iter()
+        .filter(|p| {
+            matches!(
+                p.kind,
+                PortKind::EventIn { .. }
+                    | PortKind::EventLast { .. }
+                    | PortKind::Value { .. }
+                    | PortKind::EventOut { .. }
+            )
+        })
+        .count() as u64;
+    Ok(MemoryNeed {
+        footprint,
+        init,
+        run_object: RUN_OBJECT_BASE + nports * RUN_OBJECT_PER_PORT,
+        queues,
+        step: STEP_ALLOWANCE,
+    })
 }
 
 /// The Program's clock, read by running its `clock` hook (a Program with `step` and no `clock` is on
@@ -105,7 +170,7 @@ pub fn build(
     _eval: &mut EvalProgram<'_>,
     program: &str,
     lang: &Language,
-    footprint: u64,
+    memory: MemoryNeed,
     clock: &ClockNote,
 ) -> Res<Header> {
     let ck = g.ck;
@@ -379,11 +444,15 @@ pub fn build(
     t.push_str(&format!("#ifndef {guard}\n#define {guard}\n\n#include \"wb.h\"\n\n"));
     t.push_str(&comment(
         "",
-        &format!(
-            "The least buffer {p}_open takes, in bytes: the Program's memory once opened ({footprint}, from bench-lir's footprint) plus {RUN_OBJECT_ESTIMATE} for the run itself (an estimate the export's core replaces with a measure). What the Program builds afterward needs more: a run that fills its buffer traps WB_TRAP_MEMORY."
+        &memory_doc(
+            &fixed_names["open"],
+            &mem_macro,
+            &memory,
+            requests.iter().any(|r| r == "Decode" || r == "Encode"),
+            !kept_names.is_empty(),
         ),
     ));
-    let memory_min = footprint + RUN_OBJECT_ESTIMATE;
+    let memory_min = memory.min();
     t.push_str(&format!("#define {mem_macro} {memory_min}u\n\n"));
     t.push_str(&comment(
         "",
@@ -446,8 +515,9 @@ pub fn build(
     Ok(Header {
         prefix: p,
         text: t,
-        footprint,
+        footprint: memory.footprint,
         memory_min,
+        memory,
         protos,
         touches: g.touches.clone(),
         macros: vec![mem_macro],

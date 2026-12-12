@@ -8,8 +8,10 @@
 
 #include "wb.h"
 
-/* The least buffer habits_open takes, in bytes: the Program's memory once opened (8752, from bench-lir's footprint) plus 4096 for the run itself (an estimate the export's core replaces with a measure). What the Program builds afterward needs more: a run that fills its buffer traps WB_TRAP_MEMORY. */
-#define HABITS_MEMORY_MIN 12848u
+/* The least buffer habits_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8752 for the Program once its init has run (bench-lir's footprint is 8752), 608 for the run object, 8224 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.
+ * Kept values come out of it as well: add up to 16 times the size of the stored document to HABITS_MEMORY_MIN (14 times measured: the document's tree is built in the run's memory when the store is read and again when it is written, beside the values restored from it; the document is at most 64 KiB, so at most 1 MiB).
+ */
+#define HABITS_MEMORY_MIN 33968u
 
 /* A run of the Program. Lives inside the buffer given to open. */
 typedef struct habits_run habits_run;
