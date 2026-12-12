@@ -10,17 +10,23 @@ name = "wb"
 path = "src/main.rs"
 
 [dependencies]
+bench-c = { path = "../bench-c" }
 bench-child = { path = "../bench-child" }
+bench-eval = { path = "../bench-eval" }
+bench-export = { path = "../bench-export" }
 bench-lir = { path = "../bench-lir" }
 bench-check = { path = "../bench-check" }
 bench-wasm = { path = "../bench-wasm" }
 bench-wasmi = { path = "../bench-wasmi" }
 wb-book = { path = "../wb-book" }
 wb-commands = { path = "../wb-commands" }
+wb-base = { path = "../wb-base" }
 wb-core = { path = "../wb-core" }
 wb-host = { path = "../wb-host" }
 wb-verbs = { path = "../wb-verbs" }
 wb-package = { path = "../wb-package" }
+wb-run = { path = "../wb-run" }
+wb-workbench = { path = "../wb-workbench" }
 # The picture codecs of headless `wb run` (bench/HOST.md `[host.decode]`): pure Rust, and in `wb` only.
 png = "0.18.1"
 zune-jpeg = "0.5"
@@ -28,7 +34,6 @@ jpeg-encoder = "0.7.1"
 
 [dev-dependencies]
 wb-abi = { path = "../wb-abi" }
-wb-base = { path = "../wb-base" }
 wb-sweep = { path = "../wb-sweep" }
 
 [lints]

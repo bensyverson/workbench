@@ -497,8 +497,11 @@ dependencies = [
 name = "wb-cli"
 version = "0.2.0"
 dependencies = [
+ "bench-c",
  "bench-check",
  "bench-child",
+ "bench-eval",
+ "bench-export",
  "bench-lir",
  "bench-wasm",
  "bench-wasmi",
@@ -511,8 +514,10 @@ dependencies = [
  "wb-core",
  "wb-host",
  "wb-package",
+ "wb-run",
  "wb-sweep",
  "wb-verbs",
+ "wb-workbench",
  "zune-jpeg",
 ]
 

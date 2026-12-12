@@ -12,6 +12,7 @@ Commands
   wb bench      work with Bench programs (a small language that gives the same answer everywhere)
   wb bundle     write the single-file page: the core and your Bench files in one HTML file
   wb run        open a workbench with no browser and drive it with commands on stdin (a script, or typed)
+  wb export     write a Program or workbench as a folder of C to build into your own tool
   wb package    work with packages: fill a manifest's file hashes
   wb help       the guide's pages, a recipe, a trap, what a finding's code means or a kit package's signatures: `wb help topics`
 
@@ -268,6 +269,40 @@ file, log or record cannot be read or is not a run log or record.
 example
   wb play camera.bench log.json --record run.json && wb play camera.bench --replay run.json
 "#;
+
+pub(crate) const EXPORT_HELP: &str = "\
+wb export c <file.bench> [--program <name> | --workbench <name>] [--out <dir>] [--budgets keep|strip] [--platform cli] [--build]
+
+Writes a Program, or a composed workbench, as a folder of C that a C program of yours builds into a command-line tool.
+The file is checked and built first as `wb bench build` does (a finding prints and the exit is 1). A file with one
+Program, or one workbench and no Program, needs no name; with more, `--program <name>` or `--workbench <name>` picks one.
+The folder holds, with `<name>` the Program's `let` (a workbench's part has a pair of its own):
+  <name>.h, <name>.c    the API (read the header first: it says how to open, give, step and read) and the code
+  wb.h, wb_cli.h        the status codes and host table every export shares; the CLI platform's functions
+  platform_cli.*        the CLI platform: files, the clock, a store file as `wb run --store` keeps it, saves into a folder
+  hash.*, json.*        the state hash and the JSON codec the platform and the record read with
+  bench_math.*          only when the code calls sin, pow and the rest
+  platform_pictures*.c, vendor/   only when a Program asks for `Decode` or `Encode` (PNG and JPEG: Wuffs and stb_image_write)
+  README                what to include and the one `cc` line, which is also printed
+You write `main.c`. The build, from inside the folder with no `-I`, is the printed line: `cc -std=c11 -O1 -ffp-contract=off
+-o <name> main.c <name>.c ... -lm`. `-ffp-contract=off` is required: a compiler that fuses a multiply and an add changes
+a float result and the state's hash. Any C11 compiler works.
+--program <name>   the Program (a `pub let` of a language's root builder) to export
+--workbench <name> the workbench (a `pub let` of a `Workbench` chain) to export: one `<name>_step` runs every part, in wire order.
+                   Only `.demand` parts are served; a part with a `.tick` or `.frame` clock, a `WallTime` or a port per
+                   declared name is refused, named
+--out <dir>        the folder (made if absent); default `<name>-c` in the working folder. Files of the same names are replaced
+--budgets keep|strip  `keep` (default) counts steps and cells as the interpreter does and traps past the budget; `strip` leaves
+                   the counting out (a run goes on past where `wb run` would stop it; every other trap stays)
+--platform cli     the platform to ship (the only one)
+--build            compile each source to an object in `<dir>/obj/` with the compiler `wb run --engine c` finds (`cc`, `clang`,
+                   `gcc` or $WB_CC, after its conformance check); a compiler's warnings print
+Refused, with the cause named: a finding in the file, a Program with a type or a port that has no C form, an import the C
+build has no library for, a name that is one of the folder's own files (`hash`, `json`, `wb`, ...), a workbench part with a
+clock or port above.
+Exit codes: 0 written (and built), 1 refused (a finding, a refused Program or part, or a build that failed), 2 usage,
+4 the file cannot be read, 5 no usable C compiler for `--build` or the folder cannot be written.
+";
 
 pub(crate) const PACKAGE_PRIMER: &str = "\
 wb package: work with a package folder (`packages/<name>/`, the folder `use <name>` finds).

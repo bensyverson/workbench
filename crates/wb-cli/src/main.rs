@@ -11,6 +11,7 @@ use std::path::Path;
 use wb_commands::{CoreWasm, Host, run_cli};
 
 mod book_run;
+mod export;
 mod pictures;
 mod run;
 
@@ -193,6 +194,14 @@ fn main() {
         && !rest.iter().any(|a| a == "--help" || a == "-h")
     {
         std::process::exit(run::run(rest, &DiskHost::default()));
+    }
+    // `export` links the C export, which the page's core must not reach; its `--help` is wb-commands' page.
+    if let [verb, rest @ ..] = args.as_slice()
+        && verb == "export"
+        && !rest.iter().any(|a| a == "--help" || a == "-h")
+        && !rest.is_empty()
+    {
+        std::process::exit(export::run(rest, &DiskHost::default()));
     }
     let out = run_cli(&args, &DiskHost::default());
     let _ = std::io::stdout().write_all(out.stdout.as_bytes());

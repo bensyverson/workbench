@@ -244,8 +244,8 @@ const GENERATED: &[(&str, &str)] = &[(
 )];
 
 /// The verbs whose own `--help` `wb help <verb>` shows. A topic of the same name (`gpu`) wins: `wb gpu --help` is the verb's.
-const VERBS: [&str; 9] = [
-    "check", "play", "show", "preview", "gpu", "bench", "bundle", "run", "package",
+const VERBS: [&str; 10] = [
+    "check", "play", "show", "preview", "gpu", "bench", "bundle", "run", "export", "package",
 ];
 
 #[cfg(test)]
@@ -393,6 +393,43 @@ mod tests {
         );
         assert_eq!(help_of(&["a", "b", "c"]).exit, crate::Exit::Usage);
         assert_eq!(help_of(&[]).stdout, help::PRIMER);
+    }
+
+    /// Every verb of the primer has words: `wb help <verb>` is its own `--help`, it starts with the verb's usage line,
+    /// and the primer lists it.
+    #[test]
+    fn every_verb_has_a_help_page_the_primer_lists() {
+        for verb in VERBS {
+            let page = help_of(&[verb]);
+            assert_eq!(page.exit, crate::Exit::Ok, "wb help {verb}: {}", page.stderr);
+            if verb != "gpu" {
+                assert!(
+                    page.stdout.starts_with(&format!("wb {verb}")),
+                    "wb help {verb} starts with its usage line: {}",
+                    page.stdout
+                );
+            }
+            assert!(
+                help::PRIMER.contains(&format!("\n  wb {verb} ")),
+                "the primer lists `wb {verb}`"
+            );
+        }
+        let export = help_of(&["export"]);
+        for flag in [
+            "--program",
+            "--workbench",
+            "--out",
+            "--budgets",
+            "--platform",
+            "--build",
+        ] {
+            assert!(export.stdout.contains(flag), "wb help export names {flag}");
+        }
+        assert_eq!(
+            crate::run_cli(&["export".into(), "c".into(), "--help".into()], &NoHost).stdout,
+            export.stdout,
+            "`wb export c --help` is the same page"
+        );
     }
 
     #[test]

@@ -201,6 +201,14 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
             "`wb run` is not in this build: it needs the page's core. Run the `wb` binary (`cargo run -p wb-cli -- run ...`).\n"
                 .to_owned(),
         ),
+        ["export"] | ["export", "help" | "--help" | "-h"] | ["export", "c", "--help" | "-h"] => {
+            Output::ok(help::EXPORT_HELP)
+        }
+        // `wb export` links the C export, which the page's core must not reach: the `wb` binary runs it.
+        ["export", ..] => Output::usage(
+            "`wb export` is not in this build: it needs the C export. Run the `wb` binary (`cargo run -p wb-cli -- export ...`).\n"
+                .to_owned(),
+        ),
         ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::PACKAGE_PRIMER),
         ["package", "hash", rest @ ..] => package_hash::run(rest, host),
         ["package", other, ..] => Output::usage(format!(
@@ -216,7 +224,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
             "`wb {other}` is not a command.{} Run `wb` to list them.\n",
             help::near(
                 other,
-                &["check", "play", "show", "preview", "gpu", "bench", "bundle", "run", "package"]
+                &["check", "play", "show", "preview", "gpu", "bench", "bundle", "run", "export", "package"]
             )
             .map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
         )),

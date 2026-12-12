@@ -325,7 +325,7 @@ pub fn session(
             budgets,
         },
     )
-    .map_err(|e| SessionError::new(format!("bench-c refuses it: {e:?}")))?;
+    .map_err(|e| SessionError::new(format!("bench-c refuses it: {e}")))?;
     let unit = host::route_platform(&em.c, &em.platform)?;
     let entry_fn = |name: &str| -> Result<(String, String), SessionError> {
         let f = lir
