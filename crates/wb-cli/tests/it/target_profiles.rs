@@ -127,9 +127,10 @@ fn check_says_needs_none_for_a_program_that_asks_nothing() {
     assert!(out(&j).contains("\"needs\":{\"w\":[]}"), "{}", out(&j));
 }
 
-/// A Program whose `step` holds a number range's conversion, which checks and runs on the tree
-/// walker but the IR lowering does not lower yet (`tests/fixtures/trace/unlowered.bench`'s form),
-/// so its needs are unknown (`needs: unknown (...)`, `--json` `null`).
+/// A Program whose `step` calls `scale`, which holds a function-typed `let` assigned after its
+/// declaration: it checks and runs on the tree walker but the IR lowering does not lower it yet
+/// (`tests/fixtures/trace/unlowered.bench`'s form), so its needs are unknown
+/// (`needs: unknown (...)`, `--json` `null`).
 const UNLOWERED: &str = "bench 1
 record State { n: int, u: f64 }
 fn scale() -> f64 {

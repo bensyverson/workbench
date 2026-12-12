@@ -298,9 +298,11 @@ pub enum CallTarget {
     /// `reads(<f>, <Name>)` (`[check.reads]`): `args[0]` is the function; the kind's declaration.
     Reads(DeclRef),
     /// `<Alias>(<x>)` of an alias of a ranged type: the value, or the trap `conversion` when it is
-    /// outside `lo ..= hi` (`nan` included).
+    /// outside `lo ..= hi` (`nan` included). `int` marks an integer range (the value must be whole);
+    /// `f32` an `f32 in` range, whose result rounds to `f32` (`[range.type]`).
     RangeConvert {
         int: bool,
+        f32: bool,
         lo: f64,
         hi: f64,
     },

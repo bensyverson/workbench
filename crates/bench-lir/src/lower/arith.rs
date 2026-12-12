@@ -449,9 +449,11 @@ impl Fx<'_, '_> {
 
     /// `<Alias>(<x>)` (`[decide.range-conversion]`): traps `conversion` when the operand is out
     /// of `lo ..= hi` (`nan` included — every float comparison is false on a `nan`) or, for an
-    /// integer type, not whole. The operand widens to `f64` as bench-eval's `as_f64` reads it,
-    /// compares in `f64`, and the result converts to the range's base type; after the check an
-    /// `int` range's value is whole and inside the bounds, so the truncation is exact.
+    /// integer type, not whole. The operand widens to `f64` read by its own type's signedness
+    /// (`[num.wide]`: a `u64` past `i64::MAX` is a large positive; the widening itself never
+    /// traps), compares in `f64`, and the result converts to the range's base type — an `f32`
+    /// base rounds to `f32` (`[range.type]`); after the check an `int` range's value is whole and
+    /// inside the bounds, so the truncation is exact.
     pub fn range_convert(
         &mut self,
         a: Operand,

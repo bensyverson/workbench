@@ -48,11 +48,49 @@ const CASES: &[(&str, &str)] = &[
     ("fn main() -> int { let x: int = 7\nreturn Pct(x) }", "value 7"),
     ("fn main() -> int { let x: u8 = 200\nreturn Pct(x) }", "trap conversion"),
     ("fn main() -> int { let x: i64 = 50\nreturn Pct(x) }", "value 50"),
+    // An f32 range ('[range.type]': an f32 range holds f32 values "the same in every way"):
+    // the result rounds to f32, and the operand is compared unrounded.
+    ("fn main() -> f32 { return Pt(0.1) }", "value 0.10000000149011612"),
+    ("fn main() -> f32 { let x: f32 = 0.5\nreturn Pt(x) }", "value 0.5"),
+    // One past each end in f32 terms: the f32 after each end (1 + 2^-23 and its mirror).
+    (
+        "fn main() -> f32 { return Pt(1.00000011920928955078125) }",
+        "trap conversion",
+    ),
+    (
+        "fn main() -> f32 { return Pt(-1.00000011920928955078125) }",
+        "trap conversion",
+    ),
+    (
+        "fn main() -> f32 { let x: f32 = 1.0000001\nreturn Pt(x) }",
+        "trap conversion",
+    ),
+    // An operand that rounds onto an end: the compare is unrounded, so it is past the end.
+    ("fn main() -> f32 { return Pt(1.00000001) }", "trap conversion"),
+    // And one that rounds off an end: in range unrounded, the result rounds to the end.
+    ("fn main() -> f32 { return Pt(0.99999999) }", "value 1"),
+    // A u64 operand past i64::MAX is read by its own signedness ([num.wide]): a large positive.
+    // The accounts show the values' shortest round-tripping decimals: 2^63 and 2^64.
+    (
+        "fn main() -> f64 { let x: u64 = 9223372036854775808\nreturn Big(x) }",
+        "value 9223372036854776000",
+    ),
+    (
+        "fn main() -> f64 { let x: u64 = 18446744073709551615\nreturn Big(x) }",
+        "value 18446744073709552000",
+    ),
+    (
+        "fn main() -> f64 { let x: u64 = 18446744073709551615\nreturn Unit(x) }",
+        "trap conversion",
+    ),
+    ("fn main() -> int { let x: u64 = 50\nreturn Pct(x) }", "value 50"),
 ];
 
-/// The two aliases every case checks against.
+/// The aliases every case checks against.
 fn with_types(src: &str) -> String {
-    format!("type Unit = f64 in 0...1\ntype Pct = int in 0...100\n{src}")
+    format!(
+        "type Unit = f64 in 0...1\ntype Pct = int in 0...100\ntype Pt = f32 in -1.0...1.0\ntype Big = f64 in 0...2e19\n{src}"
+    )
 }
 
 /// The tree's account for 'src', and that the IR interpreter agrees with it.

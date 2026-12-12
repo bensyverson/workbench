@@ -83,13 +83,34 @@ impl<'a> Machine<'a> {
                 let held = if x.is_nan() { *lo } else { x.clamp(*lo, *hi) };
                 Ok(if *int { Val::Int(held as i64) } else { Val::F64(held) })
             }
-            CallTarget::RangeConvert { int, lo, hi } => {
+            CallTarget::RangeConvert { int, f32, lo, hi } => {
                 let v = self.eval(fr, ci.args[0].expr)?;
-                let x = v.as_f64();
+                // The operand widens to `f64` read by its own type, as an explicit `f64(<x>)`
+                // conversion reads it: a `u64` past `i64::MAX` is a large positive (`[num.wide]`).
+                // The widening itself does not trap: `[decide.range-conversion]` traps only an
+                // out-of-range value, so the read is `int_to_f64_rounded`, not `int_to_f64`.
+                let from = match ci
+                    .args
+                    .first()
+                    .map(|a| self.kind(fr.info(a.expr).map_or(bench_check::ty::ERROR, |x| x.ty)))
+                {
+                    Some(TyKind::Int(f)) => Some(*f),
+                    _ => None,
+                };
+                let x = match (from, &v) {
+                    (Some(f), Val::Int(i)) => num::int_to_f64_rounded(f, *i),
+                    _ => v.as_f64(),
+                };
                 if !(x >= *lo && x <= *hi) || (*int && x.fract() != 0.0) {
                     return Err(self.trap_at(fr.fid, bench_rt::TrapKind::Conversion, span));
                 }
-                Ok(if *int { Val::Int(x as i64) } else { Val::F64(x) })
+                // An `f32` range holds `f32` values "the same in every way" (`[range.type]`): the
+                // result rounds to `f32`, after the compare (the operand is compared unrounded).
+                Ok(match (int, f32) {
+                    (true, _) => Val::Int(x as i64),
+                    (_, true) => Val::F64(num::f32r(x)),
+                    (false, false) => Val::F64(x),
+                })
             }
             CallTarget::Unwrap => self.eval_unwrap(fr, id, ast_args),
             CallTarget::Site => self.eval_site(fr, ci.args[0].expr),

@@ -295,6 +295,65 @@ fn a_range_conversion_gives_the_same_values_on_every_engine() {
     }
 }
 
+/// A Program whose step converts a `u64` past `i64::MAX` ([num.wide]: read by its own
+/// signedness, a large positive) and an `f32` value into an `f32` range ([range.type]: an `f32`
+/// range holds `f32` values "the same in every way"): the records they leave on every engine.
+const WIDE: &str = r#"
+type Unit = f64 in 0.0...1.0
+type Pt = f32 in -1.0...1.0
+type Big = f64 in 0...2e19
+union Ev { set(v: f64), big }
+pub builder B { }
+record State { out n: int = 0, u: f64 = 0.0, p: f32 in -1.0...1.0 = 0.0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }
+  fn init(p: B) -> State { return State() }
+  fn step(st: inout State, p: B, evs: [Ev max 4]) {
+    st.n += 1
+    for e in evs {
+      match e {
+        .set(v) => { st.u = Unit(v) }
+        .big => {
+          let x: u64 = 18446744073709551615
+          st.u = Big(x)
+        }
+      }
+    }
+    st.p = Pt(0.1)
+  }
+  fn text(st: State, p: B) -> String { return "n {st.n} u {st.u} p {st.p}" }
+}
+pub let b = B()
+"#;
+
+#[test]
+fn a_wide_u64_and_an_f32_range_conversion_give_the_same_values_on_every_engine() {
+    let inputs = || {
+        vec![
+            ev((1, 1), "big", "null"),
+            ev((2, 1), "set", r#"{"v": 0.5}"#),
+            ev((3, 1), "big", "null"),
+        ]
+    };
+    let ck = checked(WIDE);
+    same_on_both(
+        ck,
+        &parity::Script {
+            program: "b",
+            inputs: inputs(),
+            until: (4, 1),
+        },
+    );
+    for engine in ENGINES {
+        let (_, mut run) = scripted(ck, "b", &inputs(), (4, 1), engine, Budget::default()).unwrap();
+        let text = run.text().unwrap();
+        // The last step's `big` left the u64::MAX read as a large positive. The `p` field shows
+        // "0.1" either way (an f32 formats so); the rounding itself is held by the per-step state
+        // hashes `same_on_both` compares: an unrounded 0.1 would hash apart from the f32 one.
+        assert!(text.ends_with("u 18446744073709552000 p 0.1"), "{engine:?}: {text}");
+    }
+}
+
 #[test]
 fn a_range_conversion_out_of_range_traps_on_every_engine() {
     // One past each end (the next double past 1, and a value below 0); as above, nan and the

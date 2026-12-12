@@ -238,16 +238,30 @@ impl<T: Tracer> Interp<'_, T> {
                     Val::F64(if x.is_nan() { *lo } else { x.clamp(*lo, *hi) })
                 }
             },
-            // `<Alias>(<x>)`: exactly bench-eval's range conversion — the operand as an `f64`,
-            // the bounds compared (a `nan` fails both and so traps), an integer type also whole.
-            ExprKind::RangeConvert { lo, hi, .. } => {
+            // `<Alias>(<x>)`: bench-eval's range conversion — the operand widened to `f64` read
+            // by its own type's signedness (`[num.wide]`: a `u64` past `i64::MAX` is a large
+            // positive; the widening itself never traps, `[decide.range-conversion]` traps only
+            // out of range), the bounds compared (a `nan` fails both and so traps), an integer
+            // base also whole, and an `f32` base rounded to `f32` (`[range.type]`).
+            ExprKind::RangeConvert { a, lo, hi } => {
                 let v = self.pop()?;
-                let x = v.as_f64();
+                let from = self.expr_of(f, *a)?.ty;
+                let x = match (self.prog.types.get(from), &v) {
+                    (Some(Ty::Int(i)), Val::Int(k)) => num::int_to_f64_rounded(super::convert::check_int(*i), *k),
+                    _ => v.as_f64(),
+                };
                 let int = matches!(self.prog.types.get(ex.ty), Some(Ty::Int(_)));
+                let f32_base = matches!(self.prog.types.get(ex.ty), Some(Ty::Float(FloatTy::F32)));
                 if !(x >= *lo && x <= *hi) || (int && x.fract() != 0.0) {
                     return Err(self.trap(TrapKind::Conversion));
                 }
-                if int { Val::Int(x as i64) } else { Val::F64(x) }
+                if int {
+                    Val::Int(x as i64)
+                } else if f32_base {
+                    Val::F64(num::f32r(x))
+                } else {
+                    Val::F64(x)
+                }
             }
             ExprKind::IsNone(_) => Val::Bool(matches!(self.pop()?, Val::None)),
             ExprKind::Unwrap(_) => match self.pop()? {

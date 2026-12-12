@@ -1,8 +1,10 @@
 //! Red probes filed by the independent review of c7efc460 (qwen-rev3, 2026-12-11): each asserts
-//! the parity or the verification the kit's rulings require and fails while the divergence
-//! stands. Each fix needs a design decision (which engine is right, or how far the lowering must
-//! reach), so each is a red probe, not a test of today's behavior. Run one with
-//! `cargo test -p bench-lir --test it <name> -- --ignored --nocapture`.
+//! the parity or the verification the kit's rulings require and failed while the divergence
+//! stood. Each fix needed a design decision (which engine is right, or how far the lowering must
+//! reach), so each was filed as a red probe, not a test of today's behavior. Run one with
+//! `cargo test -p bench-lir --test it <name> -- --ignored --nocapture`. The two range-conversion
+//! probes (settled: the LIR was right per spec) are fixed as of 2026-12-11 (leaf F1nJi2) and run
+//! as ordinary parity tests; the three below are still red, left ignored.
 
 use crate::lir_common::*;
 use bench_rt::Budget;
@@ -15,12 +17,12 @@ const B: Budget = Budget {
 
 /// [range.type] holds an `f32` range to `f32` values "the same in every way", and bench-eval
 /// rounds `f32` everywhere else (a literal typed `f32`, an `f32(<x>)` conversion, `num::f32r`),
-/// but its RangeConvert returns the operand unrounded and the IR interpreter mirrors it, while the
-/// LIR demotes (rounds). Per the spec the LIR is the right side; the engines must agree, whichever
-/// way the ruling goes. The commit's sweeps do not cover an `f32` range (the aliases in
-/// lower_range_convert.rs and the wb-run inputs are `f64` and `int`).
+/// but its RangeConvert returned the operand unrounded and the IR interpreter mirrored it, while
+/// the LIR demotes (rounds). Per the spec the LIR was the right side; fixed 2026-12-11 (leaf
+/// F1nJi2): the tree and the IR interpreter round an `f32` range's result, and this test holds the
+/// parity. The sweeps now cover an `f32` range (lower_range_convert.rs's `Pt`, wb-run's `WIDE`).
+/// Kept named `red_probe_` as the record of the finding.
 #[test]
-#[ignore = "red probe for the f32 range conversion rounding divergence (tree/IR do not round, the LIR does)"]
 fn red_probe_f32_range_rounding() {
     let src = "type P = f32 in -1.0...1.0\nfn main() -> f32 { return P(0.1) }";
     // same_program panics with both accounts when the tree and the LIR differ.
@@ -28,13 +30,14 @@ fn red_probe_f32_range_rounding() {
 }
 
 /// A `u64` operand past i64::MAX: `Val::Int` holds the wrapped bits and bench-rt's `as_f64`
-/// reads them signed, so the tree and the IR interpreter compare -1.0 (or -9.2e18) against the
-/// bounds and trap `conversion` on a value that is in range, while the LIR widens with the
-/// operand's signedness and gives the value. The operands of a range conversion are any number
+/// read them signed, so the tree and the IR interpreter compared -1.0 (or -9.2e18) against the
+/// bounds and trapped `conversion` on a value that is in range, while the LIR widened with the
+/// operand's signedness and gave the value. The operands of a range conversion are any number
 /// (the checker), and `u64` literals past i64::MAX are legal ([num.wide]). Per
-/// [decide.range-conversion] only an out-of-range value traps, so the tree's trap is wrong here.
+/// [decide.range-conversion] only an out-of-range value traps, so the tree's trap was wrong here;
+/// fixed 2026-12-11 (leaf F1nJi2): both engines read the operand by its own type's signedness,
+/// and this test holds the parity. Kept named `red_probe_` as the record of the finding.
 #[test]
-#[ignore = "red probe for the u64 operand widening signedness divergence (tree/IR trap, the LIR gives the value)"]
 fn red_probe_u64_operand_widening() {
     let src = "type Big = f64 in 0...2e19\nfn main() -> f64 { let x: u64 = 18446744073709551615\nreturn Big(x) }";
     let _ = same_program(src, B);

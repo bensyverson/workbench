@@ -247,6 +247,7 @@ impl Cx<'_> {
             self.range_call(
                 CallTarget::RangeConvert {
                     int: base == INT,
+                    f32: base == F32,
                     lo,
                     hi,
                 },
