@@ -22,6 +22,7 @@ mod json_parity;
 mod json_reasons;
 mod json_ties;
 mod memory;
+mod parity;
 mod pictures;
 mod picwire;
 mod platform_cli;
