@@ -93,11 +93,13 @@ const MIME_TYPE = new Map(/** @type {[number, string][]} */ ([
  * @param {Req} r
  * @param {Sinks} to
  * @param {(tag: number, outcome: number, code: string) => unknown} back
+ * @param {boolean} stamped whether the request came from the run worker, whose replacement drops its answer: the editor
+ *   core's own downloads are not stamped, since the core that asked lives on when the run worker is replaced
  */
-function carryDownload(f, r, to, back) {
+function carryDownload(f, r, to, back, stamped) {
   const name = f.str(r.a, r.b);
   const bytes = blobAt(f, r.c, r.d);
-  const current = stampFrom(to);
+  const current = stamped ? stampFrom(to) : () => true;
   /** @type {(tag: number, outcome: number, code: string) => void} */
   const sent = (tag, outcome, code) => { if (current()) back(tag, outcome, code); };
   if (!bytes) {
@@ -178,7 +180,7 @@ export function relayFromRun(f, r, to) {
     case REQUEST.KEPT_LOAD: void to.kept.load().then((found) => to.live("livekept", [found.status, found.bytes])); return true;
     case REQUEST.KEPT_SAVE: return carry(f, r.c, r.d, (b) => to.kept.save(f.str(r.a, r.b), b));
     case REQUEST.KEPT_REFUSED: to.say(f.str(r.a, r.b)); return true;
-    case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code])); return true;
+    case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code]), true); return true;
     case REQUEST.DECODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.decode(b, r.c), to);
     case REQUEST.ENCODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.encode(b, r.c, r.d, r.e & 0xff, r.e >>> 8), to);
     default: return false;
@@ -201,7 +203,7 @@ export function relayFromCore(f, r, to) {
     }
     case REQUEST.STORAGE_SET: return carry(f, r.c, r.d, (b) => void to.storage.set(f.str(r.a, r.b), b));
     case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.CORE, b));
-    case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.core("saved", [tag, outcome, code])); return true;
+    case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.core("saved", [tag, outcome, code]), false); return true;
     case REQUEST.SAMPLE: to.agent.ask(r.e, f.str(r.a, r.b), f.str(r.c, r.d)); return true;
     case REQUEST.SAMPLE_ABORT: to.agent.abort(r.a); return true;
     // a book link the editor core resolved: the run worker plays it (a control, an action, its clock)
