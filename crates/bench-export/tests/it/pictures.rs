@@ -15,7 +15,7 @@ use wb_host::{Picture, PictureCodecs, PictureError, PictureFormat};
 
 #[path = "../../../wb-cli/src/pictures.rs"]
 #[allow(dead_code)]
-mod oracle;
+pub(crate) mod oracle;
 
 const DRIVER_C: &str = r#"/* The test driver of the picture platform (c/platform_pictures.c).
  *
@@ -360,7 +360,7 @@ fn c_encode(d: &Path, p: &Picture, format: PictureFormat, quality: u32) -> Resul
 // ---- pictures to feed it ----
 
 /// A picture with smooth ramps, a hard edge, noise-ish detail and a varying alpha.
-fn busy(w: u32, h: u32) -> Picture {
+pub(crate) fn busy(w: u32, h: u32) -> Picture {
     let mut rgba = Vec::new();
     for y in 0..h {
         for x in 0..w {
@@ -380,7 +380,7 @@ fn busy(w: u32, h: u32) -> Picture {
     }
 }
 
-fn opaque(mut p: Picture) -> Picture {
+pub(crate) fn opaque(mut p: Picture) -> Picture {
     for px in p.rgba.chunks_mut(4) {
         px[3] = 255;
     }
@@ -391,7 +391,7 @@ fn rgb_of(p: &Picture) -> Vec<u8> {
     p.rgba.chunks(4).flat_map(|c| [c[0], c[1], c[2]]).collect()
 }
 
-fn jpeg(p: &Picture, quality: u8, progressive: bool, sampling: jpeg_encoder::SamplingFactor) -> Vec<u8> {
+pub(crate) fn jpeg(p: &Picture, quality: u8, progressive: bool, sampling: jpeg_encoder::SamplingFactor) -> Vec<u8> {
     let mut out = Vec::new();
     let mut e = jpeg_encoder::Encoder::new(&mut out, quality);
     e.set_progressive(progressive);
@@ -406,7 +406,7 @@ fn jpeg(p: &Picture, quality: u8, progressive: bool, sampling: jpeg_encoder::Sam
     out
 }
 
-fn png(p: &Picture) -> Vec<u8> {
+pub(crate) fn png(p: &Picture) -> Vec<u8> {
     oracle::Codecs.encode(p, PictureFormat::Png, 90).expect("png")
 }
 

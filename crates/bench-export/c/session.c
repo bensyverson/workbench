@@ -10,7 +10,9 @@
  *
  * The glue defines BS_RESULT (the entry wrappers' return type) before this text. */
 
+#include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define BS_NONE 0xffffffffu
 
@@ -112,7 +114,16 @@ typedef struct bs_req {
   u32 why_refused; /* a Refusal member, tag_w-wide like any enum: its width */
   u32 why_refused_w;
   u32 why_failed;  /* a String */
+  u32 kind;        /* BS_REQ_SAVE, BS_REQ_DECODE or BS_REQ_ENCODE (name_off, media_off and bytes_off are a Save's) */
+  u32 hash_off;    /* a Decode's blob: where its hash (a String) lies in the request */
+  u32 fit_off, fit_w;
+  /* a Picture's width, height and rgba (a block): in a Decode's done case, in an Encode's request */
+  u32 pw_off, pw_w, ph_off, ph_w, rgba_off;
+  u32 fmt_off, fmt_w, q_off, q_w; /* an Encode's format and quality */
+  u32 done_bytes;                 /* an Encode's done case: where its bytes (a block) lie */
 } bs_req;
+
+enum { BS_REQ_SAVE = 0, BS_REQ_DECODE = 1, BS_REQ_ENCODE = 2 };
 
 /* Everything the Program fixes at export. */
 typedef struct bs_prog {
@@ -1240,6 +1251,147 @@ static void bs_save_one(bs_run *r, const bs_req *q, u32 item) {
   bs_commit(r, q->answer);
 }
 
+/* `Decode` and `Encode` ([host.decode]): the host's answer is a malloc'd buffer (a picture's pixels, a file's
+ * bytes) that is freed on every path, a trap of the run's memory included. The answer's `Bytes` is a block of
+ * the run: [count][length][capacity] then the bytes. */
+
+/* A number of `w` bytes at `at` of the run's memory (a record's field), as an int: signed at 4 or 8 bytes. */
+static i64 bs_rdn(const bs_run *r, u32 at, u32 w) {
+  u64 v = 0;
+  if (!bs_block(r, at, w)) return 0;
+  memcpy(&v, r->x.mem + at, w < 8u ? w : 8u);
+  if (w == 4u) return (i64)(i32)v;
+  return (i64)v;
+}
+
+/* Queues the answer to the picture request at `item`. `buf`/`len` is the payload of a `.done` (the pixels of a
+ * decode, the file of an encode: malloc'd, freed here), `w` and `h` the decoded picture's size. */
+static void bs_pic_answer(bs_run *r, const bs_req *q, u32 item, wb_outcome o, const char *why, uint8_t *buf, size_t len,
+                          u32 w, u32 h) {
+  Cx *x = &r->x;
+  const bs_prog *pg = r->prog;
+  u32 at, tag, block = 0;
+  if (bs_slot(r, q->answer, &at) != WB_OK) {
+    free(buf);
+    return;
+  }
+  if (o == WB_DONE) {
+    jmp_buf outer;
+    memcpy(&outer, &x->fail, sizeof outer);
+    if (setjmp(x->fail)) { /* the run's memory is full: the trap is the run's, the host's buffer is not leaked */
+      memcpy(&x->fail, &outer, sizeof outer);
+      free(buf);
+      longjmp(x->fail, 1);
+    }
+    block = pg->alloc(x, 12u + (u32)len);
+    memcpy(&x->fail, &outer, sizeof outer);
+    st_i32(x, block + 4u, (u32)len);
+    st_i32(x, block + 8u, (u32)len);
+    if (len) {
+      chk(x, A(block, 12u), len);
+      memcpy(x->mem + block + 12u, buf, len);
+    }
+  }
+  free(buf);
+  tag = o == WB_DONE ? q->tag_done : (o == WB_FAILED ? q->tag_failed : q->tag_refused);
+  bs_wru(x, A(at, q->tag_at), tag, q->tag_w);
+  {
+    u32 req = o == WB_DONE ? q->req_done : (o == WB_FAILED ? q->req_failed : q->req_refused);
+    bs_copy(x, at + req, item, q->req_size);
+    pg->ports[q->port].walk(x, item, bs_lend_one); /* the request's blocks are the outcome's too */
+  }
+  if (o == WB_DONE && q->kind == BS_REQ_DECODE) {
+    bs_wru(x, A(at, q->pw_off), w, q->pw_w);
+    bs_wru(x, A(at, q->ph_off), h, q->ph_w);
+    st_i32(x, A(at, q->rgba_off), block);
+  } else if (o == WB_DONE) {
+    st_i32(x, A(at, q->done_bytes), block);
+  } else if (o == WB_FAILED) {
+    st_i32(x, A(at, q->why_failed), bs_str_new(r, bs_utf8(why) ? why : "the host's reason is not UTF-8"));
+  } else {
+    u32 refusal = o == WB_DECLINED ? 1u : (o == WB_TOO_LARGE ? 2u : 0u);
+    bs_wru(x, A(at, q->why_refused), refusal, q->why_refused_w);
+  }
+  bs_commit(r, q->answer);
+}
+
+/* The answer to one `Decode`: the blob read from the host, then its decode slot (a NULL slot is not offered). */
+static void bs_decode_one(bs_run *r, const bs_req *q, u32 item) {
+  const uint8_t *hash;
+  char h[65], why[200];
+  uint8_t *file = NULL;
+  wb_picture pic;
+  wb_outcome o = WB_NOT_OFFERED;
+  why[0] = 0;
+  memset(&pic, 0, sizeof pic);
+  if (r->host && r->host->decode) {
+    i64 size = -1, fit = bs_rdn(r, item + q->fit_off, q->fit_w);
+    fit = fit < 0 ? 0 : (fit > 0xffffffffll ? 0xffffffffll : fit); /* below 0 asks for no scaling, as 0 does */
+    h[0] = 0;
+    if (bs_str_bytes(r, bs_u32(r, item + q->hash_off), &hash) == 64u && r->host->blob_size && r->host->blob_read) {
+      memcpy(h, hash, 64);
+      h[64] = 0;
+      size = r->host->blob_size(r->host->ctx, h);
+    }
+    if (size > (i64)BS_BLOB_CAP) {
+      o = WB_TOO_LARGE;
+    } else if (size < 0 || !(file = (uint8_t *)malloc((size_t)size + 1u))) {
+      snprintf(why, sizeof why, size < 0 ? "the bytes are not held" : "no memory to read the file into");
+      o = WB_FAILED;
+    } else if (size && r->host->blob_read(r->host->ctx, h, 0, file, (size_t)size) != 0) {
+      snprintf(why, sizeof why, "the bytes are not held");
+      o = WB_FAILED;
+    } else {
+      o = r->host->decode(r->host->ctx, file, (size_t)size, (uint32_t)fit, &pic, why, sizeof why);
+      why[sizeof why - 1u] = 0;
+    }
+    free(file);
+    if (o == WB_DONE && (!pic.rgba || (u64)pic.width * pic.height * 4u > 0x7fffff00ull)) {
+      free(pic.rgba);
+      pic.rgba = NULL;
+      o = WB_TOO_LARGE;
+    }
+  }
+  bs_pic_answer(r, q, item, o, why, o == WB_DONE ? pic.rgba : NULL,
+                o == WB_DONE ? (size_t)pic.width * pic.height * 4u : 0u, pic.width, pic.height);
+}
+
+/* The answer to one `Encode`: the picture's checks as the Rust run makes them, then its encode slot. */
+static void bs_encode_one(bs_run *r, const bs_req *q, u32 item) {
+  char why[200];
+  wb_outcome o = WB_NOT_OFFERED;
+  uint8_t *file = NULL;
+  size_t flen = 0;
+  why[0] = 0;
+  if (r->host && r->host->encode) {
+    i64 w = bs_rdn(r, item + q->pw_off, q->pw_w), h = bs_rdn(r, item + q->ph_off, q->ph_w);
+    u32 rgba = bs_u32(r, item + q->rgba_off);
+    u32 n = rgba && bs_block(r, rgba, 12u) ? bs_u32(r, rgba + 4u) : 0u;
+    if (w < 1 || h < 1 || w > 0x7fffffffll || h > 0x7fffffffll || (u64)w * (u64)h * 4u != n || !bs_block(r, rgba + 12u, n)) {
+      snprintf(why, sizeof why, "`rgba` has %u bytes, and a picture of %lld by %lld has width * height * 4", n, (long long)w,
+               (long long)h);
+      o = WB_FAILED;
+    } else if ((u64)w * (u64)h > 67108864ull) {
+      o = WB_TOO_LARGE;
+    } else {
+      wb_picture pic;
+      i64 fmt = bs_rdn(r, item + q->fmt_off, q->fmt_w), quality = bs_rdn(r, item + q->q_off, q->q_w);
+      pic.width = (uint32_t)w;
+      pic.height = (uint32_t)h;
+      pic.rgba = r->x.mem + rgba + 12u;
+      o = r->host->encode(r->host->ctx, &pic, fmt == 1 ? WB_PICTURE_JPEG : WB_PICTURE_PNG, (int)quality, &file, &flen, why,
+                          sizeof why);
+      why[sizeof why - 1u] = 0;
+      if (o == WB_DONE && (!file || flen > 0x7fffff00u)) {
+        free(file);
+        file = NULL;
+        o = WB_TOO_LARGE;
+      }
+    }
+  }
+  bs_pic_answer(r, q, item, o, why, o == WB_DONE ? file : NULL, o == WB_DONE ? flen : 0u, 0u, 0u);
+}
+
 static void bs_requests(bs_run *r) {
   u32 i, k, n, list;
   for (i = 0; i < r->prog->nreqs; i++) {
@@ -1248,7 +1400,12 @@ static void bs_requests(bs_run *r) {
     list = bs_cps(r, q->port)->q2;
     if (!list) continue;
     n = bs_u32(r, list + 4u);
-    for (k = 0; k < n; k++) bs_save_one(r, q, list + c->items_at + k * c->stride);
+    for (k = 0; k < n; k++) {
+      u32 item = list + c->items_at + k * c->stride;
+      if (q->kind == BS_REQ_DECODE) bs_decode_one(r, q, item);
+      else if (q->kind == BS_REQ_ENCODE) bs_encode_one(r, q, item);
+      else bs_save_one(r, q, item);
+    }
   }
 }
 

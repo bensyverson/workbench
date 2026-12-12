@@ -975,9 +975,35 @@ pub struct Requests {
     pub n: usize,
 }
 
+/// Where a scalar lies in a record, and how wide it is.
+fn scalar_at(shape: Option<&Shape>, what: &str) -> Res<(u32, u32)> {
+    match shape {
+        Some(Shape::Scalar { offset, mem, .. }) => Ok((*offset, mem.bytes())),
+        _ => err(format!("{what} is not a number in memory")),
+    }
+}
+
+/// Where a block's address lies in a record.
+fn pointer_at(shape: Option<&Shape>, what: &str) -> Res<u32> {
+    match shape {
+        Some(Shape::Pointer { offset, .. }) => Ok(*offset),
+        _ => err(format!("{what} is not a block in memory")),
+    }
+}
+
+/// A `Picture`'s `width`, `height` and `rgba`: `(width, its bytes, height, its bytes, rgba)`.
+fn picture_at(shape: Option<&Shape>) -> Res<(u32, u32, u32, u32, u32)> {
+    let Some(Shape::Fields(parts)) = shape else {
+        return err("a Picture that is not a record in memory");
+    };
+    let (w, ww) = scalar_at(parts.first(), "a Picture's width")?;
+    let (h, hw) = scalar_at(parts.get(1), "a Picture's height")?;
+    Ok((w, ww, h, hw, pointer_at(parts.get(2), "a Picture's rgba")?))
+}
+
 /// One row for each event output of a request record: where its fields lie, and where the outcome union the
-/// host feeds back has its tag, its cases' request and its reasons. Only `Save` is performed by the host table;
-/// a `Decode` or `Encode` is the picture platform's.
+/// host feeds back has its tag, its cases' request and its reasons. `Save`, `Decode` and `Encode` are the
+/// requests the host table performs (`save`, `decode`, `encode`).
 pub fn requests(ck: &Checked, lang: &Language, planned: &Planned, prefix: &str) -> Res<Option<Requests>> {
     let mut rows = Vec::new();
     for (k, p) in planned.plans.iter().enumerate() {
@@ -985,12 +1011,17 @@ pub fn requests(ck: &Checked, lang: &Language, planned: &Planned, prefix: &str) 
         let Some(PortEffect::Request(effect)) = port.effect else {
             continue;
         };
-        if effect.request != "Save" {
-            return err(format!(
-                "the port `{}` pushes `{}` requests, which the picture platform performs and the host table does not (the host table's `save` is all it has)",
-                port.name, effect.request
-            ));
-        }
+        let kind = match effect.request {
+            "Save" => 0u32,
+            "Decode" => 1,
+            "Encode" => 2,
+            other => {
+                return err(format!(
+                    "the port `{}` pushes `{other}` requests, which the host table has no call for",
+                    port.name
+                ));
+            }
+        };
         let (j, answer) = planned
             .plans
             .iter()
@@ -998,22 +1029,17 @@ pub fn requests(ck: &Checked, lang: &Language, planned: &Planned, prefix: &str) 
             .find(|(_, q)| matches!(lang.ports[q.port].effect, Some(PortEffect::Outcome(e)) if e.request == effect.request))
             .ok_or_else(|| SessionError::new(format!("the request port `{}` has no outcome input", port.name)))?;
         let Shape::Fields(parts) = &p.shape else {
-            return err("a Save that is not a record in memory");
+            return err(format!("a {} that is not a record in memory", effect.request));
         };
-        let ptr = |s: Option<&Shape>| match s {
-            Some(Shape::Pointer { offset, .. }) => Ok(*offset),
-            _ => err("a Save whose name, media and bytes are not three blocks"),
-        };
-        let (name_off, media_off, bytes_off) = (ptr(parts.first())?, ptr(parts.get(1))?, ptr(parts.get(2))?);
-        let req_span = crate::host::span(&p.shape).ok_or_else(|| SessionError::new("an empty Save"))?;
+        let req_span = crate::host::span(&p.shape).ok_or_else(|| SessionError::new("an empty request"))?;
         if req_span.0 != 0 {
             return err("a request whose first part is not at its start");
         }
         let Shape::Union { offset, mem, cases, .. } = &answer.shape else {
-            return err("the outcome of a Save is not a union in memory");
+            return err("the outcome of a request is not a union in memory");
         };
         let TyKind::Union(d) = ck.types.kind(strip_range(ck, lang.ports[answer.port].item)).clone() else {
-            return err("the outcome of a Save is not a union");
+            return err("the outcome of a request is not a union");
         };
         let Some(bench_check::DeclInfo::Union { cases: names }) = ck.decl(d) else {
             return err("the outcome union has no cases");
@@ -1041,21 +1067,52 @@ pub fn requests(ck: &Checked, lang: &Language, planned: &Planned, prefix: &str) 
                 .and_then(|c| c.get(1))
                 .ok_or_else(|| SessionError::new("an outcome case with no reason"))
         };
-        let (why_refused, why_refused_w) = match why(refused)? {
-            Shape::Scalar { offset, mem, .. } => (*offset, mem.bytes()),
-            _ => return err("a refusal that is no enum member"),
-        };
-        let why_failed = match why(failed)? {
-            Shape::Pointer { offset, .. } => *offset,
-            _ => return err("a failure whose reason is no text"),
-        };
+        let (why_refused, why_refused_w) = scalar_at(Some(why(refused)?), "a refusal")?;
+        let why_failed = pointer_at(Some(why(failed)?), "a failure's reason")?;
+        // the columns of `bs_req` after the common ones, by what the request is
+        let (mut save, mut pic) = ([0u32; 3], [0u32; 13]);
+        let done_payload = cases.get(done).and_then(|c| c.get(1));
+        match kind {
+            0 => {
+                save = [
+                    pointer_at(parts.first(), "a Save's name")?,
+                    pointer_at(parts.get(1), "a Save's media")?,
+                    pointer_at(parts.get(2), "a Save's bytes")?,
+                ];
+            }
+            1 => {
+                // Decode { blob: Blob { size, hash }, fit }, answered by a Picture
+                let Some(Shape::Fields(blob)) = parts.first() else {
+                    return err("a Decode whose blob is not a record in memory");
+                };
+                let (fit, fit_w) = scalar_at(parts.get(1), "a Decode's fit")?;
+                let (pw, pww, ph, phw, rgba) = picture_at(done_payload)?;
+                pic[0] = pointer_at(blob.get(1), "a Blob's hash")?;
+                (pic[1], pic[2]) = (fit, fit_w);
+                (pic[3], pic[4], pic[5], pic[6], pic[7]) = (pw, pww, ph, phw, rgba);
+            }
+            _ => {
+                // Encode { picture, format, quality }, answered by Bytes
+                let (pw, pww, ph, phw, rgba) = picture_at(parts.first())?;
+                let (format, format_w) = scalar_at(parts.get(1), "an Encode's format")?;
+                let (quality, quality_w) = scalar_at(parts.get(2), "an Encode's quality")?;
+                (pic[3], pic[4], pic[5], pic[6], pic[7]) = (pw, pww, ph, phw, rgba);
+                (pic[8], pic[9], pic[10], pic[11]) = (format, format_w, quality, quality_w);
+                pic[12] = pointer_at(done_payload, "an Encode's bytes")?;
+            }
+        }
+        let pic: Vec<String> = pic.iter().map(|v| format!("{v}u")).collect();
         rows.push(format!(
-            "{{ {k}u, {j}u, {name_off}u, {media_off}u, {bytes_off}u, {}u, {offset}u, {}u, {done}u, {refused}u, {failed}u, {}u, {}u, {}u, {why_refused}u, {why_refused_w}u, {why_failed}u }}",
+            "{{ {k}u, {j}u, {}u, {}u, {}u, {}u, {offset}u, {}u, {done}u, {refused}u, {failed}u, {}u, {}u, {}u, {why_refused}u, {why_refused_w}u, {why_failed}u, {kind}u, {} }}",
+            save[0],
+            save[1],
+            save[2],
             req_span.1,
             mem.bytes(),
             at(done)?,
             at(refused)?,
             at(failed)?,
+            pic.join(", "),
         ));
     }
     if rows.is_empty() {

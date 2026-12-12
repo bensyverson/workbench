@@ -220,7 +220,7 @@ pub struct Rig {
     pub gives: Vec<String>,
 }
 
-fn state_desc(fix: &Fixture) -> String {
+pub fn state_desc(fix: &Fixture) -> String {
     let lang = wb_run::language_of(fix.ck, &fix.eval, &fix.program).expect("language");
     let (sess, ir) = fix.open();
     let (_, ty, _) = sess.memory();
@@ -230,7 +230,7 @@ fn state_desc(fix: &Fixture) -> String {
 }
 
 /// The driver's `G` cases: the gives and sets the header declares, by the order of `gives`.
-fn cases(b: &Built, gives: &[&str]) -> String {
+pub fn cases(b: &Built, gives: &[&str]) -> String {
     let p = &b.prefix;
     let mut out = String::new();
     for (k, func) in gives.iter().enumerate() {
@@ -1264,7 +1264,12 @@ fn the_generated_c_has_no_global_for_the_blob_store_or_the_host() {
         eprintln!("skipping: no C compiler");
         return;
     };
-    for fix in [Fixture::example("csv-explorer", "program.bench"), habits(), notes()] {
+    for fix in [
+        Fixture::example("csv-explorer", "program.bench"),
+        habits(),
+        notes(),
+        Fixture::example("photo-filter", "photo.bench"),
+    ] {
         let mut fix = fix;
         let label = fix.name.clone();
         let b = build(&mut fix);
