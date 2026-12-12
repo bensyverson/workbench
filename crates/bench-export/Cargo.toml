@@ -24,6 +24,7 @@ wb-host = { path = "../wb-host" }
 png = "0.18.1"
 zune-jpeg = "0.5"
 jpeg-encoder = "0.7.1"
+wb-ui = { path = "../wb-ui" }
 
 [lints]
 workspace = true

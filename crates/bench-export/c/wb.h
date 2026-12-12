@@ -154,12 +154,20 @@ typedef struct wb_host {
                        uint8_t **out, size_t *out_len, char *why, size_t why_cap);
 } wb_host;
 
-/* How a run starts. Pass NULL to open for all zero: seed 0, no record. */
+/* Where a run says something in words that is no failure of a call: `code` is the diagnostic's own as `wb run`
+ * prints it (N027: a kept value dropped for not reading as its field's type now; N028: a file refused for its
+ * size) or the capability's name (`host.store`: kept values not read or not written), `message` the sentence.
+ * Both are valid for the call only. */
+typedef void (*wb_note)(void *ctx, const char *code, const char *message);
+
+/* How a run starts. Pass NULL to open for all zero: seed 0, no record, no notes. */
 typedef struct wb_options {
   uint32_t seed;     /* the seed of the Program's Rng */
   wb_sink record;    /* NULL, or where the run streams its record (a wb-run-record that `wb play
                         --replay` reads); the record is whole once close has returned */
   void *record_ctx;  /* passed to `record` */
+  wb_note note;      /* NULL, or where the run says what it dropped or refused */
+  void *note_ctx;    /* passed to `note` */
 } wb_options;
 
 #endif

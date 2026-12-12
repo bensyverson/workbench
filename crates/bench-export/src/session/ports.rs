@@ -123,7 +123,7 @@ pub fn plan(
     let mut descs = Vec::new();
     for (i, port) in lang.ports.iter().enumerate() {
         let kind = match &port.kind {
-            PortKind::Time | PortKind::Rng => continue,
+            PortKind::Time | PortKind::Rng | PortKind::Wall { .. } => continue,
             PortKind::EventIn { .. } => PKind::Event,
             PortKind::EventLast { .. } => PKind::Last,
             PortKind::Value { .. } => PKind::Value,
@@ -131,12 +131,6 @@ pub fn plan(
             PortKind::ValueEach { .. } | PortKind::EventEach { .. } => {
                 return err(format!(
                     "the port `{}` is one input for each declared name, which the C run does not give yet",
-                    port.name
-                ));
-            }
-            PortKind::Wall { .. } => {
-                return err(format!(
-                    "the port `{}` is a `WallTime`, which the host leaf's run takes",
                     port.name
                 ));
             }
@@ -631,6 +625,7 @@ pub fn inputs<'a>(
     alloc: &str,
     alloc_raw: &str,
     free_raw: &str,
+    files: &HashMap<usize, String>,
 ) -> Res<Inputs> {
     let plans = &planned.plans;
     let mut code = String::new();
@@ -706,7 +701,7 @@ pub fn inputs<'a>(
         if p.kind == PKind::Event || p.kind == PKind::Last || p.kind == PKind::Value {
             for (wi, wt) in wanted.iter().enumerate().filter(|(_, wt)| wt.plan == k) {
                 let proto = given[wi];
-                let f = w.api(k, p, wt, proto)?;
+                let f = w.api(k, p, wt, proto, files.get(&p.port).map(String::as_str))?;
                 apis.push_str(&f);
             }
         }
@@ -785,7 +780,7 @@ pub fn inputs<'a>(
 
 impl Writers<'_, '_> {
     /// The function of one give or set the header declares.
-    fn api(&mut self, k: usize, p: &PortPlan, wt: &Wanted, proto: &Proto) -> Res<String> {
+    fn api(&mut self, k: usize, p: &PortPlan, wt: &Wanted, proto: &Proto, accept: Option<&str>) -> Res<String> {
         let ck = self.ck;
         let desc = self.desc;
         let params = &proto.params[1..];
@@ -835,54 +830,244 @@ impl Writers<'_, '_> {
             _ => return err(format!("`{}` has a form the C run does not write", proto.name)),
         }
         let (mut nulls, mut utf8, mut cks, mut writes) = (String::new(), String::new(), Vec::new(), String::new());
-        for (name, node, ty) in &args {
+        let mut checks = String::new();
+        // a file: its name, its media type and the blob the host holds (`File`'s three fields)
+        let file_args: Option<(String, String)> = accept.and_then(|_| match args.as_slice() {
+            [(n, ..), (m, ..), (b, ..)] if is_host(ck, args[2].2, "Blob") => {
+                let _ = b;
+                Some((n.clone(), m.clone()))
+            }
+            _ => None,
+        });
+        for (j, (name, node, ty)) in args.iter().enumerate() {
             let nd = desc.nodes[*node as usize];
-            if nd.kind == Kind::Str {
+            if is_host(ck, *ty, "Blob") {
+                let kids = self.kids(*node);
+                let (size_at, hash_at) = match kids.as_slice() {
+                    [s, h] => (desc.nodes[*s as usize].off, desc.nodes[*h as usize].off),
+                    _ => return err("a `Blob` whose table is not `{ size, hash }`"),
+                };
+                let _ = writeln!(nulls, "  if (!{name}) return WB_BAD_CALL;");
+                let _ = writeln!(checks, "  if (!bs_blob_ok(bs_r, {name})) return WB_REFUSED;");
+                let _ = writeln!(
+                    writes,
+                    "  st_i64(&bs_r->x, A(bs_at, {size_at}u), (u64){name}->size);\n  st_i32(&bs_r->x, A(bs_at, {hash_at}u), bs_str_new(bs_r, {name}->hash));\n  bs_blob_take(bs_r, {name});"
+                );
+            } else if nd.kind == Kind::Str {
                 let _ = writeln!(nulls, "  if (!{name}) return WB_BAD_CALL;");
                 let _ = writeln!(utf8, "  if (!bs_utf8({name})) return WB_REFUSED;");
-                let _ = writeln!(writes, "  st_i32(&r->x, A(at, {}u), bs_str_new(r, {name}));", nd.off);
+                match &file_args {
+                    // the file's media type is what the place reports, else what its extension names
+                    Some((n, m)) if j == 1 => {
+                        let _ = writeln!(
+                            writes,
+                            "  st_i32(&bs_r->x, A(bs_at, {}u), bs_str_new(bs_r, bs_media_for({n}, {m})));",
+                            nd.off
+                        );
+                    }
+                    _ => {
+                        let _ = writeln!(
+                            writes,
+                            "  st_i32(&bs_r->x, A(bs_at, {}u), bs_str_new(bs_r, {name}));",
+                            nd.off
+                        );
+                    }
+                }
             } else {
                 let f = self.node(*node, *ty)?;
                 let (Some(fc), Some(fw)) = (f.ck, f.wr) else {
                     return err(format!("`{}`: the argument `{name}` has no C writer", proto.name));
                 };
                 cks.push(format!("{fc}({name})"));
-                let _ = writeln!(writes, "  {fw}(&r->x, at, {name});");
+                let _ = writeln!(writes, "  {fw}(&bs_r->x, bs_at, {name});");
             }
         }
         let plist: Vec<String> = proto.params.iter().map(|a| format!("{} {}", a.ty, a.name)).collect();
         let mut s = format!(
-            "wb_status {}({}) {{\n  bs_run *r = (bs_run *)run;\n  u32 at;\n",
+            "wb_status {}({}) {{\n  bs_run *bs_r = (bs_run *)run;\n  u32 bs_at;\n",
             proto.name,
             plist.join(", ")
         );
         let is_event = p.kind != PKind::Value;
         if is_event {
-            s.push_str("  wb_status st;\n");
+            s.push_str("  wb_status bs_st;\n");
         }
-        s.push_str("  if (!run || !bs_readable(r)) return WB_BAD_CALL;\n");
+        s.push_str("  if (!run || !bs_readable(bs_r)) return WB_BAD_CALL;\n");
         s.push_str(&nulls);
         if !cks.is_empty() {
             let _ = writeln!(s, "  if (!({})) return WB_REFUSED;", cks.join(" && "));
         }
         s.push_str(&utf8);
-        s.push_str("  if (setjmp(r->x.fail)) {\n    bs_stop(r, 1, bs_hook_site(r->prog, BS_STEP));\n    return WB_TRAPPED;\n  }\n");
+        // [host.file-control]: a file the Control does not accept is never played
+        if let (Some(list), Some((n, m))) = (accept, &file_args) {
+            let _ = writeln!(
+                s,
+                "  if (!bs_accepts({}, {n}, bs_media_for({n}, {m}))) return WB_REFUSED;",
+                crate::host::c_text(list)
+            );
+        }
+        s.push_str(&checks);
+        s.push_str("  if (setjmp(bs_r->x.fail)) {\n    bs_stop(bs_r, 1, bs_hook_site(bs_r->prog, BS_STEP));\n    return WB_TRAPPED;\n  }\n");
         if is_event {
-            let _ = write!(s, "  st = bs_slot(r, {k}u, &at);\n  if (st != WB_OK) return st;\n");
+            let _ = write!(
+                s,
+                "  bs_st = bs_slot(bs_r, {k}u, &bs_at);\n  if (bs_st != WB_OK) return bs_st;\n"
+            );
         } else {
-            let _ = writeln!(s, "  at = bs_vslot(r, {k}u);");
+            let _ = writeln!(s, "  bs_at = bs_vslot(bs_r, {k}u);");
         }
         if let Some((off, w, ci)) = tag {
-            let _ = writeln!(s, "  bs_wru(&r->x, at + {off}u, {ci}u, {w}u);");
+            let _ = writeln!(s, "  bs_wru(&bs_r->x, bs_at + {off}u, {ci}u, {w}u);");
         }
         s.push_str(&writes);
         let _ = writeln!(
             s,
-            "  {}(r, {k}u);\n  return WB_OK;\n}}\n",
+            "  {}(bs_r, {k}u);\n  return WB_OK;\n}}\n",
             if is_event { "bs_commit" } else { "bs_vcommit" }
         );
         Ok(s)
     }
+}
+
+/// Whether `ty` is the kit's `host` package record called `name` (`Blob`, `File`).
+pub fn is_host(ck: &Checked, ty: TyId, name: &str) -> bool {
+    matches!(ck.types.kind(strip_range(ck, ty)), TyKind::Record(d)
+        if ck.file(d.file).pkg.as_deref() == Some("host") && ck.decl_name(*d) == Some(name))
+}
+
+/// The `accept` list of the `.file` Control called `port` as the checked Program declares it (entries one to
+/// a line; empty for none, or a port no `.file` Control plays).
+pub fn file_accept(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, port: &str) -> String {
+    let Ok(Some(decl)) = eval.control_decl_for(port, program) else {
+        return String::new();
+    };
+    let bench_rt::Val::Case(rec) = &decl.kind else {
+        return String::new();
+    };
+    let Some(bench_check::DeclInfo::Union { cases }) = ck.decl(rec.decl) else {
+        return String::new();
+    };
+    let Some(case) = cases.get(rec.index as usize).filter(|c| c.name == "file") else {
+        return String::new();
+    };
+    let accept = case
+        .fields
+        .iter()
+        .position(|f| f.name == "accept")
+        .and_then(|i| rec.fields.get(i));
+    match accept {
+        Some(bench_rt::Val::List(xs)) => xs
+            .iter()
+            .filter_map(|x| match x {
+                bench_rt::Val::Str(s) => Some(s.to_string()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// The requests a Program pushes, as `bs_req` rows (`c/session.c`).
+pub struct Requests {
+    pub code: String,
+    pub table: String,
+    pub n: usize,
+}
+
+/// One row for each event output of a request record: where its fields lie, and where the outcome union the
+/// host feeds back has its tag, its cases' request and its reasons. Only `Save` is performed by the host table;
+/// a `Decode` or `Encode` is the picture platform's.
+pub fn requests(ck: &Checked, lang: &Language, planned: &Planned, prefix: &str) -> Res<Option<Requests>> {
+    let mut rows = Vec::new();
+    for (k, p) in planned.plans.iter().enumerate() {
+        let port = &lang.ports[p.port];
+        let Some(PortEffect::Request(effect)) = port.effect else {
+            continue;
+        };
+        if effect.request != "Save" {
+            return err(format!(
+                "the port `{}` pushes `{}` requests, which the picture platform performs and the host table does not (the host table's `save` is all it has)",
+                port.name, effect.request
+            ));
+        }
+        let (j, answer) = planned
+            .plans
+            .iter()
+            .enumerate()
+            .find(|(_, q)| matches!(lang.ports[q.port].effect, Some(PortEffect::Outcome(e)) if e.request == effect.request))
+            .ok_or_else(|| SessionError::new(format!("the request port `{}` has no outcome input", port.name)))?;
+        let Shape::Fields(parts) = &p.shape else {
+            return err("a Save that is not a record in memory");
+        };
+        let ptr = |s: Option<&Shape>| match s {
+            Some(Shape::Pointer { offset, .. }) => Ok(*offset),
+            _ => err("a Save whose name, media and bytes are not three blocks"),
+        };
+        let (name_off, media_off, bytes_off) = (ptr(parts.first())?, ptr(parts.get(1))?, ptr(parts.get(2))?);
+        let req_span = crate::host::span(&p.shape).ok_or_else(|| SessionError::new("an empty Save"))?;
+        if req_span.0 != 0 {
+            return err("a request whose first part is not at its start");
+        }
+        let Shape::Union { offset, mem, cases, .. } = &answer.shape else {
+            return err("the outcome of a Save is not a union in memory");
+        };
+        let TyKind::Union(d) = ck.types.kind(strip_range(ck, lang.ports[answer.port].item)).clone() else {
+            return err("the outcome of a Save is not a union");
+        };
+        let Some(bench_check::DeclInfo::Union { cases: names }) = ck.decl(d) else {
+            return err("the outcome union has no cases");
+        };
+        let case_of = |word: &str| -> Res<usize> {
+            names
+                .iter()
+                .position(|c| c.name == word)
+                .ok_or_else(|| SessionError::new(format!("the outcome union has no case `{word}`")))
+        };
+        let (done, refused, failed) = (case_of("done")?, case_of("refused")?, case_of("failed")?);
+        let at = |case: usize| -> Res<u32> {
+            crate::host::span(
+                cases
+                    .get(case)
+                    .and_then(|c| c.first())
+                    .ok_or_else(|| SessionError::new("an outcome case with no request"))?,
+            )
+            .map(|s| s.0)
+            .ok_or_else(|| SessionError::new("an outcome request with no bytes"))
+        };
+        let why = |case: usize| -> Res<&Shape> {
+            cases
+                .get(case)
+                .and_then(|c| c.get(1))
+                .ok_or_else(|| SessionError::new("an outcome case with no reason"))
+        };
+        let (why_refused, why_refused_w) = match why(refused)? {
+            Shape::Scalar { offset, mem, .. } => (*offset, mem.bytes()),
+            _ => return err("a refusal that is no enum member"),
+        };
+        let why_failed = match why(failed)? {
+            Shape::Pointer { offset, .. } => *offset,
+            _ => return err("a failure whose reason is no text"),
+        };
+        rows.push(format!(
+            "{{ {k}u, {j}u, {name_off}u, {media_off}u, {bytes_off}u, {}u, {offset}u, {}u, {done}u, {refused}u, {failed}u, {}u, {}u, {}u, {why_refused}u, {why_refused_w}u, {why_failed}u }}",
+            req_span.1,
+            mem.bytes(),
+            at(done)?,
+            at(refused)?,
+            at(failed)?,
+        ));
+    }
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let table = format!("bs_{prefix}_reqs");
+    let n = rows.len();
+    Ok(Some(Requests {
+        code: format!("static const bs_req {table}[] = {{\n  {}\n}};\n\n", rows.join(",\n  ")),
+        table,
+        n,
+    }))
 }
 
 /// The event outputs' `_count` and `_at`, over the header's own protos for them (after the gives and sets).

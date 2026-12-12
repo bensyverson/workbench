@@ -17,6 +17,8 @@
 mod ports;
 mod readers;
 
+use crate::host;
+
 use crate::desc::{describe, describe_builder};
 use crate::header::{Header, HeaderError, header_gen};
 use bench_c::{Budgets, Options, emit};
@@ -26,6 +28,7 @@ use bench_lir::lower::{EntryAbi, entry_abi};
 use bench_lir::region::RUN_BLOCK_AT;
 use bench_lir::{LirSession, Shape, align_up, layout::layout, run_block};
 use readers::{Readers, Which};
+use std::collections::HashMap;
 use std::fmt::{self, Write};
 use std::rc::Rc;
 use wb_base::OffsetMap;
@@ -161,7 +164,12 @@ fn c_str(s: &str) -> String {
 
 /// The C that visits each counted block a value of this shape holds (not what they point to): the
 /// codec's `pointers`, as code.
-fn walk_c(out: &mut String, shape: &Shape, heaps: &[bench_lir::Heap], depth: usize) -> Result<(), SessionError> {
+pub(crate) fn walk_c(
+    out: &mut String,
+    shape: &Shape,
+    heaps: &[bench_lir::Heap],
+    depth: usize,
+) -> Result<(), SessionError> {
     let pad = "  ".repeat(depth + 1);
     match shape {
         Shape::Scalar { .. } => {}
@@ -268,6 +276,13 @@ pub fn session(
             descs: Vec::new(),
         },
     };
+    // the `.file` Controls' accept lists, by the step port they play into
+    let mut files: HashMap<usize, String> = HashMap::new();
+    for (i, port) in lang.ports.iter().enumerate() {
+        if ports::is_host(ck, port.item, "File") {
+            files.insert(i, ports::file_accept(ck, eval, program, &port.name));
+        }
+    }
     let state_ty = plans
         .iter()
         .find(|s| s.name == "init")
@@ -311,11 +326,7 @@ pub fn session(
         },
     )
     .map_err(|e| SessionError::new(format!("bench-c refuses it: {e:?}")))?;
-    if !em.platform.is_empty() {
-        return Err(SessionError::new(
-            "the Program reads blobs, which the host leaf's platform functions serve",
-        ));
-    }
+    let unit = host::route_platform(&em.c, &em.platform)?;
     let entry_fn = |name: &str| -> Result<(String, String), SessionError> {
         let f = lir
             .find_func(&format!("entry${name}"))
@@ -345,6 +356,7 @@ pub fn session(
         let mut time_arg = NONE.to_string();
         let (mut time_t, mut time_dt) = (0, 0);
         let (mut rng_arg, mut rng_res, mut rng_slot) = (NONE.to_string(), NONE.to_string(), 0);
+        let mut wall = (NONE.to_string(), 0, 0, 0);
         if want == "step" {
             if nparams != 2 + lang.ports.len() {
                 return Err(SessionError::new(
@@ -353,13 +365,13 @@ pub fn session(
             }
             for (i, port) in lang.ports.iter().enumerate() {
                 let k = 2 + i;
-                if !matches!(port.kind, PortKind::Time | PortKind::Rng) {
+                if !matches!(port.kind, PortKind::Time | PortKind::Rng | PortKind::Wall { .. }) {
                     continue;
                 }
                 let (ty, o) = h.abi.params[k];
                 let l = layout(&ir.types, ty).map_err(|e| SessionError::new(format!("{e:?}")))?;
                 let Shape::Fields(parts) = &l.shape else {
-                    return Err(SessionError::new("a Time or Rng that is not a record"));
+                    return Err(SessionError::new("a Time, Rng or WallTime that is not a record"));
                 };
                 let sc = |i: usize| match parts.get(i) {
                     Some(Shape::Scalar { offset, .. }) => Ok(*offset),
@@ -381,6 +393,14 @@ pub fn session(
                             .ok_or_else(|| SessionError::new("the Rng is not an inout of the step"))?;
                         rng_res = format!("{r}u");
                     }
+                    PortKind::Wall { .. } => {
+                        let (Some(Shape::Scalar { offset: e, .. }), Some(Shape::Scalar { offset: z, mem, .. })) =
+                            (parts.first(), parts.get(1))
+                        else {
+                            return Err(SessionError::new("a WallTime whose parts are not two numbers"));
+                        };
+                        wall = (format!("{o}u"), *e, *z, mem.bytes());
+                    }
                     _ => {}
                 }
             }
@@ -395,10 +415,14 @@ pub fn session(
         let given = h.p + 1 + if want == "step" { lang.ports.len() } else { 0 };
         let value_res = if want == "step" { 0 } else { h.abi.result.1 };
         hook_tables.push(format!(
-            "{{ {symbol}, {}u, {}u, {given}u, {state_arg}, {}, {state_inout}u, {state_res}u, {value_res}u, {time_arg}, {time_t}u, {time_dt}u, {rng_arg}, {rng_res}, {rng_slot}u }}",
+            "{{ {symbol}, {}u, {}u, {given}u, {state_arg}, {}, {state_inout}u, {state_res}u, {value_res}u, {time_arg}, {time_t}u, {time_dt}u, {rng_arg}, {rng_res}, {rng_slot}u, {}, {}u, {}u, {}u }}",
             h.args_at,
             h.res_at,
             off(h.p),
+            wall.0,
+            wall.1,
+            wall.2,
+            wall.3,
         ));
     }
 
@@ -521,7 +545,10 @@ pub fn session(
         &format!("bs_{prefix}_alloc"),
         &format!("bs_{prefix}_alloc_raw"),
         &format!("bs_{prefix}_free_raw"),
+        &files,
     )?;
+    let requests = ports::requests(ck, &lang, &planned, &prefix)?;
+    let kept = host::kept(ck, &lang, &state_desc, state_ty, &ir.types, &lir, &prefix)?;
     let mut rd = Readers::new(&mut g, &state_desc, p_desc.as_ref().map(|(d, _)| d), &planned.descs);
     let state_fn = rd.value_fn(Which::State, state_desc.root, ck_state, false)?;
     let builder_fn = match (&p_desc, proto_of(&format!("{prefix}_builder"))) {
@@ -543,9 +570,13 @@ pub fn session(
         "wb_status {prefix}_open(void *buffer, size_t size, const wb_host *host, const wb_options *options,\n                    {run_c} **run) {{\n  bs_run *r = NULL;\n  wb_status s;\n  if (!run) return WB_BAD_CALL;\n  s = bs_open(&bs_{prefix}_prog, buffer, size, host, options, &r);\n  *run = ({run_c} *)r;\n  return s;\n}}\n\n"
     );
     if lang.step.is_some() {
+        let step = proto_of(&format!("{prefix}_step")).ok_or_else(|| SessionError::new("no step function"))?;
+        let wall = step.params.get(1).map(|a| a.name.clone());
         let _ = write!(
             api,
-            "wb_status {prefix}_step({run_c} *run) {{ return run ? bs_step(&run->bs) : WB_BAD_CALL; }}\n\n"
+            "wb_status {prefix}_step({run_c} *run{}) {{ return run ? bs_step(&run->bs, {}) : WB_BAD_CALL; }}\n\n",
+            wall.as_ref().map_or(String::new(), |n| format!(", wb_WallTime {n}")),
+            wall.as_ref().map_or("NULL".to_string(), |n| format!("&{n}")),
         );
     }
     if lang.has_text {
@@ -581,6 +612,15 @@ pub fn session(
         "#ifdef WB_TEST_HOOKS\n/* what a test reads: the run block's live-block count and the run object's size */\nuint32_t {prefix}_test_live(const {run_c} *run);\nuint32_t {prefix}_test_live(const {run_c} *run) {{ return bs_live(&run->bs); }}\nsize_t {prefix}_test_run_bytes(void);\nsize_t {prefix}_test_run_bytes(void) {{ return sizeof(bs_run); }}\n#endif\n"
     );
 
+    let prog_tail = format!(
+        "{}{}",
+        inputs.tail,
+        host::tail(
+            program,
+            kept.as_ref(),
+            requests.as_ref().map(|r| (r.table.as_str(), r.n))
+        )
+    );
     let (kind, pn, pd) = clock;
     let table = format!(
         "static const uint8_t bs_{prefix}_snap[] = {{{}\n}};\nstatic const uint8_t bs_{prefix}_rb[] = {{{}\n}};\nstatic const bs_site bs_{prefix}_sites[] = {{\n  {}\n}};\n\nstatic void bs_{prefix}_drop(Cx *x, u32 p, u32 heap) {{ (void){drop_symbol}(x, p, heap); }}\n\n{walkers}static const bs_prog bs_{prefix}_prog = {{\n  {}u, bs_{prefix}_snap, {start}u, {}u, {mem_len}u, bs_{prefix}_rb, {}u,\n  {state_home}u, {raw_state_size}u, {p_home}u, {raw_p_size}u,\n  {}, {}, {},\n  bs_walk_state, bs_walk_p, bs_{prefix}_drop, {text_heap}u,\n  {kind}, {pn}u, {pd}u, {}ull, {}ull, {}u,\n  bs_{prefix}_sites, {nsites}u{}\n}};\n\n",
@@ -596,17 +636,28 @@ pub fn session(
         bench_rt::Budget::default().steps,
         bench_rt::Budget::default().cells,
         bench_rt::Budget::default().depth,
-        inputs.tail,
+        prog_tail,
     );
     let mut c = format!("#include \"{prefix}.h\"\n\n");
-    c.push_str(&em.c);
+    c.push_str(&unit);
     let _ = write!(c, "\n#define BS_RESULT {result_ty}\n");
     let _ = writeln!(c, "#define BS_QUEUE_CAP {}u", ports::QUEUE_CAP);
+    if kept.is_some() {
+        // the JSON codec reads and writes the kept fields, by the state's table
+        c.push_str("#define BS_KEPT 1\n");
+        c.push_str(&host::json_unit(&prefix));
+    }
     c.push_str(SESSION_C);
     c.push('\n');
     c.push_str(&run_struct);
     c.push_str(&alloc_fns);
     c.push_str(&inputs.code);
+    if let Some(k) = &kept {
+        c.push_str(&k.code);
+    }
+    if let Some(r) = &requests {
+        c.push_str(&r.code);
+    }
     c.push_str(&table);
     c.push_str(&rd_protos);
     c.push('\n');

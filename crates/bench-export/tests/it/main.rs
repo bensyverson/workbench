@@ -15,6 +15,7 @@ mod hash_edges;
 mod hash_parity;
 mod hash_probe;
 mod header;
+mod host;
 mod json_edges;
 mod json_parity;
 mod json_reasons;

@@ -75,4 +75,37 @@ enum {
 int bj_parse(const char *text, size_t len, uint32_t max_depth, bj_alloc alloc, void *ctx,
              uint32_t *root_kind, char *err, uint32_t err_len, uint32_t *err_off);
 
+/* ---- a store's document ----
+ * One JSON object by field name, as the host's store holds a Program's `persist` fields. Its members
+ * read and write by a state record's descriptor, each at the node of its field (`bj_member`); every
+ * tree is built from the caller's allocator, which the caller lets go of whole. */
+typedef struct bj_value bj_doc;
+
+typedef struct {
+  const char *name; /* the field's name */
+  uint32_t node;    /* its node in the descriptor */
+} bj_member;
+
+/* Parses `text` as an object; BJ_BAD_TEXT (with the reason) for a text that is not one. */
+int bj_doc_parse(const char *text, size_t len, uint32_t max_depth, bj_alloc alloc, void *ctx, bj_doc **out,
+                 char *err, uint32_t err_len, uint32_t *err_off);
+/* An object with no member (the document of a first visit). */
+int bj_doc_empty(bj_alloc alloc, void *ctx, bj_doc **out);
+int bj_doc_has(const bj_doc *doc, const char *name);
+/* The member `name` read as the type of `node`: its bytes lie in `*out_region` at the offsets the node's
+ * parts have (a field of a record is where the record has it), what it points to after `end` (the end of
+ * the field's own bytes), addresses counted from the region's start. A member the document has not leaves
+ * `*out_region` 0 and answers BJ_OK; one that does not read answers BJ_BAD_TEXT with the reason. */
+int bj_doc_read(const bh_desc *d, uint32_t node, uint32_t end, const bj_doc *doc, const char *name,
+                uint32_t max_depth, bj_alloc alloc, void *ctx, uint8_t **out_region, uint32_t *out_len,
+                char *err, uint32_t err_len);
+/* Writes `doc` (or an empty object, when 0) with each member `m` replaced by the value of its field as it lies
+ * in `mem` (the record at `at`), in canonical form. `drop_unknown` leaves out every member of `doc` that is
+ * not one of `m`. */
+int bj_doc_write(const bh_desc *d, const uint8_t *mem, uint32_t mem_len, uint32_t at, const bj_member *m,
+                 uint32_t nm, const bj_doc *doc, int drop_unknown, uint32_t max_depth, bj_alloc alloc,
+                 void *actx, bj_sink sink, void *sctx);
+/* How many members of `doc` are none of `m`, and their names in backquotes, comma separated, in `buf`. */
+uint32_t bj_doc_unknown(const bj_doc *doc, const bj_member *m, uint32_t nm, char *buf, size_t cap);
+
 #endif

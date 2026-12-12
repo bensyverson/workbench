@@ -10,6 +10,8 @@
  *
  * The glue defines BS_RESULT (the entry wrappers' return type) before this text. */
 
+#include <stdio.h>
+
 #define BS_NONE 0xffffffffu
 
 /* One hook's calling convention: where its areas lie and where each argument goes (entry_abi's offsets). */
@@ -29,6 +31,10 @@ typedef struct bs_hook {
   u32 rng_arg;   /* the Rng record's offset in the args, BS_NONE when none */
   u32 rng_res;   /* where the Rng comes back in the result area */
   u32 rng_slot;  /* the u32 slot's offset in the record */
+  u32 wall_arg;  /* the WallTime record's offset in the args, BS_NONE when the hook takes none */
+  u32 wall_epoch; /* its epochMs (an i64) and its offsetMinutes as offsets in the record */
+  u32 wall_off;
+  u32 wall_off_w; /* the width of offsetMinutes in bytes */
 } bs_hook;
 
 enum { BS_CLOCK_NONE = 0, BS_CLOCK_TICK = 1, BS_CLOCK_DEMAND = 2 };
@@ -76,6 +82,38 @@ typedef struct bs_pstate {
   uint8_t has_read;
 } bs_pstate;
 
+/* A `persist` field of the state: its name in the store, its node in the state's descriptor and a walker of
+ * the counted blocks it holds (from the state's own address). */
+typedef struct bs_kept {
+  const char *name;
+  u32 node;
+  u32 lo; /* where the field's own bytes lie in the state: from lo up to hi */
+  u32 hi;
+  void (*walk)(Cx *x, u32 at, bs_visit f);
+} bs_kept;
+
+/* A request the Program pushes on an event output and the host performs (`Save`): where the record's
+ * fields lie, and the outcome union's cases that answer it ([host.effect]). */
+typedef struct bs_req {
+  u32 port;      /* the event output, among the ports that hold something */
+  u32 answer;    /* the event input its outcome goes to */
+  u32 name_off;  /* a Save's name, media and bytes in a record */
+  u32 media_off;
+  u32 bytes_off;
+  u32 req_size;  /* the request record's bytes */
+  u32 tag_at;    /* the outcome union's tag and its width */
+  u32 tag_w;
+  u32 tag_done;  /* the tag of each case */
+  u32 tag_refused;
+  u32 tag_failed;
+  u32 req_done;  /* where the request lies in each case, and the why of the two that carry one */
+  u32 req_refused;
+  u32 req_failed;
+  u32 why_refused; /* a Refusal member, tag_w-wide like any enum: its width */
+  u32 why_refused_w;
+  u32 why_failed;  /* a String */
+} bs_req;
+
 /* Everything the Program fixes at export. */
 typedef struct bs_prog {
   u32 memory_min;           /* the header's <P>_MEMORY_MIN */
@@ -109,6 +147,12 @@ typedef struct bs_prog {
   u32 (*alloc)(Cx *x, u32 size);                 /* rt_alloc: a counted block */
   u32 (*alloc_raw)(Cx *x, u32 size);             /* rt_alloc_raw: a block that is no value */
   void (*free_raw)(Cx *x, u32 p, u32 size);
+  const char *program;      /* the Program's name: its key in the host's store */
+  const bs_kept *kept;      /* the state's `persist` fields */
+  u32 nkept;
+  const void *sdesc;        /* the state's descriptor table (c/hash.h), when it keeps values */
+  const bs_req *reqs;       /* the requests the Program pushes */
+  u32 nreqs;
 } bs_prog;
 
 typedef struct bs_run {
@@ -125,6 +169,21 @@ typedef struct bs_run {
   uint8_t trapped;
   uint8_t closed;
   uint8_t due;    /* a demand clock: something was given or set since the last step (ports set it) */
+  /* the wall clock ([host.date-log]): what the caller's `now` reads at T = 0, and the zone */
+  uint8_t has_now;
+  uint8_t wall_has;
+  wb_WallTime now; /* the step's argument, held while it runs */
+  i64 wall_origin;
+  i32 wall_off;
+  /* the store ([host.persist]): read for these fields, what was last offered (canonical JSON) and the
+   * document as the host last held it, each a raw block of the run's memory */
+  uint8_t kept_read;
+  uint8_t said_over;
+  u32 held, held_len;
+  u32 doc, doc_len;
+  /* the blobs the run was given: a raw array of (64 hex digits, size), each hash once ([host.blob-cap]) */
+  u32 blobs, nblobs, cblobs;
+  u64 blob_bytes;
 } bs_run;
 
 enum { BS_INIT = 0, BS_STEP = 1, BS_TEXT = 2, BS_CLOSE = 3 };
@@ -493,6 +552,28 @@ static void bs_ports_close(bs_run *r) {
   }
 }
 
+static void bs_host_close(bs_run *r);
+
+/* ---- the wall clock ([host.date], [host.date-log]) ---- */
+
+/* Whole milliseconds of the instant `k` ticks in: floor(k * n / d seconds * 1000), exact. */
+BFN u64 bs_ms(const bs_prog *pg, u64 k) { return pg->period_d ? (k * pg->period_n * 1000u) / pg->period_d : 0u; }
+
+/* What the caller's clock reads at the instant that is `ms` into the run. The first reading is the clock at
+ * T = 0 (the reading less T); a later one replaces it only when it is more than a second from what that
+ * implies, or its zone moved, as wb-run's `observe_wall` logs it. A step reads the held clock plus T, so a
+ * clock that runs slow or fast by less than a second changes nothing the Program sees. */
+static void bs_wall_see(bs_run *r, i64 ms) {
+  const wb_WallTime *n = &r->now;
+  if (r->wall_has && n->offsetMinutes == r->wall_off) {
+    i64 drift = n->epochMs - (r->wall_origin + ms);
+    if (drift >= -1000 && drift <= 1000) return;
+  }
+  r->wall_has = 1;
+  r->wall_origin = n->epochMs - ms;
+  r->wall_off = n->offsetMinutes;
+}
+
 /* One call that runs the Program: a hook, or (BS_CLOSE) the release of what the run holds. Answers WB_OK
  * or WB_TRAPPED; a trap discards the run. `text` receives the string view for BS_TEXT. */
 static wb_status bs_call(bs_run *r, int which, wb_text *text) {
@@ -511,6 +592,7 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
   }
   if (which == BS_CLOSE) {
     bs_ports_close(r);
+    bs_host_close(r);
     if (r->has_state) {
       pg->walk_state(x, pg->state_home, bs_drop_one);
       r->has_state = 0;
@@ -545,6 +627,12 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
     r->prev_t = t;
   }
   if (h->rng_arg != BS_NONE) st_i32(x, (u64)h->args_at + h->rng_arg + h->rng_slot, r->rng);
+  if (h->wall_arg != BS_NONE) {
+    i64 ms = (i64)bs_ms(pg, r->tick + (pg->clock == BS_CLOCK_DEMAND ? 1u : 0u));
+    bs_wall_see(r, ms);
+    st_i64(x, (u64)h->args_at + h->wall_arg + h->wall_epoch, (u64)(r->wall_origin + ms));
+    bs_wru(x, (u64)h->args_at + h->wall_arg + h->wall_off, (u64)(i64)r->wall_off, h->wall_off_w);
+  }
   if (which == BS_STEP) bs_ports_in(r, h);
   {
     BS_RESULT done = h->fn(x, h->args_at, h->res_at);
@@ -584,6 +672,614 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
     }
   }
   return WB_OK;
+}
+
+/* ---- the host: blobs, files, kept values and requests (bench/HOST.md) ----
+ * Everything the Program asks of the world goes through the run's `host` table, never a global: the unit's
+ * link-time blob calls were rewritten to `bs_blob_*`, which find the table through the Cx they are
+ * given (the run object starts with its Cx). A NULL table or slot is a capability the place does not offer. */
+
+BFN u32 bs_str_bytes(const bs_run *r, u32 s, const uint8_t **bytes);
+BFN u32 bs_u32(const bs_run *r, u32 at);
+BFN u32 bs_rd32(const uint8_t *m, u32 a);
+
+/* What the run says that is no failure of a call (N027, N028, a store it could not use). */
+BFN void bs_say(const bs_run *r, const char *code, const char *message) {
+  if (r->opt.note) r->opt.note(r->opt.note_ctx, code, message);
+}
+
+#define BS_BLOB_CAP 134217728ull        /* one blob: 128 MiB, [host.blob-cap] */
+#define BS_RECORD_BLOB_CAP 268435456ull /* all the blobs a record carries: 256 MiB */
+#define BS_BLOB_ENTRY 72u               /* a hash's 64 digits, then its size (an i64) */
+
+/* bench-c's blob reads, as the run answers them: the host table's blob slots. */
+BFN i32 bs_blob_size(Cx *x, const uint8_t *hash, u32 len) {
+  const bs_run *r = (const bs_run *)x;
+  char h[65];
+  i64 n;
+  if (len != 64u || !r->host || !r->host->blob_size) return -1;
+  memcpy(h, hash, 64);
+  h[64] = 0;
+  n = r->host->blob_size(r->host->ctx, h);
+  return (n < 0 || n > 0x7fffffffll) ? -1 : (i32)n;
+}
+
+BFN void bs_blob_copy(Cx *x, const uint8_t *hash, u32 len, u32 from, uint8_t *dst, u32 n) {
+  const bs_run *r = (const bs_run *)x;
+  char h[65];
+  if (len != 64u || !r->host || !r->host->blob_read) bench_die(x, "there is no blob under that hash");
+  memcpy(h, hash, 64);
+  h[64] = 0;
+  if (r->host->blob_read(r->host->ctx, h, (int64_t)from, dst, n) != 0) bench_die(x, "the host could not read the blob");
+}
+
+BFN int bs_hex64(const char *h) {
+  u32 i;
+  for (i = 0; i < 64u; i++)
+    if (!((h[i] >= '0' && h[i] <= '9') || (h[i] >= 'a' && h[i] <= 'f'))) return 0;
+  return h[64] == 0;
+}
+
+/* Whether the run was already given the blob with this hash (it is counted once). */
+BFN int bs_blob_known(const bs_run *r, const char *hash) {
+  u32 i;
+  for (i = 0; i < r->nblobs; i++)
+    if (memcmp(r->x.mem + r->blobs + i * BS_BLOB_ENTRY, hash, 64) == 0) return 1;
+  return 0;
+}
+
+/* Whether a file's blob may be played: well formed, held by the host at that size, within the cap of one
+ * blob and of all a record carries. Said as N028 when it is the size that refuses it. */
+BFN int bs_blob_ok(const bs_run *r, const wb_Blob *b) {
+  char msg[200];
+  if (!bs_hex64(b->hash) || b->size < 0) return 0;
+  if ((u64)b->size > BS_BLOB_CAP) {
+    snprintf(msg, sizeof msg,
+             "a blob of %lld bytes is over the cap of %llu bytes for one blob; hold a smaller file, or take part of it",
+             (long long)b->size, (unsigned long long)BS_BLOB_CAP);
+    bs_say(r, "N028", msg);
+    return 0;
+  }
+  if (!r->host || !r->host->blob_size || r->host->blob_size(r->host->ctx, b->hash) != b->size) return 0;
+  if (!bs_blob_known(r, b->hash) && r->blob_bytes + (u64)b->size > BS_RECORD_BLOB_CAP) {
+    snprintf(msg, sizeof msg,
+             "%llu bytes of blobs would be in the record (it holds %llu already), over the cap of %llu bytes for all of a record's blobs",
+             (unsigned long long)(r->blob_bytes + (u64)b->size), (unsigned long long)r->blob_bytes,
+             (unsigned long long)BS_RECORD_BLOB_CAP);
+    bs_say(r, "N028", msg);
+    return 0;
+  }
+  return 1;
+}
+
+/* A blob the run now holds: counted in the record's total, once. */
+BFN void bs_blob_take(bs_run *r, const wb_Blob *b) {
+  Cx *x = &r->x;
+  u32 at;
+  if (bs_blob_known(r, b->hash)) return;
+  if (r->nblobs == r->cblobs) {
+    u32 cap = r->cblobs ? r->cblobs * 2u : 8u, grown = r->prog->alloc_raw(x, cap * BS_BLOB_ENTRY);
+    if (r->nblobs) memcpy(x->mem + grown, x->mem + r->blobs, r->nblobs * BS_BLOB_ENTRY);
+    if (r->blobs) r->prog->free_raw(x, r->blobs, r->cblobs * BS_BLOB_ENTRY);
+    r->blobs = grown;
+    r->cblobs = cap;
+  }
+  at = r->blobs + r->nblobs * BS_BLOB_ENTRY;
+  memcpy(x->mem + at, b->hash, 64);
+  st_i64(x, A(at, 64u), (u64)b->size);
+  r->nblobs++;
+  r->blob_bytes += (u64)b->size;
+}
+
+/* [host.file-control]'s one rule: the media type an extension names ("" for one not known). */
+BFN char bs_lc(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
+
+BFN int bs_eq_ci(const char *a, const char *b, size_t n) {
+  size_t i;
+  for (i = 0; i < n; i++)
+    if (bs_lc(a[i]) != bs_lc(b[i])) return 0;
+  return 1;
+}
+
+BFN const char *bs_media_of(const char *name) {
+  const char *dot = strrchr(name, '.');
+  const char *e;
+  size_t n;
+  if (!dot) return "";
+  e = dot + 1;
+  n = strlen(e);
+#define BS_EXT(x, t) \
+  if (n == sizeof(x) - 1 && bs_eq_ci(e, x, n)) return t
+  BS_EXT("txt", "text/plain");
+  BS_EXT("csv", "text/csv");
+  BS_EXT("json", "application/json");
+  BS_EXT("html", "text/html");
+  BS_EXT("htm", "text/html");
+  BS_EXT("md", "text/markdown");
+  BS_EXT("png", "image/png");
+  BS_EXT("jpg", "image/jpeg");
+  BS_EXT("jpeg", "image/jpeg");
+  BS_EXT("gif", "image/gif");
+  BS_EXT("webp", "image/webp");
+  BS_EXT("svg", "image/svg+xml");
+  BS_EXT("wav", "audio/wav");
+  BS_EXT("mp3", "audio/mpeg");
+  BS_EXT("mid", "audio/midi");
+  BS_EXT("midi", "audio/midi");
+  BS_EXT("pdf", "application/pdf");
+#undef BS_EXT
+  return "";
+}
+
+/* The media type a file has: what the place reports, else what its extension names. */
+BFN const char *bs_media_for(const char *name, const char *reported) {
+  return reported[0] ? reported : bs_media_of(name);
+}
+
+/* Whether a `.file` Control with this `accept` list (entries separated by a newline; empty takes any file)
+ * takes a file called `name` of media type `media` (already `bs_media_for`). */
+BFN int bs_accepts(const char *accept, const char *name, const char *media) {
+  const char *named = bs_media_of(name);
+  size_t nl = strlen(name), ml = strlen(media), tl = strlen(named);
+  const char *p = accept;
+  if (!accept[0]) return 1;
+  for (;;) {
+    const char *end = strchr(p, '\n');
+    size_t len = end ? (size_t)(end - p) : strlen(p);
+    const char *a = p;
+    while (len && (*a == ' ' || *a == '\t')) {
+      a++;
+      len--;
+    }
+    while (len && (a[len - 1] == ' ' || a[len - 1] == '\t')) len--;
+    if (len && a[0] == '.') {
+      if (nl >= len && bs_eq_ci(name + nl - len, a, len)) return 1;
+    } else if (len >= 2 && a[len - 1] == '*' && a[len - 2] == '/') {
+      size_t k = len - 2;
+      if ((ml > k && bs_eq_ci(media, a, k) && media[k] == '/') || (tl > k && bs_eq_ci(named, a, k) && named[k] == '/'))
+        return 1;
+    } else if (len) {
+      if ((ml == len && bs_eq_ci(media, a, len)) || (tl == len && bs_eq_ci(named, a, len))) return 1;
+    }
+    if (!end) return 0;
+    p = end + 1;
+  }
+}
+
+#ifdef BS_KEPT
+/* ---- kept values ([host.persist]) ---- */
+
+#define BS_STORE_CAP 65536u /* the document past this is not written: [host.persist-size] */
+#define BS_MAX_KEPT 32u
+
+/* The codec's trees live in chunks of the run's own memory, taken as needed and let go of together. */
+typedef struct bs_arena {
+  bs_run *r;
+  u32 at[64];
+  u32 size[64];
+  u32 n;
+  uint8_t *cur;
+  size_t left;
+  u32 next;
+} bs_arena;
+
+static void bs_arena_init(bs_arena *a, bs_run *r) {
+  a->r = r;
+  a->n = 0;
+  a->cur = NULL;
+  a->left = 0;
+  a->next = 4096u;
+}
+
+static void *bs_arena_take(void *ctx, size_t n) {
+  bs_arena *a = (bs_arena *)ctx;
+  void *p;
+  if (a->left < n) {
+    u32 size = a->next;
+    while ((size_t)size < n + 16u) size *= 2u;
+    if (a->n >= 64u) return NULL;
+    a->at[a->n] = a->r->prog->alloc_raw(&a->r->x, size);
+    a->size[a->n] = size;
+    a->cur = a->r->x.mem + a->at[a->n];
+    a->left = size;
+    a->n++;
+    if (a->next < (1u << 22)) a->next *= 2u;
+  }
+  p = a->cur;
+  a->cur += n;
+  a->left -= n;
+  return p;
+}
+
+static void bs_arena_free(bs_arena *a) {
+  while (a->n) {
+    a->n--;
+    a->r->prog->free_raw(&a->r->x, a->at[a->n], a->size[a->n]);
+  }
+}
+
+/* Where a document's text goes: counted, written into a block, or compared with one. */
+typedef struct bs_out {
+  u32 len;
+  uint8_t *to;       /* NULL: only count */
+  const uint8_t *cmp; /* not NULL: compare with these bytes instead (`cmp_len` of them) */
+  u32 cmp_len;
+  int differs;
+} bs_out;
+
+static int bs_out_put(void *ctx, const char *t, size_t n) {
+  bs_out *o = (bs_out *)ctx;
+  if (o->cmp) {
+    if ((u64)o->len + n > o->cmp_len || memcmp(o->cmp + o->len, t, n) != 0) o->differs = 1;
+  } else if (o->to) {
+    memcpy(o->to + o->len, t, n);
+  }
+  o->len += (u32)n;
+  return 0;
+}
+
+static u32 bs_members(const bs_run *r, bj_member *m) {
+  u32 i;
+  for (i = 0; i < r->prog->nkept; i++) {
+    m[i].name = r->prog->kept[i].name;
+    m[i].node = r->prog->kept[i].node;
+  }
+  return r->prog->nkept;
+}
+
+/* The kept fields of the state, and `doc`'s other members, written into `o`. */
+static int bs_write_doc(bs_run *r, const bj_doc *doc, int drop_unknown, bs_out *o) {
+  bs_arena a;
+  bj_member m[BS_MAX_KEPT];
+  u32 n = bs_members(r, m);
+  int rc;
+  bs_arena_init(&a, r);
+  o->len = 0;
+  rc = bj_doc_write((const bh_desc *)r->prog->sdesc, r->x.mem, r->x.mem_len, r->prog->state_home, m, n, doc,
+                    drop_unknown, BJ_MAX_DEPTH, bs_arena_take, &a, bs_out_put, o);
+  bs_arena_free(&a);
+  return rc;
+}
+
+#define BS_IMP_DEPTH 4096u
+
+static u32 bs_rget32(bs_run *r, const uint8_t *reg, u32 n, u32 at) {
+  u32 v;
+  if ((u64)at + 4u > n) bench_die(&r->x, "a kept value points outside what was read");
+  memcpy(&v, reg + at, 4);
+  return v;
+}
+
+/* A counted block of the run copied from the region block at `p` (`size` bytes with its count word). */
+static u32 bs_imp_block(bs_run *r, const uint8_t *reg, u32 n, u32 p, u32 size) {
+  u32 b;
+  if (size < 12u || (u64)p + size > n) bench_die(&r->x, "a kept value points outside what was read");
+  b = r->prog->alloc(&r->x, size);
+  memcpy(r->x.mem + b + 4u, reg + p + 4u, size - 4u);
+  return b;
+}
+
+/* The value of node `ni` at `at` in the run, whose inline bytes were copied from the region and whose
+ * pointers still name region blocks: each becomes a counted block of the run, with its own pointers made so. */
+static void bs_imp(bs_run *r, const bh_desc *d, const uint8_t *reg, u32 rn, u32 ni, u32 at, u32 depth) {
+  const bh_node *nd = &d->nodes[ni];
+  Cx *x = &r->x;
+  u32 where = at + nd->off, i, p, n, b;
+  if (depth > BS_IMP_DEPTH) bench_die(x, "a kept value is nested too deep");
+  switch (nd->kind) {
+    case BH_SEQ:
+    case BH_RECORD:
+      for (i = 0; i < nd->n; i++) bs_imp(r, d, reg, rn, d->kids[nd->a + i], at, depth + 1u);
+      break;
+    case BH_OPT:
+      if (x->mem[where] & 1u) bs_imp(r, d, reg, rn, nd->a, at, depth + 1u);
+      break;
+    case BH_UNION: {
+      u32 tag = (u32)bs_rdu(x->mem, where, nd->w), list;
+      if (tag >= nd->b) bench_die(x, "a kept value holds a union tag that is no case");
+      list = d->kids[nd->a + tag];
+      for (i = 0; i < d->kids[list]; i++) bs_imp(r, d, reg, rn, d->kids[list + 1u + i], at, depth + 1u);
+      break;
+    }
+    case BH_BOX:
+      p = bs_rd32(x->mem, where);
+      if (!p) break;
+      b = bs_imp_block(r, reg, rn, p, nd->b + d->sizes[nd->a]);
+      st_i32(x, where, b);
+      bs_imp(r, d, reg, rn, nd->a, b + nd->b, depth + 1u);
+      break;
+    case BH_STR:
+    case BH_BYTES:
+      p = bs_rd32(x->mem, where);
+      if (!p) break;
+      n = bs_rget32(r, reg, rn, p + 4u);
+      if (n > rn) bench_die(x, "a kept value points outside what was read");
+      b = bs_imp_block(r, reg, rn, p, 12u + n);
+      if (nd->kind == BH_BYTES) st_i32(x, A(b, 8u), n);
+      st_i32(x, where, b);
+      break;
+    case BH_LIST:
+    case BH_SET:
+    case BH_MAP: {
+      u32 stride = nd->b, size;
+      p = bs_rd32(x->mem, where);
+      if (!p) break;
+      n = bs_rget32(r, reg, rn, p + 4u);
+      if (stride && n > rn / stride) bench_die(x, "a kept value points outside what was read");
+      size = nd->n + n * stride;
+      b = bs_imp_block(r, reg, rn, p, size);
+      st_i32(x, A(b, 8u), n);
+      if (nd->kind != BH_LIST) st_i32(x, A(b, 12u), 0u); /* no index: a lookup builds one */
+      st_i32(x, where, b);
+      for (i = 0; i < n; i++) {
+        u32 item = b + nd->n + i * stride;
+        if (nd->kind == BH_MAP) {
+          bs_imp(r, d, reg, rn, d->kids[nd->a], item, depth + 1u);
+          bs_imp(r, d, reg, rn, d->kids[nd->a + 1u], item, depth + 1u);
+        } else {
+          bs_imp(r, d, reg, rn, nd->a, item, depth + 1u);
+        }
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/* A raw block of the run holding `len` bytes of `from`, made now. */
+static u32 bs_hold(bs_run *r, const uint8_t *from, u32 len) {
+  u32 at = len ? r->prog->alloc_raw(&r->x, len) : 0u;
+  if (len) memcpy(r->x.mem + at, from, len);
+  return at;
+}
+
+/* The state's kept fields as a document of their own, held as what was last offered. */
+static void bs_hold_kept(bs_run *r) {
+  bs_out o;
+  memset(&o, 0, sizeof o);
+  if (bs_write_doc(r, NULL, 0, &o) != BJ_OK) return;
+  if (r->held) r->prog->free_raw(&r->x, r->held, r->held_len);
+  r->held_len = o.len;
+  r->held = o.len ? r->prog->alloc_raw(&r->x, o.len) : 0u;
+  o.to = o.len ? r->x.mem + r->held : NULL;
+  (void)bs_write_doc(r, NULL, 0, &o);
+}
+
+/* [host.persist]: after `init`, the kept values replace the fields' own, before the first instant. */
+static void bs_keep_read(bs_run *r) {
+  const bs_prog *pg = r->prog;
+  const wb_host *h = r->host;
+  bs_arena a;
+  bj_doc *doc = NULL;
+  wb_text json;
+  char err[200], msg[360];
+  u32 i;
+  int rc;
+  if (!pg->nkept || !h || !h->store_read) return;
+  json.utf8 = "";
+  json.len = 0;
+  if (h->store_read(h->ctx, pg->program, &json) != 0) {
+    bs_say(r, "host.store", "the kept values could not be read, so nothing is kept this visit");
+    return;
+  }
+  bs_arena_init(&a, r);
+  err[0] = 0;
+  if (json.len == 0)
+    rc = bj_doc_empty(bs_arena_take, &a, &doc);
+  else
+    rc = bj_doc_parse(json.utf8, json.len, BJ_MAX_DEPTH, bs_arena_take, &a, &doc, err, sizeof err, NULL);
+  if (rc != BJ_OK || !doc) {
+    snprintf(msg, sizeof msg, "the store is no JSON object for this Program (%s), so nothing is kept this visit", err);
+    bs_say(r, "host.store", msg);
+    bs_arena_free(&a);
+    return;
+  }
+  for (i = 0; i < pg->nkept; i++) {
+    const bs_kept *k = &pg->kept[i];
+    const bh_desc *d = (const bh_desc *)pg->sdesc;
+    uint8_t *reg = NULL;
+    u32 rlen = 0;
+    err[0] = 0;
+    rc = bj_doc_read(d, k->node, k->hi, doc, k->name, BJ_MAX_DEPTH, bs_arena_take, &a, &reg, &rlen, err, sizeof err);
+    if (rc != BJ_OK) {
+      snprintf(msg, sizeof msg, "the kept value of `%s` is dropped: it is not the field's shape now (%s)", k->name, err);
+      bs_say(r, "N027", msg);
+      continue;
+    }
+    if (!reg) continue;
+    k->walk(&r->x, pg->state_home, bs_drop_one);
+    memcpy(r->x.mem + pg->state_home + k->lo, reg + k->lo, k->hi - k->lo);
+    bs_imp(r, d, reg, rlen, k->node, pg->state_home, 0u);
+  }
+  bs_arena_free(&a);
+  r->kept_read = 1;
+  r->doc = bs_hold(r, (const uint8_t *)json.utf8, (u32)json.len);
+  r->doc_len = (u32)json.len;
+  bs_hold_kept(r);
+}
+
+/* [host.persist]: after a step, the kept fields as they stand are offered when they differ from what was
+ * last offered; the document is written whole unless it passes the cap. */
+static wb_status bs_keep_write(bs_run *r) {
+  const bs_prog *pg = r->prog;
+  const wb_host *h = r->host;
+  Cx *x = &r->x;
+  bs_out o;
+  bs_arena a;
+  bj_doc *doc = NULL;
+  bj_member m[BS_MAX_KEPT];
+  char names[200], msg[300];
+  u32 nm, unknown, len, at;
+  int dropped = 0;
+  if (!pg->nkept || !r->kept_read || !h || !h->store_write) return WB_OK;
+  memset(&o, 0, sizeof o);
+  o.cmp = r->held ? x->mem + r->held : (const uint8_t *)"";
+  o.cmp_len = r->held_len;
+  if (bs_write_doc(r, NULL, 0, &o) != BJ_OK) return WB_OK;
+  if (!o.differs && o.len == r->held_len) return WB_OK;
+  bs_hold_kept(r);
+  nm = bs_members(r, m);
+  bs_arena_init(&a, r);
+  if (r->doc_len)
+    (void)bj_doc_parse((const char *)x->mem + r->doc, r->doc_len, BJ_MAX_DEPTH, bs_arena_take, &a, &doc, NULL, 0, NULL);
+  else
+    (void)bj_doc_empty(bs_arena_take, &a, &doc);
+  names[0] = 0;
+  unknown = doc ? bj_doc_unknown(doc, m, nm, names, sizeof names) : 0u;
+  memset(&o, 0, sizeof o);
+  /* the whole document: what the store held of other fields stays while it fits */
+  if (bs_write_doc(r, doc, 0, &o) != BJ_OK) {
+    bs_arena_free(&a);
+    return WB_NOT_KEPT;
+  }
+  if (o.len > BS_STORE_CAP && unknown) {
+    /* a field the Program no longer keeps is what blocks it: those go, and the person is told */
+    if (bs_write_doc(r, doc, 1, &o) == BJ_OK && o.len <= BS_STORE_CAP) {
+      dropped = 1;
+    }
+  }
+  if (o.len > BS_STORE_CAP) {
+    bs_arena_free(&a);
+    if (!r->said_over) {
+      snprintf(msg, sizeof msg, "the kept values are %u bytes of JSON, past the cap of %u: they are not written", o.len, BS_STORE_CAP);
+      bs_say(r, "host.store", msg);
+      r->said_over = 1;
+    }
+    return WB_NOT_KEPT;
+  }
+  len = o.len;
+  at = len ? pg->alloc_raw(x, len) : 0u;
+  o.to = len ? x->mem + at : NULL;
+  (void)bs_write_doc(r, doc, dropped, &o);
+  bs_arena_free(&a);
+  if (h->store_write(h->ctx, pg->program, (const char *)(len ? x->mem + at : (const uint8_t *)""), len) != 0) {
+    if (len) pg->free_raw(x, at, len);
+    bs_say(r, "host.store", "the store refused the kept values; they are offered again at the next change");
+    return WB_NOT_KEPT;
+  }
+  if (dropped) {
+    snprintf(msg, sizeof msg, "dropped %s: the Program no longer keeps them", names);
+    bs_say(r, "host.store", msg);
+  }
+  r->said_over = 0;
+  if (r->doc) pg->free_raw(x, r->doc, r->doc_len);
+  r->doc = at;
+  r->doc_len = len;
+  return WB_OK;
+}
+
+/* `open`'s last step: an out of memory in the read is the run's trap, at `init`. */
+static wb_status bs_keep_open(bs_run *r) {
+  Cx *x = &r->x;
+  if (setjmp(x->fail)) {
+    bs_stop(r, 1, bs_hook_site(r->prog, BS_INIT));
+    return WB_TRAPPED;
+  }
+  bs_keep_read(r);
+  return WB_OK;
+}
+#endif /* BS_KEPT */
+
+/* ---- requests ([host.effect]): what a step pushed is performed after it commits, in order ---- */
+
+/* `[host.save]`: a name with an extension and no folder or control character. */
+static int bs_save_name_ok(const uint8_t *s, u32 n) {
+  u32 i, dot = n;
+  for (i = 0; i < n; i++) {
+    if (s[i] == '/' || s[i] == '\\' || s[i] < 0x20u || s[i] == 0x7fu) return 0;
+    if (s[i] == 0xc2u && i + 1u < n && s[i + 1u] >= 0x80u && s[i + 1u] <= 0x9fu) return 0;
+    if (s[i] == '.') dot = i;
+  }
+  return dot != n && dot != 0u && dot + 1u != n;
+}
+
+/* The answer to one `Save` at `item` of its port, queued on the outcome input as the next step reads it. */
+static void bs_save_one(bs_run *r, const bs_req *q, u32 item) {
+  Cx *x = &r->x;
+  const bs_prog *pg = r->prog;
+  const uint8_t *name, *media, *bytes;
+  u32 nl = bs_str_bytes(r, bs_u32(r, item + q->name_off), &name);
+  u32 ml = bs_str_bytes(r, bs_u32(r, item + q->media_off), &media);
+  u32 bl = bs_str_bytes(r, bs_u32(r, item + q->bytes_off), &bytes);
+  wb_outcome o = WB_NOT_OFFERED;
+  char why[200];
+  u32 at, tag;
+  why[0] = 0;
+  /* a Bytes is a list of u8: its count is at +4 and its bytes from +12, as a string's are */
+  if (r->host && r->host->save) {
+    if (!bs_save_name_ok(name, nl)) {
+      snprintf(why, sizeof why, "the file name needs an extension and no `/`, `\\` or control character");
+      o = WB_FAILED;
+    } else {
+      u32 tmp = pg->alloc_raw(x, nl + 1u + ml + 1u);
+      memcpy(x->mem + tmp, name, nl);
+      x->mem[tmp + nl] = 0;
+      memcpy(x->mem + tmp + nl + 1u, media, ml);
+      x->mem[tmp + nl + 1u + ml] = 0;
+      o = r->host->save(r->host->ctx, (const char *)x->mem + tmp, (const char *)x->mem + tmp + nl + 1u, bytes, bl, why,
+                        sizeof why);
+      pg->free_raw(x, tmp, nl + 1u + ml + 1u);
+      why[sizeof why - 1u] = 0;
+    }
+  }
+  if (bs_slot(r, q->answer, &at) != WB_OK) return;
+  tag = o == WB_DONE ? q->tag_done : (o == WB_FAILED ? q->tag_failed : q->tag_refused);
+  bs_wru(x, A(at, q->tag_at), tag, q->tag_w);
+  {
+    u32 req = o == WB_DONE ? q->req_done : (o == WB_FAILED ? q->req_failed : q->req_refused);
+    bs_copy(x, at + req, item, q->req_size);
+    pg->ports[q->port].walk(x, item, bs_lend_one); /* the request's blocks are the outcome's too */
+  }
+  if (o == WB_FAILED) {
+    st_i32(x, A(at, q->why_failed), bs_str_new(r, bs_utf8(why) ? why : "the host's reason is not UTF-8"));
+  } else if (o != WB_DONE) {
+    u32 refusal = o == WB_DECLINED ? 1u : (o == WB_TOO_LARGE ? 2u : 0u);
+    bs_wru(x, A(at, q->why_refused), refusal, q->why_refused_w);
+  }
+  bs_commit(r, q->answer);
+}
+
+static void bs_requests(bs_run *r) {
+  u32 i, k, n, list;
+  for (i = 0; i < r->prog->nreqs; i++) {
+    const bs_req *q = &r->prog->reqs[i];
+    const bs_pcfg *c = &r->prog->ports[q->port];
+    list = bs_cps(r, q->port)->q2;
+    if (!list) continue;
+    n = bs_u32(r, list + 4u);
+    for (k = 0; k < n; k++) bs_save_one(r, q, list + c->items_at + k * c->stride);
+  }
+}
+
+/* What a step that ran leaves to do: perform its requests, then offer its kept values. The instant has
+ * committed, so a failure here is not the Program's: WB_NOT_KEPT says the values were not written. */
+static wb_status bs_after(bs_run *r) {
+  Cx *x = &r->x;
+  if (!r->prog->nreqs
+#ifdef BS_KEPT
+      && !r->prog->nkept
+#endif
+  )
+    return WB_OK;
+  if (setjmp(x->fail)) {
+    bs_stop(r, 1, bs_hook_site(r->prog, BS_STEP));
+    return WB_TRAPPED;
+  }
+  bs_requests(r);
+#ifdef BS_KEPT
+  return bs_keep_write(r);
+#else
+  return WB_OK;
+#endif
+}
+
+static void bs_host_close(bs_run *r) {
+  const bs_prog *pg = r->prog;
+  if (r->blobs) pg->free_raw(&r->x, r->blobs, r->cblobs * BS_BLOB_ENTRY);
+  if (r->held) pg->free_raw(&r->x, r->held, r->held_len);
+  if (r->doc) pg->free_raw(&r->x, r->doc, r->doc_len);
+  r->blobs = r->held = r->doc = 0;
 }
 
 /* The buffer is laid out as: padding to 16, the run object, then the linear memory to the end. The whole
@@ -629,20 +1325,27 @@ static wb_status bs_open(const bs_prog *pg, void *buffer, size_t size, const wb_
   {
     wb_status s = bs_call(r, BS_INIT, NULL);
     if (s == WB_OK && pg->nports) s = bs_ports_open(r);
+#ifdef BS_KEPT
+    if (s == WB_OK && pg->nkept) s = bs_keep_open(r);
+#endif
     return s;
   }
 }
 
 /* The next instant of the Program's own clock: a step runs it. WB_IDLE when a demand clock has nothing. */
-BFUNC wb_status bs_step(bs_run *r) {
+BFUNC wb_status bs_step(bs_run *r, const wb_WallTime *now) {
+  wb_status s;
   if (!r || r->trapped || r->closed || !r->prog->step.fn) return WB_BAD_CALL;
+  if (r->prog->step.wall_arg != BS_NONE && !now) return WB_BAD_CALL;
   if (r->prog->clock == BS_CLOCK_DEMAND && !r->due && !bs_wake(r)) {
     bs_ports_clear(r);
     return WB_IDLE;
   }
   if (!bs_ports_ready(r)) return WB_BAD_CALL;
   r->due = 0;
-  return bs_call(r, BS_STEP, NULL);
+  if (now) r->now = *now;
+  s = bs_call(r, BS_STEP, NULL);
+  return s == WB_OK ? bs_after(r) : s;
 }
 
 BFUNC wb_status bs_text(bs_run *r, wb_text *text) {

@@ -985,7 +985,19 @@ fn the_corpus_exports_or_is_refused_by_name_and_runs_clean_under_the_sanitizers(
                     let main = format!(
                         "#include \"{p}.h\"\n#include <stdio.h>\n#include <stdlib.h>\nint main(void) {{\n  size_t size = (size_t)1 << 26;\n  unsigned char *buf = malloc(size);\n  {p}_run *run = NULL;\n  wb_text t;\n  wb_status s = {p}_open(buf, size, NULL, NULL, &run);\n  (void)t;\n  printf(\"open %d\\n\", s);\n  if (s == WB_OK) {{\n    {step}{text}\n  }}\n  if (run) {p}_close(run);\n  free(buf);\n  return 0;\n}}\n",
                         step = if has("step") {
-                            format!("{p}_step(run); {p}_step(run);")
+                            // a Program that reads the wall clock takes it as the step's argument
+                            let wall = s
+                                .header
+                                .protos
+                                .iter()
+                                .any(|x| x.name == format!("{p}_step") && x.params.len() > 1);
+                            let arg = if wall { ", now" } else { "" };
+                            let now = if wall {
+                                "wb_WallTime now = {1767268800000ll, 0};"
+                            } else {
+                                ""
+                            };
+                            format!("{now} {p}_step(run{arg}); {p}_step(run{arg});")
                         } else {
                             String::new()
                         },

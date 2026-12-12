@@ -2538,3 +2538,151 @@ int bj_parse(const char *text, size_t len, uint32_t max_depth, bj_alloc alloc, v
   if (root_kind) *root_kind = v->t;
   return BJ_OK;
 }
+
+/* ---- a store's document: an object by field name (bj_doc_*) ----
+ *
+ * What the host's store holds for a Program: one JSON object whose members are the Program's `persist`
+ * fields, as `wb run --store` writes it. The members read and write by the descriptor of the state
+ * record, each at the node of its field, so the codec needs no table of its own. */
+
+int bj_doc_parse(const char *text, size_t len, uint32_t max_depth, bj_alloc alloc, void *ctx, bj_doc **out,
+                 char *err, uint32_t err_len, uint32_t *err_off) {
+  arena a;
+  parser p;
+  bj_value *v;
+  memset(&p, 0, sizeof p);
+  a.alloc = alloc;
+  a.ctx = ctx;
+  p.a = &a;
+  *out = 0;
+  v = parse_text(&p, text, len, max_depth);
+  if (!v) {
+    if (err_len && err) snprintf(err, err_len, "%s", p.err);
+    if (err_off) *err_off = p.err_off;
+    return BJ_BAD_TEXT;
+  }
+  if (v->t != V_OBJ) {
+    if (err_len && err) snprintf(err, err_len, "%s", "the document is not a JSON object");
+    if (err_off) *err_off = 0;
+    return BJ_BAD_TEXT;
+  }
+  *out = v;
+  return BJ_OK;
+}
+
+int bj_doc_empty(bj_alloc alloc, void *ctx, bj_doc **out) {
+  arena a;
+  bj_value *v;
+  a.alloc = alloc;
+  a.ctx = ctx;
+  v = vnew(&a);
+  *out = v;
+  if (!v) return BJ_NO_MEM;
+  v->t = V_OBJ;
+  return BJ_OK;
+}
+
+int bj_doc_has(const bj_doc *doc, const char *name) { return obj_field(doc, name, (uint32_t)strlen(name)) != 0; }
+
+int bj_doc_read(const bh_desc *d, uint32_t ni, uint32_t end, const bj_doc *doc, const char *name,
+                uint32_t max_depth, bj_alloc alloc, void *ctx, uint8_t **out_region, uint32_t *out_len,
+                char *err, uint32_t err_len) {
+  arena a;
+  placer pl;
+  bj_value *v = obj_field(doc, name, (uint32_t)strlen(name));
+  uint32_t base, total;
+  (void)max_depth;
+  *out_region = 0;
+  *out_len = 0;
+  if (!v) return BJ_OK;
+  a.alloc = alloc;
+  a.ctx = ctx;
+  memset(&pl, 0, sizeof pl);
+  pl.d = d;
+  pl.a = &a;
+  pl.check = 1;
+  pl.err = err;
+  pl.err_len = err_len;
+  /* the field's own bytes lie at their offsets in the region (where the state has them); the blocks it
+   * points to follow them */
+  base = align8(end);
+  pl.bump = base;
+  place(&pl, ni, v, 0);
+  if (pl.failed) return pl.nomem ? BJ_NO_MEM : BJ_BAD_TEXT;
+  total = pl.bump;
+  {
+    uint8_t *region = (uint8_t *)alloc(ctx, (size_t)total + 8u);
+    if (!region) return BJ_NO_MEM;
+    memset(region, 0, (size_t)total + 8u);
+    pl.region = region;
+    pl.fill = 1;
+    pl.check = 0;
+    pl.nseg = 0;
+    pl.bump = base;
+    place(&pl, ni, v, 0);
+    if (pl.failed) return pl.nomem ? BJ_NO_MEM : BJ_BAD_TEXT;
+    *out_region = region;
+    *out_len = total;
+  }
+  return BJ_OK;
+}
+
+static int member_named(const bj_member *m, uint32_t nm, const bj_entry *e) {
+  uint32_t i;
+  for (i = 0; i < nm; i++)
+    if (strlen(m[i].name) == e->klen && memcmp(m[i].name, e->k, e->klen) == 0) return 1;
+  return 0;
+}
+
+int bj_doc_write(const bh_desc *d, const uint8_t *mem, uint32_t mem_len, uint32_t at, const bj_member *m,
+                 uint32_t nm, const bj_doc *doc, int drop_unknown, uint32_t max_depth, bj_alloc alloc,
+                 void *actx, bj_sink sink, void *sctx) {
+  arena a;
+  memread r;
+  writer w;
+  bj_value *obj;
+  uint32_t i;
+  a.alloc = alloc;
+  a.ctx = actx;
+  r.d = d;
+  r.mem = mem;
+  r.len = mem_len;
+  r.a = &a;
+  r.max_depth = max_depth;
+  r.failed = 0;
+  obj = vnew(&a);
+  if (!obj) return BJ_NO_MEM;
+  obj->t = V_OBJ;
+  if (doc && doc->t == V_OBJ && !drop_unknown) {
+    for (i = 0; i < doc->u.obj.n; i++) {
+      const bj_entry *e = &doc->u.obj.e[i];
+      if (member_named(m, nm, e)) continue;
+      if (!obj_push(&a, obj, e->k, e->klen, e->v)) return BJ_NO_MEM;
+    }
+  }
+  for (i = 0; i < nm; i++) {
+    bj_value *v = mem_to_val(&r, m[i].node, at, 0);
+    if (!v || r.failed) return BJ_BAD_MEMORY;
+    if (!obj_push(&a, obj, (char *)(uintptr_t)m[i].name, (uint32_t)strlen(m[i].name), v)) return BJ_NO_MEM;
+  }
+  w.sink = sink;
+  w.ctx = sctx;
+  w.failed = 0;
+  canon(&w, obj, 0, max_depth);
+  return w.failed ? BJ_STACK : BJ_OK;
+}
+
+uint32_t bj_doc_unknown(const bj_doc *doc, const bj_member *m, uint32_t nm, char *buf, size_t cap) {
+  uint32_t i, n = 0;
+  size_t used = 0;
+  if (cap) buf[0] = 0;
+  if (!doc || doc->t != V_OBJ) return 0;
+  for (i = 0; i < doc->u.obj.n; i++) {
+    const bj_entry *e = &doc->u.obj.e[i];
+    if (member_named(m, nm, e)) continue;
+    if (cap && used + e->klen + 6u < cap)
+      used += (size_t)snprintf(buf + used, cap - used, "%s`%.*s`", n ? ", " : "", (int)e->klen, e->k);
+    n++;
+  }
+  return n;
+}

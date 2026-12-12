@@ -73,6 +73,7 @@ dependencies = [
  "wb-host",
  "wb-run",
  "wb-sweep",
+ "wb-ui",
  "zune-jpeg",
 ]
 
