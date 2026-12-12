@@ -92,3 +92,22 @@ fn threads_asking_for_the_owner_at_once_do_not_collide() {
     }
     assert_eq!(uids.len(), 1, "one process, one effective uid: {uids:?}");
 }
+
+/// Several threads check the same cache folder at once (the folder is shared by every run of the process): none finds
+/// another's probe file gone.
+#[test]
+fn threads_checking_one_folder_at_once_do_not_collide() {
+    let scratch = Scratch::new("probe-threads");
+    let dir = scratch.0.join("wb-c");
+    let threads: Vec<_> = (0..16)
+        .map(|_| {
+            let dir = dir.clone();
+            std::thread::spawn(move || (0..50).map(|_| super::writable(&dir)).collect::<Vec<_>>())
+        })
+        .collect();
+    for t in threads {
+        for r in t.join().unwrap() {
+            r.expect("the folder is writable");
+        }
+    }
+}

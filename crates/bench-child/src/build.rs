@@ -456,7 +456,11 @@ fn cache_dir() -> Result<PathBuf, Fail> {
 /// Whether `dir` exists (made if needed) and a file can be written in it.
 fn writable(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let probe = dir.join(format!(".wb-probe-{}", std::process::id()));
+    // one name per call: threads of one process (the tests, a page's runs) reach this together, and a shared name has
+    // one remove the file another is about to remove
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let probe = dir.join(format!(".wb-probe-{}-{n}", std::process::id()));
     std::fs::write(&probe, [])?;
     std::fs::remove_file(&probe)
 }
