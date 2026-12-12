@@ -402,7 +402,8 @@ The C engine caches its built binaries in WB_C_CACHE, else `$XDG_CACHE_HOME/wb/c
 when none of these can be written it uses a folder under the temporary one and says so on stderr.
 
 example
-  wb bench run optics.bench sag '[50.0, 10.0]'
+  wb bench run crates/bench-eval/tests/ports/optics.bench sag '[50.0, 10.0]'
+  (from the repo's root; prints 1.0102051443364388)
 ";
 
 #[cfg(feature = "trace")]

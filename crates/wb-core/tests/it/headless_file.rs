@@ -169,3 +169,11 @@ fn media_says_what_the_place_reports_and_the_extension_still_counts() {
     let b = p.run_script("pick input=rom path=notes.txt media=application/vnd.ms-excel\nexpect state=files value=1\n");
     assert!(!b.failed(), "{}", batch_text(&b));
 }
+
+#[test]
+fn an_unreadable_path_says_where_a_relative_one_is_read_from() {
+    let mut p = multi_page();
+    let why = refusal(&p.run_script("pick input=rom path=no/such/file.txt\n"));
+    assert!(why.contains("cannot read `no/such/file.txt`"), "{why}");
+    assert!(why.contains("folder `wb run` was started in"), "{why}");
+}

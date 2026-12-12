@@ -124,3 +124,39 @@ fn the_help_of_each_c_engine_verb_names_the_cache_and_bench_run_does_not_misplac
         "the native wb runs wasm itself: {text}"
     );
 }
+
+/// The example of `wb bench run --help` is pasted from the repo's root: the file it names exists
+/// there, and the call answers.
+#[test]
+fn the_bench_run_example_names_a_file_of_the_repo_and_runs() {
+    let help = out(&wb(&["bench", "run", "--help"]));
+    let line = help
+        .lines()
+        .skip_while(|l| *l != "example")
+        .nth(1)
+        .expect("an example line")
+        .trim();
+    let mut words = line.split_whitespace();
+    assert_eq!(
+        (words.next(), words.next(), words.next()),
+        (Some("wb"), Some("bench"), Some("run")),
+        "{line}"
+    );
+    let file = words.next().expect("a file");
+    let function = words.next().expect("a function");
+    let args = line
+        .split_once('\'')
+        .map(|(_, rest)| rest.trim_end_matches('\''))
+        .expect("quoted args");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(
+        root.join(file).is_file(),
+        "the example's file is not in the repo: {file}"
+    );
+    let o = Command::new(WB)
+        .current_dir(root)
+        .args(["bench", "run", file, function, args, "--steps", "1000000"])
+        .output()
+        .expect("run wb");
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+}

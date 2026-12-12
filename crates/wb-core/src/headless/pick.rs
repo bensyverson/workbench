@@ -59,7 +59,7 @@ fn give(host: &mut Host, cmd: &Command, node: u32, input: &str) -> Status {
         let Some(bytes) = host.files.as_ref().and_then(|read| read(&path)) else {
             return refuse(
                 format!("cannot read `{path}`"),
-                "give a path to a file `wb run` can read",
+                "give a path to a file `wb run` can read; a relative one is read from the folder `wb run` was started in, not the Program's",
             );
         };
         // a name's folder is what precedes its last separator: `/` everywhere, and `\` too where a `\` is
