@@ -561,6 +561,15 @@ pub enum ExprKind {
         lo: f64,
         hi: f64,
     },
+    /// `<Alias>(<x>)`, an alias of a ranged type (`[decide.range-conversion]`, the trapping
+    /// alternative to `.clamped()`): traps `conversion` when the operand is out of `lo ..= hi`
+    /// (`nan` included), and for an integer type when it is not whole. The expression has the
+    /// range's base type; the operand is any number.
+    RangeConvert {
+        a: ExprId,
+        lo: f64,
+        hi: f64,
+    },
     /// The expression's type is the optional.
     None,
     IsNone(ExprId),
@@ -611,7 +620,7 @@ impl ExprKind {
             Vector { args, .. } => args.clone(),
             Cmp { a, b, .. } => vec![*a, *b],
             Eq(a, b) | Ne(a, b) | And(a, b) | Or(a, b) | Index(a, b) => vec![*a, *b],
-            Not(a) | Wrap(a) | Clamp { a, .. } | IsNone(a) | Unwrap(a) | Retype(a) => vec![*a],
+            Not(a) | Wrap(a) | Clamp { a, .. } | RangeConvert { a, .. } | IsNone(a) | Unwrap(a) | Retype(a) => vec![*a],
             Convert { a, .. } => vec![*a],
             Select { cond, a, b } => vec![*cond, *a, *b],
             Make { fields } | MakeCase { fields, .. } => fields.clone(),

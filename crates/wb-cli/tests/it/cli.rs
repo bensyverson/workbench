@@ -402,16 +402,17 @@ fn run_engine_ir_fills_a_defaulted_argument_as_the_tree_walker_does() {
 #[test]
 fn run_engine_ir_says_so_for_a_form_it_does_not_lower_yet() {
     let f = temp(
-        "engine_lambda.bench",
-        // A number range lowers as its base type (tht9BZ) and `.clamped()` is an IR node (the GPU proof leaf), so the
-        // form that is left is the conversion written with an alias.
-        "bench 1\ntype Unit = f64 in 0.0...1.0\nfn main() -> int { let r: Unit = Unit(0.5)\nreturn 7 }\n",
+        "engine_fnlet.bench",
+        // A number range lowers as its base type (tht9BZ), `.clamped()` is an IR node (the GPU proof
+        // leaf), and an alias's range conversion lowers too (`ExprKind::RangeConvert`), so the form
+        // that is left is a function-typed let assigned later.
+        "bench 1\nfn main() -> f64 {\n  let f: (f64) -> f64\n  f = (x: f64) => x * 2\n  return f(1.0)\n}\n",
     );
     let o = wb(&["bench", "run", &f, "main", "--engine", "ir"]);
     assert_eq!(code(&o), 5, "{}", err(&o));
     assert!(err(&o).contains("--engine tree"), "{}", err(&o));
     // The tree walker still runs it.
-    assert_eq!(out(&wb(&["bench", "run", &f, "main"])).trim(), "7");
+    assert_eq!(out(&wb(&["bench", "run", &f, "main"])).trim(), "2");
     // A lambda lowers (leaf Z2u2WW): the IR engine runs it.
     let g = temp(
         "engine_map.bench",

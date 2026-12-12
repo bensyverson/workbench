@@ -359,6 +359,7 @@ impl Printer<'_> {
             ExprKind::Or(a, b) => ("or".into(), vec![Piece::Expr(*a), Piece::Expr(*b)]),
             ExprKind::Not(a) => ("not".into(), vec![Piece::Expr(*a)]),
             ExprKind::Clamp { a, lo, hi } => (format!("clamp {lo} ..= {hi}"), vec![Piece::Expr(*a)]),
+            ExprKind::RangeConvert { a, lo, hi } => (format!("range-convert {lo} ..= {hi}"), vec![Piece::Expr(*a)]),
             ExprKind::Select { cond, a, b } => (
                 "select".into(),
                 vec![Piece::Expr(*cond), Piece::Expr(*a), Piece::Expr(*b)],

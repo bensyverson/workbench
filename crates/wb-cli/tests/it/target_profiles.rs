@@ -131,11 +131,11 @@ fn check_says_needs_none_for_a_program_that_asks_nothing() {
 /// walker but the IR lowering does not lower yet (`tests/fixtures/trace/unlowered.bench`'s form),
 /// so its needs are unknown (`needs: unknown (...)`, `--json` `null`).
 const UNLOWERED: &str = "bench 1
-record State { n: int, u: f64 in 0...1 }
-type Unit = f64 in 0...1
-fn scale() -> f64 in 0...1 {
-  let x = 0.5
-  return Unit(x)
+record State { n: int, u: f64 }
+fn scale() -> f64 {
+  let f: (f64) -> f64
+  f = (x: f64) => x * 2
+  return f(0.5)
 }
 export builder Unlowered { x: int in 1...5 = 1 }
 pub language Unlowered {

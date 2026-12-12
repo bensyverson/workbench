@@ -196,7 +196,14 @@ impl Fx<'_, '_> {
                 self.at(sp);
                 Ok(self.e(t, ExprKind::Clamp { a: x, lo: *lo, hi: *hi }))
             }
-            CallTarget::RangeConvert { .. } => Err(self.unsupported(sp, "a number range's conversion (Bench stage 2)")),
+            CallTarget::RangeConvert { lo, hi, .. } => {
+                let Some(a) = ci.args.first() else {
+                    return Err(self.internal(sp, "a range conversion with no operand"));
+                };
+                let x = self.expr(a.expr)?;
+                self.at(sp);
+                Ok(self.e(t, ExprKind::RangeConvert { a: x, lo: *lo, hi: *hi }))
+            }
             CallTarget::Site | CallTarget::Reads(_) => Err(self.unsupported(
                 sp,
                 "`site` and `reads` read the chain's build-time bookkeeping (the sites of its items, the \

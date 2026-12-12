@@ -205,6 +205,26 @@ fn r007_an_operation_that_can_trap_names_its_way_out() {
 }
 
 #[test]
+fn r007_a_range_conversion_traps_and_names_clamped() {
+    let (b, r) = refusals(
+        "type Unit = f32 in 0.0...1.0",
+        "return vec4f(f32(Unit(uv.x)), 0.0, 0.0, 1.0)",
+    );
+    has(&b, &r, Code::R007, "Unit(uv.x)");
+    let n = r
+        .iter()
+        .find(|n| n.code == Code::R007 && b.at(n.span) == "Unit(uv.x)")
+        .expect("R007 at the conversion");
+    assert!(n.message.contains("cannot trap"), "{}", n.message);
+    assert!(n.message.contains(".clamped()"), "{}", n.message);
+    // The clamped form lowers: it never traps.
+    lowers(
+        "type Unit = f32 in 0.0...1.0",
+        "let u: Unit = (uv.x).clamped()\nreturn vec4f(f32(u), 0.0, 0.0, 1.0)",
+    );
+}
+
+#[test]
 fn r007_says_int_where_the_source_says_int_and_names_the_way_to_a_whole_number() {
     let (b, r) = refusals("", "let n = int(uv.x)\nreturn vec4f(f32(n), 0.0, 0.0, 1.0)");
     let n = r

@@ -155,6 +155,10 @@ impl Fx<'_, '_> {
                 let v = self.one(*a)?;
                 vec![self.clamped(v, self.ty_of(*a), *lo, *hi, span)?]
             }
+            ExprKind::RangeConvert { a, lo, hi } => {
+                let v = self.one(*a)?;
+                vec![self.range_convert(v, self.ty_of(*a), ty, *lo, *hi, span)?]
+            }
             ExprKind::Member(i) => vec![c32(*i as i32)],
             other => return self.err(kind_name(other), span),
         })

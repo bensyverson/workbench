@@ -25,6 +25,7 @@ mod decide_gpu;
 mod derived_fields;
 mod entry_defaults;
 mod every_node;
+mod fail_operands;
 mod file_constants;
 mod gpu_slots;
 mod interp;

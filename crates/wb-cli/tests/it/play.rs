@@ -611,18 +611,20 @@ fn engine_ir_plays_and_replays_a_log_with_the_same_hashes_as_the_tree() {
 fn a_program_the_ir_does_not_lower_plays_on_the_tree_and_says_why() {
     let d = dir("engine-fallback");
     let src = r#"bench 1
-pub builder Wide { }
-type Unit = f64 in 0.0...1.0
-record State { out x: Unit = 0.0 }
-fn wide() -> f64 { return 0.5 }
-pub language Wide {
-  fn init(p: Wide) -> State { return State(x: Unit(wide())) }
-  fn text(st: State, p: Wide) -> String { return "x {st.x}" }
+pub builder Late { }
+record State { out x: f64 = 0.0 }
+pub language Late {
+  fn init(p: Late) -> State {
+    let f: (f64) -> f64
+    f = (x: f64) => x * 2
+    return State(x: f(1.0))
+  }
+  fn text(st: State, p: Late) -> String { return "x {st.x}" }
 }
-pub let wide1 = Wide()
+pub let late1 = Late()
 "#;
     let f = put(&d.join("main.bench"), src);
-    let o = wb(&["bench", "play", &f, "--program", "wide1", "--engine", "ir"]);
+    let o = wb(&["bench", "play", &f, "--program", "late1", "--engine", "ir"]);
     assert_eq!(code(&o), 0, "{}", all(&o));
     assert!(out(&o).contains("engine tree"), "{}", out(&o));
     assert!(

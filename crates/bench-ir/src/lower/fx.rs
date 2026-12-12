@@ -55,6 +55,10 @@ pub(crate) struct Fx<'l, 'a> {
     /// While the arms of an `if` or `match` that chooses a function value are lowered: the
     /// closure union each arm's value goes into (`fnval.rs` `choice_fnval`).
     pub fn_choice: Option<usize>,
+    /// The type a use wants where an expression produces none — a fail operand's placeholder
+    /// takes it: expr_as sets it for the expression it types, and a nested use restores the
+    /// earlier one.
+    pub want_to: Option<TypeId>,
     pub result: TypeId,
     pub fails: Option<TypeId>,
 }
@@ -97,6 +101,7 @@ impl<'l, 'a> Fx<'l, 'a> {
             try_done: None,
             pending_refresh: HashMap::new(),
             fn_choice: None,
+            want_to: None,
             result,
             fails,
         };
@@ -427,6 +432,21 @@ impl<'l, 'a> Fx<'l, 'a> {
                 },
             );
         }
+        self.at(at);
+        Ok(id)
+    }
+
+    /// `declare` with the type the value gave, where the checker's own is an error (a fail
+    /// operand made it unknown): the failure rises before the local is read, so the local's
+    /// own type never matters and the placeholder's type stands in.
+    pub fn declare_as(&mut self, l: bench_check::LocalId, t: TypeId, at: Span) -> R<LocalId> {
+        let (name, span) = {
+            let li = self.local_info(l, at)?;
+            (li.name.clone(), li.span)
+        };
+        self.fb.span = src_span(self.file, span);
+        let id = self.fb.local(&name, t);
+        self.locals.insert(l, id);
         self.at(at);
         Ok(id)
     }

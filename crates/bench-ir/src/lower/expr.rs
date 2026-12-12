@@ -49,7 +49,10 @@ impl Fx<'_, '_> {
 
     /// An expression where a `to` is wanted.
     pub fn expr_as(&mut self, id: AExpr, to: TypeId) -> R<ExprId> {
+        // The use's type, for an expression that produces none (a fail operand's placeholder).
+        let prev = self.want_to.replace(to);
         let e = self.expr(id)?;
+        self.want_to = prev;
         let sp = self.espan(id);
         self.at(sp);
         Ok(self.coerce(e, to))
@@ -159,7 +162,19 @@ impl Fx<'_, '_> {
             K::Ident(_) => match &info.res {
                 Res::Local(l) => {
                     let l = self.local_ref(*l, sp)?;
-                    let t = self.need(ty, sp)?;
+                    let t = match ty {
+                        Some(t) => t,
+                        // An error-typed local (a fail operand made it unknown): its value
+                        // never exists — the failure rose where the fail stood — so the read
+                        // is the same unreachable placeholder, at the type the use wants when
+                        // it is known, else the local's own.
+                        None => {
+                            let t = self.want_to.unwrap_or_else(|| self.fb.local_ty(l));
+                            let opt = self.tys().opt(t);
+                            let none = self.e(opt, ExprKind::None);
+                            return Ok(self.e(t, ExprKind::Unwrap(none)));
+                        }
+                    };
                     Ok(self.e(t, ExprKind::Local(l)))
                 }
                 _ => Err(self.unsupported(sp, "a name that is not a local or constant")),
@@ -189,7 +204,23 @@ impl Fx<'_, '_> {
             }
             K::Unary { op, operand } => self.unary(*op, *operand, self.need(ty, sp)?, sp),
             K::Try(inner) => self.try_expr(*inner, sp),
-            K::Binary { op, left, right } => self.binary(*op, *left, *right, self.need(ty, sp)?, sp),
+            K::Binary { op, left, right } => {
+                let (op, left, right) = (*op, *left, *right);
+                match op {
+                    // &&, || and ?? are lazy: a fail in their right operand rises only when
+                    // the branch does, through arm_value (?? already takes it there).
+                    BinaryOp::And | BinaryOp::Or | BinaryOp::Coalesce => {
+                        self.binary(op, left, right, self.need(ty, sp)?, sp)
+                    }
+                    // An eager binary with a fail operand: the failure rises where the fail
+                    // stands, and the checker gives the expression no type when an arithmetic
+                    // operand was refused, so need cannot type it.
+                    _ if ty.is_none() || self.fail_operand(left) || self.fail_operand(right) => {
+                        self.binary_fail(op, left, right, ty, sp)
+                    }
+                    _ => self.binary(op, left, right, self.need(ty, sp)?, sp),
+                }
+            }
             K::Is { operand, pattern } => self.is_expr(*operand, *pattern, sp),
             K::Member { object, name, optional } => self.member(id, *object, name, *optional, info, sp),
             K::Call { callee, .. } => {
@@ -574,10 +605,11 @@ impl Fx<'_, '_> {
                 // a && b is `if a { b } else { false }`; a || b is `if a { true } else { b }`.
                 let lit = |fx: &mut Self, v: bool| Ok(Some(fx.e(bool_, ExprKind::Lit(Value::Bool(v)))));
                 let a = self.spill_if_needed(a);
+                // The right operand takes arm_value: a fail there is the branch's failure.
                 if op == B::And {
-                    self.cond_value(a, t, sp, |fx| Ok(Some(fx.expr(r)?)), |fx| lit(fx, false))
+                    self.cond_value(a, t, sp, |fx| fx.arm_value(r, t), |fx| lit(fx, false))
                 } else {
-                    self.cond_value(a, t, sp, |fx| lit(fx, true), |fx| Ok(Some(fx.expr(r)?)))
+                    self.cond_value(a, t, sp, |fx| lit(fx, true), |fx| fx.arm_value(r, t))
                 }
             }
             B::Coalesce => {
@@ -613,6 +645,117 @@ impl Fx<'_, '_> {
                 self.arith(op, es[0], es[1], t, sp)
             }
         }
+    }
+
+    /// Whether an operand of a binary is where a failure rises: a fail(...) (through parens),
+    /// or a binary the checker gave no type — one whose own operand failed, so the failure is
+    /// inside it.
+    fn fail_operand(&self, id: AExpr) -> bool {
+        let x = self.skip_parens(id);
+        match &self.cfile().parsed.ast[x].kind {
+            K::Fail(_) => true,
+            // A binary the lowering cannot type: the checker gave it an error type, which is
+            // what an operand refused by a fail makes of it (an operand already refused makes
+            // the result unknown).
+            K::Binary { .. } => self
+                .info(x)
+                .map(|i| {
+                    matches!(
+                        self.c.types.kind(i.ty),
+                        bench_check::TyKind::Error | bench_check::TyKind::Never
+                    )
+                })
+                .unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    fn skip_parens(&self, mut id: AExpr) -> AExpr {
+        while let K::Paren(i) = &self.cfile().parsed.ast[id].kind {
+            id = *i;
+        }
+        id
+    }
+
+    /// An eager binary with a fail operand: the failure rises where the fail stands, after the
+    /// operands before it ran (bench-eval runs the operands left to right); from the failure
+    /// on, nothing runs and no value is produced. The value the context reads is an
+    /// `unwrap(none)` — the run's internal-error shape, which the failure above makes
+    /// unreachable (as the verifier knows: `Unwrap` of none is a state a run never reaches).
+    /// The checker gives the expression no type when an arithmetic operand was refused, so
+    /// the type is the checker's when it has one (a comparison is a bool), else the first
+    /// typed operand's, else the function's failure type.
+    fn binary_fail(&mut self, op: BinaryOp, l: AExpr, r: AExpr, ty: Option<TypeId>, sp: Span) -> R<ExprId> {
+        let _ = op; // the operator never runs
+        if self.fail_operand(l) {
+            // The left operand fails: bench-eval raises there, so the right never runs.
+            self.fail_expr(l, sp)?;
+        } else {
+            self.eval_side_effect(l, sp)?;
+            self.fail_expr(r, sp)?;
+        }
+        let t = match ty {
+            Some(t) => t,
+            None => {
+                // The use's own type when the use is known (expr_as set it), else the first
+                // operand that ran before the failure, else the function's failure type.
+                if let Some(to) = self.want_to {
+                    to
+                } else {
+                    let mut t = None;
+                    for x in [l, r] {
+                        if self.fail_operand(x) {
+                            continue;
+                        }
+                        if let Some(ck) = self.info(x).ok().map(|i| i.ty)
+                            && let Ok(ir) = self.ty(ck, sp)
+                        {
+                            t = Some(ir);
+                            break;
+                        }
+                    }
+                    t.or(self.fails)
+                        .ok_or_else(|| self.internal(sp, "a fail operand in a function that cannot fail"))?
+                }
+            }
+        };
+        let _ = sp;
+        let opt = self.tys().opt(t);
+        let none = self.e(opt, ExprKind::None);
+        Ok(self.e(t, ExprKind::Unwrap(none)))
+    }
+
+    /// The failing operand of a binary: a fail(...) emits its failure; a binary with no checker
+    /// type recurses (its own fail operand is where the failure rises); anything else — an
+    /// expression the checker typed with a fail hidden inside — lowers as it stands, and its
+    /// own refusal carries the error up.
+    fn fail_expr(&mut self, id: AExpr, sp: Span) -> R<()> {
+        let x = self.skip_parens(id);
+        match &self.cfile().parsed.ast[x].kind {
+            K::Fail(inner) => self.fail_stmt(x, *inner),
+            K::Binary { op, left, right } => {
+                let (op, left, right) = (*op, *left, *right);
+                // The nested binary's own type is the error an operand refused makes; the
+                // placeholder's type comes from its operands.
+                self.binary_fail(op, left, right, None, self.espan(x)).map(|_| ())
+            }
+            _ => self.eval_side_effect(id, sp),
+        }
+    }
+
+    /// Runs an operand for its side effects (a call's charge), unless it is a literal or a
+    /// read, as a statement's expression does.
+    fn eval_side_effect(&mut self, id: AExpr, sp: Span) -> R<()> {
+        let e = self.expr(id)?;
+        let pure = matches!(
+            self.fb.get_expr(e).kind,
+            ExprKind::None | ExprKind::Local(_) | ExprKind::Lit(_)
+        );
+        if !pure {
+            self.at(sp);
+            self.emit(StmtKind::Eval(e));
+        }
+        Ok(())
     }
 
     fn spill_if_needed(&mut self, e: ExprId) -> ExprId {

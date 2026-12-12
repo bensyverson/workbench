@@ -447,6 +447,67 @@ impl Fx<'_, '_> {
         })
     }
 
+    /// `<Alias>(<x>)` (`[decide.range-conversion]`): traps `conversion` when the operand is out
+    /// of `lo ..= hi` (`nan` included — every float comparison is false on a `nan`) or, for an
+    /// integer type, not whole. The operand widens to `f64` as bench-eval's `as_f64` reads it,
+    /// compares in `f64`, and the result converts to the range's base type; after the check an
+    /// `int` range's value is whole and inside the bounds, so the truncation is exact.
+    pub fn range_convert(
+        &mut self,
+        a: Operand,
+        from: TypeId,
+        to: TypeId,
+        lo: f64,
+        hi: f64,
+        span: SrcSpan,
+    ) -> R<Operand> {
+        let x = match self.lw.ir.types.get(from).cloned() {
+            Some(Ty::Float(FloatTy::F64)) => a,
+            Some(Ty::Float(FloatTy::F32)) => self.promote(a, FloatTy::F32),
+            Some(Ty::Int(i)) => self.em.tmp(
+                F64,
+                Op::Convert {
+                    from: if i.bits() == 64 { I64 } else { I32 },
+                    to: F64,
+                    signed: i.signed(),
+                    a,
+                },
+            ),
+            _ => return Err(NotCompiled::new("range conversion", span)),
+        };
+        let (lo_c, hi_c) = (Operand::Const(Const::F64(lo)), Operand::Const(Const::F64(hi)));
+        let in_lo = self.bin(BinKind::Ge, F64, x, lo_c);
+        let in_hi = self.bin(BinKind::Le, F64, x, hi_c);
+        let in_range = self.bin(BinKind::And, I32, in_lo, in_hi);
+        let bad = self.em.tmp(I32, Op::Un(UnKind::Eqz, I32, in_range));
+        let to = self.lw.ir.types.get(to).cloned();
+        let bad = match &to {
+            Some(Ty::Int(_)) => {
+                let tr = self.em.tmp(F64, Op::Un(UnKind::Trunc, F64, x));
+                let whole = self.bin(BinKind::Eq, F64, tr, x);
+                let not_whole = self.em.tmp(I32, Op::Un(UnKind::Eqz, I32, whole));
+                self.bin(BinKind::Or, I32, bad, not_whole)
+            }
+            Some(Ty::Float(_)) => bad,
+            _ => return Err(NotCompiled::new("range conversion", span)),
+        };
+        self.trap_if(bad, TrapKind::Conversion, span);
+        match &to {
+            Some(Ty::Int(t)) => Ok(self.em.tmp(
+                I32,
+                Op::Convert {
+                    from: F64,
+                    to: I32,
+                    signed: t.signed(),
+                    a: x,
+                },
+            )),
+            Some(Ty::Float(FloatTy::F64)) => Ok(x),
+            Some(Ty::Float(FloatTy::F32)) => Ok(self.demote(x, FloatTy::F32)),
+            _ => unreachable!("the kind was matched above"),
+        }
+    }
+
     // ---- vectors ----
 
     pub fn vec_op(&mut self, op: VecOp, vty: VecTy, vs: Vec<Vals>) -> Vals {

@@ -110,9 +110,14 @@ impl<T: Tracer> Interp<'_, T> {
                 t.push(Task::Expr(*b));
                 t.push(Task::Expr(*a));
             }
-            Not(a) | Wrap(a) | Clamp { a, .. } | IsNone(a) | Unwrap(a) | Retype(a) | Convert { a, .. } => {
-                t.push(Task::Expr(*a))
-            }
+            Not(a)
+            | Wrap(a)
+            | Clamp { a, .. }
+            | RangeConvert { a, .. }
+            | IsNone(a)
+            | Unwrap(a)
+            | Retype(a)
+            | Convert { a, .. } => t.push(Task::Expr(*a)),
             Field(a, _) | Item(a, _) | Comp(a, _) | IsCase(a, _) => t.push(Task::Expr(*a)),
             Make { fields } | MakeCase { fields, .. } => t.extend(fields.iter().rev().map(|a| Task::Expr(*a))),
             MakeTuple(xs) | MakeVec(xs) | MakeList(xs) | MakeSet(xs) => {
@@ -233,6 +238,17 @@ impl<T: Tracer> Interp<'_, T> {
                     Val::F64(if x.is_nan() { *lo } else { x.clamp(*lo, *hi) })
                 }
             },
+            // `<Alias>(<x>)`: exactly bench-eval's range conversion — the operand as an `f64`,
+            // the bounds compared (a `nan` fails both and so traps), an integer type also whole.
+            ExprKind::RangeConvert { lo, hi, .. } => {
+                let v = self.pop()?;
+                let x = v.as_f64();
+                let int = matches!(self.prog.types.get(ex.ty), Some(Ty::Int(_)));
+                if !(x >= *lo && x <= *hi) || (int && x.fract() != 0.0) {
+                    return Err(self.trap(TrapKind::Conversion));
+                }
+                if int { Val::Int(x as i64) } else { Val::F64(x) }
+            }
             ExprKind::IsNone(_) => Val::Bool(matches!(self.pop()?, Val::None)),
             ExprKind::Unwrap(_) => match self.pop()? {
                 Val::None => return Err(self.internal_here()),

@@ -49,6 +49,14 @@ impl<'p> Lowering<'p> {
             }
             Ik::Convert { kind, a } => self.convert(*kind, e.ty, *a, span, proven),
             Ik::Clamp { a, lo, hi } => self.clamp(e.ty, *a, *lo, *hi, span),
+            Ik::RangeConvert { .. } => {
+                self.refuse(
+                    Code::R007,
+                    span,
+                    "a number range's conversion traps when the value is out of range, and the GPU cannot trap: hold the value to the range with `.clamped()` instead",
+                );
+                None
+            }
             Ik::MakeVec(items) => {
                 let ty = self.gty(e.ty, span)?;
                 let items: Vec<Option<Expr>> = items.iter().map(|i| self.expr(*i)).collect();

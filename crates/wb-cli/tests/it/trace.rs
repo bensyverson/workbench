@@ -221,13 +221,13 @@ fn a_row_names_the_file_its_step_ran_in_not_the_entry() {
 #[test]
 fn a_form_the_lowering_does_not_lower_exits_5_and_names_the_tree_walker() {
     let f = path("tests/fixtures/trace/unlowered.bench");
-    let o = wb(&["bench", "trace", &f, "clamp"]);
+    let o = wb(&["bench", "trace", &f, "late"]);
     assert_eq!(code(&o), 5, "{}", err(&o));
-    assert!(err(&o).contains("cannot trace `clamp`"), "{}", err(&o));
-    assert!(err(&o).contains("conversion"), "the form is named: {}", err(&o));
+    assert!(err(&o).contains("cannot trace `late`"), "{}", err(&o));
+    assert!(err(&o).contains("function-typed"), "the form is named: {}", err(&o));
     assert!(err(&o).contains("wb bench run"), "the remedy is named: {}", err(&o));
     assert_eq!(out(&o), "", "no rows for a call that did not trace");
     // the same file still runs on the tree walker, so the exit says the trace is what is missing
-    let run = wb(&["bench", "run", &f, "clamp"]);
+    let run = wb(&["bench", "run", &f, "late"]);
     assert_eq!(code(&run), 0, "{}", err(&run));
 }

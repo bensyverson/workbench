@@ -220,11 +220,13 @@ fn a_step_that_traps_leaves_the_last_good_state_on_both_engines() {
 fn a_build_the_ir_does_not_lower_runs_on_bench_eval_with_the_reason() {
     let src = r#"
 pub builder B { }
-type Unit = f64 in 0.0...1.0
-record State { out x: Unit = 0.0 }
-fn wide() -> f64 { return 0.5 }
+record State { out x: f64 = 0.0 }
 pub language B {
-  fn init(p: B) -> State { return State(x: Unit(wide())) }
+  fn init(p: B) -> State {
+    let f: (f64) -> f64
+    f = (x: f64) => x * 2
+    return State(x: f(1.0))
+  }
   fn text(st: State, p: B) -> String { return "{st.x}" }
 }
 pub let b = B()
@@ -234,9 +236,86 @@ pub let b = B()
     assert_eq!((used.requested, used.used), (EngineKind::Ir, EngineKind::Tree));
     let why = used.reason.unwrap_or_default();
     assert!(why.contains("IR"), "{why}");
-    assert_eq!(run.text().unwrap(), "0.5");
+    assert_eq!(run.text().unwrap(), "2");
     let tree = Run::start(checked(src), "b", RunOptions::default()).unwrap();
     assert_eq!(tree.engine().reason, None);
+}
+
+/// A Program that converts an event's value to a `Unit`, an alias of a ranged type (the trapping
+/// alternative to `.clamped()`): the values in range and the record they leave on every engine.
+const UNITS: &str = r#"
+type Unit = f64 in 0.0...1.0
+union Ev { set(v: f64) }
+pub builder B { }
+record State { out n: int = 0, u: f64 = 0.0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }
+  fn init(p: B) -> State { return State() }
+  fn step(st: inout State, p: B, evs: [Ev max 4]) {
+    st.n += 1
+    for e in evs {
+      match e {
+        .set(v) => { st.u = Unit(v) }
+      }
+    }
+  }
+  fn text(st: State, p: B) -> String { return "n {st.n} u {st.u}" }
+}
+pub let b = B()
+"#;
+
+#[test]
+fn a_range_conversion_gives_the_same_values_on_every_engine() {
+    // The range's two ends. JSON inputs cannot carry a nan or an infinity, so those extremes
+    // and the integer range are in bench-lir's sweep
+    // (crates/bench-lir/tests/it/lower_range_convert.rs).
+    let inputs = || {
+        vec![
+            ev((1, 1), "set", r#"{"v": 0.0}"#),
+            ev((2, 1), "set", r#"{"v": 0.25}"#),
+            ev((3, 1), "set", r#"{"v": 1.0}"#),
+        ]
+    };
+    let ck = checked(UNITS);
+    same_on_both(
+        ck,
+        &parity::Script {
+            program: "b",
+            inputs: inputs(),
+            until: (4, 1),
+        },
+    );
+    for engine in ENGINES {
+        let (_, mut run) = scripted(ck, "b", &inputs(), (4, 1), engine, Budget::default()).unwrap();
+        assert!(
+            run.text().unwrap().ends_with(" u 1"),
+            "{engine:?}: {}",
+            run.text().unwrap()
+        );
+    }
+}
+
+#[test]
+fn a_range_conversion_out_of_range_traps_on_every_engine() {
+    // One past each end (the next double past 1, and a value below 0); as above, nan and the
+    // integer range are in bench-lir's sweep.
+    for (v, at) in [("1.0000000000000002220446049250313", (2, 1)), ("-1e-15", (3, 1))] {
+        let inputs = vec![
+            ev((1, 1), "set", r#"{"v": 0.5}"#),
+            ev(at, "set", &format!(r#"{{"v": {v}}}"#)),
+        ];
+        let mut lines = Vec::new();
+        for engine in ENGINES {
+            let (l, run) = scripted(checked(UNITS), "b", &inputs, (5, 1), engine, Budget::default()).unwrap();
+            let e = run.stopped().expect("the conversion traps");
+            assert_eq!(e.code, "N015", "{engine:?}");
+            assert!(e.message.contains("conversion"), "{engine:?}: {}", e.message);
+            lines.push(l);
+        }
+        for l in &lines[1..] {
+            assert_eq!(&lines[0], l, "the records differ for {v}");
+        }
+    }
 }
 
 /// A build the compiler refuses (`==` on a `Param`, which would compare reference slots) runs on

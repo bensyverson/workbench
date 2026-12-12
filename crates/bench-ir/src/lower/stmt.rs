@@ -137,6 +137,21 @@ impl Fx<'_, '_> {
                     };
                     return self.bind_fnval(l, v);
                 }
+                // A local the checker typed an error (a fail operand made it unknown): the
+                // value lowers to a fail operand's placeholder, which carries the type; the
+                // failure rises before the local is read, so the local's own type never matters.
+                let err_ty = matches!(
+                    self.c.types.kind(self.local_info(l, sp)?.ty),
+                    bench_check::TyKind::Error | bench_check::TyKind::Never
+                );
+                if err_ty && let Some(v) = value {
+                    let init = self.expr(v)?;
+                    let it = self.ety(init);
+                    let ir = self.declare_as(l, it, sp)?;
+                    self.at(sp);
+                    self.emit(StmtKind::Let(ir, init));
+                    return Ok(());
+                }
                 let ir = self.declare(l, sp)?;
                 let ty = self.fb.local_ty(ir);
                 match value {

@@ -216,6 +216,24 @@ impl<'a> Walk<'a> {
                     self.same(at, "the operand", ta, t);
                 }
             }
+            ExprKind::RangeConvert { a, lo, hi } => {
+                if !matches!(ty, Some(Ty::Int(_) | Ty::Float(_))) || lo.partial_cmp(hi).is_none_or(|o| o.is_gt()) {
+                    self.report(
+                        Rule::TypeMismatch,
+                        at,
+                        "a range conversion is of a number, between ordered bounds".to_string(),
+                    );
+                }
+                if let Some(ta) = self.child_ty(*a)
+                    && !matches!(self.ty(ta), Some(Ty::Int(_) | Ty::Float(_)))
+                {
+                    self.report(
+                        Rule::TypeMismatch,
+                        at,
+                        "a range conversion's operand is a number".to_string(),
+                    );
+                }
+            }
             ExprKind::Select { cond, a, b } => {
                 self.expect_scalar(at, "the condition", *cond, Ty::Bool);
                 for c in [a, b] {

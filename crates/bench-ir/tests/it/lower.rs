@@ -357,6 +357,22 @@ fn a_coalesce_with_a_fail_is_an_if() {
     assert!(t.contains("if isnone(") && t.contains("fail \"none\""), "{t}");
 }
 
+/// `Unit(<x>)`, an alias of a ranged type (`[decide.range-conversion]`): the conversion lowers
+/// to a range conversion node, keeping the bounds and the operand's type.
+#[test]
+fn a_range_conversion_lowers() {
+    let (_, t) = lowered(
+        "type Unit = f64 in 0...1\nfn f(x: f64) -> f64 { let u: Unit = Unit(x)\nreturn u }",
+        &["f"],
+    );
+    assert!(t.contains("range-convert 0 ..= 1"), "{t}");
+    let (_, t) = lowered(
+        "type Pct = int in 0...100\nfn f(x: int) -> int { return Pct(x) }",
+        &["f"],
+    );
+    assert!(t.contains("range-convert 0 ..= 100"), "{t}");
+}
+
 /// Recursive records and unions get one entry each, named after the declaration.
 #[test]
 fn recursive_types_are_one_entry() {

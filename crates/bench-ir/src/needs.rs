@@ -179,6 +179,7 @@ fn go(
                 kind: ConvKind::Checked,
                 ..
             } if !safe => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
+            ExprKind::RangeConvert { .. } if !safe => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
             ExprKind::Call { func: callee, .. } => {
                 let inner = if stack.contains(callee) {
                     vec![NeedAt {
