@@ -135,3 +135,57 @@ test("the editor's own chrome takes no file", () => {
   r.fire("click", { target: el });
   assert.equal(r.inputs.length, 0);
 });
+
+// the caps are the core's (crates/wb-run/src/blobs.rs, N028); the page reads a file's size first so one too big is never
+// copied into the page's memory
+const MIB = 1024 * 1024;
+const unread = (name, size) => ({ name, type: "", size, arrayBuffer: async () => { throw new Error("read a file over the cap"); } });
+
+function pick(r, files) {
+  const el = element({ "data-wb-pick": "sheet", "data-wb-multiple": "" });
+  r.ids.set(el, VIEW);
+  r.fire("click", { target: el });
+  const input = r.inputs[r.inputs.length - 1];
+  input.files = files;
+  for (const f of input.listeners.change) f({});
+}
+
+test("the page's caps are the core's numbers", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { MAX_BLOB_BYTES, MAX_RECORD_BLOB_BYTES } = await import("../files.js");
+  const rust = await readFile(new URL("../../crates/wb-run/src/blobs.rs", import.meta.url), "utf8");
+  const num = (name) => Number(rust.match(new RegExp(`pub const ${name}: u64 = (\\d+) \\* 1024 \\* 1024;`))?.[1]) * MIB;
+  assert.equal(MAX_BLOB_BYTES, num("MAX_BLOB_BYTES"));
+  assert.equal(MAX_RECORD_BLOB_BYTES, num("MAX_RECORD_BLOB_BYTES"));
+});
+
+test("a file one byte over the blob cap is said, never read, and nothing is given", async () => {
+  const r = rig();
+  const { MAX_BLOB_BYTES } = await import("../files.js");
+  pick(r, [file("ok.csv", "", "1"), unread("big.csv", MAX_BLOB_BYTES + 1)]);
+  await settled();
+  assert.equal(r.given.length, 0);
+  assert.match(r.said[0], /big\.csv/);
+  assert.match(r.said[0], new RegExp(String(MAX_BLOB_BYTES + 1)));
+  assert.match(r.said[0], new RegExp(String(MAX_BLOB_BYTES)));
+});
+
+test("a file exactly at the blob cap, and an empty one, are read", async () => {
+  const r = rig();
+  const { MAX_BLOB_BYTES } = await import("../files.js");
+  const at = { name: "at.bin", type: "", size: MAX_BLOB_BYTES, arrayBuffer: async () => new ArrayBuffer(0) };
+  pick(r, [at, { name: "empty.bin", type: "", size: 0, arrayBuffer: async () => new ArrayBuffer(0) }]);
+  await settled();
+  assert.equal(r.given.length, 1);
+  assert.deepEqual(r.said, []);
+});
+
+test("files each under the blob cap that together pass the record cap are said and none is read", async () => {
+  const r = rig();
+  const { MAX_BLOB_BYTES, MAX_RECORD_BLOB_BYTES } = await import("../files.js");
+  const n = Math.ceil(MAX_RECORD_BLOB_BYTES / (MAX_BLOB_BYTES - 1)) + 1;
+  pick(r, Array.from({ length: n }, (_, i) => unread(`f${i}.bin`, MAX_BLOB_BYTES - 1)));
+  await settled();
+  assert.equal(r.given.length, 0);
+  assert.match(r.said[0], /together/);
+});

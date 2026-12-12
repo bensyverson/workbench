@@ -6,6 +6,10 @@ import { VIEW_NODE_BASE } from "./abi.js";
 
 /** @typedef {{ name: string, type: string, bytes: Uint8Array }} GivenFile */
 
+/** The most one file may weigh, and all of one pick's: the core's caps (N028, `crates/wb-run/src/blobs.rs`; a test pins them). */
+export const MAX_BLOB_BYTES = 128 * 1024 * 1024;
+export const MAX_RECORD_BLOB_BYTES = 256 * 1024 * 1024;
+
 /** What a drag carries when it carries files (a browser fact). */
 const FILES = "Files";
 
@@ -41,6 +45,18 @@ export function createFiles(doc, { idOf, give, say }) {
   const read = async (node, control, files) => {
     const list = Array.from(files);
     if (!list.length) return;
+    // the sizes come first, so a file over a cap is never copied into the page's memory
+    const sizes = list.map((f) => f.size);
+    const big = list.find((f) => f.size > MAX_BLOB_BYTES);
+    if (big) {
+      say(`N028 ${big.name} is ${big.size} bytes, over the cap of ${MAX_BLOB_BYTES} bytes for one file.`);
+      return;
+    }
+    const total = sizes.reduce((a, n) => a + (n || 0), 0);
+    if (total > MAX_RECORD_BLOB_BYTES) {
+      say(`N028 These files are ${total} bytes together, over the cap of ${MAX_RECORD_BLOB_BYTES} bytes for the files of one run.`);
+      return;
+    }
     const out = [];
     for (const f of list) {
       try {

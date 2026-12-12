@@ -177,3 +177,51 @@ fn an_unreadable_path_says_where_a_relative_one_is_read_from() {
     assert!(why.contains("cannot read `no/such/file.txt`"), "{why}");
     assert!(why.contains("folder `wb run` was started in"), "{why}");
 }
+
+fn code_of(b: &wb_core::headless::Batch) -> String {
+    match &b.blocks[0].status {
+        Status::Error { code, .. } => code.clone(),
+        s => panic!("expected a refusal: {s:?}"),
+    }
+}
+
+#[test]
+fn a_file_over_the_blob_cap_is_refused_with_its_size_and_the_cap_and_plays_nothing() {
+    let over = wb_run::blobs::MAX_BLOB_BYTES + 1;
+    let mut p = Page::open(program(READER)).with_files(move |path| match path {
+        "huge.txt" => Some(vec![0; over as usize]),
+        _ => None,
+    });
+    let b = p.run_script("pick input=rom path=huge.txt\n");
+    assert_eq!(code_of(&b), "N028", "{}", batch_text(&b));
+    let why = refusal(&b);
+    assert!(
+        why.contains(&over.to_string()) && why.contains(&(over - 1).to_string()),
+        "{why}"
+    );
+    let b = p.run_script("expect state=files value=0\n");
+    assert!(!b.failed(), "nothing half-played: {}", batch_text(&b));
+}
+
+#[test]
+fn a_zero_byte_file_is_picked() {
+    let mut p = Page::open(program(READER)).with_files(|path| (path == "empty.txt").then(Vec::new));
+    let b = p.run_script("pick input=rom path=empty.txt\nexpect state=files value=1\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+}
+
+#[test]
+fn files_each_under_the_blob_cap_that_together_pass_the_record_cap_play_nothing() {
+    // three files under the per-blob cap whose sum is over the record's; each is a lazily zeroed allocation no refusal reads
+    let each = (wb_run::blobs::MAX_BLOB_BYTES - 1) as usize;
+    assert!(3 * each as u64 > wb_run::blobs::MAX_RECORD_BLOB_BYTES);
+    let mut p = Page::open(program(include_str!("headless_file_multi.bench"))).with_files(move |path| {
+        let n = path.strip_suffix(".txt")?;
+        (n.len() == 1).then(|| vec![0; each])
+    });
+    let b = p.run_script("pick input=rom path=a.txt,b.txt,c.txt\n");
+    assert_eq!(code_of(&b), "N028", "{}", batch_text(&b));
+    assert!(refusal(&b).contains("record"), "{}", refusal(&b));
+    let b = p.run_script("expect state=files value=0\n");
+    assert!(!b.failed(), "none of the three was played: {}", batch_text(&b));
+}

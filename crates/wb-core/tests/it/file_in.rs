@@ -431,3 +431,40 @@ fn a_workbench_part_names_its_file_only_while_its_state_holds_it() {
         assert_eq!(markup(&s).contains("c.txt"), survives, "{survives}: {}", markup(&s));
     }
 }
+
+/// A file of `n` zero bytes. The allocation is lazily zeroed and a refusal never reads it, so a cap-sized file is cheap.
+fn zeros(name: &str, n: u64) -> GivenFile {
+    GivenFile {
+        name: name.into(),
+        media: String::new(),
+        bytes: vec![0; n as usize],
+    }
+}
+
+#[test]
+fn a_file_one_byte_over_the_blob_cap_plays_nothing_and_names_its_size_and_the_cap() {
+    let mut s = open();
+    let node = target(&s, false);
+    let over = wb_run::blobs::MAX_BLOB_BYTES + 1;
+    let (_, why) = s.give_files(node, "csv", vec![zeros("big.csv", over)]);
+    let why = why.expect("refused");
+    assert!(
+        why.starts_with("N028") && why.contains(&over.to_string()) && why.contains(&(over - 1).to_string()),
+        "{why}"
+    );
+    assert_eq!(state(&s, "files"), "0", "nothing was played");
+    assert!(
+        form_markup(&s).contains("N028"),
+        "the form says why: {}",
+        form_markup(&s)
+    );
+}
+
+#[test]
+fn a_zero_byte_file_is_played() {
+    let mut s = open();
+    let node = target(&s, false);
+    let (_, why) = s.give_files(node, "csv", vec![given("empty.csv", b"")]);
+    assert_eq!(why, None);
+    assert_eq!(state(&s, "files"), "1");
+}

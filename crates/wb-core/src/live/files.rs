@@ -11,7 +11,8 @@ impl Inner<'_> {
     /// Plays `files` into the `.file` Control `control`; the second value is why nothing was played, or why the run
     /// stopped on one.
     pub(super) fn give_files(&mut self, control: &str, files: Vec<GivenFile>) -> (Reply, Option<String>) {
-        let mut why = refused(&self.controls, control, &files);
+        let held = wb_run::blobs::recorded_bytes(&self.run.log().inputs);
+        let mut why = refused(&self.controls, control, &files, held);
         if why.is_none() {
             let mut last = None;
             for file in files {

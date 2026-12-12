@@ -31,6 +31,8 @@ pub const N025: &str = "N025";
 pub const N026: &str = "N026";
 /// A kept `persist` value that is not its field's shape now: it is dropped and `init`'s value stays (`[host.persist]`).
 pub const N027: &str = "N027";
+/// A file or a blob over the cap: one blob over `blobs::MAX_BLOB_BYTES`, or a record's blobs over `MAX_RECORD_BLOB_BYTES`.
+pub const N028: &str = "N028";
 
 /// Every code this crate gives; the README's Codes table is this list.
 pub const CODES: &[Code] = &[
@@ -102,4 +104,8 @@ pub const CODES: &[Code] = &[
         severity: Severity::Warning,
         title: "A note, not a refusal: a kept `persist` value is not its field's shape now, so it is dropped and the field keeps what `init` gave (`[host.persist]`)",
     },
+    error(
+        N028,
+        "A file or blob over the cap: one blob over 128 MiB, or the blobs of one record over 256 MiB together; nothing is held or played (`[host.blob-cap]`)",
+    ),
 ];

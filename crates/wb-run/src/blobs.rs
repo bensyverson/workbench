@@ -43,24 +43,109 @@ fn object_of(hashes: BTreeSet<String>) -> Option<Value> {
     (!blobs.is_empty()).then(|| Value::object(blobs.iter().map(|(h, v)| (h.as_str(), v.clone()))))
 }
 
-/// Holds each blob of a `blobs` object for this process, each checked against its hash.
+/// The most one blob may weigh: 128 MiB. A 32-megapixel picture decodes to exactly this (4 bytes a pixel), and a
+/// picked file is far smaller (a 24-megapixel JPEG is about 10 MB, a CSV the kit reads in slices about 5 MB)
+/// (bench/HOST.md `[host.blob-cap]`).
+pub const MAX_BLOB_BYTES: u64 = 128 * 1024 * 1024;
+
+/// The most the blobs one record carries may weigh together: 256 MiB, so the record's text (base64 is 4/3 as long, so
+/// about 342 MiB with the rest of the record) stays under the 512 MiB (`2^29 - 24` characters) a JavaScript string
+/// can hold, which the page's save and any `JSON.parse` of the record need (bench/HOST.md `[host.blob-cap]`).
+pub const MAX_RECORD_BLOB_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The two caps. A value other than [`DEFAULT`](Self::DEFAULT) is for a test that must go past them cheaply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlobCaps {
+    /// The most one blob may weigh, in bytes.
+    pub blob: u64,
+    /// The most the blobs of one record may weigh together, in bytes.
+    pub record: u64,
+}
+
+impl BlobCaps {
+    pub const DEFAULT: BlobCaps = BlobCaps {
+        blob: MAX_BLOB_BYTES,
+        record: MAX_RECORD_BLOB_BYTES,
+    };
+}
+
+/// Why one blob of `size` bytes may not be held (N028), naming the size and the cap; `None` when it may.
+pub fn refusal(size: u64, caps: BlobCaps) -> Option<String> {
+    (size > caps.blob).then(|| {
+        format!(
+            "a blob of {size} bytes is over the cap of {} bytes for one blob; hold a smaller file, or take part of it",
+            caps.blob
+        )
+    })
+}
+
+/// Why blobs of `sizes` (new ones) may not join the `held` bytes a record already carries (N028): one over the blob cap,
+/// or all of them past the record's cap. `None` when they may.
+pub fn refusal_with(held: u64, sizes: &[u64], caps: BlobCaps) -> Option<String> {
+    if let Some(why) = sizes.iter().find_map(|&s| refusal(s, caps)) {
+        return Some(why);
+    }
+    let total = held.saturating_add(sizes.iter().sum::<u64>());
+    (total > caps.record).then(|| {
+        format!(
+            "{total} bytes of blobs would be in the record (it holds {held} already), over the cap of {} bytes for all of a record's blobs",
+            caps.record
+        )
+    })
+}
+
+/// The bytes of the blobs `inputs` name, each counted once: what a record written from them would carry.
+pub fn recorded_bytes(inputs: &[Input]) -> u64 {
+    let mut hashes = BTreeSet::new();
+    for input in inputs {
+        held_hashes(&input.json_value(), &mut hashes);
+    }
+    hashes.iter().filter_map(|h| blob::size(h)).map(|n| n as u64).sum()
+}
+
+/// Holds each blob of a `blobs` object for this process, each checked against its hash and the caps ([`BlobCaps::DEFAULT`]).
 pub fn read_json(j: Option<&Value>) -> Result<(), String> {
+    read_json_within(j, BlobCaps::DEFAULT)
+}
+
+/// [`read_json`] under `caps`. A blob's size is judged from its base64 text before it is decoded, so a forged huge one
+/// costs no memory; every blob is read and judged before any is held, so a refused record leaves the store as it was.
+pub fn read_json_within(j: Option<&Value>, caps: BlobCaps) -> Result<(), String> {
     let Some(j) = j.filter(|j| !matches!(j, Value::Null)) else {
         return Ok(());
     };
     let Value::Object(fields) = j else {
         return Err("$.blobs: expected an object of base64 text".into());
     };
+    let mut read = Vec::new();
+    let mut total = 0u64;
     for (hash, v) in fields.iter() {
         let at = format!("$.blobs.{hash}");
-        let bytes = v
-            .as_str()
-            .and_then(base64::decode)
-            .ok_or_else(|| format!("{at}: expected base64 text"))?;
+        let text = v.as_str().ok_or_else(|| format!("{at}: expected base64 text"))?;
+        // the decoded length is within two bytes of three for each four digits (padding takes up to two)
+        let digits = text.bytes().filter(|b| !b.is_ascii_whitespace()).count() as u64;
+        let least = digits / 4 * 3 - u64::from(digits >= 4) * 2;
+        if let Some(why) = refusal(least, caps) {
+            return Err(format!("{at}: {why}"));
+        }
+        let bytes = base64::decode(text).ok_or_else(|| format!("{at}: expected base64 text"))?;
         if sha256_hex(&bytes) != *hash {
             return Err(format!("{at}: the blob's bytes do not match its hash"));
         }
-        blob::put(bytes);
+        if let Some(why) = refusal(bytes.len() as u64, caps) {
+            return Err(format!("{at}: {why}"));
+        }
+        total += bytes.len() as u64;
+        if total > caps.record {
+            return Err(format!(
+                "$.blobs: {total} bytes of blobs by `{hash}`, over the cap of {} bytes for all of a record's blobs",
+                caps.record
+            ));
+        }
+        read.push(bytes);
     }
+    read.into_iter().for_each(|b| {
+        blob::put(b);
+    });
     Ok(())
 }

@@ -74,7 +74,14 @@ fn give(host: &mut Host, cmd: &Command, node: u32, input: &str) -> Status {
     host.carry_run(frame);
     match why {
         None => Status::Ok,
-        Some(why) => refuse(why, "a file the Control refuses is never played; give one it accepts"),
+        Some(why) => match crate::files::cap_refusal(&why) {
+            Some(size) => Status::error(
+                crate::files::CAP_CODE,
+                size.to_owned(),
+                "hold a smaller file (a CSV or a picture is read in slices, so it rarely needs more); nothing was played",
+            ),
+            None => refuse(why, "a file the Control refuses is never played; give one it accepts"),
+        },
     }
 }
 

@@ -301,7 +301,8 @@ impl PartControls {
         name: &str,
         files: Vec<crate::files::GivenFile>,
     ) -> (Vec<Patch>, Option<String>) {
-        let mut why = crate::files::refused(self.player.controls(), name, &files);
+        let held = wb_run::blobs::recorded_bytes(run.log());
+        let mut why = crate::files::refused(self.player.controls(), name, &files, held);
         if why.is_none() {
             for file in files {
                 let record = file.record();
