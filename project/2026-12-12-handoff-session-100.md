@@ -24,6 +24,8 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 | 7e04ba37 / 96a0a89d / 94b2e49e / 8e823aa3 | Reviews: C run + ports (clean, 6 probes), host calls (2 red probes), native record (13 green, 1 red), compose schedule (clean; wire order now checked; harness deadlock fixed) | Qwen high |
 | f9677130 | Parity warnings: no-wire workbench and picture folder build strict; stb's four writable ints kept as a documented vendored exception | Qwen medium |
 
+**Prerelease (`npm run test:prerelease`), run at the end on 1dab537d: ok.** js 141 s, doc 4 s, rust 175 s (the Rust leg first failed in 0.2 s, not in a test: `scripts/rust-tests/ignored.js` counts every `#[ignore` in a file, doc comments included, and three review files and parity.rs quoted the attribute in a comment; reworded in the commit after this one). The 100,000-instant chain run and the long hostile-file fuzz are in it.
+
 ## Open
 
 - **`X5Bnsf` (in flight at handoff, qwen-hostfix, worktree `.claude/worktrees/qwen-hostfix`):** the host-call review's three divergences (outcome queue of 256 drops silently while wb-run answers every request; `accept: [""]`; the C Save `failed` wording lacks the quoted name). If its run ended, read `~/wb-trials/2026-12-12-session100/hostfix.jsonl` (`message_end` events) and the notes file, squash with the usual snapshot recipe, `cargo fmt`, commit. If it stopped with no report, resume in the same worktree with a RESUME NOTICE.

@@ -19,4 +19,5 @@ The run is bound by CPU: about 320 s of test CPU on an M5 Pro (18 cores), 105 s 
 
 ## Traps
 
+- **The prerelease Rust leg dies in under a second with "N ignore attributes but M tests found"** → the reader counts every `#[ignore` in a file, a doc comment that quotes the attribute included; reword the comment. (confirmed 2026-12-12)
 - **A `*_not_quadratic` or other timing test fails in the hook but passes alone** → it asserts on wall time without the `timed_` prefix, so it ran beside other binaries. Rename it `timed_<name>`. (confirmed 2026-12-09)

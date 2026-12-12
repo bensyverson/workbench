@@ -5,7 +5,7 @@
 //! record with `RunRecord::from_json` (the page's reader), compares the parsed forms (inputs, instants,
 //! hashes, stop) and replays the C record through `wb_run::replay` — the function `wb bench play --replay`
 //! (`wb_commands::bench_play`) and the verb layer call. A defect stays a red probe
-//! (`#[ignore = "red probe: ..."]`) with the right answer in a comment; product code is not touched.
+//! (the red-probe ignore attribute) with the right answer in a comment; product code is not touched.
 
 use crate::cc::{compilers, scratch};
 use crate::fixtures::Fixture;

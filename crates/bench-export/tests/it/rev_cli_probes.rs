@@ -1,7 +1,7 @@
 //! Review probes of the CLI platform (90fe6119: `c/platform_cli.c`), an independent review. Each probe
 //! holds the platform to the oracle the brief names — `wb run`'s store and save handling, wb-host's
 //! instant reader, wb-core's file rules — on the same inputs, or to bench/HOST.md's `[host.*]` rules.
-//! The review's seven defects were red probes (`#[ignore = "red probe: …"]`) with the right answer in
+//! The review's seven defects were red probes (the red-probe ignore attribute) with the right answer in
 //! the comment; they are fixed and un-ignored, and the probes now pin the answers. The driver below is
 //! compiled with the platform, hash.c and json.c: one operation per argv, one line of answers per
 //! operation. Hostile files live in a scratch folder the test removes.

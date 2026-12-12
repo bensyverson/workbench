@@ -1671,7 +1671,7 @@ const OPS: usize = 24;
 
 /// The targets whose oracle (the tree interpreter) is slow, with what the default suite plays of them: reaction-diffusion's
 /// 65,536-cell dish takes the oracle 0.33 s a step (75 s for twenty logs), lens-bench's design 0.4 s a log. All twenty
-/// logs of each run under `#[ignore = "prerelease"]`.
+/// logs of each run under the prerelease ignore attribute.
 fn quick(label: &str) -> (u64, usize) {
     match label {
         "reaction-diffusion:dish" => (2, 4),

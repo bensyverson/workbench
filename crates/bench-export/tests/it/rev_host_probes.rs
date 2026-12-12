@@ -1,7 +1,7 @@
 //! An independent review of the host calls in the C run (c45c6771) and the picture slots (f640fbae): the same
 //! seeded inputs through the C run and the oracle (`wb-run`'s `Run`, what `wb run --store --now` plays), every
 //! disagreement printed. The harness is `host.rs`'s (the driver, `rig`, `Headless`); the picture slots are
-//! `picwire.rs`'s. A defect found here stays a red probe marked `#[ignore = "red probe: …"]` with the right
+//! `picwire.rs`'s. A defect found here stays a red probe marked the red-probe ignore attribute with the right
 //! answer in a comment; no product code is changed to make a probe pass.
 
 use crate::fixtures::Fixture;
