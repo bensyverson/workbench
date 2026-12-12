@@ -46,6 +46,68 @@ So the GPU leaf passes `flags: GPU_FLAGS` (just `--headless`, no `--disable-gpu`
 perl scripts/guide-trial/with-timeout.pl 200 node <script that calls runChromium({ html }, { flags: ["--headless"] })>
 ```
 
+## text/: is a string ever wider in the browser than `wb run --layouts` says?
+
+`wb run --layouts` solves text with `wb_panel::Monospace` and promises "a panel that fits here fits in the page" (finding code WB007). The page measures with the browser's canvas through the real `web/measure.js`. `text/` holds the promise to a test: for each string of a corpus (4,033 strings: ASCII pangrams, runs of the widest and narrowest glyphs, every printable ASCII character, Latin-1 and Latin Extended, Greek, Cyrillic, combining marks, CJK, kana, Hangul, fullwidth, emoji and ZWJ, flag and skin-tone sequences, box drawing, arrows, math, currency, dingbats, and the scripts the bound calls unmeasured) the browser's width must be at most the bound's. One-sided, as the `Measure` trait documents ("never narrower than the face draws it").
+
+- **The bound's widths come from `wb`, not copied constants:** `bound.js` writes a Bench file with one `preview` sample per string and a panel whose one text box is `fit`, runs `wb preview --size 4000x4000 --json`, and reads each box's width (the solver's width, rounded up to whole px: a string at most 1 px over its true bound can pass). `wb` is `WB_BIN`, else `target/release/wb` or `target/debug/wb` here or in the main checkout; with none the test skips with the build command. No crates change was needed.
+- **The page asks the way the core does:** `page.js` builds one `MEASURE` request (face from `PANEL_FACE` in `crates/wb-ui/src/measure.rs`, read, not copied; size held to `wb_panel::SIZE`), gives it to `createMeasure` over a real 2D canvas and reads the Float32 answer. It also records which family the stack resolved to (the first one whose width differs from both sentinel faces') and the advances of M, W, i, l, 0, 日 and 😀.
+- **A failure** names the string, its class and code points, the browser, the resolved family, both widths and the excess (`describe`).
+- **Printed always:** per class, the number of strings, how many failed, the worst and median slack (bound minus browser, px) and the largest browser/bound ratio, per browser.
+- **`known.js`:** the class families the first run found too narrow here. Their failures are printed (`known: N <class> ...`) and do not fail the test, so the prerelease suite stays green and any new class that fails still fails it. `WB_TEXT_STRICT=1` fails on them too (the whole finding, red). Remove a family when the bound is widened. `WB_TEXT_BOUND_SHRINK=0.9` multiplies every bound, a planted too-narrow bound to see the test go red (it changes only what the test reads).
+
+```
+perl scripts/guide-trial/with-timeout.pl 400 node --test scripts/host-conformance/text/prerelease/text.prerelease.js    # sandbox off; about 3 s
+WB_TEXT_STRICT=1 ...                                                                                                     # the findings red
+node --test "scripts/host-conformance/text/test/*.js"                                                                    # fast tests, no browser
+```
+
+### First run (2026-12-12, M5 Pro, sleepy 0.2.0 (WebKit), Brave 159.1.101.63, `wb` is the main checkout's `target/release/wb`)
+
+Resolved family: WebKit `ui-monospace` (SF Mono), ASCII advance 6.80 px (0.618 em); Brave `Menlo`, 6.62 px (0.602 em). The bound's ASCII advance is 6.82 px (0.62 em).
+
+Slack per class family, px (bound minus browser; worst string / median; "ratio" is the largest browser/bound, above 1 is too narrow). A `-each` string is one character repeated 8 or 24 times; `-text` and `-run` strings are words and runs.
+
+| Class | n | WebKit worst / median / ratio | failed | Brave worst / median / ratio | failed |
+|---|---|---|---|---|---|
+| ASCII (words, each glyph) | 101 | 0.61 / 0.80 / 0.997 | 0 | 5.06 / 5.06 / 0.971 | 0 |
+| ASCII widest (W M @ m w 0) | 8 | 1.01 / 3.02 / 0.997 | 0 | 6.32 / 24.29 / 0.971 | 0 |
+| ASCII narrowest (i l I 1 \| . , ') | 10 | 3.02 / 3.02 / 0.996 | 0 | 24.29 / 24.29 / 0.970 | 0 |
+| Latin-1 | 98 | 0.60 / 0.60 / 0.995 | 0 | 2.02 / 2.02 / 0.969 | 0 |
+| Latin text (accents, digraphs) | 7 | 0.40 / 1.21 / 0.997 | 0 | -54.36 / 6.19 / 1.346 | 1 |
+| Latin Extended-A/B | 336 | -20.67 / 0.60 / 1.376 | 4 | -57.28 / 2.02 / 2.041 | 15 |
+| Latin Extended Additional | 256 | -27.37 / 0.60 / 1.498 | 1 | -27.37 / 2.02 / 1.498 | 2 |
+| Greek | 138 | -8.45 / 0.60 / 1.154 | 1 (Ͷ) | -8.45 / 2.02 / 1.154 | 1 (Ͷ) |
+| Cyrillic | 252 | 0.60 / 0.60 / 0.997 | 0 | -8.55 / 2.02 / 1.155 | 5 (Ҝ Ӽ Ҷ Ҹ ...) |
+| Combining marks (on base) | 112 | 0.60 / 2.02 / 0.989 | 0 | 2.02 / 2.02 / 0.963 | 0 |
+| Combining (stacked, enclosing) | 8 | -8.57 / 0.98 / 1.943 | 2 | -16.07 / 5.06 / 1.323 | 2 |
+| CJK ideographs, kana, fullwidth | 376 | 0.32 / 0.51 / 0.994 | 0 | **0.00 / 0.00 / 1.000** | 0 |
+| Hangul | 89 | 11.88 / 11.88 / 0.882 | 0 | 11.88 / 11.88 / 0.878 | 0 |
+| Emoji (faces, objects, ZWJ, flags, modifiers) | 107 | **-37 / -5 / 1.061** | 91 | 5 / 7 / 0.937 | 0 |
+| Emoji pictographs 1F300.. | 64 | -80 / -5 / 6.000 | 61 | -68 / 7 / 5.250 | 8 |
+| Emoji transport, supplemental | 112 | -5 / -5 / 1.055 | 99 | 7 / 7 / 0.923 | 0 |
+| Box drawing, block elements, braille | 224 | 27.8 / 33.6 / 0.684 | 0 | 27.8 / 35.0 / 0.684 | 0 |
+| Arrows | 240 | 7.7 / 33.6 / 0.913 | 0 | 0.00 / 28.8 / 1.000 | 0 |
+| Math operators | 256 | -14.61 / 35.0 / 1.166 | 1 (∰) | -14.61 / 35.0 / 1.166 | 1 |
+| General punctuation | 71 | 0.60 / 2.02 / 0.989 | 0 | 2.02 / 2.02 / 0.963 | 0 |
+| Currency, letterlike, number forms | 172 | -44.0 / 0.6 / 1.500 | 10 | -63.5 / 29.4 / 1.721 | 19 |
+| Misc technical, geometric, misc symbols, dingbats | 800 | -22.7 / 35.0 / 1.258 | 70 | -24.0 / 35.0 / 1.273 | 14 |
+| Hebrew, Arabic, Thai, other unmeasured scripts | 188 | 0.26 / 35.2 / 0.997 | 0 | 0.26 / 35.2 / 0.997 | 0 |
+
+(The full per-class table, 40 rows each, is the test's own diagnostic output; the rows above merge the ones that tell the same story.)
+
+What the first run says about the promise:
+
+- **Holds, with room, for the text an agent writes most:** ASCII, Latin-1, Cyrillic (WebKit), Greek except Ͷ, combining marks on a base, Hangul, box drawing, arrows (WebKit), punctuation, and the unmeasured scripts (their 1 em guess is wide enough here, so a right-to-left or Thai label is not under-reported on this machine).
+- **Does not hold for emoji in WebKit: the bound is too narrow for the commonest emoji.** WebKit draws a color emoji 16 px wide at 11 px (1.45 em); the bound is 1.37 em (15.07 px): 91 of 107 emoji strings are wider than the bound, 6% on a run of faces (😀×10: 160 px against 151). Brave draws 14 px (1.27 em) and holds. A panel with 20 emoji in a row that "fits" in `--layouts` can overflow by 18 px in WebKit. The same 16 px applies to emoji-presentation symbols and dingbats (✅ ✨ ☔ ⌚), which the bound counts as 1 em unknown.
+- **Text-presentation pictographs (🌤 🌨 🌬) are 1.27 to 1.45 em wide where the bound says 1 em** (WebKit 16 px, Brave 14 px), both browsers. A skin-tone modifier standing alone and repeated (🏼🏼🏼) is one bound cluster but three glyphs; only odd text does that.
+- **CJK has no slack in Brave:** ideographs, kana and fullwidth forms draw exactly 11 px (1 em) and the bound is 1 em, so a string is right at the edge (ratio 1.000; the `f32` tolerance, 0.001 px, is what keeps it passing). A different font or size would break it. The supplemental arrows are at the same edge.
+- **Isolated wide glyphs in Latin Extended, Greek, Cyrillic, math, currency, number forms and letterlike symbols** (Ǆ Ǳ Ǌ, Ỻ, Ͷ, Ҝ, ∰, ₻, Ⅷ, ⅏) draw wider than 0.62 em: up to 2.04 times the bound for Ǆ in Brave. Each is one character of a block that is otherwise fine, and the bound's `COVERED` table counts them as 0.62 em; they are the classes the agent would meet only in specialist text.
+- **Stacked and enclosing combining marks** (ten marks on one base, a keycap enclosure ⃝) draw wider than the bound's zero; marks on a base (`é` decomposed) hold.
+- **The ASCII margin in WebKit is thin:** SF Mono's 0.618 em against the bound's 0.62 is a ratio of 0.997, so a 300-character line has about 6 px of room. A face wider than 0.62 em (a user's font override) would break it; the faces the stack names are narrower or equal.
+
+Not measured: Chrome on Windows (Consolas) or Linux, Safari on iOS, the M1 Air, fonts a user has overridden. The widths hold for this machine's fonts; the test records the resolved family and does not pin one. The bound's rounding (whole px) hides a string that is less than 1 px over.
+
 ## Traps
 
 - **`sleepy` fails with "operation not permitted" or the binary is unreadable** → run the call with the Bash sandbox off; the same for headless Brave (it launches through macOS services and binds a port). (confirmed 2026-12-12)
