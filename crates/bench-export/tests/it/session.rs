@@ -354,9 +354,6 @@ fn compile_driver(b: &Built, main: &str, exe: &str, flags: &[&str]) -> PathBuf {
     std::fs::write(&src, main).expect("write main");
     let hash = c_dir().join("hash.c");
     let math = b.dir.join("bench_math.c");
-    let out = b
-        .dir
-        .join(format!("run{}", flags.join("").replace(['-', '=', ','], "")));
     let dir = b.dir.to_str().expect("utf-8").to_string();
     let mut f: Vec<&str> = vec!["-I", &dir];
     f.extend(flags);
@@ -365,8 +362,22 @@ fn compile_driver(b: &Built, main: &str, exe: &str, flags: &[&str]) -> PathBuf {
     if !b.s.math.is_empty() {
         srcs.push(&math);
     }
-    compile(exe, &srcs, &out, &f).unwrap_or_else(|e| panic!("{}: does not compile:\n{e}", b.prefix));
-    out
+    // The build is shared, as ports' compile_driver's is: a key over everything the compile reads
+    // answers a prior build's binary, so one Program at one flavor compiles once for every test.
+    let mut texts = vec![
+        main.to_string(),
+        b.s.c.clone(),
+        b.s.header.text.clone(),
+        WB_H.to_string(),
+    ];
+    texts.push(std::fs::read_to_string(&hash).expect("hash.c reads"));
+    if !b.s.math.is_empty() {
+        texts.push(bench_c::MATH_C.to_string());
+        texts.push(bench_c::MATH_H.to_string());
+    }
+    let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
+    let key = crate::cc::build_key(exe, flags, &refs);
+    crate::cc::compile_shared(&key, exe, &srcs, &f).unwrap_or_else(|e| panic!("{}: does not compile:\n{e}", b.prefix))
 }
 
 fn run_driver(bin: &Path, steps: u32, seed: u32, size: usize) -> String {
@@ -1010,22 +1021,36 @@ fn the_corpus_exports_or_is_refused_by_name_and_runs_clean_under_the_sanitizers(
                     put("main.c", &main);
                     let unit = dir.join(format!("{p}.c"));
                     let mainc = dir.join("main.c");
-                    let bin = dir.join("corpus");
                     let dir_s = dir.to_str().expect("utf-8");
                     let math = dir.join("bench_math.c");
                     let mut srcs: Vec<&Path> = vec![&mainc, &unit];
                     if !s.math.is_empty() {
                         srcs.push(&math);
                     }
+                    // The sanitizers' compiles are the sweep's cost: -O0 builds carry the same
+                    // ASan/UBSan checks about three times faster than -O1 (measured 2026-12-12: the
+                    // notes unit, 1.26 s at -O1 against 0.36 s at -O0), and the suite keeps the -O1
+                    // sanitizer level where it runs the bounds tests and the host rigs.
                     let flags = [
-                        "-O1",
+                        "-O0",
                         "-I",
                         dir_s,
                         "-fsanitize=address,undefined",
                         "-fno-sanitize-recover=undefined",
                         "-lm",
                     ];
-                    compile(&exe, &srcs, &bin, &flags).unwrap_or_else(|e| panic!("{label}: does not compile:\n{e}"));
+                    // The build is shared, so a Program the corpus meets twice (habit-tracker is in
+                    // both the corpus and the examples list) compiles once.
+                    let mut texts = vec![main.clone(), s.c.clone(), s.header.text.clone(), WB_H.to_string()];
+                    texts.push(std::fs::read_to_string(c_dir().join("hash.c")).expect("hash.c reads"));
+                    if !s.math.is_empty() {
+                        texts.push(bench_c::MATH_C.to_string());
+                        texts.push(bench_c::MATH_H.to_string());
+                    }
+                    let refs: Vec<&str> = texts.iter().map(|x| x.as_str()).collect();
+                    let key = crate::cc::build_key(&exe, &flags, &refs);
+                    let bin = crate::cc::compile_shared(&key, &exe, &srcs, &flags)
+                        .unwrap_or_else(|e| panic!("{label}: does not compile:\n{e}"));
                     let out = Command::new(&bin).output().expect("runs");
                     assert!(
                         out.status.success(),

@@ -4,7 +4,7 @@
 //! step makes (a give has no stamp in C: it is stamped by the step that takes it), and after every step
 //! both give the same state hash, text and event-output records.
 
-use crate::cc::{compile, compilers, scratch};
+use crate::cc::{compilers, scratch};
 use crate::fixtures::Fixture;
 use bench_c::Budgets;
 use bench_check::{Checked, TyId, TyKind};
@@ -364,9 +364,6 @@ pub fn compile_driver(b: &Built, main: &str, exe: &str, flags: &[&str]) -> PathB
     std::fs::write(&src, main).expect("write main");
     let hash = crate::cc::c_dir().join("hash.c");
     let math = b.dir.join("bench_math.c");
-    let out = b
-        .dir
-        .join(format!("run{}", flags.join("").replace(['-', '=', ','], "")));
     let dir = b.dir.to_str().expect("utf-8").to_string();
     let mut f: Vec<&str> = vec!["-I", &dir];
     f.extend(flags);
@@ -375,8 +372,23 @@ pub fn compile_driver(b: &Built, main: &str, exe: &str, flags: &[&str]) -> PathB
     if !b.s.math.is_empty() {
         srcs.push(&math);
     }
-    compile(exe, &srcs, &out, &f).unwrap_or_else(|e| panic!("{}: does not compile:\n{e}", b.prefix));
-    out
+    // The build is shared: a key over everything the compile reads (the driver, the generated unit and
+    // header, the math library and the hash, the flags, the compiler) answers a prior build's binary,
+    // so a Program several tests rig at one flavor compiles once.
+    let mut texts = vec![
+        main.to_string(),
+        b.s.c.clone(),
+        b.s.header.text.clone(),
+        WB_H.to_string(),
+    ];
+    texts.push(std::fs::read_to_string(&hash).expect("hash.c reads"));
+    if !b.s.math.is_empty() {
+        texts.push(bench_c::MATH_C.to_string());
+        texts.push(bench_c::MATH_H.to_string());
+    }
+    let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
+    let key = crate::cc::build_key(exe, flags, &refs);
+    crate::cc::compile_shared(&key, exe, &srcs, &f).unwrap_or_else(|e| panic!("{}: does not compile:\n{e}", b.prefix))
 }
 
 /// Runs the driver on a script's text; its whole output.
