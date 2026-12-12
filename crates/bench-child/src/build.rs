@@ -467,7 +467,10 @@ fn writable(dir: &Path) -> std::io::Result<()> {
 fn effective_uid(dir: &Path) -> std::io::Result<u32> {
     use std::os::unix::fs::MetadataExt;
     let beside = dir.parent().unwrap_or(Path::new("."));
-    let probe = beside.join(format!(".wb-uid-{}", std::process::id()));
+    // one name per call: the tests (and a page's runs) call this from several threads of one process at once
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let probe = beside.join(format!(".wb-uid-{}-{n}", std::process::id()));
     let _ = std::fs::remove_file(&probe);
     std::fs::OpenOptions::new().write(true).create_new(true).open(&probe)?;
     let uid = std::fs::symlink_metadata(&probe).map(|m| m.uid());

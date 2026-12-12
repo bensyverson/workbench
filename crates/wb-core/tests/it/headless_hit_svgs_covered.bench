@@ -1,0 +1,35 @@
+bench 1
+use view { Node, View, el, text, send }
+
+record Sample { tag: int in 0...9 = 0 }
+record State { out count: int }
+pub builder Two { }
+pub language Two {
+  fn init(p: Two) -> State { return State(count: 0) }
+  fn step(st: inout State, p: Two, sample: [Sample max 8]) {
+    for s in sample { st.count += 1 }
+  }
+  fn text(st: State, p: Two) -> String { return "n {st.count}" }
+}
+
+pub let two = Two()
+
+pub ui Two {
+  control sample = .record
+  /// Two cards; card a's svg has a covered mark
+  fn cards(st: State, p: Two, w: View) -> Node {
+    return el(.div, .(key: "wrap", style: "display:flex;flex-wrap:wrap"), [
+      el(.div, .(key: "a"), [
+        el(.svg, .(width: 100.0, height: 50.0), [
+          el(.rect, .(x: 0.0, y: 0.0, width: 100.0, height: 50.0, on: send(sample, Sample(tag: 1))), []),
+          el(.rect, .(x: 0.0, y: 0.0, width: 100.0, height: 50.0, on: send(sample, Sample(tag: 2))), []),
+        ]),
+      ]),
+      el(.div, .(key: "b"), [
+        el(.svg, .(width: 100.0, height: 50.0), [
+          el(.rect, .(x: 0.0, y: 0.0, width: 100.0, height: 50.0, on: send(sample, Sample(tag: 3))), []),
+        ]),
+      ]),
+    ])
+  }
+}

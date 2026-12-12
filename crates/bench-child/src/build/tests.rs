@@ -71,3 +71,24 @@ fn a_folder_owned_by_someone_else_is_refused_though_its_mode_is_safe() {
     let why = refusal(root);
     assert!(why.contains("not owned by you"), "{why}");
 }
+
+/// Several threads of one process ask for the owner at once (the cache check runs per run, from any thread): each gets
+/// its own answer, none a "File exists" from another's probe.
+#[test]
+fn threads_asking_for_the_owner_at_once_do_not_collide() {
+    let scratch = Scratch::new("uid-threads");
+    let dir = scratch.0.join("wb-c");
+    let threads: Vec<_> = (0..16)
+        .map(|_| {
+            let dir = dir.clone();
+            std::thread::spawn(move || (0..50).map(|_| super::effective_uid(&dir)).collect::<Vec<_>>())
+        })
+        .collect();
+    let mut uids = std::collections::BTreeSet::new();
+    for t in threads {
+        for r in t.join().unwrap() {
+            uids.insert(r.expect("the owner of a probe file is found"));
+        }
+    }
+    assert_eq!(uids.len(), 1, "one process, one effective uid: {uids:?}");
+}

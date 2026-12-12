@@ -137,12 +137,23 @@ pub(super) fn contains(b: &Bounds, p: [f64; 2]) -> bool {
     b[0] <= p[0] && p[0] <= b[2] && b[1] <= p[1] && p[1] <= b[3]
 }
 
+/// Whether `e` stands in the coordinate space `space` asks for. `None` asks for any: the two embedded `<svg>`s of an
+/// HTML-flow view are placed apart by a layout headless has not, so one's shapes are no cover of the other's (leaf `5lNdTg`);
+/// within one space, paint order decides as before.
+fn in_space(e: &Entry, space: Option<u32>) -> bool {
+    space.is_none_or(|s| e.space == s)
+}
+
 /// What a pointer finds at `p` of one view: the element that takes a gesture there, and in a view whose plain shapes take
 /// the pointer (`solid`: an ordinary view, a `hits: .all` layer) also a painted shape that takes none, which stops it all the
 /// same. The one drawn last wins (entries are in drawing order, a parent before its children), so a shape over a handle
-/// covers it. An element's own shape under a listener is the listener's.
-pub(super) fn under(entries: &[Entry], solid: bool, p: [f64; 2]) -> Option<usize> {
+/// covers it. An element's own shape under a listener is the listener's. `space` narrows the search to one coordinate space;
+/// `None` weighs every entry.
+pub(super) fn under(entries: &[Entry], solid: bool, space: Option<u32>, p: [f64; 2]) -> Option<usize> {
     entries.iter().rposition(|e| {
+        if !in_space(e, space) {
+            return false;
+        }
         let takes = e.takes != Takes::Nothing && e.holds(p);
         let stops = solid && e.takes == Takes::Nothing && e.chain.is_empty() && e.cover.is_some_and(|c| c.holds(p));
         takes || stops
@@ -161,9 +172,13 @@ pub(super) fn standing(e: &Entry) -> Vec<Bounds> {
     boxes
 }
 
-/// The boxes drawn after entry `i` that could stand over it.
-pub(super) fn rivals(entries: &[Entry], i: usize) -> Vec<Bounds> {
-    entries[i + 1..].iter().flat_map(standing).collect()
+/// The boxes drawn after entry `i` that could stand over it, within `space` (`None`: every entry).
+pub(super) fn rivals(entries: &[Entry], space: Option<u32>, i: usize) -> Vec<Bounds> {
+    entries[i + 1..]
+        .iter()
+        .filter(|e| in_space(e, space))
+        .flat_map(standing)
+        .collect()
 }
 
 /// The cut points along one axis of `lo..hi` that the `edges` of other boxes make, the ends included.
@@ -212,10 +227,12 @@ pub(super) fn candidates(e: &Entry, rivals: &[Bounds]) -> Vec<[f64; 2]> {
 }
 
 /// A point of entry `i` that `under` hands back to it: its bounds' center, else the first point of a grid over them that
-/// no element drawn over it covers; `None` when the bounds are all covered.
+/// no element drawn over it covers; `None` when the bounds are all covered. Only entries in `i`'s own coordinate space are
+/// weighed as covers (leaf `5lNdTg`).
 pub(super) fn landed(entries: &[Entry], solid: bool, i: usize) -> Option<[f64; 2]> {
+    let space = Some(entries[i].space);
     entries[i].bounds?;
-    candidates(&entries[i], &rivals(entries, i))
+    candidates(&entries[i], &rivals(entries, space, i))
         .into_iter()
-        .find(|p| under(entries, solid, *p) == Some(i))
+        .find(|p| under(entries, solid, space, *p) == Some(i))
 }

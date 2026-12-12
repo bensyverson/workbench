@@ -95,13 +95,13 @@ fn aimed_in(views: &[View], v: &View, t: Target) -> Result<Target, Status> {
         .entries
         .iter()
         .position(|o| o.path == e.path)
-        .map(|i| hit::rivals(&v.entries, i))
+        .map(|i| hit::rivals(&v.entries, None, i))
         .unwrap_or_default();
     rivals.extend(above.iter().flat_map(|w| w.boxes_in(v)));
     let tries = hit::candidates(e, &rivals);
     // a point of it the layers above leave bare, and that its own layer gives it
     let shows = tries.iter().any(|p| {
-        hit::under(&v.entries, v.solid, *p).is_some_and(|i| v.entries[i].path == e.path) && over(*p).is_none()
+        hit::under(&v.entries, v.solid, None, *p).is_some_and(|i| v.entries[i].path == e.path) && over(*p).is_none()
     });
     if shows {
         return Ok(t);
@@ -295,7 +295,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
     };
     // under the point: the topmost element whose drawn shapes hold it; else the nearest landed within `HIT_RADIUS`
     let px = to_px(v.extent.as_ref(), v.size, at);
-    let near = hit::under(&v.entries, v.solid, at)
+    let near = hit::under(&v.entries, v.solid, None, at)
         .map(|i| &v.entries[i])
         .or_else(|| {
             v.entries

@@ -56,6 +56,9 @@ pub(super) struct Entry {
     pub(super) cover: Option<hit::Cover>,
     /// The path of the element drawn over all of it, when it takes a gesture and none of it is left to hit.
     pub(super) covered_by: Option<String>,
+    /// The coordinate space it stands in: 0 for the view's own (an svg-rooted view is all one, and HTML flow's non-svg
+    /// nodes), or the id of an embedded `<svg>` this is inside. Covering is judged only within one space (leaf `5lNdTg`).
+    pub(super) space: u32,
     /// The nodes at or above it that listen, nearest first, each with the event kinds it listens to.
     pub(super) chain: Vec<(u32, Vec<u32>)>,
     pub(super) takes: Takes,
@@ -167,9 +170,9 @@ impl View {
         self.blocks && (o[0]..=o[0] + size[0]).contains(&px[0]) && (o[1]..=o[1] + size[1]).contains(&px[1])
     }
 
-    /// What a pointer finds at the pane's pixel `px`.
+    /// What a pointer finds at the pane's pixel `px`, across every coordinate space of this layer.
     pub(super) fn under(&self, px: [f64; 2]) -> Option<usize> {
-        hit::under(&self.entries, self.solid, self.local(px))
+        hit::under(&self.entries, self.solid, None, self.local(px))
     }
 
     /// The boxes of every shape that takes a gesture or covers here, in the frame of layer `other`: where this layer may
@@ -286,6 +289,15 @@ fn is_svg_point(n: &DomNode) -> bool {
     (num(n, "cx").is_some() && num(n, "cy").is_some()) || (num(n, "x").is_some() && num(n, "y").is_some())
 }
 
+/// Whether `n` is an `<svg>` viewport, which opens a coordinate space of its own. The view's root svg is that space;
+/// an `<svg>` embedded in HTML flow is a space headless cannot place against the others (leaf `5lNdTg`).
+fn is_svg_viewport(n: &DomNode) -> bool {
+    match &n.kind {
+        Kind::Element { tag, svg: true } => tag == "svg",
+        _ => false,
+    }
+}
+
 /// Where an element landed by its own attributes: a shape's center, or an absolutely placed box's left and top.
 pub(super) fn own_point(n: &DomNode) -> Option<[f64; 2]> {
     if let (Some(x), Some(y)) = (num(n, "cx"), num(n, "cy")) {
@@ -346,6 +358,10 @@ pub(super) fn takes(n: &DomNode, chain: &[(u32, Vec<u32>)]) -> Takes {
 /// Every element of one rendered tree, the root first: a keyed one by its key, an unkeyed one by its place among its
 /// element siblings.
 pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], solid: bool) -> View {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the walk threads the node, its path, the listener chain, the lift point, the scene, the transforms above it, the entries, and the coordinate-space allocator (leaf `5lNdTg`)"
+    )]
     fn walk(
         n: &DomNode,
         path: &str,
@@ -354,6 +370,9 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
         scene: Scene<'_>,
         above: &Above,
         out: &mut (Vec<Entry>, Vec<([f64; 2], String)>),
+        split: bool,
+        space: u32,
+        next: &mut u32,
     ) {
         let (extent, size, grips) = scene;
         let mut place = 0;
@@ -420,7 +439,16 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
                     }
                 }),
             };
-            let mut made = entry(k, &p, chain, point, grips, &here);
+            // an `<svg>` embedded in HTML flow opens a coordinate space of its own. Headless has no layout to place
+            // those spaces apart, so one's shapes are no cover of another's (leaf `5lNdTg`); each gets a fresh id.
+            let k_space = if split && is_svg_viewport(k) {
+                let s = *next;
+                *next += 1;
+                s
+            } else {
+                space
+            };
+            let mut made = entry(k, &p, chain, point, grips, &here, k_space);
             // a shape in a lifted layer is drawn in pixels about its own origin: it is no cover of the frame's points
             made.cover = made.cover.filter(|_| lift.is_none());
             made.lifted = lift.map(|at| {
@@ -435,7 +463,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
                 (at, here.exact.and_then(|m| hit::lifted_cover(k, m)))
             });
             out.0.push(made);
-            walk(k, &p, chain, lift, scene, &here, out);
+            walk(k, &p, chain, lift, scene, &here, out, split, k_space, next);
             if pushed {
                 chain.remove(0);
             }
@@ -448,6 +476,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
         point: Option<[f64; 2]>,
         grips: &[(u32, Vec<String>)],
         above: &Above,
+        space: u32,
     ) -> Entry {
         let (bounds, inside) = match hit::bounds_of(n) {
             Ok(b) => (b, None),
@@ -470,6 +499,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
             cover,
             refusal,
             covered_by: None,
+            space,
             path: path.to_owned(),
             id: n.id,
             label: drawn_text(n),
@@ -509,8 +539,12 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
         exact: Some(hit::IDENTITY),
         drop: root.attrs.get(wb_ui::file_gestures::DROP).cloned(),
     };
+    // An svg-rooted view is one coordinate space; an HTML-flow view's embedded `<svg>`s sit where a layout headless
+    // has not placed them, so each gets a space of its own and they are not judged to cover one another (leaf `5lNdTg`).
+    let split = !is_svg_viewport(root);
+    let mut next_space = 1;
     let mut acc = (
-        vec![entry(root, pane, &chain, own_point(root), grips, &top)],
+        vec![entry(root, pane, &chain, own_point(root), grips, &top, 0)],
         Vec::new(),
     );
     walk(
@@ -521,11 +555,14 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
         (extent.as_ref(), size, grips),
         &top,
         &mut acc,
+        split,
+        0,
+        &mut next_space,
     );
     let (mut entries, texts) = acc;
     // a letter drawn in a pixel layer lifted off its key is that key's text: the element that takes a gesture there
     for (p, t) in texts {
-        if let Some(i) = hit::under(&entries, false, p) {
+        if let Some(i) = hit::under(&entries, false, None, p) {
             let l = &mut entries[i].label;
             *l = Some(l.take().map_or(t.clone(), |old| format!("{old} {t}")));
         }
@@ -538,17 +575,19 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], 
         if !aimable {
             continue;
         }
-        // a point that lands on another element is not where this one is: aim at a part of it that shows, else it is covered
+        // a point that lands on another element is not where this one is: aim at a part of it that shows, else it is
+        // covered. Covering is weighed only within the element's own coordinate space (leaf `5lNdTg`).
+        let space = Some(entries[i].space);
         let hit_self = entries[i]
             .point
-            .is_some_and(|p| hit::under(&entries, solid, p) == Some(i));
+            .is_some_and(|p| hit::under(&entries, solid, space, p) == Some(i));
         if !hit_self {
             entries[i].point = hit::landed(&entries, solid, i);
         }
         if entries[i].point.is_none() {
             let b = entries[i].regions.first().copied().unwrap_or_default();
             let center = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-            entries[i].covered_by = hit::under(&entries, solid, center).map(|o| entries[o].path.clone());
+            entries[i].covered_by = hit::under(&entries, solid, space, center).map(|o| entries[o].path.clone());
         }
     }
     View {
