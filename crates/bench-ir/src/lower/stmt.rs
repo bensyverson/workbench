@@ -41,6 +41,7 @@ impl Fx<'_, '_> {
             } => self.let_stmt(sid, pattern, *value, sp),
             S::Assign { op, target, value } => self.assign(*op, *target, *value, sp),
             S::If { cond, then, otherwise } => {
+                self.refuse_fail_position(*cond)?;
                 let cond = self.expr(*cond)?;
                 let then = self.block_of(*then)?;
                 let els = match otherwise {
@@ -318,6 +319,7 @@ impl Fx<'_, '_> {
     /// block, which runs each pass ahead of the condition; bench-eval charges the pass after the
     /// test too, so the IR's `While` does (a pass that ends the loop costs nothing).
     fn while_stmt(&mut self, cond: AExpr, body: bench_syntax::ast::BlockId, sp: Span) -> R<()> {
+        self.refuse_fail_position(cond)?;
         let label = self.label();
         let (c, pre) = self.capture(|fx| fx.expr(cond))?;
         let test = self.fb.block(pre);
@@ -449,6 +451,10 @@ impl Fx<'_, '_> {
         result: Result_,
         sp: Span,
     ) -> R<()> {
+        // A match scrutinee wants a type of its own: an expression whose type a fail inside it
+        // left unknown is refused by name, as the bare `fail(...)` does (a failing match's
+        // subject is a call, which carries its type).
+        self.refuse_fail_position(subject)?;
         if kind == MatchKind::Failing {
             return self.match_failing(subject, arms, result, sp);
         }

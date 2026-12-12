@@ -106,6 +106,15 @@ impl Fx<'_, '_> {
             .is_some_and(|i| matches!(ck.types.kind(i), bench_check::TyKind::Unit));
         let ty = if unit_chain { None } else { self.ty(info.ty, sp).ok() };
         let node = &c.parsed.ast[id].kind;
+        // An expression the checker gave no type because a fail stands inside it (an operand
+        // the fail refused makes the expression's type unknown) carries no type into a position
+        // that wants one: a unary's, a list's, a map's or a tuple's own type, a member's or an
+        // index's object. Such a position refuses it by name, as the bare `fail(...)` refusal
+        // does. A fail binary (Binary) lowers where its position serves it, a fail-made-unknown
+        // local's read (Ident) where its use serves it, and a Paren recurses.
+        if ty.is_none() && !matches!(node, K::Binary { .. } | K::Ident(_) | K::Paren(_)) && self.no_type_from_fail(id) {
+            return Err(self.unsupported(sp, "`fail(...)` inside a larger expression"));
+        }
         // The checker's resolutions that stand for a whole expression.
         match &info.res {
             Res::EnumMember { index, .. } => {
@@ -210,6 +219,12 @@ impl Fx<'_, '_> {
                     // &&, || and ?? are lazy: a fail in their right operand rises only when
                     // the branch does, through arm_value (?? already takes it there).
                     BinaryOp::And | BinaryOp::Or | BinaryOp::Coalesce => {
+                        // A lazy binary the checker gave no type (a fail left an operand
+                        // unknown, a `??`'s left among them) carries no type to its arms: the
+                        // position refuses it by name, as the bare `fail(...)` does.
+                        if ty.is_none() && self.no_type_from_fail(id) {
+                            return Err(self.unsupported(sp, "`fail(...)` inside a larger expression"));
+                        }
                         self.binary(op, left, right, self.need(ty, sp)?, sp)
                     }
                     // An eager binary with a fail operand: the failure rises where the fail
@@ -228,9 +243,23 @@ impl Fx<'_, '_> {
                 self.call_node = Some(id);
                 self.call(info, sp)
             }
-            K::Index { object, index, default } => self.index(id, *object, *index, *default, info, sp),
+            K::Index { object, index, default } => {
+                // An index where an integer is wanted refuses an expression whose type a
+                // fail inside it left unknown: the placeholder carries no such type. A map
+                // read's key is another thing: the key never runs (the failure rose where
+                // the fail stands), so it lowers.
+                let integer_index = !matches!(
+                    &info.res,
+                    Res::Index(bench_check::IndexKind::Map | bench_check::IndexKind::MapKnown)
+                );
+                if integer_index {
+                    self.refuse_fail_position(*index)?;
+                }
+                self.index(id, *object, *index, *default, info, sp)
+            }
             K::Fail(_) => Err(self.unsupported(sp, "`fail(...)` inside a larger expression")),
             K::IfExpr { cond, then, otherwise } => {
+                self.refuse_fail_position(*cond)?;
                 let t = self.need(ty, sp)?;
                 let cond = self.expr(*cond)?;
                 let (then, otherwise) = (*then, *otherwise);
@@ -635,6 +664,16 @@ impl Fx<'_, '_> {
                 )
             }
             B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => {
+                // A read of a local a fail left without a type lowers to an unreachable
+                // placeholder at the use's type; where that is another type than the local's
+                // own, the comparison would hold an operand of another type. The comparison
+                // refuses the read by name, as the bare `fail(...)` does; the read at the
+                // local's own type (no use known, or the use's type equal) lowers.
+                for x in [l, r] {
+                    if self.errlocal_clash(x) {
+                        return Err(self.unsupported(self.espan(x), "`fail(...)` inside a larger expression"));
+                    }
+                }
                 let es = self.in_order(&[l, r], |fx, x| fx.expr(x))?;
                 self.at(sp);
                 self.compare(op, es[0], es[1], t)
@@ -675,6 +714,62 @@ impl Fx<'_, '_> {
             id = *i;
         }
         id
+    }
+
+    /// Whether the checker gave an expression no type because a fail stands inside it (an
+    /// operand the fail refused makes the expression's type unknown): it carries no type into
+    /// a position that wants one.
+    fn no_type_from_fail(&self, id: AExpr) -> bool {
+        let x = self.skip_parens(id);
+        self.info(x)
+            .map(|i| {
+                matches!(
+                    self.c.types.kind(i.ty),
+                    bench_check::TyKind::Error | bench_check::TyKind::Never
+                )
+            })
+            .unwrap_or(false)
+    }
+
+    /// Refuses an expression whose type a fail inside it left unknown at a position that wants
+    /// a type of its own — a condition, a match scrutinee, an index: the placeholder a fail
+    /// binary lowers to carries no such type, so the position names the form instead, as the
+    /// bare `fail(...)` refusal does.
+    pub(super) fn refuse_fail_position(&self, id: AExpr) -> R<()> {
+        if self.no_type_from_fail(id) {
+            let sp = self.espan(id);
+            Err(self.unsupported(sp, "`fail(...)` inside a larger expression"))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Whether an operand of a comparison is a read of a local a fail left without a type, at a
+    /// use whose type is another than the local's own: the read would lower to an unreachable
+    /// placeholder of the use's type, and the comparison hold an operand of another type, so it
+    /// refuses the read by name.
+    fn errlocal_clash(&self, id: AExpr) -> bool {
+        let x = self.skip_parens(id);
+        let K::Ident(_) = &self.cfile().parsed.ast[x].kind else {
+            return false;
+        };
+        let Ok(info) = self.info(x) else {
+            return false;
+        };
+        if !matches!(
+            self.c.types.kind(info.ty),
+            bench_check::TyKind::Error | bench_check::TyKind::Never
+        ) {
+            return false;
+        }
+        let Res::Local(l) = &info.res else {
+            return false;
+        };
+        let Ok(l) = self.local_ref(*l, self.espan(x)) else {
+            return false;
+        };
+        let own = self.fb.local_ty(l);
+        matches!(self.want_to, Some(w) if w != own)
     }
 
     /// An eager binary with a fail operand: the failure rises where the fail stands, after the
