@@ -211,7 +211,10 @@ export function makeCore(x) {
       const [p, n] = putBytes(found);
       try { return x.stored(tag, status, p, n); } finally { free(p, n); }
     },
+    // a download's outcome for the editor core. The clock is told first, as `livesaved` tells it (qPFO1c): with no
+    // run worker the editor core ran the job itself, so this word can carry the run's answer after a long dialog.
     saved: (/** @type {number} */ tag, /** @type {number} */ outcome, /** @type {string} */ code) => {
+      tellWall();
       const [p, n] = putBytes(new TextEncoder().encode(code));
       try { return x.saved(tag, outcome, p, n); } finally { free(p, n); }
     },

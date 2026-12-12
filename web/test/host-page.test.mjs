@@ -200,7 +200,7 @@ test("a slice that traps is posted as a trap, and the loop stops", async () => {
   assert.match(posted[0].trap, /unreachable/);
 });
 
-test("the page tells the core the browser's clock and zone before a frame, an event, a book link, an audio pull, a save's answer and a job", () => {
+test("the page tells the core the browser's clock and zone before a frame, an event, a book link, an audio pull, a save's answer for either instance and a job", () => {
   const told = [];
   const memory = { get buffer() { return new ArrayBuffer(64); } };
   const x = {
@@ -228,6 +228,9 @@ test("the page tells the core the browser's clock and zone before a frame, an ev
     ["liveaudiopull", [2]],
     // a save's answer can come after a long dialog: the outcome step must read the clock now, not the last event's (qPFO1c)
     ["livesaved", [1, SAVE_OUTCOME.SAVED, ""]],
+    // the editor core's save's answer tells it too: with no run worker the editor core ran the job itself, so this
+    // word can be the run's answer, and the same dialog can have opened (KH3so9)
+    ["saved", [1, SAVE_OUTCOME.SAVED, ""]],
     ["runjob", [Uint8Array.of(1)]],
   ]) {
     told.length = 0;

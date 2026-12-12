@@ -241,6 +241,69 @@ test("an answer stamped with a worker the page never had is dropped: the stamp i
   assert.deepEqual(to.log, [["offer", "a.html"]], "the answer is for a worker that never existed");
 });
 
+/** The sinks of a picture test, as downloadSinks is of a download: a codec the test holds, and the page's current worker under the test's control. */
+function pictureSinks() {
+  const to = sinks();
+  /** @type {((a: { outcome: number, width: number, height: number, data: Uint8Array }) => void) | null} */
+  let held = null;
+  let current = "w1";
+  to.worker = () => current;
+  to.pictures = {
+    decode: (bytes) => { to.log.push(["decode", [...bytes]]); return new Promise((res) => { held = res; }); },
+    encode: (rgba) => { to.log.push(["encode", [...rgba]]); return new Promise((res) => { held = res; }); },
+  };
+  return { to, held: () => held, replace: (/** @type {string | null} */ w) => { current = w; } };
+}
+
+const decodeAsk = () => request(REQUEST.DECODE, { a: Uint8Array.of(1, 2), c: 800, f: 11 });
+const encodeAsk = () => request(REQUEST.ENCODE, { a: Uint8Array.of(1, 2, 3, 4), c: 1, d: 1, e: PICTURE_FORMAT.JPEG | (80 << 8), f: 12 });
+
+test("a picture's answer is dropped when the worker that asked was replaced: the new one's picture tags restart, and an answer for the old one could answer its first request (KH3so9)", async () => {
+  const { to, held, replace } = pictureSinks();
+  const asked = decodeAsk();
+  assert.equal(relayFromRun(asked.f, asked.r, to), true, "the codec runs");
+  replace("w2");
+  held()?.({ outcome: PICTURE_OUTCOME.DONE, width: 2, height: 1, data: Uint8Array.of(9) });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(to.log, [["decode", [1, 2]]], "the answer reached no worker, not even the last one");
+});
+
+test("a picture's answer is dropped when the worker that asked was replaced twice over, an encode's like a decode's (KH3so9)", async () => {
+  const { to, held, replace } = pictureSinks();
+  const asked = encodeAsk();
+  assert.equal(relayFromRun(asked.f, asked.r, to), true, "the codec runs");
+  replace("w2");
+  replace("w3");
+  held()?.({ outcome: PICTURE_OUTCOME.DONE, width: 1, height: 1, data: Uint8Array.of(9) });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(to.log, [["encode", [1, 2, 3, 4]]], "the answer reached no worker, not even the last one");
+});
+
+test("a picture's answer with no replacement still goes back to the worker that asked (KH3so9)", async () => {
+  const { to, held } = pictureSinks();
+  const asked = decodeAsk();
+  assert.equal(relayFromRun(asked.f, asked.r, to), true, "the codec runs");
+  held()?.({ outcome: PICTURE_OUTCOME.DONE, width: 2, height: 1, data: Uint8Array.of(9) });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(to.log, [["decode", [1, 2]], ["live", "livepictured", 11, PICTURE_OUTCOME.DONE, 2, 1, Uint8Array.of(9)]]);
+});
+
+test("a decode that throws is still an answer: it goes back while the worker that asked is current, and is dropped once that worker is gone (KH3so9)", async () => {
+  const kept = pictureSinks();
+  kept.to.pictures.decode = async () => { throw new Error("boom"); };
+  const asked = decodeAsk();
+  assert.equal(relayFromRun(asked.f, asked.r, kept.to), true, "the codec runs");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(kept.to.log, [["live", "livepictured", 11, PICTURE_OUTCOME.FAILED, 0, 0, enc.encode("boom")]], "the thrown decode is answered as a failure");
+  const lost = pictureSinks();
+  lost.to.pictures.decode = async () => { throw new Error("boom"); };
+  const again = decodeAsk();
+  assert.equal(relayFromRun(again.f, again.r, lost.to), true, "the codec runs");
+  lost.replace("w2");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(lost.to.log, [], "the failed answer is dropped with the worker that asked");
+});
+
 test("a request whose blob range lies outside the frame's blob is dropped, not carried short; a download of one is refused by its tag", async () => {
   const to = sinks();
   const forged = [

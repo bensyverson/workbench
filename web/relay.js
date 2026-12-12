@@ -67,6 +67,19 @@ function carry(f, at, len, use) {
   return true;
 }
 
+/**
+ * Whether an answer still belongs to the worker the request came in from. Frames only arrive from the worker that is
+ * current, so that is the stamp; an answer after that worker is gone means nothing to the worker that replaced it,
+ * whose tags restart: the answer is dropped (e3B3nx).
+ * @param {Sinks} to
+ * @returns {() => boolean} whether the asking worker is still the page's current one
+ */
+function stampFrom(to) {
+  const workerOf = to.worker;
+  const from = workerOf?.();
+  return () => !workerOf || workerOf() === from;
+}
+
 /** The media type of each download kind the core names; a kind it does not know goes as plain text. */
 const MIME_TYPE = new Map(/** @type {[number, string][]} */ ([
   [MIME.HTML, "text/html"],
@@ -84,11 +97,7 @@ const MIME_TYPE = new Map(/** @type {[number, string][]} */ ([
 function carryDownload(f, r, to, back) {
   const name = f.str(r.a, r.b);
   const bytes = blobAt(f, r.c, r.d);
-  // The worker this request came in from: frames only arrive from the worker that is current, so this is it. An
-  // answer after that worker is gone means nothing to the worker that replaced it, whose tags restart: it is dropped (e3B3nx).
-  const workerOf = to.worker;
-  const from = workerOf?.();
-  const current = () => !workerOf || workerOf() === from;
+  const current = stampFrom(to);
   /** @type {(tag: number, outcome: number, code: string) => void} */
   const sent = (tag, outcome, code) => { if (current()) back(tag, outcome, code); };
   if (!bytes) {
@@ -111,16 +120,20 @@ function carryDownload(f, r, to, back) {
 }
 
 /**
- * A picture the run asked to be decoded or encoded, and its answer sent back to the run under its tag.
+ * A picture the run asked to be decoded or encoded, and its answer sent back to the run under its tag. The answer
+ * carries the stamp every answer does: it is dropped when the worker that asked is no longer current (KH3so9, as e3B3nx).
  * @param {number} tag
  * @param {Uint8Array | null} bytes what the request names, null when the frame does not hold it
  * @param {(bytes: Uint8Array) => Promise<import("./pictures.js").PictureAnswer>} work
  * @param {Sinks} to
  */
 function carryPicture(tag, bytes, work, to) {
-  const back = (/** @type {import("./pictures.js").PictureAnswer} */ a) => to.live("livepictured", [tag, a.outcome, a.width, a.height, a.data]);
+  const current = stampFrom(to);
+  const back = (/** @type {import("./pictures.js").PictureAnswer} */ a) => {
+    if (current()) to.live("livepictured", [tag, a.outcome, a.width, a.height, a.data]);
+  };
   const failed = (/** @type {string} */ why) => back({ outcome: PICTURE_OUTCOME.FAILED, width: 0, height: 0, data: new TextEncoder().encode(why) });
-  // the core waits on the tag, so every way out is an answer
+  // the core waits on the tag, so every way out is an answer — dropped only with the worker that asked, once it is gone
   if (!bytes) void failed("malformed");
   else void work(bytes).then(back, (err) => failed(String((err && err.message) || err)));
   return true;
