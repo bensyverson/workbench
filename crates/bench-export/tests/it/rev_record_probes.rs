@@ -387,14 +387,12 @@ fn seeded_logs_of_a_demand_program_are_the_pages_records_and_replay() {
 // ---- a trap whose last good step kept no hash ----
 
 /// A trapped run's record and the replay. wb-run seals the last good step's hash at the stop (and in
-/// `record()`), so the page's record always keeps one; the native run's does not when the last good step
-/// was no checkpoint (`bs_rec_close` skips the hash while `r->trapped`, and the state after a trap is the
-/// trapped step's half-written one, which no engine could hash as the last good state). The replay refuses
-/// a sparse record whose final step keeps none, so the native record of a trapped run fails to replay
-/// though the run was right. The right answer: the native record of a trapped run replays, as the page's
-/// does.
+/// `record()`), so the page's record always keeps one; the native run keeps it too, even while the run is
+/// trapped: a trap leaves the state the trapped step started from intact (the step's result is copied back
+/// only when the step succeeds), so `bs_rec_stopped` hashes it as the final step's hash. The
+/// replay refuses a sparse record whose final step keeps none, so without it the native record of a
+/// trapped run would fail to replay though the run was right.
 #[test]
-#[ignore = "red probe: a trapped native run's record lacks its last good step's hash when it was no checkpoint, so replay refuses it"]
 fn a_trapped_runs_record_replays_when_its_last_good_step_was_no_checkpoint() {
     let fix = Fixture::source("traps_early", TRAPS_EARLY);
     let Some(r) = rig(Fixture::source("traps_early", TRAPS_EARLY), &[]) else {
@@ -425,12 +423,47 @@ fn a_trapped_runs_record_replays_when_its_last_good_step_was_no_checkpoint() {
         "the page sealed the last good step's hash"
     );
     replays(&fix, &want);
-    // the right answer: the native record of the same run replays too. Today it does not: its last entry
-    // (the second step, no checkpoint) keeps no hash, and the replay refuses.
+    // the native record of the same run replays too: its last entry (the second step, no checkpoint)
+    // keeps the hash the trap wrote from the state the trap left intact.
     assert!(
         got.hashes.last().and_then(|h| h.hash).is_some(),
         "the native record's last good step keeps a hash"
     );
+    replays(&fix, &got);
+}
+
+/// A run that traps at its first step: the record keeps no step entry (there is no good step to seal),
+/// says where it stopped, and replays.
+#[test]
+fn a_run_that_traps_at_its_first_step_records_no_steps_and_still_replays() {
+    const TRAPS_FIRST: &str = r#"
+record State { n: int = 0, q: int = 0 }
+pub builder Traps {}
+pub language Traps {
+  fn clock(p: Traps) -> Clock { return .tick(seconds: 0.5) }
+  fn init(p: Traps) -> State { return State() }
+  fn step(st: inout State, p: Traps, t: Time) {
+    st.n += 1
+    st.q = 100 / (1 - st.n)
+  }
+}
+pub let traps = Traps()
+"#;
+    let fix = Fixture::source("traps_first", TRAPS_FIRST);
+    let Some(r) = rig(Fixture::source("traps_first", TRAPS_FIRST), &[]) else {
+        return;
+    };
+    let path = r.path("traps-first.json");
+    let script = format!("REC {}\nOPEN 0\nSTEP 0 0\nTRAP\nCLOSE\n", path.display());
+    let out = r.play(&script);
+    assert_eq!(out.statuses("step"), [2], "the first step traps: {}", out.0);
+    let (_, got) = read(&path);
+    let mut oracle = Oracle::new(&fix, 0);
+    assert!(oracle.step_res().is_err(), "the oracle traps at the first step too");
+    let want = oracle.run.record();
+    assert!(got.hashes.is_empty(), "no step ran, so no step entry");
+    assert_eq!(got.stopped, want.stopped, "where it stopped");
+    assert_eq!(got.t, want.t);
     replays(&fix, &got);
 }
 

@@ -5,10 +5,11 @@
  * of the same run is the same record (see the README, "The record", for what differs).
  *
  * WHAT IS WRITTEN, AND WHEN. The opening is written by `open` (the format, the hash of `init`'s state, `hashes`
- * begun); one entry of `hashes` for each step, in order, a step late (the last step's waits for `close`, which
- * hashes it); the rest at `close`: the inputs (`log`), the instant the run reached (`T`), where it stopped, and
- * the blobs. Two arrays grow while a run goes (the steps and the inputs), and a JSON text cannot be written in
- * one pass with both, so the steps are streamed and the inputs are held in a block of the run's memory (the
+ * begun); one entry of `hashes` for each step, in order, written when the step after it ends (the last step's
+ * waits for `close`, which hashes it; a trap writes the last good step's entry with the hash of the state the
+ * trap left intact); the rest at `close`: the inputs (`log`), the instant the run reached (`T`), where it
+ * stopped, and the blobs. Two arrays grow while a run goes (the steps and the inputs), and a JSON text
+ * cannot be written in one pass with both, so the steps are streamed and the inputs are held in a block of the run's memory (the
  * text of each, about 100 bytes and what its value takes) until `close`. The keys are not in `canonical`'s sorted
  * order, which no reader depends on (wb-run reads by key).
  *
@@ -17,7 +18,9 @@
  * the last step read. The kept values read at `open` are the first entry (`host.store`, T = 0). A give has no
  * stamp of its own in C: the instant that takes it stamps it, which is what a replay does. Hashes: `hashEvery`
  * is `checkpoints`: the state is hashed after the first step, after a step a second or more past the last
- * hashed one (wb-run's `checkpoint_every`), and after the last step at `close`; the other steps keep their
+ * hashed one (wb-run's `checkpoint_every`), and after the last step at `close` or at a trap: a trap leaves
+ * the last good step's state intact (the step's result is copied back only when the step succeeds), so that
+ * entry keeps a hash there too, as the page's record seals it at the stop; the other steps keep their
  * instant and their inputs and no hash, as the page's record does.
  *
  * THE COST. The inputs' text and a table of hash frames are blocks of the run's memory, so a run that records
@@ -302,18 +305,20 @@ static void bs_rec_entry(bs_run *r) {
 }
 
 /* The step about to run: the instant its inputs are stamped at, and the first of them. The step before it
- * has its entry written now, with no hash unless it was a checkpoint's. */
+ * waits for its entry until this step ends (it succeeds, `bs_rec_step`, or traps, `bs_rec_stopped`), so a
+ * trapped step's start does not spend the last good step's chance to keep a hash. */
 static void bs_rec_begin(bs_run *r) {
   if (!r->rec_on) return;
-  bs_rec_entry(r);
   r->rec_at = bs_rec_next(r);
   r->rec_cur_first = r->rec_n;
 }
 
-/* The step ran: it waits for its entry. It is hashed when it is the first step or a second after the last
- * one that was (wb-run's checkpoint). */
+/* The step ran: the step before it writes its entry now (it has its hash if it was a checkpoint's), then
+ * this step waits for its entry. It is hashed when it is the first step or a second after the last one that
+ * was (wb-run's checkpoint). */
 static void bs_rec_step(bs_run *r) {
   if (!r->rec_on) return;
+  bs_rec_entry(r);
   r->rec_p_has = 1;
   r->rec_p_hashed = 0;
   r->rec_p_at = r->rec_at;
@@ -328,11 +333,19 @@ static void bs_rec_step(bs_run *r) {
   }
 }
 
-/* The step trapped (or what it left to do did): where the run stopped. */
+/* The step trapped (or what it left to do did): where the run stopped, and the last good step's entry,
+ * hashed here: a trap leaves the state the trapped step started from intact (the step's result is copied
+ * back only when the step succeeds), so it hashes as the last good state, and the record's final step keeps
+ * a hash as the page's does (wb-run's replay refuses a sparse record whose final step keeps none). A state
+ * that does not hash keeps no hash, as everywhere else in the record. */
 static void bs_rec_stopped(bs_run *r) {
   if (!r->rec_on) return;
   r->rec_stop_has = 1;
   r->rec_stop = r->rec_at;
+  if (r->rec_p_has && !r->rec_p_hashed && bs_rec_hash(r, r->rec_p_hash, 0) == BH_OK) {
+    r->rec_p_hashed = 1;
+  }
+  bs_rec_entry(r);
 }
 
 /* ---- the end ---- */
@@ -386,14 +399,14 @@ static void bs_rec_blobs(bs_run *r) {
   if (!first) bs_rec_text(r, bs_rec_out, "}");
 }
 
-/* `close` writes what was waiting for the end: the last step's entry (hashed here unless the run trapped),
- * the inputs, where the run stopped and the instant it reached, and the blobs. The record is whole when this
- * returns. */
+/* `close` writes what was waiting for the end: the last step's entry (hashed here; a trapped run's last
+ * good step was already written at the trap, `bs_rec_stopped`), the inputs, where the run stopped and the
+ * instant it reached, and the blobs. The record is whole when this returns. */
 static void bs_rec_close(bs_run *r) {
   uint8_t h[32];
   if (!r->rec_on) return;
   r->rec_on = 0;
-  if (r->rec_p_has && !r->rec_p_hashed && !r->trapped && bs_rec_hash(r, h, 0) == BH_OK) {
+  if (r->rec_p_has && !r->rec_p_hashed && bs_rec_hash(r, h, 0) == BH_OK) {
     memcpy(r->rec_p_hash, h, 32);
     r->rec_p_hashed = 1;
   }
