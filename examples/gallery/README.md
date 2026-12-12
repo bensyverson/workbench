@@ -17,6 +17,7 @@ The gallery lists twelve Bench workbenches, each its own artifact, behind one in
 | `photo-filter` | [`examples/photo-filter/`](../photo-filter/) | A person's own picture: brightness, contrast, blur and gray beside the original, saved at full size in slices across steps (the stage 1 and 2 photo dogfood's Sonnet leg, rerun on the host `Decode`, [findings](../../project/2026-12-11-photo-rerun-findings.md)). The artifact URL is empty until it is published |
 | `grotesk` | [`examples/grotesk/`](../grotesk/) | A parametric sans: nineteen numbers draw 70 glyphs, dragged on the typed text, with kerning, metrics, ten faces and a `.glyphs` export. Spec: [`grotesk/COMPLETE.md`](grotesk/COMPLETE.md). |
 | `page-layout` | [`examples/page-layout/`](../page-layout/) | A typesetter: type in a box, pick a face (serif, sans, typewriter), and the words break into lines and pages from the face's published widths; drag the measure and height on the page. Spec: [`page-layout/COMPLETE.md`](page-layout/COMPLETE.md). |
+| `sequencer-studio` | [`examples/sequencer-studio/`](../sequencer-studio/) | Two rooms of bouncing shapes play notes where they strike, a piano roll writes them down and a small synth plays them: launch, remove and tune shapes, snap the roll to a scale. Spec: [`sequencer-studio/COMPLETE.md`](sequencer-studio/COMPLETE.md). |
 
 ## Serving it
 

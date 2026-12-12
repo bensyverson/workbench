@@ -1,0 +1,57 @@
+bench 1
+
+// What a roll says and what it remembers: tracks the Program names, the notes that arrive on each, and the scale they
+// are snapped to.
+
+/// A track of the roll: notes arrive on one input per track.
+pub name Track
+
+pub enum Kind { circle, square, triangle }
+
+pub enum Scale { chromatic, major, minor, pentatonic }
+
+/// A track's name on the roll and its color (a hue in degrees).
+pub record TrackSpec {
+  label: String,
+  hue: f64 in 0...360 = 200.0,
+}
+
+/// One note arriving: its MIDI pitch, how loud (0 to 1) and the mark shape that sent it.
+pub record Hit {
+  pitch: f64 in 0...127,
+  level: f64 in 0...1,
+  kind: Kind,
+}
+
+/// A note the roll accepted, for the synth: the pitch it was snapped to and the track it came on.
+pub record Played {
+  pitch: f64 in 0...127,
+  level: f64 in 0...1,
+  kind: Kind,
+  track: int in 0...7,
+}
+
+/// A note on the roll: when it arrived (workbench seconds), its pitch, how loud, its mark and its track.
+pub record Mark {
+  t: f64,
+  pitch: int,
+  level: f64,
+  kind: Kind,
+  track: int,
+}
+
+/// What a track has done: notes heard, whether it is muted, the latest pitch and when it came.
+pub record Lane {
+  heard: int = 0,
+  muted: bool = false,
+  last: int = 0,
+  lastAt: f64 = -10.0,
+}
+
+pub record PickScale { value: Scale = .pentatonic }
+
+pub record Freeze { value: bool = false }
+
+pub record Wipe { wipe: bool }
+
+pub record Mute { track: Track }

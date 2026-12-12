@@ -1,0 +1,67 @@
+bench 1
+use view { Node, View, Extent, Color, el, text }
+use "voice.bench" { Kind, Timbre, Played, Voice, MAX_VOICES, strike, render, sounding }
+
+/// A small synth that plays the notes it is sent: a voice for each note, its wave the shape that struck (a circle is a
+/// sine, a triangle a triangle, a square a soft square), its decay, bell partial and drop in pitch the track's `voice`.
+export builder Synth {
+  rate: int in 8000...96000 = 44100,
+  gain: f64 in 0...1 = 0.4,
+  /// One timbre per track of the roll, in the roll's order; a note on a track with none uses the last.
+  voice: [Timbre min 1 max 6],
+}
+
+record State {
+  voices: [Voice] = [],
+  out level: f64 = 0.0,
+  out playing: int = 0,
+}
+
+pub language Synth {
+  fn clock(p: Synth) -> Clock {
+    return .audio(rate: p.rate, block: 256)
+  }
+
+  fn init(p: Synth) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: Synth, play: [Played max 256], sound: inout Mono) {
+    let rate = f64(p.rate)
+    for n in play {
+      strike(&st.voices, n, p.voice[min(n.track, p.voice.count - 1)], rate)
+    }
+    st.level = render(&st.voices, &sound.samples, p.gain, rate)
+    st.playing = sounding(st.voices)
+  }
+
+  fn text(st: State, p: Synth) -> String {
+    return "{st.playing} of {MAX_VOICES} voices sounding, level {st.level:.2}"
+  }
+}
+
+frame meter: 2
+
+let TRACK: Color = .rgb(r: 0.15, g: 0.16, b: 0.22)
+let FILL: Color = .rgb(r: 0.45, g: 0.8, b: 0.55)
+let DIM: Color = .rgb(r: 0.6, g: 0.6, b: 0.67)
+
+pub ui Synth {
+  frame meter(st: State, p: Synth) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(100.0, 20.0))
+  }
+
+  /// Synth
+  /// The level of what is playing now, and how many voices sound. Sound starts after the first click or key.
+  fn out(st: State, p: Synth, v: View) -> Node @ meter {
+    return el(.svg, .(), [
+      el(.rect, .(x: 0.0, y: 6.0, width: 100.0, height: 8.0, fill: TRACK), []),
+      el(.rect, .(x: 0.0, y: 6.0, width: min(100.0, st.level * 100.0), height: 8.0, fill: FILL), []),
+      el(.text, .(at: vec2(0.0, 0.0), dy: 11.0, fontSize: 11.0, fill: DIM), [text("{st.playing} of {MAX_VOICES} voices")]),
+    ])
+  }
+
+  preview quiet() -> (State, Synth) {
+    return (State(), Synth().voice(decay: 0.5))
+  }
+}

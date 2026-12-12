@@ -1,0 +1,11 @@
+{
+  "name": "roll",
+  "version": "1.0.0",
+  "description": "A piano roll: notes scroll by on a lane for each track, snapped to a scale.",
+  "modules": ["roll.bench", "types.bench", "draw.bench"],
+  "files": {
+    "draw.bench": "sha256-7WD4Q89JHei0YacOamYYQGqUzEYnPdcEnwlfgNweZQM=",
+    "roll.bench": "sha256-bLvMXotXb/oqqTb3g2ySJ26hWX1miEar+EpSjTcGW6U=",
+    "types.bench": "sha256-R4r1pgeWsYR5t/r98wKUUqUj1rXOzUjB6IksGyOYdu0="
+  }
+}

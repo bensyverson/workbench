@@ -1,0 +1,85 @@
+bench 1
+use view { DragPhase }
+
+// What a room says and what its run keeps. A room is a chain of `Bounce` calls: shapes that start in it and pegs that
+// stay, each with the MIDI note it sounds. Every number is a record field with its range.
+
+/// A shape the Program declares: a name the room's click and reset know it by.
+pub name Ball
+
+/// A peg: fixed in the room, struck by shapes.
+pub name Peg
+
+pub enum Kind { circle, square, triangle }
+
+/// The room: 100 by 100, the origin at the top left, y downward, one unit for both axes so a circle stays round.
+pub frame cell: unit
+
+/// The room's own frame, a square in `cell`s.
+pub frame box: 2 in cell
+
+/// A shape that starts in the room: where, how fast, how big and which note it sounds when it strikes.
+pub record BallSpec {
+  kind: Kind = .circle,
+  x: f64 in 0...100 = 50.0,
+  y: f64 in 0...100 = 20.0,
+  vx: f64 in -200...200 = 0.0,
+  vy: f64 in -200...200 = 0.0,
+  size: f64 in 1...12 = 4.0,
+  pitch: int in 24...108 = 72,
+}
+
+/// A peg: a fixed circle that sounds its note when a shape strikes it.
+pub record PegSpec {
+  x: f64 in 0...100 = 50.0,
+  y: f64 in 0...100 = 70.0,
+  size: f64 in 2...16 = 6.0,
+  pitch: int in 24...108 = 72,
+}
+
+/// One collision: the note of what was struck, how hard (0 to 1) and the shape that struck.
+pub record Note {
+  pitch: f64 in 0...127,
+  level: f64 in 0...1,
+  kind: Kind,
+}
+
+/// A shape in the room. `key` is the Ball name it was declared under; a shape a person launched has none.
+pub record Shape {
+  id: int,
+  key: String,
+  kind: Kind,
+  x: f64,
+  y: f64,
+  vx: f64,
+  vy: f64,
+  r: f64,
+  pitch: int,
+  flash: f64 = 0.0,
+  cool: f64 = 0.0,
+  impact: f64 = 0.0,
+}
+
+/// A peg as the step reads it.
+pub record PegAt {
+  x: f64,
+  y: f64,
+  r: f64,
+  pitch: int,
+}
+
+/// A drag across the room: it launches a new shape from where the drag began.
+pub record Fling {
+  to: point2 @ box = vec2(0.0, 0.0),
+  phase: DragPhase = .preview,
+}
+
+pub record Pop { id: int }
+
+pub record Kick { kick: bool }
+
+pub record Reset { reset: bool }
+
+pub record NextKind { value: Kind }
+
+pub record NextPitch { value: f64 in 36...96 = 72.0 }

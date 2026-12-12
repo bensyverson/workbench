@@ -1,0 +1,124 @@
+bench 1
+use view { Node, Color, Gesture, Drag, Anchor, el, text }
+use "types.bench" { Kind, Shape }
+
+// The room's picture, in the room's own units: the pegs with their note names, a shape per kind (its color is its note's
+// pitch class, brighter while it glows), the launch in progress, and the count.
+
+/// A peg as the picture reads it: where, how big, its note and how much it still glows.
+pub record RoomView {
+  x: f64,
+  y: f64,
+  r: f64,
+  pitch: int,
+  flash: f64,
+}
+
+/// What a person picks for the next shape, and the gestures that pick it: one for each kind, the note up and down, and reset.
+pub record Tools {
+  kinds: [Gesture],
+  down: Gesture,
+  up: Gesture,
+  reset: Gesture,
+  kind: Kind,
+  pitch: int,
+}
+
+let NAMES: [String] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+let GROUND: Color = .rgb(r: 0.08, g: 0.09, b: 0.12)
+let EDGE: Color = .rgb(r: 0.67, g: 0.67, b: 0.73)
+let FAINT: Color = .rgb(r: 0.55, g: 0.55, b: 0.62)
+let WHITE: Color = .rgb(r: 1.0, g: 1.0, b: 1.0)
+let PANEL: Color = .rgb(r: 0.13, g: 0.14, b: 0.19)
+let BUTTON: Color = .rgb(r: 0.26, g: 0.28, b: 0.36)
+
+fn pitchName(p: int) -> String {
+  return "{NAMES[p % 12]}{p / 12 - 1}"
+}
+
+/// A color from hue (degrees), saturation and lightness (0 to 1).
+fn hsl(h: f64, s: f64, l: f64) -> Color {
+  let c = (1.0 - abs(2.0 * l - 1.0)) * s
+  let x = c * (1.0 - abs((h / 60.0) % 2.0 - 1.0))
+  let m = l - c / 2.0
+  let sector = int(floor(h / 60.0)) % 6
+  let r = if sector == 0 || sector == 5 { c } else if sector == 1 || sector == 4 { x } else { 0.0 }
+  let g = if sector == 1 || sector == 2 { c } else if sector == 0 || sector == 3 { x } else { 0.0 }
+  let b = if sector == 3 || sector == 4 { c } else if sector == 2 || sector == 5 { x } else { 0.0 }
+  return .rgb(r: (r + m).clamped(), g: (g + m).clamped(), b: (b + m).clamped())
+}
+
+fn hueOf(pitch: int) -> f64 {
+  return f64((pitch % 12) * 30)
+}
+
+fn body(b: Shape, on: Gesture) -> Node {
+  let fill = hsl(hueOf(b.pitch), 0.75, 0.55 + 0.3 * b.flash)
+  let w = if b.flash > 0.5 { 3.0 } else { 1.0 }
+  let r = b.r
+  return match b.kind {
+    .square => el(.rect, .(x: b.x - r, y: b.y - r, width: 2.0 * r, height: 2.0 * r, fill: fill, stroke: WHITE, strokeWidth: w, on: on), [])
+    .triangle => el(.polygon, .(points: [vec2(b.x, b.y - r * 1.15), vec2(b.x + r, b.y + r * 0.75), vec2(b.x - r, b.y + r * 0.75)], fill: fill, stroke: WHITE, strokeWidth: w, on: on), [])
+    .circle => el(.circle, .(cx: b.x, cy: b.y, r: r, fill: fill, stroke: WHITE, strokeWidth: w, on: on), [])
+  }
+}
+
+fn button(x: f64, y: f64, w: f64, h: f64, on: Gesture, kids: [Node]) -> Node {
+  var all: [Node] = [el(.rect, .(x: x, y: y, width: w, height: h, rx: 2.0, fill: BUTTON, stroke: EDGE, strokeWidth: 1.0, on: on), [])]
+  for k in kids {
+    all.push(k)
+  }
+  return el(.g, .(), all)
+}
+
+/// The left margin picks the next shape's kind and note; the right margin resets the shapes.
+fn toolNodes(t: Tools) -> [Node] {
+  var kids: [Node] = [
+    el(.rect, .(x: -50.0, y: 0.0, width: 50.0, height: 100.0, fill: PANEL), []),
+    el(.rect, .(x: 100.0, y: 0.0, width: 50.0, height: 100.0, fill: PANEL), []),
+    el(.text, .(at: vec2(-25.0, 8.0), anchor: .middle, fontSize: 11.0, fill: FAINT), [text("next shape")]),
+  ]
+  let kinds = [Kind.circle, Kind.square, Kind.triangle]
+  for (i, k) in kinds.indexed() {
+    let y = 24.0 + 18.0 * f64(i)
+    let on = t.kinds[i]
+    let stroke = if k == t.kind { WHITE } else { EDGE }
+    let w = if k == t.kind { 3.0 } else { 1.0 }
+    let fill = hsl(hueOf(t.pitch), 0.75, 0.55)
+    kids.push(el(.rect, .(x: -45.0, y: y - 8.0, width: 40.0, height: 16.0, fill: PANEL, on: on), []))
+    kids.push(match k {
+      .square => el(.rect, .(x: -31.0, y: y - 6.0, width: 12.0, height: 12.0, fill: fill, stroke: stroke, strokeWidth: w, on: on), [])
+      .triangle => el(.polygon, .(points: [vec2(-25.0, y - 7.0), vec2(-18.0, y + 5.0), vec2(-32.0, y + 5.0)], fill: fill, stroke: stroke, strokeWidth: w, on: on), [])
+      .circle => el(.circle, .(cx: -25.0, cy: y, r: 6.0, fill: fill, stroke: stroke, strokeWidth: w, on: on), [])
+    })
+  }
+  kids.push(el(.text, .(at: vec2(-25.0, 78.0), anchor: .middle, fontSize: 11.0, fill: FAINT), [text("next note {pitchName(t.pitch)}")]))
+  kids.push(button(-45.0, 84.0, 18.0, 10.0, t.down, [el(.line, .(x1: -40.0, y1: 89.0, x2: -32.0, y2: 89.0, stroke: WHITE, strokeWidth: 2.0, on: t.down), [])]))
+  kids.push(button(-23.0, 84.0, 18.0, 10.0, t.up, [
+    el(.line, .(x1: -18.0, y1: 89.0, x2: -10.0, y2: 89.0, stroke: WHITE, strokeWidth: 2.0, on: t.up), []),
+    el(.line, .(x1: -14.0, y1: 86.0, x2: -14.0, y2: 92.0, stroke: WHITE, strokeWidth: 2.0, on: t.up), []),
+  ]))
+  kids.push(button(105.0, 44.0, 40.0, 12.0, t.reset, [el(.text, .(at: vec2(125.0, 50.0), anchor: .middle, dy: 4.0, fontSize: 11.0, fill: WHITE, on: t.reset), [text("reset")])]))
+  return kids
+}
+
+/// The room: `pops[i]` removes shape `i`, `grips[i]` moves peg `i`, `launch` is the drag over the whole room.
+pub fn roomNodes(shapes: [Shape], pops: [Gesture], pegs: [RoomView], grips: [Gesture], aiming: bool, ax: f64, ay: f64, bx: f64, by: f64, hits: int, launch: Drag, tools: Tools) -> [Node] {
+  var kids: [Node] = toolNodes(tools)
+  kids.push(el(.rect, .(x: 0.0, y: 0.0, width: 100.0, height: 100.0, fill: GROUND, drag: launch), []))
+  for (i, p) in pegs.indexed() {
+    kids.push(el(.circle, .(cx: p.x, cy: p.y, r: p.r, fill: hsl(hueOf(p.pitch), 0.6, 0.28 + 0.45 * p.flash), stroke: EDGE, strokeWidth: 1.0), []))
+    kids.push(el(.text, .(at: vec2(p.x, p.y), dy: p.r * 3.0 + 12.0, anchor: .middle, fontSize: 10.0, fill: FAINT), [text(pitchName(p.pitch))]))
+    kids.push(el(.circle, .(at: vec2(p.x, p.y), r: 6.0, fill: WHITE, opacity: 0.8, stroke: GROUND, strokeWidth: 1.0, on: grips[i]), []))
+  }
+  for (i, b) in shapes.indexed() {
+    kids.push(body(b, pops[i]))
+  }
+  if aiming {
+    kids.push(el(.line, .(x1: ax, y1: ay, x2: bx, y2: by, stroke: WHITE, strokeWidth: 2.0, dash: [4.0, 4.0]), []))
+    kids.push(el(.circle, .(cx: ax, cy: ay, r: 4.0, fill: .noPaint, stroke: WHITE, strokeWidth: 1.0), []))
+  }
+  kids.push(el(.text, .(at: vec2(2.0, 2.0), dy: 12.0, fontSize: 11.0, fill: FAINT), [text("{shapes.count} shapes, {hits} hits")]))
+  return kids
+}

@@ -49,6 +49,7 @@ mod run_layouts;
 mod run_pictures;
 mod run_save;
 mod run_store;
+mod sequencer_studio;
 mod stages;
 mod target_profiles;
 mod trace;

@@ -1,0 +1,202 @@
+bench 1
+use view { Node, View, Extent, Gesture, el, drag, send, grip }
+use "types.bench" { Ball, Peg, Kind, BallSpec, PegSpec, Note, Shape, PegAt, Fling, Pop, Kick, Reset, NextKind, NextPitch, box }
+use "physics.bench" { tick, kick }
+use "room.bench" { RoomView, Tools, roomNodes }
+
+/// A room of shapes that bounce and sound a note where they strike: what falls (`.ball`), what stays (`.peg`), and how
+/// hard the room pulls and rebounds. The notes leave on `note`.
+export builder Bounce {
+  /// Downward pull, in units per second squared.
+  gravity: Param<f64>,
+  /// How much of its speed a shape keeps when it strikes: 1 is elastic, so the music keeps going.
+  bounce: Param<f64>,
+  ball: [Ball: BallSpec max 12],
+  peg: [Peg: PegSpec max 8],
+}
+
+/// What the room remembers. `gone` holds the declared shapes a person clicked away, so they stay away.
+record State {
+  shapes: [Shape] = [],
+  flash: [f64] = [],
+  gone: [String] = [],
+  aiming: bool = false,
+  ax: f64 = 0.0,
+  ay: f64 = 0.0,
+  bx: f64 = 0.0,
+  by: f64 = 0.0,
+  nextKind: Kind = .circle,
+  nextPitch: f64 = 72.0,
+  nextId: int = 1,
+  hits: int = 0,
+  out count: int = 0,
+}
+
+let MAX_SHAPES: int = 24
+
+fn keep(v: f64, lo: f64, hi: f64) -> f64 {
+  return max(lo, min(hi, v))
+}
+
+fn pegsOf(p: Bounce) -> [PegAt] {
+  var out: [PegAt] = []
+  for (name, d) in p.peg {
+    out.push(PegAt(x: d.x, y: d.y, r: d.size, pitch: d.pitch))
+  }
+  return out
+}
+
+/// Declared shapes follow the text: a new one appears, a deleted one leaves, an edited kind, size or note is taken at once.
+fn reconcile(st: inout State, p: Bounce) {
+  var kept: [Shape] = []
+  for s in st.shapes {
+    if s.key == "" {
+      kept.push(s)
+    } else {
+      for (name, d) in p.ball {
+        if String(name) == s.key {
+          var u = s
+          u.kind = d.kind
+          u.r = d.size
+          u.pitch = d.pitch
+          kept.push(u)
+        }
+      }
+    }
+  }
+  for (name, d) in p.ball {
+    let key = String(name)
+    if !st.gone.contains(key) && kept.filter((s) => s.key == key).count == 0 {
+      kept.push(Shape(id: st.nextId, key: key, kind: d.kind, x: d.x, y: d.y, vx: d.vx, vy: d.vy, r: d.size, pitch: d.pitch))
+      st.nextId += 1
+    }
+  }
+  st.shapes = kept
+}
+
+pub language Bounce {
+  fn clock(p: Bounce) -> Clock {
+    return .tick(seconds: 1 / 120)
+  }
+
+  fn init(p: Bounce) -> State {
+    var st = State()
+    reconcile(&st, p)
+    st.count = st.shapes.count
+    return st
+  }
+
+  fn step(st: inout State, p: Bounce, t: Time, fling: [Fling max 64], pop: [Pop max 16], kicks: [Kick max 16], reset: [Reset max 16], shape: [NextKind last 1], pitch: [NextPitch last 1], note: inout [Note max 8]) {
+    for r in shape {
+      st.nextKind = r.value
+    }
+    for r in pitch {
+      st.nextPitch = roundHalfUp(r.value)
+    }
+    for r in pop {
+      let hit = st.shapes.filter((s) => s.id == r.id)
+      if hit.count > 0 {
+        if hit[0].key != "" {
+          st.gone.push(hit[0].key)
+        }
+        st.shapes = st.shapes.filter((s) => s.id != r.id)
+      }
+    }
+    for r in reset {
+      if r.reset {
+        st.shapes = []
+        st.gone = []
+      }
+    }
+    reconcile(&st, p)
+    for r in fling {
+      let x = keep(r.to.x, 6.0, 94.0)
+      let y = keep(r.to.y, 6.0, 94.0)
+      if r.phase == .cancel || r.phase == .outside {
+        st.aiming = false
+      } else {
+        if !st.aiming {
+          st.ax = x
+          st.ay = y
+          st.aiming = true
+        }
+        st.bx = x
+        st.by = y
+        if r.phase == .commit {
+          if st.shapes.count < MAX_SHAPES {
+            let vx = keep((st.bx - st.ax) * 2.5, -150.0, 150.0)
+            let vy = keep((st.by - st.ay) * 2.5, -150.0, 150.0)
+            st.shapes.push(Shape(id: st.nextId, key: "", kind: st.nextKind, x: st.ax, y: st.ay, vx: vx, vy: vy, r: 4.0, pitch: int(st.nextPitch)))
+            st.nextId += 1
+          }
+          st.aiming = false
+        }
+      }
+    }
+    for k in kicks {
+      if k.kick {
+        kick(&st.shapes)
+      }
+    }
+    let pegs = pegsOf(p)
+    while st.flash.count < pegs.count {
+      st.flash.push(0.0)
+    }
+    st.flash.truncate(pegs.count)
+    let heard = tick(&st.shapes, pegs, &st.flash, p.gravity.value, p.bounce.value, t.dt)
+    st.hits += heard.count
+    for n in heard {
+      if note.count < 8 {
+        note.push(n)
+      }
+    }
+    st.count = st.shapes.count
+  }
+
+  fn text(st: State, p: Bounce) -> String {
+    return "{st.count} shapes, {st.hits} collisions, next {st.nextKind} note {st.nextPitch}"
+  }
+}
+
+pub ui Bounce {
+  /// Launch
+  control fling = .record()
+  /// Remove
+  control pop = .record()
+  /// Kick
+  /// Space stirs every room: each shape gets a shove of its own.
+  control kicks = .buttons(keys: [[.space]])
+  /// Reset shapes
+  control reset = .record()
+  /// Next shape
+  control shape = .record()
+  /// Next note
+  control pitch = .record()
+
+  frame box(st: State, p: Bounce) -> Extent {
+    return Extent(min: vec2(-50.0, 0.0), max: vec2(150.0, 100.0))
+  }
+
+  /// Room
+  /// Drag across the room to launch a shape, click one to remove it; drag a peg's handle to move it. The side panels pick the next shape and its note, and reset the room.
+  fn room(st: State, p: Bounce, v: View) -> Node @ box {
+    var pegs: [RoomView] = []
+    var grips: [Gesture] = []
+    var i = 0
+    for (name, d) in p.peg {
+      pegs.push(RoomView(x: d.x, y: d.y, r: d.size, pitch: d.pitch, flash: st.flash.get(i) ?? 0.0))
+      grips.push(grip(.translate(x: p.peg[name].x, y: p.peg[name].y)))
+      i += 1
+    }
+    let tools = Tools(
+      kinds: [send(shape, NextKind(value: .circle)), send(shape, NextKind(value: .square)), send(shape, NextKind(value: .triangle))],
+      down: send(pitch, NextPitch(value: (st.nextPitch - 1.0).clamped())),
+      up: send(pitch, NextPitch(value: (st.nextPitch + 1.0).clamped())),
+      reset: send(reset, Reset(reset: true)),
+      kind: st.nextKind,
+      pitch: int(st.nextPitch),
+    )
+    let pops = st.shapes.map((s) => send(pop, Pop(id: s.id)))
+    return el(.svg, .(), roomNodes(st.shapes, pops, pegs, grips, st.aiming, st.ax, st.ay, st.bx, st.by, st.hits, drag(fling, Fling()), tools))
+  }
+}

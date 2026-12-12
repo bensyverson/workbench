@@ -1,0 +1,169 @@
+bench 1
+use "types.bench" { Kind, Shape, PegAt, Note }
+
+// The room's physics: shapes fall, strike the walls, the pegs and each other, and a strike harder than QUIET is a note.
+// Squares and triangles collide as circles of their size (the walls are exact for squares only).
+
+/// A slower impact is resting contact, not a note.
+let QUIET: f64 = 12.0
+/// Seconds a shape stays silent after sounding.
+let REST: f64 = 0.07
+let TOP_SPEED: f64 = 220.0
+
+fn keep(v: f64, lo: f64, hi: f64) -> f64 {
+  return max(lo, min(hi, v))
+}
+
+fn loud(impact: f64) -> f64 {
+  return keep(impact / 120.0, 0.15, 1.0)
+}
+
+/// One step of free flight: gravity, the four walls (the floor with the exact fall speed, so an elastic shape's height
+/// holds), and the glow fading.
+fn fly(b: inout Shape, g: f64, e: f64, dt: f64) {
+  var vx = b.vx
+  var vy = b.vy + g * dt
+  var x = b.x + vx * dt
+  var y = b.y + vy * dt
+  var impact = 0.0
+  let r = b.r
+  if x < r {
+    x = 2.0 * r - x
+    impact = max(impact, -vx)
+    vx = -vx * e
+  }
+  if x > 100.0 - r {
+    x = 2.0 * (100.0 - r) - x
+    impact = max(impact, vx)
+    vx = -vx * e
+  }
+  if y < r {
+    y = 2.0 * r - y
+    impact = max(impact, -vy)
+    vy = -vy * e
+  }
+  if y > 100.0 - r {
+    let over = y - (100.0 - r)
+    y = 100.0 - r - over
+    let down = sqrt(max(0.0, vy * vy - 2.0 * g * over))
+    impact = max(impact, down)
+    vy = -down * e
+  }
+  b.x = x
+  b.y = y
+  b.vx = vx
+  b.vy = vy
+  b.impact = impact
+  b.flash = max(0.0, b.flash - dt * 4.0)
+  b.cool = max(0.0, b.cool - dt)
+}
+
+fn heardNote(b: inout Shape, pitch: int, impact: f64, heard: inout [Note]) {
+  heard.push(Note(pitch: f64(pitch).clamped(), level: loud(impact).clamped(), kind: b.kind))
+  b.flash = 1.0
+  b.cool = REST
+}
+
+/// Shape `b` against the pegs: pushed out of each, given a little push so it does not settle on top, and a note when it was fast.
+fn strikePegs(b: inout Shape, pegs: [PegAt], e: f64, flash: inout [f64], heard: inout [Note]) {
+  for (i, p) in pegs.indexed() {
+    let dx = b.x - p.x
+    let dy = b.y - p.y
+    let d = hypot(dx, dy)
+    let least = b.r + p.r
+    if d < least {
+      let nx = if d > 0.0 { dx / d } else { 0.0 }
+      let ny = if d > 0.0 { dy / d } else { -1.0 }
+      let along = b.vx * nx + b.vy * ny
+      b.x = p.x + nx * least
+      b.y = p.y + ny * least
+      if along < 0.0 {
+        let out = max(-along * e, 40.0)
+        b.vx += (out - along) * nx
+        b.vy += (out - along) * ny
+        if -along > QUIET && b.cool <= 0.0 {
+          heardNote(&b, p.pitch, -along, &heard)
+          flash[i] = 1.0
+        }
+      }
+    }
+  }
+}
+
+/// Shapes `i` and `j` against each other: pushed apart, the impulse shared, a note each when it was hard.
+fn strikePair(shapes: inout [Shape], i: int, j: int, e: f64, heard: inout [Note]) {
+  var a = shapes[i]
+  var c = shapes[j]
+  let dx = c.x - a.x
+  let dy = c.y - a.y
+  let d = hypot(dx, dy)
+  let least = a.r + c.r
+  if d < least && d > 0.0 {
+    let nx = dx / d
+    let ny = dy / d
+    let push = (least - d) / 2.0
+    a.x -= nx * push
+    a.y -= ny * push
+    c.x += nx * push
+    c.y += ny * push
+    let rel = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny
+    if rel < 0.0 {
+      let k = -(1.0 + e) * rel / 2.0
+      a.vx -= k * nx
+      a.vy -= k * ny
+      c.vx += k * nx
+      c.vy += k * ny
+      if -rel > QUIET {
+        let pa = a.pitch
+        let pc = c.pitch
+        if a.cool <= 0.0 { heardNote(&a, pa, -rel, &heard) }
+        if c.cool <= 0.0 { heardNote(&c, pc, -rel, &heard) }
+      }
+    }
+  }
+  shapes[i] = a
+  shapes[j] = c
+}
+
+/// The whole room for one tick: every shape flies, strikes the pegs and then each other, and a wall strike sounds. The
+/// notes come back in the order they struck; a shape that struck is silent for REST.
+pub fn tick(shapes: inout [Shape], pegs: [PegAt], flash: inout [f64], g: f64, e: f64, dt: f64) -> [Note] {
+  var heard: [Note] = []
+  for i in 0 ..< flash.count {
+    flash[i] = max(0.0, flash[i] - dt * 4.0)
+  }
+  for i in 0 ..< shapes.count {
+    fly(&shapes[i], g, e, dt)
+    strikePegs(&shapes[i], pegs, e, &flash, &heard)
+  }
+  for i in 0 ..< shapes.count {
+    for j in (i + 1) ..< shapes.count {
+      strikePair(&shapes, i, j, e, &heard)
+    }
+  }
+  for i in 0 ..< shapes.count {
+    var b = shapes[i]
+    if b.impact > QUIET && b.cool <= 0.0 {
+      let pb = b.pitch
+      let ib = b.impact
+      heardNote(&b, pb, ib, &heard)
+    }
+    let s = hypot(b.vx, b.vy)
+    let k = if s > TOP_SPEED { TOP_SPEED / s } else { 1.0 }
+    b.vx *= k
+    b.vy *= k
+    b.x = keep(b.x, b.r, 100.0 - b.r)
+    b.y = keep(b.y, b.r, 100.0 - b.r)
+    shapes[i] = b
+  }
+  return heard
+}
+
+/// A shove for every shape, different for each, so a kick scatters a room.
+pub fn kick(shapes: inout [Shape]) {
+  for i in 0 ..< shapes.count {
+    let id = shapes[i].id
+    shapes[i].vx += f64((id * 37) % 11 - 5) * 12.0
+    shapes[i].vy -= 60.0 + f64((id * 23) % 7) * 8.0
+  }
+}

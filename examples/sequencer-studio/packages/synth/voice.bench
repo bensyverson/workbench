@@ -1,0 +1,125 @@
+bench 1
+
+// The voices: each note is a voice that starts loud and dies away by a fixed fraction every sample, so no exponential is
+// computed per sample.
+
+pub enum Kind { circle, square, triangle }
+
+/// A track's sound: seconds to fall to a thousandth of its loudness, how much of an inharmonic partial (a bell) it has,
+/// and how far its pitch falls as it starts (a drum's thump).
+pub record Timbre {
+  decay: f64 in 0.05...6 = 0.6,
+  bell: f64 in 0...1 = 0.0,
+  thump: f64 in 0...1 = 0.0,
+}
+
+/// One note, as the roll sends it.
+pub record Played {
+  pitch: f64 in 0...127,
+  level: f64 in 0...1,
+  kind: Kind,
+  track: int in 0...7,
+}
+
+pub record Voice {
+  kind: Kind,
+  hz: f64,
+  ph: f64 = 0.0,
+  ph2: f64 = 0.0,
+  amp: f64,
+  keep: f64,
+  bell: f64,
+  drop: f64,
+  dropKeep: f64,
+  age: int = 0,
+}
+
+pub let MAX_VOICES: int = 12
+
+/// Quieter than this, a voice is done.
+let SILENT: f64 = 0.002
+let TAU: f64 = 6.283185307179586
+
+fn hzOf(pitch: f64) -> f64 {
+  return 440.0 * pow(2.0, (pitch - 69.0) / 12.0)
+}
+
+/// Starts a voice for `n`, taking the place of the oldest when every voice sounds.
+pub fn strike(voices: inout [Voice], n: Played, tone: Timbre, rate: f64) {
+  let v = Voice(
+    kind: n.kind,
+    hz: hzOf(n.pitch),
+    amp: n.level,
+    keep: pow(0.001, 1.0 / (tone.decay * rate)),
+    bell: tone.bell,
+    drop: tone.thump * 2.0,
+    dropKeep: exp(-1.0 / (0.03 * rate)),
+  )
+  if voices.count < MAX_VOICES {
+    voices.push(v)
+  } else {
+    var oldest = 0
+    for i in 0 ..< voices.count {
+      if voices[i].age > voices[oldest].age {
+        oldest = i
+      }
+    }
+    voices[oldest] = v
+  }
+}
+
+/// Fills `out` with the voices' sum, scaled by `gain` and softly limited, drops the finished ones, and gives the peak. Each
+/// voice runs through the whole block on locals, so a block costs a record copy per voice, not per sample.
+pub fn render(voices: inout [Voice], out: inout [f32], gain: f64, rate: f64) -> f64 {
+  for i in 0 ..< out.count {
+    out[i] = 0.0
+  }
+  for j in 0 ..< voices.count {
+    var v = voices[j]
+    let step = v.hz / rate
+    let circle = v.kind == .circle
+    let triangle = v.kind == .triangle
+    let bell = v.bell
+    var ph = v.ph
+    var ph2 = v.ph2
+    var amp = v.amp
+    var drop = v.drop
+    for i in 0 ..< out.count {
+      var s = if circle { sin(ph * TAU) } else if triangle { 4.0 * abs(ph - 0.5) - 1.0 } else if ph < 0.5 { 0.6 } else { -0.6 }
+      if bell > 0.0 {
+        s += bell * sin(ph2 * TAU)
+      }
+      out[i] = out[i] + f32(s * amp)
+      let adv = step * (1.0 + drop)
+      ph += adv
+      if ph >= 1.0 {
+        ph -= 1.0
+      }
+      ph2 += adv * 2.76
+      if ph2 >= 1.0 {
+        ph2 -= 1.0
+      }
+      amp *= v.keep
+      drop *= v.dropKeep
+    }
+    v.ph = ph
+    v.ph2 = ph2
+    v.amp = amp
+    v.drop = drop
+    v.age += out.count
+    voices[j] = v
+  }
+  var peak = 0.0
+  for i in 0 ..< out.count {
+    let y = f64(out[i]) * gain
+    let soft = y / (1.0 + abs(y))
+    out[i] = f32(soft)
+    peak = max(peak, abs(soft))
+  }
+  voices = voices.filter((v) => v.amp > SILENT)
+  return peak
+}
+
+pub fn sounding(voices: [Voice]) -> int {
+  return voices.count
+}

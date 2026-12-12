@@ -1,0 +1,115 @@
+bench 1
+use view { Node, Color, Gesture, el, text }
+use "types.bench" { Kind, Mark }
+
+// The roll's picture in a frame 1200 wide and 370 tall: a keyboard at the left, a row for each pitch, a line for each
+// second, and each note a mark of its shape and its track's color, clearer when louder.
+
+pub let W: f64 = 1200.0
+pub let H: f64 = 370.0
+/// The keyboard's width.
+let KEYS: f64 = 60.0
+
+let NAMES: [String] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+let GROUND: Color = .rgb(r: 0.063, g: 0.071, b: 0.10)
+let BLACK_ROW: Color = .rgb(r: 0.04, g: 0.047, b: 0.07)
+let BACKING: Color = .rgb(r: 0.73, g: 0.73, b: 0.73)
+let WHITE_KEY: Color = .rgb(r: 0.87, g: 0.87, b: 0.87)
+let BLACK_KEY: Color = .rgb(r: 0.2, g: 0.2, b: 0.2)
+let OCTAVE: Color = .rgb(r: 0.2, g: 0.2, b: 0.27)
+let SECOND: Color = .rgb(r: 0.15, g: 0.16, b: 0.23)
+let DIM: Color = .rgb(r: 0.6, g: 0.6, b: 0.67)
+let INK: Color = .rgb(r: 0.2, g: 0.2, b: 0.2)
+
+/// A track as the picture reads it.
+pub record LaneView {
+  label: String,
+  hue: f64,
+  heard: int,
+  muted: bool,
+  last: int,
+  lastAt: f64,
+}
+
+fn hsl(h: f64, s: f64, l: f64) -> Color {
+  let c = (1.0 - abs(2.0 * l - 1.0)) * s
+  let x = c * (1.0 - abs((h / 60.0) % 2.0 - 1.0))
+  let m = l - c / 2.0
+  let sector = int(floor(h / 60.0)) % 6
+  let r = if sector == 0 || sector == 5 { c } else if sector == 1 || sector == 4 { x } else { 0.0 }
+  let g = if sector == 1 || sector == 2 { c } else if sector == 0 || sector == 3 { x } else { 0.0 }
+  let b = if sector == 3 || sector == 4 { c } else if sector == 2 || sector == 5 { x } else { 0.0 }
+  return .rgb(r: (r + m).clamped(), g: (g + m).clamped(), b: (b + m).clamped())
+}
+
+fn isBlack(p: int) -> bool {
+  return NAMES[p % 12].chars.count > 1
+}
+
+pub fn noteName(p: int) -> String {
+  return "{NAMES[p % 12]}{p / 12 - 1}"
+}
+
+fn mark(kind: Kind, x: f64, y: f64, rowH: f64, fill: Color, opacity: f64 in 0...1) -> Node {
+  let r = max(4.0, rowH * 0.65)
+  return match kind {
+    .square => el(.rect, .(x: x - r, y: y - r, width: 2.0 * r, height: 2.0 * r, fill: fill, opacity: opacity), [])
+    .triangle => el(.polygon, .(points: [vec2(x, y - r * 1.2), vec2(x + r, y + r * 0.8), vec2(x - r, y + r * 0.8)], fill: fill, opacity: opacity), [])
+    .circle => el(.circle, .(cx: x, cy: y, r: r, fill: fill, opacity: opacity), [])
+  }
+}
+
+/// The roll at time `end`, showing `seconds`, rows from `low` to `high`. `mutes[i]` mutes lane `i`.
+pub fn rollNodes(marks: [Mark], lanes: [LaneView], mutes: [Gesture], low: int, high: int, seconds: f64, end: f64, scale: String) -> [Node] {
+  let rows = max(1, high - low + 1)
+  let rowH = H / f64(rows)
+  let xOf = (t: f64) => W - ((end - t) / seconds) * (W - KEYS)
+  var kids: [Node] = [
+    el(.rect, .(x: 0.0, y: 0.0, width: W, height: H, fill: GROUND), []),
+    el(.rect, .(x: 0.0, y: 0.0, width: KEYS, height: H, fill: BACKING), []),
+  ]
+  var lit: [(int, f64)] = []
+  for l in lanes {
+    if end - l.lastAt < 0.25 && !l.muted {
+      lit.push((l.last, l.hue))
+    }
+  }
+  for p in low ..< high + 1 {
+    let y = f64(high - p) * rowH
+    let black = isBlack(p)
+    if black {
+      kids.push(el(.rect, .(x: KEYS, y: y, width: W - KEYS, height: rowH, fill: BLACK_ROW), []))
+    }
+    var key = if black { BLACK_KEY } else { WHITE_KEY }
+    for l in lit {
+      if l.0 == p {
+        key = hsl(l.1, 0.85, 0.6)
+      }
+    }
+    kids.push(el(.rect, .(x: 0.0, y: y, width: if black { KEYS * 0.65 } else { KEYS }, height: rowH * 0.95, fill: key), []))
+    if p % 12 == 0 {
+      kids.push(el(.line, .(x1: KEYS, y1: y + rowH, x2: W, y2: y + rowH, stroke: OCTAVE, strokeWidth: 1.0), []))
+      kids.push(el(.text, .(at: vec2(KEYS - 3.0, y + rowH), dy: -1.0, anchor: .end, fontSize: 10.0, fill: INK), [text(noteName(p))]))
+    }
+  }
+  var k = ceil(end - seconds)
+  while k <= end {
+    if xOf(k) >= KEYS {
+      kids.push(el(.line, .(x1: xOf(k), y1: 0.0, x2: xOf(k), y2: H, stroke: SECOND, strokeWidth: 1.0), []))
+    }
+    k += 1.0
+  }
+  for m in marks {
+    let x = xOf(m.t)
+    let lane = lanes.get(m.track)
+    if lane != none && x >= KEYS + 6.0 && x <= W + 1.0 && !(lane?.muted ?? false) {
+      kids.push(mark(m.kind, x, f64(high - m.pitch) * rowH + rowH / 2.0, rowH, hsl(lane?.hue ?? 0.0, 0.85, 0.62), (0.35 + 0.65 * m.level).clamped()))
+    }
+  }
+  for (i, l) in lanes.indexed() {
+    let heard = if l.heard > 0 { ": {l.heard} {noteName(l.last)}" } else { ": 0" }
+    kids.push(el(.text, .(at: vec2(KEYS + 10.0 + f64(i) * 300.0, 0.0), dy: 18.0, fontSize: 14.0, fill: hsl(l.hue, 0.85, 0.7), on: mutes[i]), [text("{l.label}{heard}{if l.muted { " (muted)" } else { "" }}")]))
+  }
+  kids.push(el(.text, .(at: vec2(W - 8.0, 0.0), dy: 18.0, anchor: .end, fontSize: 13.0, fill: DIM), [text("{scale}")]))
+  return kids
+}

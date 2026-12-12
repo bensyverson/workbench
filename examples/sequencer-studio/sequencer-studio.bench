@@ -1,0 +1,72 @@
+bench 1
+use workbench { Workbench }
+use bounce { Bounce }
+use roll { Roll }
+use synth { Synth }
+
+// The sequencer studio, in Bench: two rooms of shapes that bounce, a piano roll that writes down where they strike, and a
+// synth that plays what the roll writes. Each room is a part of its own (the Bells' high notes, the Drums' low ones), and
+// a wire carries a room's collisions to its own lane of the roll. Press a key or click once first: a browser plays sound
+// only after a gesture.
+//
+// Drag across a room to launch a shape (choose its kind and note first), click a shape to remove it, drag a peg's handle
+// to move it, press Space to kick every shape, and F to freeze the roll.
+
+/// Bells gravity
+/// How hard the Bells room pulls its shapes down.
+let bellsGravity = param(90.0, in: 0.0...250.0)
+
+/// Drums gravity
+/// How hard the Drums room pulls its shapes down.
+let drumsGravity = param(140.0, in: 0.0...250.0)
+
+/// Bounce
+/// How much speed a shape keeps when it strikes: 1 is elastic, and the music keeps going.
+let rebound = param(1.0, in: 0.6...1.0)
+
+/// Seconds shown
+/// How much time the piano roll shows.
+let seconds = param(6.0, in: 2.0...20.0)
+
+let bells = Bounce()
+  .gravity(bellsGravity)
+  .bounce(rebound)
+  .ball(high, kind: .circle, x: 20.0, y: 20.0, vx: 22.0, vy: 0.0, size: 4.0, pitch: 72)
+  .ball(higher, kind: .triangle, x: 75.0, y: 35.0, vx: -17.0, vy: 0.0, size: 4.0, pitch: 79)
+  .peg(left, x: 32.0, y: 68.0, size: 6.0, pitch: 76)
+  .peg(right, x: 70.0, y: 58.0, size: 5.0, pitch: 81)
+
+let drums = Bounce()
+  .gravity(drumsGravity)
+  .bounce(rebound)
+  .ball(low, kind: .square, x: 30.0, y: 45.0, vx: 31.0, vy: 0.0, size: 6.0, pitch: 48)
+  .ball(mid, kind: .square, x: 70.0, y: 65.0, vx: -13.0, vy: 0.0, size: 5.0, pitch: 55)
+  .peg(center, x: 50.0, y: 80.0, size: 8.0, pitch: 52)
+
+let piano = Roll()
+  .seconds(seconds)
+  .low(48)
+  .high(84)
+  .track(bellsLane, label: "Bells", hue: 45.0)
+  .track(drumsLane, label: "Drums", hue: 195.0)
+
+let voice = Synth()
+  .rate(22050)
+  .gain(0.4)
+  .voice(decay: 0.7, bell: 0.35, thump: 0.0)
+  .voice(decay: 0.2, bell: 0.0, thump: 0.9)
+
+pub let studio = Workbench()
+  .part(bells)
+  .part(drums)
+  .part(piano)
+  .part(voice)
+  .wire(from: bells.out.note, to: piano.in.hit.bellsLane, overflow: .keepLast)
+  .wire(from: drums.out.note, to: piano.in.hit.drumsLane, overflow: .keepLast)
+  .wire(from: piano.out.played, to: voice.in.play, overflow: .keepLast)
+  .wire(from: page.out.kicks, to: bells.in.kicks)
+  .wire(from: page.out.kicks, to: drums.in.kicks)
+  .show(.column(items: [
+    (5, .row(items: [(1, bells.view.room), (1, drums.view.room)])),
+    (4, .row(items: [(3, piano.view.keys), (2, .controls)])),
+  ]))

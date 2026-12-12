@@ -1615,6 +1615,12 @@ const REFUSED: &[(&str, &str)] = &[
         "page-layout:typesetting",
         "part `font` has a `.frame` clock (a display part)",
     ),
+    (
+        "sequencer-studio:piano",
+        "the port `hit` is one input for each declared name",
+    ),
+    ("sequencer-studio:voice", "the audio output `sound` has no C form yet"),
+    ("sequencer-studio:studio", "part `bells` has a `.tick` clock of 1/120 s"),
     ("fm-synth:epiano", "the audio output `audio` has no C form yet"),
     ("fm-synth:bass", "the audio output `audio` has no C form yet"),
     ("fm-synth:bell", "the audio output `audio` has no C form yet"),
@@ -1848,6 +1854,8 @@ const NOT_DRIVEN: &[(&str, &str)] = &[
     ("langplay-sonnet:lisp", "lisp_give_input_pick"),
     ("photo-filter:photo", "photo_give_source"),
     ("reaction-diffusion:dish", "dish_give_paints"),
+    ("sequencer-studio:bells", "bells_give_fling"),
+    ("sequencer-studio:drums", "drums_give_fling"),
     ("workbench-page/survey:log", "log_give_mark"),
 ];
 

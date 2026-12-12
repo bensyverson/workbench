@@ -1,0 +1,12 @@
+{
+  "name": "bounce",
+  "version": "1.0.0",
+  "description": "A room where shapes bounce and sound a note where they strike.",
+  "modules": ["bounce.bench", "types.bench", "physics.bench", "room.bench"],
+  "files": {
+    "bounce.bench": "sha256-F0cvnwjhKNZeke64oRvL1yK7OnMrmXcxvYc4/UfmvLQ=",
+    "physics.bench": "sha256-3LaG6LzqZhf0mwp3fCR+TIArbVXT6Fm4M5dCHf0Hdmo=",
+    "room.bench": "sha256-BoHI2Za0+xDncHVwyuEppmi1LxBgG3US1VKEEt6XWuM=",
+    "types.bench": "sha256-lz7r43UXyDWkg6gddG/JcxRY0Nus+t2HcSpA6FvNy3A="
+  }
+}

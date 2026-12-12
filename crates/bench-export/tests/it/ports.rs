@@ -506,6 +506,7 @@ fn num(v: &bench_rt::Val) -> Vec<f64> {
         Val::F64(x) => vec![*x],
         Val::Int(i) => vec![*i as f64],
         Val::Bool(b) => vec![f64::from(u8::from(*b))],
+        Val::Enum(_, i) => vec![*i as f64],
         Val::Record(r) => r.fields.iter().flat_map(num).collect(),
         other => panic!("not a number in an output: {other:?}"),
     }

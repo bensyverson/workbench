@@ -1,0 +1,169 @@
+bench 1
+use view { Node, View, Extent, el, send }
+use "types.bench" { Track, Kind, Scale, TrackSpec, Hit, Played, Mark, Lane, PickScale, Freeze, Wipe, Mute }
+use "draw.bench" { W, H, LaneView, rollNodes, noteName }
+
+/// A piano roll: notes scroll by on one lane per track, snapped to a scale. The notes it accepts leave on `played`.
+export builder Roll {
+  /// How many seconds the roll shows.
+  seconds: Param<f64>,
+  /// The lowest and highest pitch it shows: a note outside moves by octaves, so it keeps its name.
+  low: int in 0...120 = 48,
+  high: int in 12...127 = 84,
+  track: [Track: TrackSpec max 6],
+}
+
+/// What the roll remembers. `froze` is the time it was held still at, while `frozen`.
+record State {
+  now: f64 = 0.0,
+  frozen: bool = false,
+  froze: f64 = 0.0,
+  scale: Scale = .pentatonic,
+  marks: [Mark] = [],
+  lanes: [Lane] = [],
+  out total: int = 0,
+}
+
+/// The widest the roll can show, in seconds, and the most marks kept.
+let KEEP: f64 = 20.0
+let MAX_MARKS: int = 600
+
+fn stepsOf(s: Scale) -> [int] {
+  return match s {
+    .chromatic => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    .major => [0, 2, 4, 5, 7, 9, 11]
+    .minor => [0, 2, 3, 5, 7, 8, 10]
+    .pentatonic => [0, 2, 4, 7, 9]
+  }
+}
+
+/// The nearest note at or below `pitch` that the scale has (root C).
+fn snap(pitch: f64, scale: Scale) -> int {
+  let steps = stepsOf(scale)
+  var p = int(roundHalfUp(pitch))
+  while !steps.contains(p % 12) {
+    p -= 1
+  }
+  return p
+}
+
+fn fold(pitch: int, low: int, high: int) -> int {
+  var p = pitch
+  while p < low {
+    p += 12
+  }
+  while p > high {
+    p -= 12
+  }
+  return p
+}
+
+pub language Roll {
+  fn clock(p: Roll) -> Clock {
+    return .tick(seconds: 1 / 60)
+  }
+
+  fn init(p: Roll) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: Roll, t: Time, hit: [Track: [Hit max 64]], scale: [PickScale last 1], freeze: [Freeze last 1], wipe: [Wipe max 8], mute: [Mute max 8], played: inout [Played max 128]) {
+    let names = p.track.keys
+    while st.lanes.count < names.count {
+      st.lanes.push(Lane())
+    }
+    st.lanes.truncate(names.count)
+    st.now = t.now
+    for r in scale {
+      st.scale = r.value
+    }
+    for r in freeze {
+      if r.value && !st.frozen {
+        st.froze = t.now
+      }
+      st.frozen = r.value
+    }
+    for r in mute {
+      let i = names.indexOf(r.track) ?? -1
+      if i >= 0 {
+        st.lanes[i].muted = !st.lanes[i].muted
+      }
+    }
+    for r in wipe {
+      if r.wipe {
+        st.marks = []
+        st.total = 0
+        for i in 0 ..< st.lanes.count {
+          st.lanes[i].heard = 0
+        }
+      }
+    }
+    let end = if st.frozen { st.froze } else { t.now }
+    st.marks = st.marks.filter((m) => m.t >= end - KEEP)
+    // While frozen nothing new is taken: what is looked at stays put.
+    if !st.frozen {
+      for (i, name) in names.indexed() {
+        for h in hit[name] {
+          if !st.lanes[i].muted {
+            let pitch = fold(snap(h.pitch, st.scale), p.low, p.high)
+            st.marks.push(Mark(t: t.now, pitch: pitch, level: h.level, kind: h.kind, track: i))
+            st.lanes[i].heard += 1
+            st.lanes[i].last = pitch
+            st.lanes[i].lastAt = t.now
+            st.total += 1
+            if played.count < 128 {
+              played.push(Played(pitch: f64(pitch).clamped(), level: h.level, kind: h.kind, track: i.clamped()))
+            }
+          }
+        }
+      }
+    }
+    if st.marks.count > MAX_MARKS {
+      st.marks = st.marks.slice(st.marks.count - MAX_MARKS, st.marks.count)
+    }
+  }
+
+  fn text(st: State, p: Roll) -> String {
+    var rows = ["scale {st.scale}{if st.frozen { ", frozen" } else { "" }}; {st.marks.count} notes in view, {st.total} heard"]
+    for (i, name) in p.track.keys.indexed() {
+      let lane = st.lanes.get(i) ?? Lane()
+      rows.push("{p.track[name].label}{if lane.muted { " (muted)" } else { "" }}: {lane.heard} notes, last {if lane.heard > 0 { noteName(lane.last) } else { "none" }}")
+    }
+    return rows.join("\n")
+  }
+}
+
+frame roll: 2
+
+pub ui Roll {
+  /// Scale
+  /// The scale, root C, that arriving notes snap to.
+  control scale = .choice(shows: (st) => st.scale)
+  /// Freeze
+  /// F holds the roll still so you can look at it; notes that arrive meanwhile are not taken.
+  control freeze = .toggle(keys: [.keyF], shows: (st) => st.frozen)
+  /// Wipe
+  /// Empties the roll.
+  control wipe = .buttons(keys: [[]])
+  /// Mute
+  control mute = .record()
+
+  frame roll(st: State, p: Roll) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(W, H))
+  }
+
+  /// Piano roll
+  /// Collisions as notes: time across (now at the right), pitch up, a color for each track and the shape's mark. Click a track's name to mute it.
+  fn keys(st: State, p: Roll, v: View) -> Node @ roll {
+    var lanes: [LaneView] = []
+    for (i, name) in p.track.keys.indexed() {
+      let spec = p.track[name]
+      let lane = st.lanes.get(i) ?? Lane()
+      lanes.push(LaneView(label: spec.label, hue: spec.hue, heard: lane.heard, muted: lane.muted, last: lane.last, lastAt: lane.lastAt))
+    }
+    let gestures = p.track.keys.map((name) => send(mute, Mute(track: name)))
+    let end = if st.frozen { st.froze } else { st.now }
+    return el(.svg, .(), rollNodes(st.marks, lanes, gestures, p.low, p.high, p.seconds.value, end, "{st.scale}{if st.frozen { " (frozen)" } else { "" }}"))
+  }
+
+}

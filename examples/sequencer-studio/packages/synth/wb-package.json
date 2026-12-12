@@ -1,0 +1,10 @@
+{
+  "name": "synth",
+  "version": "1.0.0",
+  "description": "A small synth: a voice for each note, its wave the shape that struck, its sound the track's.",
+  "modules": ["synth.bench", "voice.bench"],
+  "files": {
+    "synth.bench": "sha256-mrnnTiaY/JytvbgFgwbcmvaYbaiYz3BWq0SFxEJH9tk=",
+    "voice.bench": "sha256-pj3ACpQPjAVUTLofm01Bn5mymcScDVcHqkUHHFLVAOY="
+  }
+}
