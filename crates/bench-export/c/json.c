@@ -19,7 +19,8 @@
 
 /* ---- the value tree ---- */
 
-enum { V_NULL, V_BOOL, V_NUM, V_STR, V_ARR, V_OBJ };
+enum { V_NULL = BJ_ROOT_NULL, V_BOOL = BJ_ROOT_BOOL, V_NUM = BJ_ROOT_NUMBER, V_STR = BJ_ROOT_STRING,
+       V_ARR = BJ_ROOT_ARRAY, V_OBJ = BJ_ROOT_OBJECT };
 
 typedef struct bj_value bj_value;
 /* An object's entry: the key by its bytes and length, since a key may hold a NUL (`\u0000`) and a
@@ -2516,5 +2517,24 @@ int bj_read(const bh_desc *d, const char *text, size_t len, uint32_t max_depth, 
     *out_len = total;
     *root_at = 0;
   }
+  return BJ_OK;
+}
+
+int bj_parse(const char *text, size_t len, uint32_t max_depth, bj_alloc alloc, void *ctx,
+             uint32_t *root_kind, char *err, uint32_t err_len, uint32_t *err_off) {
+  arena a;
+  parser p;
+  bj_value *v;
+  memset(&p, 0, sizeof p);
+  a.alloc = alloc;
+  a.ctx = ctx;
+  p.a = &a;
+  v = parse_text(&p, text, len, max_depth);
+  if (!v) {
+    if (err_len && err) snprintf(err, err_len, "%s", p.err);
+    if (err_off) *err_off = p.err_off;
+    return BJ_BAD_TEXT;
+  }
+  if (root_kind) *root_kind = v->t;
   return BJ_OK;
 }

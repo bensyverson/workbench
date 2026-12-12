@@ -18,6 +18,7 @@ wb-run = { path = "../wb-run" }
 
 [dev-dependencies]
 wb-sweep = { path = "../wb-sweep" }
+wb-host = { path = "../wb-host" }
 
 [lints]
 workspace = true

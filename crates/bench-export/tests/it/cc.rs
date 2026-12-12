@@ -64,3 +64,7 @@ pub fn hash_c() -> PathBuf {
 pub fn json_c() -> PathBuf {
     c_dir().join("json.c")
 }
+
+pub fn platform_cli_c() -> PathBuf {
+    c_dir().join("platform_cli.c")
+}

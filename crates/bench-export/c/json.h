@@ -56,4 +56,23 @@ int bj_read(const bh_desc *d, const char *text, size_t len, uint32_t max_depth, 
             uint8_t **out, uint32_t *out_len, uint32_t *root_at, char *err, uint32_t err_len,
             uint32_t *err_off);
 
+/* What a parsed text's root is (bj_parse's answer; the codec's value kinds, in their order). */
+enum {
+  BJ_ROOT_NULL = 0,
+  BJ_ROOT_BOOL,
+  BJ_ROOT_NUMBER,
+  BJ_ROOT_STRING,
+  BJ_ROOT_ARRAY,
+  BJ_ROOT_OBJECT
+};
+
+/* The parse step bj_read runs first, without a type: `text` (`len` bytes) is parsed with the strict
+ * reader and the root's kind answers in `*root_kind`, for a caller that must know a text is an
+ * object (a store file, say) without a type to read it as. The tree is built in memory from
+ * `alloc` (as bj_read's is: the caller owns it and frees it). A bad text answers BJ_BAD_TEXT with
+ * the reason in `err` and the offset in `err_off`, as bj_read's text refusals do; nothing else is
+ * refused, so a value that reads answers BJ_OK whatever its root. */
+int bj_parse(const char *text, size_t len, uint32_t max_depth, bj_alloc alloc, void *ctx,
+             uint32_t *root_kind, char *err, uint32_t err_len, uint32_t *err_off);
+
 #endif
