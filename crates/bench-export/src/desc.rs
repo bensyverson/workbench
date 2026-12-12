@@ -183,6 +183,31 @@ pub fn describe_with(
     ir_ty: TypeId,
     defaults: &mut DefaultFn,
 ) -> Result<Desc, DescError> {
+    describe_inner(ck, ck_ty, types, ir_ty, defaults, false)
+}
+
+/// The descriptor of a Program's builder record, for the session's reader of `<p>_builder`: the builder's
+/// hidden parts (which come after its declared fields and are no field) are left out. Not a state's:
+/// the hash and the JSON codec never see a builder.
+pub fn describe_builder(ck: &Checked, ck_ty: TyId, types: &TypeTable, ir_ty: TypeId) -> Result<Desc, DescError> {
+    describe_inner(
+        ck,
+        ck_ty,
+        types,
+        ir_ty,
+        &mut |_, _| Err("no host to run a default".into()),
+        true,
+    )
+}
+
+fn describe_inner(
+    ck: &Checked,
+    ck_ty: TyId,
+    types: &TypeTable,
+    ir_ty: TypeId,
+    defaults: &mut DefaultFn,
+    hidden_ok: bool,
+) -> Result<Desc, DescError> {
     let mut head = b"BNV".to_vec();
     head.push(bench_rt::binary::VERSION);
     head.extend(bench_rt::binary::schema(ck, ck_ty).map_err(DescError)?);
@@ -209,6 +234,7 @@ pub fn describe_with(
         kids_at: HashMap::new(),
         show_at: HashMap::new(),
         targets: HashMap::new(),
+        hidden_ok,
     };
     let l = layout(types, ir_ty).map_err(|e| DescError(format!("the state's type has no layout: {e:?}")))?;
     let (n, show, size) = b.node(ir_ty, &l.shape, Some(ck_ty), Some(l.size))?;
@@ -232,6 +258,8 @@ struct Builder<'a, 'f> {
     /// is built, so a type that reaches itself finds its own index. Two name kinds lowering to one IR
     /// type are two targets, each shown as its own.
     targets: HashMap<(TypeId, TyId), u32>,
+    /// A record's laid-out parts past its declared fields are left out, not refused (a builder's).
+    hidden_ok: bool,
 }
 
 impl<'a> Builder<'a, '_> {
@@ -412,6 +440,9 @@ impl<'a> Builder<'a, '_> {
                 let mut with_default: Vec<(u32, u32)> = Vec::new();
                 for (f, p) in fields.iter().zip(parts) {
                     let Some(sig) = sigs.get(ids.len()) else {
+                        if self.hidden_ok {
+                            break;
+                        }
                         return err("a record with more laid-out parts than declared fields");
                     };
                     let (n, show, size) = self.node(f.ty, p, Some(sig.ty), None)?;

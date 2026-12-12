@@ -1,2 +1,592 @@
-//! The run object and its hooks (open, init, step, text, close) in C.
-//! A later leaf of stage 4 (project/2026-12-11-stage-4-leaves.md); empty until then.
+//! The run object and its hooks (open, init, step, text, close) in C: the glue between the header's
+//! `<p>_open/_step/_text/_state/_builder/_trap/_close` and bench-c's emitted functions ([the design](
+//! ../../../project/2026-12-12-c-export-design.md), decisions 1 to 3, 6 and 10; `c/session.c` is the
+//! part every Program shares).
+//!
+//! [`session`] lowers the Program's hooks as entries of one module, opens a session on the LIR
+//! interpreter to learn what a run starts from (the homes of `p` and the state, `p` written by the Rust
+//! codec, the allocator's state: a snapshot of the memory, embedded as bytes), emits bench-c's unit and
+//! writes, after it, the Program's tables (each hook's calling convention, the trap sites, the clock),
+//! the readers of the run's memory (`readers.rs`) and the public functions. The text it answers is one
+//! C file: compile it with the header beside it, `-ffp-contract=off`, and `MATH_C` when
+//! [`Session::math`] is not empty.
+//!
+//! This leaf handles Programs whose `step` takes `Time`, `Rng` and nothing else; a port of any other
+//! kind is refused by name (the ports leaf's).
+
+mod readers;
+
+use crate::desc::{describe, describe_builder};
+use crate::header::{Header, HeaderError, header_gen};
+use bench_c::{Budgets, Options, emit};
+use bench_check::{Checked, DeclInfo, TyId};
+use bench_eval::{Outcome, Program as EvalProgram};
+use bench_lir::lower::{EntryAbi, entry_abi};
+use bench_lir::region::RUN_BLOCK_AT;
+use bench_lir::{LirSession, Shape, align_up, layout::layout, run_block};
+use readers::{Readers, Which};
+use std::fmt::{self, Write};
+use std::rc::Rc;
+use wb_base::OffsetMap;
+use wb_run::{Clock, PortKind};
+
+/// `c/session.c`: the run object every Program shares, appended to the unit.
+pub const SESSION_C: &str = include_str!("../c/session.c");
+
+/// Why a Program has no session: what this leaf does not do, or what does not lower.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionError(pub String);
+
+impl SessionError {
+    pub fn new(what: impl Into<String>) -> SessionError {
+        SessionError(what.into())
+    }
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SessionError {}
+
+impl From<HeaderError> for SessionError {
+    fn from(e: HeaderError) -> SessionError {
+        SessionError(e.to_string())
+    }
+}
+
+/// A Program's C: its header and the file that defines everything the header declares.
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub header: Header,
+    /// `<prefix>.c`: bench-c's unit, `c/session.c` and the Program's glue. It includes `<prefix>.h`.
+    pub c: String,
+    /// The `bm_*` functions the unit calls: when not empty, link `bench_c::MATH_C` and `-lm`.
+    pub math: Vec<String>,
+}
+
+fn hooks_of(lang: &wb_run::Language) -> Vec<&'static str> {
+    ["clock", "init", "step", "text"]
+        .into_iter()
+        .filter(|h| lang.info.hooks.iter().any(|x| x.name == *h))
+        .collect()
+}
+
+/// The clock as the run keeps it: `(kind, period n, period d)`.
+fn clock_of(
+    ck: &Checked,
+    eval: &mut EvalProgram<'_>,
+    program: &str,
+    lang: &wb_run::Language,
+) -> Result<(&'static str, u64, u64), SessionError> {
+    let demand = ("BS_CLOCK_DEMAND", 1, 1);
+    if lang.step.is_none() {
+        return Ok(("BS_CLOCK_NONE", 1, 1));
+    }
+    if !lang.has_clock {
+        return Ok(demand);
+    }
+    let p = eval
+        .program_value(program)
+        .cloned()
+        .ok_or_else(|| SessionError::new("the Program has no value to run its clock on"))?;
+    let run = eval
+        .hook_of(lang.info.decl, "clock", vec![p])
+        .map_err(|e| SessionError::new(format!("the clock does not run: {e:?}")))?;
+    let Outcome::Value(v) = run.outcome else {
+        return Err(SessionError::new("the clock fails"));
+    };
+    match wb_run::clock_of(ck, &v).map_err(|e| SessionError::new(e.message))? {
+        Clock::Tick(s) => {
+            let (n, d) = s
+                .text()
+                .split_once('/')
+                .and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?)))
+                .ok_or_else(|| SessionError::new("a clock period that is not a fraction"))?;
+            Ok(("BS_CLOCK_TICK", n, d))
+        }
+        Clock::Frame => Ok(("BS_CLOCK_TICK", 1, 60)),
+        Clock::Demand => Ok(demand),
+        Clock::Audio { .. } => Err(SessionError::new("an audio clock has no C form yet")),
+    }
+}
+
+struct HookPlan {
+    name: &'static str,
+    abi: EntryAbi,
+    state: Option<usize>,
+    p: usize,
+    args_at: u32,
+    res_at: u32,
+}
+
+fn bytes_c(b: &[u8]) -> String {
+    let mut s = String::new();
+    if b.is_empty() {
+        return "0".to_string();
+    }
+    for (i, x) in b.iter().enumerate() {
+        if i % 24 == 0 {
+            s.push_str("\n  ");
+        }
+        let _ = write!(s, "{x},");
+    }
+    s
+}
+
+fn c_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            c if c.is_ascii() && !c.is_ascii_control() => o.push(c),
+            c => {
+                let mut buf = [0u8; 4];
+                for b in c.encode_utf8(&mut buf).bytes() {
+                    let _ = write!(o, "\\{b:03o}");
+                }
+            }
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// The C that visits each counted block a value of this shape holds (not what they point to): the
+/// codec's `pointers`, as code.
+fn walk_c(out: &mut String, shape: &Shape, heaps: &[bench_lir::Heap], depth: usize) -> Result<(), SessionError> {
+    let pad = "  ".repeat(depth + 1);
+    match shape {
+        Shape::Scalar { .. } => {}
+        Shape::Pointer { offset, ty, .. } => {
+            let h = heaps
+                .iter()
+                .position(|x| x.ty == *ty)
+                .ok_or_else(|| SessionError::new("a pointer to a block kind the program has no heap for"))?;
+            let _ = writeln!(
+                out,
+                "{pad}{{ u32 p = ld_i32(x, A(at, {offset}u)); if (p) f(x, p, {h}u); }}"
+            );
+        }
+        Shape::Fields(parts) => {
+            for p in parts {
+                walk_c(out, p, heaps, depth)?;
+            }
+        }
+        Shape::Opt { offset, inner, .. } => {
+            let _ = writeln!(out, "{pad}if (ld_u8(x, A(at, {offset}u))) {{");
+            walk_c(out, inner, heaps, depth + 1)?;
+            let _ = writeln!(out, "{pad}}}");
+        }
+        Shape::Union { offset, mem, cases, .. } => {
+            let load = match mem.bytes() {
+                1 => "ld_u8",
+                2 => "ld_u16",
+                _ => "ld_i32",
+            };
+            let _ = writeln!(out, "{pad}switch ({load}(x, A(at, {offset}u))) {{");
+            for (i, c) in cases.iter().enumerate() {
+                let _ = writeln!(out, "{pad}case {i}u: {{");
+                for p in c {
+                    walk_c(out, p, heaps, depth + 2)?;
+                }
+                let _ = writeln!(out, "{pad}  break;\n{pad}}}");
+            }
+            let _ = writeln!(out, "{pad}default: break;\n{pad}}}");
+        }
+    }
+    Ok(())
+}
+
+const NONE: &str = "BS_NONE";
+
+/// The exported Program's C. `budgets` is what the build does with the step and cell budgets
+/// (`Budgets::Keep` is the interpreter's accounting).
+pub fn session(
+    ck: &Checked,
+    eval: &mut EvalProgram<'_>,
+    program: &str,
+    budgets: Budgets,
+) -> Result<Session, SessionError> {
+    let (header, mut g) = header_gen(ck, eval, program)?;
+    let lang = wb_run::language_of(ck, eval, program)
+        .ok_or_else(|| SessionError::new(format!("`{program}` is no Program of this source")))?;
+    let hooks = hooks_of(&lang);
+    for port in &lang.ports {
+        if !matches!(port.kind, PortKind::Time | PortKind::Rng) {
+            return Err(SessionError::new(format!(
+                "the port `{}` is not a `Time` or an `Rng`: typed ports are the ports leaf's",
+                port.name
+            )));
+        }
+    }
+    let clock = clock_of(ck, eval, program, &lang)?;
+    let ir = bench_ir::lower_program_with(ck, program, &hooks, eval)
+        .map_err(|e| SessionError::new(format!("`{program}` does not lower: {}", e.message)))?;
+    let lir = bench_lir::lower::lower(&ir, &hooks)
+        .map_err(|e| SessionError::new(format!("does not lower to memory form: {e}")))?;
+    if let Some(f) = bench_lir::verify::verify(&lir).first() {
+        return Err(SessionError::new(format!(
+            "the lowered program does not verify: {} in {:?}",
+            f.rule.code(),
+            f.func
+        )));
+    }
+    let ir = Rc::new(ir);
+    let opened = LirSession::open_lowered(
+        ir.clone(),
+        bench_lir::lower::lower(&ir, &hooks).map_err(|e| SessionError::new(e.to_string()))?,
+        &hooks,
+    )
+    .map_err(|e| SessionError::new(format!("the interpreter does not open it: {e}")))?;
+    let (mem, _, base) = opened.memory();
+    let mem_len = opened.memory_len();
+
+    // the lowered hooks' calling conventions, laid out as `Resident` lays its chunk out
+    let mut plans: Vec<HookPlan> = Vec::new();
+    for name in &hooks {
+        let fid = ir
+            .entries
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, f)| *f)
+            .ok_or_else(|| SessionError::new(format!("no hook {name}")))?;
+        let abi = entry_abi(&ir, fid).map_err(|e| SessionError::new(e.to_string()))?;
+        let state = matches!(*name, "step" | "text").then_some(0);
+        plans.push(HookPlan {
+            name,
+            abi,
+            state,
+            p: usize::from(state.is_some()),
+            args_at: 0,
+            res_at: 0,
+        });
+    }
+    let state_ty = plans
+        .iter()
+        .find(|s| s.name == "init")
+        .map(|s| s.abi.result.0)
+        .ok_or_else(|| SessionError::new("the Program has no init"))?;
+    let p_ty = plans
+        .iter()
+        .find_map(|s| s.abi.params.get(s.p).map(|(t, _)| *t))
+        .ok_or_else(|| SessionError::new("no hook takes the Program"))?;
+    let sized = |t| {
+        layout(&ir.types, t)
+            .map(|l| align_up(l.size.max(1), 16))
+            .map_err(|e| SessionError::new(format!("{e:?}")))
+    };
+    let (state_size, p_size) = (sized(state_ty)?, sized(p_ty)?);
+    let raw_state_size = layout(&ir.types, state_ty)
+        .map_err(|e| SessionError::new(format!("{e:?}")))?
+        .size;
+    let raw_p_size = layout(&ir.types, p_ty)
+        .map_err(|e| SessionError::new(format!("{e:?}")))?
+        .size;
+    let mut total = 2 * state_size + p_size;
+    for s in &mut plans {
+        s.args_at = base + total;
+        total += align_up(s.abi.args_size, 16);
+        s.res_at = base + total;
+        total += align_up(s.abi.result_size.max(1), 16);
+    }
+    let state_home = base;
+    let p_home = base + 2 * state_size;
+
+    let line_maps: Vec<OffsetMap> = ck.files.iter().map(|f| OffsetMap::new(&f.text)).collect();
+    let line_of = |file: u32, byte: usize| -> Option<usize> {
+        line_maps.get(file as usize)?.position(byte).map(|p| p.line as usize)
+    };
+    let em = emit(
+        &lir,
+        &Options {
+            line_of: Some(&line_of),
+            budgets,
+        },
+    )
+    .map_err(|e| SessionError::new(format!("bench-c refuses it: {e:?}")))?;
+    if !em.platform.is_empty() {
+        return Err(SessionError::new(
+            "the Program reads blobs, which the host leaf's platform functions serve",
+        ));
+    }
+    let entry_fn = |name: &str| -> Result<(String, String), SessionError> {
+        let f = lir
+            .find_func(&format!("entry${name}"))
+            .ok_or_else(|| SessionError::new(format!("no entry wrapper for {name}")))?;
+        let info = &em.functions[f.0 as usize];
+        Ok((
+            info.symbol.clone(),
+            info.result.clone().unwrap_or_else(|| "void".to_string()),
+        ))
+    };
+    let result_ty = plans
+        .first()
+        .map(|p| entry_fn(p.name).map(|(_, r)| r))
+        .transpose()?
+        .unwrap_or_else(|| "R_s".into());
+
+    // one hook's table
+    let mut hook_tables = Vec::new();
+    for want in ["init", "step", "text"] {
+        let Some(h) = plans.iter().find(|p| p.name == want) else {
+            hook_tables.push("{ 0 }".to_string());
+            continue;
+        };
+        let (symbol, _) = entry_fn(want)?;
+        let off = |k: usize| h.abi.params.get(k).map_or(NONE.to_string(), |(_, o)| format!("{o}u"));
+        let nparams = h.abi.params.len();
+        let mut time_arg = NONE.to_string();
+        let (mut time_t, mut time_dt) = (0, 0);
+        let (mut rng_arg, mut rng_res, mut rng_slot) = (NONE.to_string(), NONE.to_string(), 0);
+        if want == "step" {
+            if nparams != 2 + lang.ports.len() {
+                return Err(SessionError::new(
+                    "the step has a parameter with a default that is not a port: left to the ports leaf",
+                ));
+            }
+            for (i, port) in lang.ports.iter().enumerate() {
+                let k = 2 + i;
+                let (ty, o) = h.abi.params[k];
+                let l = layout(&ir.types, ty).map_err(|e| SessionError::new(format!("{e:?}")))?;
+                let Shape::Fields(parts) = &l.shape else {
+                    return Err(SessionError::new("a Time or Rng that is not a record"));
+                };
+                let sc = |i: usize| match parts.get(i) {
+                    Some(Shape::Scalar { offset, .. }) => Ok(*offset),
+                    _ => Err(SessionError::new("a Time or Rng with a part that is not a number")),
+                };
+                match port.kind {
+                    PortKind::Time => {
+                        time_arg = format!("{o}u");
+                        (time_t, time_dt) = (sc(0)?, sc(1)?);
+                    }
+                    PortKind::Rng => {
+                        rng_arg = format!("{o}u");
+                        rng_slot = sc(0)?;
+                        let (_, _, r) = h
+                            .abi
+                            .inouts
+                            .iter()
+                            .find(|(pi, ..)| *pi == k)
+                            .ok_or_else(|| SessionError::new("the Rng is not an inout of the step"))?;
+                        rng_res = format!("{r}u");
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let (state_arg, state_inout, state_res) = match h.state {
+            Some(k) => {
+                let inout = h.abi.inouts.iter().find(|(pi, ..)| *pi == k);
+                (off(k), u32::from(inout.is_some()), inout.map_or(0, |(_, _, r)| *r))
+            }
+            None => (NONE.to_string(), 0, 0),
+        };
+        let given = h.p + 1 + if want == "step" { lang.ports.len() } else { 0 };
+        let value_res = if want == "step" { 0 } else { h.abi.result.1 };
+        hook_tables.push(format!(
+            "{{ {symbol}, {}u, {}u, {given}u, {state_arg}, {}, {state_inout}u, {state_res}u, {value_res}u, {time_arg}, {time_t}u, {time_dt}u, {rng_arg}, {rng_res}, {rng_slot}u }}",
+            h.args_at,
+            h.res_at,
+            off(h.p),
+        ));
+    }
+
+    // the walkers of the counted blocks of the state and of p
+    let mut walkers = String::new();
+    for (name, ty) in [("state", state_ty), ("p", p_ty)] {
+        let l = layout(&ir.types, ty).map_err(|e| SessionError::new(format!("{e:?}")))?;
+        let _ = writeln!(walkers, "static void bs_walk_{name}(Cx *x, u32 at, bs_visit f) {{");
+        walk_c(&mut walkers, &l.shape, &lir.heaps, 0)?;
+        walkers.push_str("  (void)x;\n  (void)at;\n  (void)f;\n}\n\n");
+    }
+    let drop = lir
+        .runtime
+        .as_ref()
+        .ok_or_else(|| SessionError::new("the program has no runtime"))?
+        .drop;
+    let drop_symbol = &em.functions[drop.0 as usize].symbol;
+    let text_heap = match plans.iter().find(|p| p.name == "text") {
+        Some(h) => {
+            let l = layout(&ir.types, h.abi.result.0).map_err(|e| SessionError::new(format!("{e:?}")))?;
+            match l.shape {
+                Shape::Pointer { ty, .. } => lir
+                    .heaps
+                    .iter()
+                    .position(|x| x.ty == ty)
+                    .ok_or_else(|| SessionError::new("the text's string has no heap"))?,
+                _ => return Err(SessionError::new("the text is not a string")),
+            }
+        }
+        None => 0,
+    };
+
+    // the trap sites: where in the Bench source each is, then one for each hook's own declaration
+    let site_row = |file: bench_check::FileId, start: usize, function: &str| -> String {
+        let pos = line_maps
+            .get(file.0 as usize)
+            .and_then(|m| m.position(start))
+            .map_or((0, 0), |p| (p.line, p.column + 1));
+        format!(
+            "{{ {}, {}, {}u, {}u }}",
+            c_str(&ck.file(file).path),
+            c_str(function),
+            pos.0,
+            pos.1
+        )
+    };
+    let mut sites = Vec::new();
+    for s in &lir.sites {
+        let kind = s.kinds.first().copied().unwrap_or(bench_rt::TrapKind::Index);
+        let t = bench_rt::Trap::new(kind, s.at.file, s.at.range).name_function(ck);
+        sites.push(site_row(s.at.file, s.at.range.start, &t.function));
+    }
+    let nsites = sites.len();
+    for want in ["init", "step", "text"] {
+        let idx = ir.entries.iter().position(|(n, _)| n == want);
+        match idx.and_then(|i| ir.entry_spans.get(i)) {
+            Some(at) => sites.push(site_row(at.file, at.range.start, want)),
+            None => sites.push("{ \"\", \"\", 0u, 0u }".to_string()),
+        }
+    }
+
+    // the snapshot: what the interpreter's session started from, past the constants image
+    let data_end = (u64::from(lir.data_base) + lir.data.len() as u64 + 15) & !15;
+    let start = data_end.max(u64::from(lir.data_base)) as usize;
+    if (state_home as usize) < start {
+        return Err(SessionError::new("the session's homes lie before the constants image"));
+    }
+    let mut snap = mem[start..mem_len as usize].to_vec();
+    while snap.last() == Some(&0) {
+        snap.pop();
+    }
+    let rb = &mem[RUN_BLOCK_AT as usize..(RUN_BLOCK_AT + run_block::SIZE) as usize];
+
+    // the readers of the run's memory
+    let ck_state = lang
+        .state_ty
+        .ok_or_else(|| SessionError::new("the Program has no state"))?;
+    let state_desc = describe(ck, ck_state, &ir.types, state_ty)
+        .map_err(|e| SessionError::new(format!("the state has no descriptor: {e}")))?;
+    let builder_proto = header
+        .protos
+        .iter()
+        .any(|p| p.name == format!("{}_builder", header.prefix));
+    let p_desc = if builder_proto {
+        Some(
+            program_ty(ck, eval, program)
+                .ok_or_else(|| SessionError::new("the Program's type is not known"))
+                .and_then(|t| {
+                    describe_builder(ck, t, &ir.types, p_ty)
+                        .map(|d| (d, t))
+                        .map_err(|e| SessionError::new(format!("the builder has no descriptor: {e}")))
+                })?,
+        )
+    } else {
+        None
+    };
+    let prefix = header.prefix.clone();
+    let proto_of = |name: &str| header.protos.iter().find(|p| p.name == name).cloned();
+    let state_proto = proto_of(&format!("{prefix}_state")).ok_or_else(|| SessionError::new("no state function"))?;
+    let reader_protos: Vec<_> = g.readers.clone();
+    let mut rd = Readers::new(&mut g, &state_desc, p_desc.as_ref().map(|(d, _)| d));
+    let state_fn = rd.value_fn(Which::State, state_desc.root, ck_state, false)?;
+    let builder_fn = match (&p_desc, proto_of(&format!("{prefix}_builder"))) {
+        (Some((d, t)), Some(_)) => Some(rd.value_fn(Which::P, d.root, *t, true)?),
+        _ => None,
+    };
+    let (rd_protos, rd_bodies) = rd.finish(&reader_protos)?;
+
+    // the public functions
+    let run_c = header.run_ty.clone();
+    let mut api = String::new();
+    let run_struct = format!("struct {run_c} {{\n  bs_run bs;\n}};\n\n");
+    let _ = write!(
+        api,
+        "wb_status {prefix}_open(void *buffer, size_t size, const wb_host *host, const wb_options *options,\n                    {run_c} **run) {{\n  bs_run *r = NULL;\n  wb_status s;\n  if (!run) return WB_BAD_CALL;\n  s = bs_open(&bs_{prefix}_prog, buffer, size, host, options, &r);\n  *run = ({run_c} *)r;\n  return s;\n}}\n\n"
+    );
+    if lang.step.is_some() {
+        let _ = write!(
+            api,
+            "wb_status {prefix}_step({run_c} *run) {{ return run ? bs_step(&run->bs) : WB_BAD_CALL; }}\n\n"
+        );
+    }
+    if lang.has_text {
+        let _ = write!(
+            api,
+            "wb_status {prefix}_text({run_c} *run, wb_text *text) {{ return run ? bs_text(&run->bs, text) : WB_BAD_CALL; }}\n\n"
+        );
+    }
+    let sig = |p: &crate::header::Proto| {
+        let params: Vec<String> = p.params.iter().map(|a| format!("{} {}", a.ty, a.name)).collect();
+        format!("{} {}({})", p.ret, p.name, params.join(", "))
+    };
+    let _ = write!(
+        api,
+        "{} {{\n  {} z;\n  memset(&z, 0, sizeof z);\n  if (!run || !bs_readable(&run->bs)) return z;\n  return {state_fn}(run->bs.x.mem, bs_{prefix}_prog.state_home);\n}}\n\n",
+        sig(&state_proto),
+        state_proto.ret
+    );
+    if let (Some(f), Some(p)) = (&builder_fn, proto_of(&format!("{prefix}_builder"))) {
+        let _ = write!(
+            api,
+            "{} {{\n  {} z;\n  memset(&z, 0, sizeof z);\n  if (!run || run->bs.trapped || run->bs.closed) return z;\n  return {f}(run->bs.x.mem, bs_{prefix}_prog.p_home);\n}}\n\n",
+            sig(&p),
+            p.ret
+        );
+    }
+    let _ = write!(
+        api,
+        "wb_trap {prefix}_trap(const {run_c} *run) {{\n  wb_trap t;\n  if (run) return run->bs.trap;\n  memset(&t, 0, sizeof t);\n  t.name = \"\";\n  t.file = \"\";\n  t.function = \"\";\n  return t;\n}}\n\nwb_status {prefix}_close({run_c} *run) {{ return run ? bs_close(&run->bs) : WB_BAD_CALL; }}\n\n"
+    );
+    let _ = write!(
+        api,
+        "#ifdef WB_TEST_HOOKS\n/* what a test reads: the run block's live-block count and the run object's size */\nuint32_t {prefix}_test_live(const {run_c} *run);\nuint32_t {prefix}_test_live(const {run_c} *run) {{ return bs_live(&run->bs); }}\nsize_t {prefix}_test_run_bytes(void);\nsize_t {prefix}_test_run_bytes(void) {{ return sizeof(bs_run); }}\n#endif\n"
+    );
+
+    let (kind, pn, pd) = clock;
+    let table = format!(
+        "static const uint8_t bs_{prefix}_snap[] = {{{}\n}};\nstatic const uint8_t bs_{prefix}_rb[] = {{{}\n}};\nstatic const bs_site bs_{prefix}_sites[] = {{\n  {}\n}};\n\nstatic void bs_{prefix}_drop(Cx *x, u32 p, u32 heap) {{ (void){drop_symbol}(x, p, heap); }}\n\n{walkers}static const bs_prog bs_{prefix}_prog = {{\n  {}u, bs_{prefix}_snap, {start}u, {}u, {mem_len}u, bs_{prefix}_rb, {}u,\n  {state_home}u, {raw_state_size}u, {p_home}u, {raw_p_size}u,\n  {}, {}, {},\n  bs_walk_state, bs_walk_p, bs_{prefix}_drop, {text_heap}u,\n  {kind}, {pn}u, {pd}u, {}ull, {}ull, {}u,\n  bs_{prefix}_sites, {nsites}u\n}};\n\n",
+        bytes_c(&snap),
+        bytes_c(rb),
+        sites.join(",\n  "),
+        header.memory_min,
+        snap.len(),
+        rb.len(),
+        hook_tables[0],
+        hook_tables[1],
+        hook_tables[2],
+        bench_rt::Budget::default().steps,
+        bench_rt::Budget::default().cells,
+        bench_rt::Budget::default().depth,
+    );
+    let mut c = format!("#include \"{prefix}.h\"\n\n");
+    c.push_str(&em.c);
+    let _ = write!(c, "\n#define BS_RESULT {result_ty}\n");
+    c.push_str(SESSION_C);
+    c.push('\n');
+    c.push_str(&table);
+    c.push_str(&run_struct);
+    c.push_str(&rd_protos);
+    c.push('\n');
+    c.push_str(&rd_bodies);
+    c.push_str(&api);
+    Ok(Session {
+        header,
+        c,
+        math: em.math.clone(),
+    })
+}
+
+/// The Program's own type: the builder record its `let` holds.
+fn program_ty(ck: &Checked, eval: &EvalProgram<'_>, program: &str) -> Option<TyId> {
+    match ck.decl(eval.program_decl(program)?)? {
+        DeclInfo::Const { ty } => Some(*ty),
+        _ => None,
+    }
+}

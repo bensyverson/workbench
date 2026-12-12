@@ -20,12 +20,12 @@ mod shapes;
 mod stub;
 mod text;
 
-pub use ctypes::{Param, Proto, Touch};
+pub use ctypes::{CTy, Gen, Param, Proto, Touch};
+pub use names::Scope;
 pub use stub::Stub;
 
 use bench_check::Checked;
 use bench_eval::Program as EvalProgram;
-use ctypes::Gen;
 use names::check_ident;
 use std::fmt;
 
@@ -104,6 +104,17 @@ pub struct Header {
 /// `eval` is the bench-eval build of `ck` (its hooks are run for the clock's value, which the step's
 /// comment says); the Program must lower to memory form (its footprint is `MEMORY_MIN`).
 pub fn header(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str) -> Result<Header, HeaderError> {
+    header_gen(ck, eval, program).map(|(h, _)| h)
+}
+
+/// [`header`], and the generator that made it: every type the header names is in its cache, so the
+/// session's readers ask it for the same C names again (a type asked for after the header was written
+/// would claim a new name, so a reader asks only for types the header already holds).
+pub fn header_gen<'a>(
+    ck: &'a Checked,
+    eval: &mut EvalProgram<'_>,
+    program: &str,
+) -> Result<(Header, Gen<'a>), HeaderError> {
     check_ident(program).map_err(|e| e.within("the Program's name"))?;
     if program.starts_with('_') || program == "wb" {
         return Err(HeaderError::new(
@@ -122,5 +133,5 @@ pub fn header(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str) -> Result
     let clock = api::clock(ck, eval, program, &lang)?;
     let mut g = Gen::new(ck, program);
     let out = api::build(&mut g, eval, program, &lang, footprint, &clock)?;
-    Ok(out)
+    Ok((out, g))
 }

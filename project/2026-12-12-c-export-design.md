@@ -6,6 +6,8 @@ Leaf `Sp3dpQ` (`design` in [the stage 4 leaves](2026-12-11-stage-4-leaves.md)), 
 
 Decided before this leaf and not reopened: D1 to D6 of the leaves doc (a host table the caller owns; hashes in the record; `.none`/`.demand` compositions; the frame ceiling kept under stripped budgets; the store file is `wb run --store`'s JSON; no generated `main`), no globals, C11 warning-free, no Rust in the C, budgets strippable and traps kept, `Decode`/`Encode` refused (but see "The photo filter" below).
 
+> **Corrected 2026-12-12 (session 99).** The claim that `Decode`/`Encode` are refused by the export was never Ben's ruling: it came from this plan's reading of converge row 13 (which is about unported bridged primitives). Ben ruled the opposite on 2026-12-10 ([host pictures plan](2026-12-10-host-pictures-plan.md), "Ruled"): the C export decodes with Wuffs and encodes with `stb_image_write`, behind a picture platform function; the headless `wb` has pure-Rust codecs. So photo-filter is an export target, the header emits the picture calls, and a leaf for the picture platform functions (vendored Wuffs and stb) is owed beside the CLI platform. Each mention below of Decode/Encode being refused is wrong.
+
 ## The shape in one screen
 
 ```c

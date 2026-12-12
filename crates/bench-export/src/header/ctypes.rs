@@ -71,6 +71,10 @@ pub struct Gen<'a> {
     /// Every accessor, in the order the handles were made.
     pub readers: Vec<Proto>,
     pub touches: Vec<Touch>,
+    /// The constants an enum's members became, by the enum's C name (the session's readers cast to it).
+    pub enum_consts: HashMap<String, Vec<String>>,
+    /// A union's tag type and its case constants, by the union's C name.
+    pub union_tags: HashMap<String, (String, Vec<String>)>,
 }
 
 /// A doc comment as a C comment at `indent`.
@@ -137,6 +141,8 @@ impl<'a> Gen<'a> {
             defs: Vec::new(),
             readers: Vec::new(),
             touches: Vec::new(),
+            enum_consts: HashMap::new(),
+            union_tags: HashMap::new(),
         }
     }
 
@@ -194,14 +200,14 @@ impl<'a> Gen<'a> {
         }
     }
 
-    pub(super) fn fields_of(&self, d: DeclRef) -> Vec<(String, TyId)> {
+    pub fn fields_of(&self, d: DeclRef) -> Vec<(String, TyId)> {
         match self.ck.decl(d) {
             Some(DeclInfo::Record { fields }) => fields.iter().map(|f| (f.name.clone(), f.ty)).collect(),
             _ => Vec::new(),
         }
     }
 
-    pub(super) fn cases_of(&self, d: DeclRef) -> Vec<(String, Vec<(String, TyId)>)> {
+    pub fn cases_of(&self, d: DeclRef) -> Vec<(String, Vec<(String, TyId)>)> {
         match self.ck.decl(d) {
             Some(DeclInfo::Union { cases }) => cases
                 .iter()

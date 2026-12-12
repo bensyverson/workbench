@@ -111,6 +111,7 @@ impl Gen<'_> {
         let mut text = self.doc_of(d);
         text.push_str(&format!("typedef enum {c} {{ {} }} {c};\n", constants.join(", ")));
         self.defs.push(text);
+        self.enum_consts.insert(c, constants.clone());
         self.touches.push(Touch::Enum { constants });
         Ok(t)
     }
@@ -329,6 +330,7 @@ impl Gen<'_> {
         }
         text.push_str(&format!("}} {c};\n"));
         self.defs.push(text);
+        self.union_tags.insert(c.clone(), (tag, consts.clone()));
         self.touches.push(Touch::Enum { constants: consts });
         self.touches.push(Touch::Struct { ty: c, members });
         Ok(t)
