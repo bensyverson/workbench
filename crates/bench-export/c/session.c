@@ -180,6 +180,8 @@ typedef struct bs_run {
   uint8_t trapped;
   uint8_t closed;
   uint8_t due;    /* a demand clock: something was given or set since the last step (ports set it) */
+  uint8_t at_set; /* a composition gives the instant (`at_ms`) instead of the Program's own clock */
+  u64 at_ms;
   /* the wall clock ([host.date-log]): what the caller's `now` reads at T = 0, and the zone */
   uint8_t has_now;
   uint8_t wall_has;
@@ -631,7 +633,7 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
   if (h->time_arg != BS_NONE) {
     /* a demand clock's first instant is one period in: it has none at 0 (wb-run) */
     u64 k = r->tick + (pg->clock == BS_CLOCK_DEMAND ? 1u : 0u);
-    double t = (double)(k * pg->period_n) / (double)pg->period_d;
+    double t = r->at_set ? (double)r->at_ms / 1000.0 : (double)(k * pg->period_n) / (double)pg->period_d;
     double dt = r->tick == 0 ? 0.0 : t - r->prev_t;
     st_f64(x, (u64)h->args_at + h->time_arg + h->time_t, t);
     st_f64(x, (u64)h->args_at + h->time_arg + h->time_dt, dt);

@@ -74,6 +74,7 @@ dependencies = [
  "wb-run",
  "wb-sweep",
  "wb-ui",
+ "wb-workbench",
  "zune-jpeg",
 ]
 

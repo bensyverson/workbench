@@ -25,6 +25,8 @@ png = "0.18.1"
 zune-jpeg = "0.5"
 jpeg-encoder = "0.7.1"
 wb-ui = { path = "../wb-ui" }
+# The composed record the compose tests export is made by the composition check.
+wb-workbench = { path = "../wb-workbench" }
 
 [lints]
 workspace = true
