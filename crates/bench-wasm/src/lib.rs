@@ -6,6 +6,7 @@ pub mod cache;
 mod code;
 mod emit;
 pub mod engine;
+pub mod meter;
 mod module;
 mod opcodes;
 pub mod session;

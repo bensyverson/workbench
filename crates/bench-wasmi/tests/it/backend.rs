@@ -24,7 +24,8 @@ fn chunks_are_zeroed_aligned_distinct_and_writable() {
     let mut b = backend();
     let a = b.state_alloc(100).expect("a state chunk");
     let r = b.run_chunk(64 << 10).expect("a run chunk");
-    assert!(a >= 4096 && r >= 4096 && a.is_multiple_of(16) && r.is_multiple_of(16));
+    // The arena starts at 16, the interpreter's null guard (arena::BASE), so no chunk is below it.
+    assert!(a >= 16 && r >= 16 && a.is_multiple_of(16) && r.is_multiple_of(16));
     assert!(a + 112 <= r || r + (64 << 10) <= a, "ranges overlap: {a} {r}");
     assert_eq!(b.read_bytes(a, 100), Some(vec![0; 100]));
     b.write_bytes(a, &[7; 100]).unwrap();

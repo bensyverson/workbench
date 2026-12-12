@@ -10,21 +10,21 @@ use crate::run_common::{checked, ir, lowered, tree};
 use bench_lir::run_block as rb;
 use bench_rt::{Budget, TrapKind};
 
-const B: Budget = Budget {
+pub(crate) const B: Budget = Budget {
     steps: 10_000_000,
     depth: 60,
     cells: 10_000_000,
 };
 
 /// A limit past the run's fixed memory and its first chunks, short of what the loop wants.
-const LIMIT: u32 = 48 << 10;
+pub(crate) const LIMIT: u32 = 48 << 10;
 
-const LIST: &str =
+pub(crate) const LIST: &str =
     "fn main() -> int {\n  var xs: [int] = []\n  for i in 0 ..< 100000 {\n    xs.push(i)\n  }\n  return xs.count\n}\n";
-const STRING: &str = "fn main() -> int {\n  var s = \"\"\n  for i in 0 ..< 10000 {\n    s = s + \"abcdefgh\"\n  }\n  return s.chars.count\n}\n";
+pub(crate) const STRING: &str = "fn main() -> int {\n  var s = \"\"\n  for i in 0 ..< 10000 {\n    s = s + \"abcdefgh\"\n  }\n  return s.chars.count\n}\n";
 
 /// The span of `needle` in `src`, as a site holds it.
-fn span_of(src: &str, needle: &str) -> (usize, usize) {
+pub(crate) fn span_of(src: &str, needle: &str) -> (usize, usize) {
     let start = src.find(needle).expect("needle");
     (start, start + needle.len())
 }

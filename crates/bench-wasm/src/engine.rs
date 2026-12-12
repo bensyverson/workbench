@@ -74,6 +74,13 @@ pub trait Backend {
     fn run_free(&mut self);
     /// A zeroed, 16-aligned chunk of the run's region.
     fn run_chunk(&mut self, min: u32) -> Option<u32>;
+    /// Starts a run's memory meter: `rt_chunk` and [`Backend::run_chunk`] refuse past `limit`,
+    /// counted from `data_end` (the constants image's end, in the interpreter's coordinates) with
+    /// the interpreter's own arithmetic ([`crate::meter::MemMeter`]), so a compiled engine traps
+    /// `memory` where the interpreter's region would. The engine calls it at the start of each run
+    /// of a compiler holding a memory limit; [`Backend::run_free`] ends the meter. A backend with
+    /// no memory model of its own ignores it (the default).
+    fn set_run_memory(&mut self, _data_end: u32, _limit: u32) {}
     /// `(args address, result address) -> status`: the entry wrapper at `slot`. `None` when the
     /// call threw (the engine's stack ran out): the thin layer catches it, so the core is intact.
     fn call_entry(&mut self, slot: u32, args: u32, result: u32) -> Option<i32>;
@@ -212,6 +219,8 @@ pub struct Compiler {
     pub(crate) stats: CacheStats,
     pub(crate) ceiling: u32,
     pub(crate) stack: u64,
+    /// Each plain run's memory limit, once set (`Compiler::set_memory_limit`).
+    pub(crate) mem_limit: Option<u32>,
 }
 
 pub(crate) fn internal() -> RunError {
@@ -267,6 +276,7 @@ impl Compiler {
             stats: CacheStats::default(),
             ceiling: DEPTH_CEILING,
             stack: STACK_BYTES,
+            mem_limit: None,
         }
     }
 
@@ -286,6 +296,16 @@ impl Compiler {
     pub fn set_limits(&mut self, ceiling: u32, stack: u64) {
         self.ceiling = ceiling;
         self.stack = stack;
+    }
+
+    /// Limits each plain run's linear memory, as the LIR interpreter's `Machine::with_memory_limit`
+    /// does: a chunk whose end would pass `bytes` is refused, and the run ends in the `memory` trap
+    /// at the site of the Bench operation that asked. `None` (the default) leaves every run
+    /// unfettered. The meter is the engine's, not the code's: no module's bytes change with it, and
+    /// a module cached under one limit serves a run under another. A resident session keeps its own
+    /// regions and is not limited.
+    pub fn set_memory_limit(&mut self, bytes: Option<u32>) {
+        self.mem_limit = bytes;
     }
 
     /// The widest frame (most locals of any function) of a cached module of `ir`'s `entry`.
@@ -366,7 +386,16 @@ impl Compiler {
             };
             return interpret(c, ir, entry, args, budget, why);
         }
-        match run_module(self.backend.as_mut(), m, (c, ir), entry, args.clone(), budget, params) {
+        match run_module(
+            self.backend.as_mut(),
+            m,
+            (c, ir),
+            entry,
+            args.clone(),
+            budget,
+            params,
+            self.mem_limit,
+        ) {
             Some(execution) => Ran {
                 execution,
                 used: Used::Compiled,
@@ -541,6 +570,7 @@ pub(crate) fn halted(b: &dyn Backend, block: u32) -> Option<i32> {
 
 /// One call of a module's entry: the codec writes the arguments, the wrapper runs, the run block
 /// and the result area are read back, and what was read out is released.
+#[allow(clippy::too_many_arguments)]
 fn run_module(
     b: &mut dyn Backend,
     m: &Module,
@@ -549,6 +579,7 @@ fn run_module(
     args: Vec<Val>,
     budget: Budget,
     params: &[(ParamId, Val)],
+    mem_limit: Option<u32>,
 ) -> Option<Execution> {
     let fail = |e: RunError| Execution {
         result: Err(e),
@@ -584,6 +615,11 @@ fn run_module(
     // A run starts from a zeroed run block (the allocator's lists and counters are in it) and no
     // chunk from the last run.
     b.run_free();
+    // Under the compiler's memory limit the run's chunks are metered the way the interpreter's
+    // region meters them, so the run traps `memory` where the interpreter would (leaf `ZWGj0K`).
+    if let Some(limit) = mem_limit {
+        b.set_run_memory(crate::meter::data_end(m.prog.data.len() as u32), limit);
+    }
     let block = m.block;
     let abi = &m.abi;
     let mut zero = vec![0u8; rb::SIZE as usize];

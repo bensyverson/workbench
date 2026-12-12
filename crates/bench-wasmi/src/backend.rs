@@ -7,6 +7,7 @@ use crate::arena::Arena;
 use crate::imports;
 use bench_lir::Mem;
 use bench_wasm::engine::Backend;
+use bench_wasm::meter::MemMeter;
 use wasmi::{AsContextMut, Config, Engine, Extern, Func, Global, Memory, MemoryType, Module, Mutability, Store, Val};
 
 /// A wasm page.
@@ -70,6 +71,9 @@ pub struct Host {
     /// The region `rt_chunk` and [`Backend::run_chunk`] serve now: 0 is the run's own list.
     owner: u32,
     regions: u32,
+    /// The running run's memory meter, once the engine has set one (`Backend::set_run_memory`):
+    /// the run's own chunks are refused past its limit, as the interpreter's region refuses.
+    meter: Option<MemMeter>,
 }
 
 impl Host {
@@ -81,6 +85,7 @@ impl Host {
             chunks: Vec::new(),
             owner: 0,
             regions: 0,
+            meter: None,
         }
     }
 
@@ -159,6 +164,24 @@ impl<C: AsContextMut<Data = Host>> Be<C> {
                 (Kind::Run, 0) => (Kind::Run, 0),
                 (Kind::Run, owner) => (Kind::Keep, owner),
                 (kind, _) => (kind, 0),
+            };
+            // A chunk of the run's own list follows the interpreter's region (`Region::chunk`):
+            // at least MIN_CHUNK bytes, and under the run's memory limit the meter refuses past
+            // it before the arena sees the ask. A refusal ends the run (the prelude records the
+            // `memory` trap), so a chunk counted but never handed out needs no giving back.
+            let min = match kind {
+                Kind::Run => {
+                    let min = min.max(bench_lir::region::MIN_CHUNK);
+                    let refused = match h.meter.as_mut() {
+                        Some(meter) => meter.chunk(min).is_none(),
+                        None => false,
+                    };
+                    if refused {
+                        return (kind, owner, None);
+                    }
+                    min
+                }
+                _ => min,
             };
             (kind, owner, h.arena.take(min))
         });
@@ -268,10 +291,16 @@ impl<C: AsContextMut<Data = Host>> Backend for Be<C> {
 
     fn run_free(&mut self) {
         self.free_where(|c| c.kind == Kind::Run);
+        // The run's meter ends with its chunks; the next run sets a new one (`set_run_memory`).
+        self.with_host(|h| h.meter = None);
     }
 
     fn run_chunk(&mut self, min: u32) -> Option<u32> {
         self.alloc(Kind::Run, min)
+    }
+
+    fn set_run_memory(&mut self, data_end: u32, limit: u32) {
+        self.with_host(|h| h.meter = Some(MemMeter::new(data_end, limit)));
     }
 
     fn region_open(&mut self) -> u32 {

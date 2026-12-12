@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 /// Chunk addresses and lengths are multiples of this (the page layer's 16-byte alignment).
 pub const ALIGN: u32 = 16;
 /// The first address handed out: the bytes below it are never a chunk, so address 0 stays "none".
-pub const BASE: u32 = 4096;
+/// It is the interpreter's null guard, so a run's memory starts at the same address on this
+/// engine as on the interpreter's (leaf `ZWGj0K`: the memory hash of a trapped run agrees).
+pub const BASE: u32 = 16;
 
 /// Free ranges below a bump pointer. Freed ranges merge with their neighbors, and a range that
 /// touches the bump pointer gives it back, so a run that frees everything leaves the arena as new.

@@ -13,14 +13,17 @@ fn small(memory_bytes: u64) -> WasmiBackend {
 #[test]
 fn exact_fit_at_the_limit_is_served_and_one_unit_more_is_refused() {
     let mut b = small(64 << 20);
-    let all = (64u32 << 20) - 4096;
+    // The arena starts at 16 (the interpreter's null guard) and a run chunk is at least
+    // MIN_CHUNK, as the interpreter's region floors every chunk, so the room from the arena's
+    // start to the limit is 64 MiB - 16.
+    let all = (64u32 << 20) - 16;
     assert!(b.run_chunk(all + 1).is_none(), "one byte over rounds to 16 over");
     let a = b.run_chunk(all).expect("exact fit");
-    assert_eq!(a, 4096);
+    assert_eq!(a, 16);
     assert_eq!(b.read_bytes(a + all - 4, 4), Some(vec![0; 4]));
     assert!(b.run_chunk(1).is_none());
     b.run_free();
-    assert_eq!(b.run_chunk(all), Some(4096), "and again after the free");
+    assert_eq!(b.run_chunk(all), Some(16), "and again after the free");
 }
 
 #[test]

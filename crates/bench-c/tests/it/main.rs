@@ -12,6 +12,7 @@ mod golden;
 mod harness;
 mod math;
 mod memory;
+mod memory_wasm;
 mod ops;
 mod ported;
 mod probes;
