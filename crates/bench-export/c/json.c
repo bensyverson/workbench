@@ -280,6 +280,64 @@ static int layout_num(char *buf, const char *digits, int nd, int exp, int negati
   return (int)(o - buf);
 }
 
+/* When fabs(x)'s exact expansion is an exact tie at sci's precision, rewrite sci to the
+ * larger-magnitude candidate: Rust's {:e} takes the larger one when two shortest decimals are
+ * equally near (probed: every exact tie in tests/it/json_ties.rs takes the ceil), while printf's
+ * %.*e rounds a tie half to even. A tie at p digits (sci's digit count, decimal exponent e10)
+ * means 2*fabs(x)*10^(p-1-e10) is an odd integer; with fabs(x) = m*2^E exactly (m an integer)
+ * and s = p-1-e10, A = E+1+s, that integer is w2 = m*2^A*5^s, so the test is exact integer
+ * arithmetic: divide m by 5^(-s) when s < 0 and by 2^(-A) when A < 0, then require A <= 0 and
+ * the quotient odd. Both candidates of a tie read back as fabs(x): each is half a decimal
+ * step away, and that step is never exactly a float's half-ulp (10^j = 2^a forces j = a = 0,
+ * a half-integer tie in the ulp-1 region, where floats are integers), so the larger one is
+ * emitted as (w2+1)/2, whose digit count carries to e10+1 only at 10^p. */
+static void tie_up(char *sci, size_t cap, double v) {
+  int e10, p, s, A, i;
+  int e2;
+  double f;
+  unsigned long long m, q, w2, c;
+  char digits[24], tmp[48];
+  const char *e;
+  if (!(v > 0.0) || isinf(v)) return; /* zero, nan, infinity: no tie */
+  e = strchr(sci, 'e');
+  if (e == NULL) return;
+  e10 = atoi(e + 1);
+  for (p = 0, i = 0; sci[i] && sci[i] != 'e' && sci[i] != 'E'; i++) {
+    if (sci[i] >= '0' && sci[i] <= '9') p++; /* the f32 text may carry a '-' */
+  }
+  /* fabs(x) = m*2^(e2-53) exactly: frexp's mantissa scaled to an integer. */
+  f = frexp(v, &e2);
+  m = (unsigned long long)ldexp(f, 53); /* exact: in [2^52, 2^53) */
+  s = p - 1 - e10;
+  A = (e2 - 53) + 1 + s;
+  q = m;
+  if (s < 0) {
+    int t = -s;
+    if (t > 22) return; /* 5^23 > 2^53 >= m: it cannot divide */
+    for (i = 0; i < t; i++) {
+      if (q % 5 != 0) return;
+      q /= 5;
+    }
+  }
+  if (A > 0) return; /* w2 even */
+  if (A < 0) {
+    int k = -A;
+    if (k > 63) return; /* 2^64 > 2^53 >= m */
+    if ((q & ((1ULL << k) - 1)) != 0) return;
+    q >>= k;
+  }
+  w2 = q;
+  for (i = 0; i < s; i++) w2 *= 5; /* w2 < 2*10^p <= 2*10^17: no overflow */
+  if ((w2 & 1) == 0) return; /* not odd: not a tie */
+  c = (w2 + 1) / 2; /* the ceil candidate */
+  snprintf(digits, sizeof digits, "%llu", c);
+  {
+    size_t nd = strlen(digits);
+    snprintf(tmp, sizeof tmp, "%c.%se%+03d", digits[0], digits + 1, e10 + (nd > (size_t)p));
+    snprintf(sci, cap, "%s", tmp);
+  }
+}
+
 /* The shortest digits that read back as fabs(x), split into a digit string and an exponent. */
 static void shortest(char *digits, int *nd, int *exp, double x, int maxp) {
   char sci[64];
@@ -289,6 +347,7 @@ static void shortest(char *digits, int *nd, int *exp, double x, int maxp) {
     snprintf(sci, sizeof sci, "%.*e", p - 1, fabs(x));
     if (strtod(sci, NULL) == fabs(x)) break;
   }
+  tie_up(sci, sizeof sci, fabs(x));
   s = sci;
   if (*s == '-') s++;
   *nd = 0;
@@ -343,6 +402,7 @@ static int f32_text(char *buf, float x) {
     snprintf(sci, sizeof sci, "%.*e", p - 1, (double)x);
     if ((float)strtod(sci, NULL) == x) break;
   }
+  tie_up(sci, sizeof sci, fabs((double)x));
   s = sci;
   if (*s == '-') s++;
   while (*s && *s != 'e' && *s != 'E') {
