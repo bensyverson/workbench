@@ -1042,6 +1042,13 @@ fn the_corpus_exports_or_is_refused_by_name_and_runs_clean_under_the_sanitizers(
     }
     eprintln!("exported: {exported:?}\nrefused:\n{}", refused.join("\n"));
     assert!(exported.len() >= 2, "{exported:?}");
+    for leg in ["data-sonnet", "data-haiku"] {
+        let label = format!("{leg}:sales");
+        assert!(
+            exported.contains(&label),
+            "{label} exports (its builder's function-valued field is left out of the C record): {exported:?}"
+        );
+    }
     for r in &refused {
         assert!(
             r.contains("ports leaf")
@@ -1059,6 +1066,75 @@ fn the_corpus_exports_or_is_refused_by_name_and_runs_clean_under_the_sanitizers(
                 || r.contains("audio"),
             "refused for a reason that is not a named one: {r}"
         );
+    }
+}
+
+/// The data legs: the Program's builder holds a function value (the pipelines' steps), which has no
+/// C form, so the builder record leaves that field out and names it. The run still opens and steps,
+/// and `<p>_builder` reads the fields the record has: the counts are the builder's own.
+#[test]
+fn the_data_legs_export_and_read_their_builder() {
+    let Some((_, exe)) = compilers().into_iter().next() else {
+        eprintln!("skipping: no C compiler");
+        return;
+    };
+    for (leg, reads, want) in [
+        (
+            "data-sonnet",
+            "  sales_Analysis b = sales_builder(run);\n\
+             printf(\"source %u\\n\", sales_map_String_Source_count(run, b.source));\n\
+             printf(\"chart %u\\n\", sales_map_String_Chart_count(run, b.chart));\n",
+            "source 1\nchart 1\nstep idle 1\n",
+        ),
+        (
+            "data-haiku",
+            "  sales_Analysis b = sales_builder(run);\n\
+             printf(\"numberColumn %u\\n\", sales_list_String_count(run, b.numberColumn));\n\
+             printf(\"textColumn %u\\n\", sales_list_String_count(run, b.textColumn));\n\
+             printf(\"flagColumn %u\\n\", sales_list_String_count(run, b.flagColumn));\n\
+             printf(\"source %u\\n\", sales_map_String_SourceSpec_count(run, b.source));\n\
+             printf(\"chart %u\\n\", sales_map_String_ChartSpec_count(run, b.chart));\n",
+            "numberColumn 2\ntextColumn 2\nflagColumn 1\nsource 1\nchart 1\nstep idle 1\n",
+        ),
+    ] {
+        let mut fix = Fixture::leg(leg);
+        let s = session(fix.ck, &mut fix.eval, "sales", Budgets::Keep).unwrap_or_else(|e| panic!("{leg}: {e}"));
+        let p = s.header.prefix.clone();
+        assert!(
+            s.header.text.contains("Left out, with no C form: table"),
+            "{leg}: the header names the field the record leaves out"
+        );
+        let dir = scratch(&format!("data-{leg}"));
+        let put = |n: &str, t: &str| std::fs::write(dir.join(n), t).expect("write");
+        put("wb.h", WB_H);
+        put(&format!("{p}.h"), &s.header.text);
+        put(&format!("{p}.c"), &s.c);
+        put("bench_math.h", bench_c::MATH_H);
+        put("bench_math.c", bench_c::MATH_C);
+        let main = format!(
+            "#include \"{p}.h\"\n#include <stdio.h>\n#include <stdlib.h>\nint main(void) {{\n  size_t size = (size_t)1 << 26;\n  unsigned char *buf = malloc(size);\n  {p}_run *run = NULL;\n  wb_status s = {p}_open(buf, size, NULL, NULL, &run);\n  if (s != WB_OK) {{ printf(\"open %d\\n\", s); return 1; }}\n{reads}  wb_status s2 = {p}_step(run);\n  printf(\"step idle %d\\n\", s2 == WB_IDLE);\n  if (run) {p}_close(run);\n  free(buf);\n  return 0;\n}}\n"
+        );
+        put("main.c", &main);
+        let bin = dir.join("data");
+        let dir_s = dir.to_str().expect("utf-8");
+        let mainc = dir.join("main.c");
+        let unit = dir.join(format!("{p}.c"));
+        let math = dir.join("bench_math.c");
+        let mut srcs: Vec<&Path> = vec![&mainc, &unit];
+        if !s.math.is_empty() {
+            srcs.push(&math);
+        }
+        compile(&exe, &srcs, &bin, &["-O1", "-I", dir_s, "-lm"])
+            .unwrap_or_else(|e| panic!("{leg}: does not compile:\n{e}"));
+        let out = Command::new(&bin).output().expect("runs");
+        assert!(
+            out.status.success(),
+            "{leg}: {:?}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        assert_eq!(text, want, "{leg}");
     }
 }
 

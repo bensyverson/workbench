@@ -259,18 +259,39 @@ impl<'a, 'g> Readers<'a, 'g> {
             return Ok(());
         }
         let _ = write!(b, "  {c} v;\n  memset(&v, 0, sizeof v);\n");
+        // The table's fields by name, not by place: a builder's table leaves out the fields it cannot
+        // describe, as the header leaves out the fields with no C form, so the two lists differ in
+        // length. A record's fields align with the table's by name; a field either leaves out is
+        // not read, and a member name is claimed for every read field, in declaration order, as the
+        // header's struct claims its members.
+        let at_of: HashMap<&str, usize> = (0..usize::from(nd.n))
+            .map(|i| (desc.names[nd.off as usize + i].as_str(), i))
+            .collect();
+        let declared: HashSet<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+        if let Some(n) = at_of.keys().find(|n| !declared.contains(*n)) {
+            return Err(SessionError::new(format!(
+                "the table has a field `{n}` that the record does not declare"
+            )));
+        }
         let mut scope = Scope::new();
         let mut any = false;
-        for ((fname, fty), k) in fields.iter().zip(&kids) {
+        for (fname, fty) in fields.iter() {
             match self.g.field_cty(*fty) {
-                Ok(_) => {}
-                Err(e) if lenient && e.no_form => continue,
+                Ok(_) => {
+                    let k = at_of.get(fname.as_str()).copied().ok_or_else(|| {
+                        SessionError::new(format!(
+                            "the field `{fname}` has a C form, but the table has no node for it"
+                        ))
+                    })?;
+                    let member = scope.member(fname).map_err(|e| SessionError::new(e.to_string()))?;
+                    let f = self.value_fn(w, kids[k], *fty, false)?;
+                    let _ = writeln!(b, "  v.{member} = {f}(m, at);");
+                    any = true;
+                }
+                // The header left the field out, as the table may have left it out too: neither reads it.
+                Err(e) if lenient && e.no_form => {}
                 Err(e) => return Err(SessionError::new(format!("{e}"))),
             }
-            let member = scope.member(fname).map_err(|e| SessionError::new(e.to_string()))?;
-            let f = self.value_fn(w, *k, *fty, false)?;
-            let _ = writeln!(b, "  v.{member} = {f}(m, at);");
-            any = true;
         }
         if !any {
             b.push_str("  v.none_ = 0;\n");

@@ -187,8 +187,12 @@ pub fn describe_with(
 }
 
 /// The descriptor of a Program's builder record, for the session's reader of `<p>_builder`: the builder's
-/// hidden parts (which come after its declared fields and are no field) are left out. Not a state's:
-/// the hash and the JSON codec never see a builder.
+/// hidden parts (which come after its declared fields and are no field) are left out, and so are the
+/// fields the table cannot describe -- a function value the Program was built with, or a record that
+/// holds one -- as the header's C record leaves them out; the readers align a record's fields with
+/// the table's by name. The head carries no schema when the builder's type has a field the schema
+/// cannot hold: the builder's table is read only by the session's readers, never hashed or encoded.
+/// Not a state's: the hash and the JSON codec never see a builder.
 pub fn describe_builder(ck: &Checked, ck_ty: TyId, types: &TypeTable, ir_ty: TypeId) -> Result<Desc, DescError> {
     describe_inner(
         ck,
@@ -210,7 +214,13 @@ fn describe_inner(
 ) -> Result<Desc, DescError> {
     let mut head = b"BNV".to_vec();
     head.push(bench_rt::binary::VERSION);
-    head.extend(bench_rt::binary::schema(ck, ck_ty).map_err(DescError)?);
+    match bench_rt::binary::schema(ck, ck_ty) {
+        Ok(s) => head.extend(s),
+        // A builder's type can hold a function value, which the schema cannot hold; the builder's
+        // table is read only by the session's readers, so it carries no schema then.
+        Err(_) if hidden_ok => {}
+        Err(e) => return Err(DescError(e)),
+    }
     let mut b = Builder {
         ck,
         types,
@@ -235,6 +245,7 @@ fn describe_inner(
         show_at: HashMap::new(),
         targets: HashMap::new(),
         hidden_ok,
+        root_ty: ir_ty,
     };
     let l = layout(types, ir_ty).map_err(|e| DescError(format!("the state's type has no layout: {e:?}")))?;
     let (n, show, size) = b.node(ir_ty, &l.shape, Some(ck_ty), Some(l.size))?;
@@ -260,6 +271,10 @@ struct Builder<'a, 'f> {
     targets: HashMap<(TypeId, TyId), u32>,
     /// A record's laid-out parts past its declared fields are left out, not refused (a builder's).
     hidden_ok: bool,
+    /// The described type itself: a builder leaves out a field the table cannot describe only at
+    /// its root record, the one that becomes the C record; a record inside it stands complete or
+    /// the field holding it is left out whole, as the header's C record leaves it out.
+    root_ty: TypeId,
 }
 
 impl<'a> Builder<'a, '_> {
@@ -438,14 +453,22 @@ impl<'a> Builder<'a, '_> {
                 let mut ids = Vec::new();
                 let mut derived_at: Vec<(u32, Vec<u32>)> = Vec::new();
                 let mut with_default: Vec<(u32, u32)> = Vec::new();
-                for (f, p) in fields.iter().zip(parts) {
-                    let Some(sig) = sigs.get(ids.len()) else {
+                for (at, (f, p)) in fields.iter().zip(parts).enumerate() {
+                    let Some(sig) = sigs.get(at) else {
                         if self.hidden_ok {
                             break;
                         }
                         return err("a record with more laid-out parts than declared fields");
                     };
-                    let (n, show, size) = self.node(f.ty, p, Some(sig.ty), None)?;
+                    // At the builder's root record, a field the table cannot describe is left out,
+                    // as the header's C record leaves out the fields with no C form; the readers
+                    // align a record's fields with the table's by name. Inside the record, a field
+                    // that fails takes the whole field holding it down.
+                    let (n, show, size) = match self.node(f.ty, p, Some(sig.ty), None) {
+                        Ok(built) => built,
+                        Err(_) if self.hidden_ok && ty == self.root_ty => continue,
+                        Err(e) => return Err(e),
+                    };
                     let id = match &sig.derived {
                         Some(_) => self.add_raw(n, &show, size),
                         None => self.add(n, &show, size),

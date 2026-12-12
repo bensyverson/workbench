@@ -210,7 +210,23 @@ impl Gen<'_> {
             short: self.short_of(&c),
             c: c.clone(),
         };
-        self.cache.insert(key, t.clone());
+        self.cache.insert(key.clone(), t.clone());
+        // A record whose build fails leaves no C type behind, so its entry is not one: it is taken
+        // back, and a later ask refuses the same way. The session's readers ask this generator what
+        // has a C form, and the two must answer alike.
+        let built = self.record_body(d, &name, &c, lenient);
+        if built.is_err() {
+            self.cache.remove(&key);
+        }
+        built
+    }
+
+    /// A record's body, once its name is claimed and cached: its fields' C types and its members.
+    fn record_body(&mut self, d: DeclRef, name: &str, c: &str, lenient: bool) -> Res<CTy> {
+        let t = CTy {
+            short: self.short_of(c),
+            c: c.to_string(),
+        };
         let fields = match self.ck.decl(d) {
             Some(DeclInfo::Record { fields }) => fields.clone(),
             _ => return Err(HeaderError::new(format!("record `{name}`"), "is not a declared record")),
@@ -246,7 +262,10 @@ impl Gen<'_> {
         }
         text.push_str(&format!("typedef struct {c} {{\n{body}}} {c};\n"));
         self.defs.push(text);
-        self.touches.push(Touch::Struct { ty: c, members });
+        self.touches.push(Touch::Struct {
+            ty: c.to_string(),
+            members,
+        });
         Ok(t)
     }
 
@@ -282,17 +301,39 @@ impl Gen<'_> {
             short: self.short_of(&c),
             c: c.clone(),
         };
-        self.cache.insert(key, t.clone());
+        self.cache.insert(key.clone(), t.clone());
+        // A union whose build fails leaves no C type behind, so its entry is not one: it is taken
+        // back, as [`Gen::record_of`] takes back a record's.
+        let built = self.union_body(name, &c, decl, &cases, direct);
+        if built.is_err() {
+            self.cache.remove(&key);
+        }
+        built
+    }
+
+    /// A union's body, once its name is claimed and cached: its tag, its cases' fields and members.
+    fn union_body(
+        &mut self,
+        name: &str,
+        c: &str,
+        decl: Option<DeclRef>,
+        cases: &[CaseShape],
+        direct: bool,
+    ) -> Res<CTy> {
+        let t = CTy {
+            short: self.short_of(c),
+            c: c.to_string(),
+        };
         let tag = self.global(&format!("{name}_case"))?;
         let mut consts = Vec::new();
-        for (cname, _) in &cases {
+        for (cname, _) in cases {
             consts.push(self.global(&format!("{name}_{cname}"))?);
         }
         let mut scope = Scope::new();
         scope.reserve("is");
         let mut arms = String::new();
         let mut members = vec!["is".to_string()];
-        for (cname, fields) in &cases {
+        for (cname, fields) in cases {
             if fields.is_empty() {
                 continue;
             }
@@ -330,9 +371,12 @@ impl Gen<'_> {
         }
         text.push_str(&format!("}} {c};\n"));
         self.defs.push(text);
-        self.union_tags.insert(c.clone(), (tag, consts.clone()));
+        self.union_tags.insert(c.to_string(), (tag, consts.clone()));
         self.touches.push(Touch::Enum { constants: consts });
-        self.touches.push(Touch::Struct { ty: c, members });
+        self.touches.push(Touch::Struct {
+            ty: c.to_string(),
+            members,
+        });
         Ok(t)
     }
 

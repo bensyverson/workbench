@@ -37,7 +37,8 @@ typedef enum wb_status {
                    refused them, or they pass 64 KiB as JSON. The next step that changes one tries again. */
   WB_TOO_SMALL, /* open: the buffer is smaller than <PROGRAM>_MEMORY_MIN. *run is then NULL. */
   WB_BAD_CALL   /* Any function: the run cannot take this call. A null pointer, or a call after WB_TRAPPED
-                   other than <program>_trap and <program>_close. */
+                   other than <program>_trap and <program>_close; or a step whose value input has no default and was
+                   never set (wb-run's N023 stops its run the same way). */
 } wb_status;
 
 /* What stopped a Program: the language's trap names, in bench-rt's order. */
