@@ -1,7 +1,10 @@
 //! Downloads, decided here and not in the thin layer: a save carries a tag, the page answers `saved(tag, outcome, code)`,
 //! and a file the platform refuses by its extension is offered again as the one entry of a store-only zip. The core keeps no
-//! list of extensions: the platform's refusal (`rejected_extension`) is the whole rule. Both instances use one `Downloads`
-//! each (the editor core for a page or a package, the run worker for an action's file).
+//! list of extensions: the platform's refusal (`rejected_extension`) is the whole rule. One instance can hold several
+//! `Downloads`, and the page answers them through the one `saved` export, so their tag ranges are apart: the editor core's
+//! own downloads (a page or a package) number from 1, an action's files from `ACTION_FIRST_TAG`
+//! (`session_run::action_run`), the run's step `Save`s from `FIRST_TAG` and its pictures from `FIRST_PICTURE_TAG`
+//! (`session_run::effects`).
 
 use wb_abi::Request;
 use wb_abi::schema::{mime, save_outcome};

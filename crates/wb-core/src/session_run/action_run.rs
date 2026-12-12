@@ -57,7 +57,13 @@ struct Running {
     stale: bool,
 }
 
-#[derive(Default)]
+/// The tags of an action's files start here, apart from every other `Downloads` of the same instance: the page answers
+/// them all through the one `saved` export, and with no run worker one instance holds the editor core and the run session
+/// (the editor core ran the job itself), whose tags a check in that export could not tell apart (leaf VDY4Qr). The editor
+/// core's own downloads number from 1; the run's step `Save`s and pictures number from `FIRST_TAG` and
+/// `FIRST_PICTURE_TAG` in `super::effects`.
+const ACTION_FIRST_TAG: u32 = 3 << 24;
+
 pub(super) struct ActionRun {
     list: Vec<ActionInfo>,
     lines: Vec<String>,
@@ -67,6 +73,20 @@ pub(super) struct ActionRun {
     saves: Vec<(u32, usize)>,
     pub(super) commits: Vec<Commit>,
     pub(super) asks: Vec<Request>,
+}
+
+impl Default for ActionRun {
+    fn default() -> Self {
+        ActionRun {
+            list: Vec::new(),
+            lines: Vec::new(),
+            running: None,
+            downloads: Downloads::starting_after(ACTION_FIRST_TAG),
+            saves: Vec::new(),
+            commits: Vec::new(),
+            asks: Vec::new(),
+        }
+    }
 }
 
 impl ActionRun {

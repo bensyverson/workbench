@@ -7,6 +7,7 @@ mod bench_actions;
 mod exports;
 mod page_exports;
 mod rev80_heal;
+mod saved_tag;
 mod size;
 mod stamp;
 mod texts;
