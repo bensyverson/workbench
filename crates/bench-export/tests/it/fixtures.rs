@@ -96,6 +96,11 @@ impl Fixture {
         Fixture::from_rig("kinds", Rig::source(KINDS, &[]))
     }
 
+    /// A fixture from a source given here, with no packages beside it.
+    pub fn source(name: &str, src: &str) -> Fixture {
+        Fixture::from_rig(name, Rig::source(src, &[]))
+    }
+
     /// A stage 2 leg of `scripts/bench-pkg-dogfood/legs`.
     pub fn leg(leg: &str) -> Fixture {
         Fixture::from_rig(leg, Rig::new(leg))
