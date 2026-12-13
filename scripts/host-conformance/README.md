@@ -209,6 +209,10 @@ What agrees, which was the bet: panels; later-drawn wins in every overlap; neste
 
 Not measured, and not claimed: Chrome on another machine, Safari on iOS, a coarse pointer, page zoom or a `devicePixelRatio` other than 1, a pointer dispatched through the browser (`elementFromPoint` is the layout's answer, not an event: the page's own listeners, capture and holds are not exercised), a fixture inside an HTML-flow view (the core has no layout for it), text and paths over controls (not modeled by the core; not in a fixture).
 
+## gpu/: does the gpu-parity shader draw the same in Chrome as the interpreter says?
+
+[gpu/](gpu/) runs the cases of [scripts/gpu-parity](../gpu-parity/README.md) (the shader `wb gpu` emits, the real web/gpu.js, crates/bench-gpu's figure) on the Chrome engine and holds every case to the same figure, printing the renderer line per run. First run (2026-12-12, M5 Pro, Brave 159.1.101.63, `GPU_FLAGS`): green — every case within the figure, float readback yes, not a software rasterizer (Brave reaches Apple's GPU through Metal). See [gpu/README.md](gpu/).
+
 ## Traps
 
 - **A conformance page that inlines a 14 MB wasm takes WebKit 47 s to load (it loads the page twice) and Brave fine** → gzip it and `DecompressionStream` it in the page: the same page loads in under a second. (confirmed 2026-12-12)

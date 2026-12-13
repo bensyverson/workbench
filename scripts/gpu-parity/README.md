@@ -49,9 +49,23 @@ Recorded 2026-12-07 on `Apple GPU` (vendor `Apple Inc.`, WebGL 2.0, through WebK
 | alpha | `alpha-half` (0.5), `alpha-near-one` (0.9999, inside the figure but not exactly 1) | |
 | frame | | `frame-origin-dropped` (`wb_frame.xy +` removed): swirl's frame starts at (0, 0), so the offset is zero and no recorded case can see it |
 
+## The same cases on Chrome
+
+[scripts/host-conformance/gpu/](../host-conformance/gpu/) runs these cases on the Chrome engine of the shared driver (a real Chromium-family browser, headless Brave here): the same page, the same cases, the same figure, reported with the renderer line — vendor, renderer, float readback, and whether the renderer is a software rasterizer. It skips with the reason where there is no Chromium-family browser or no WebGL2 with float readback. The planted-fault run stays here; its control runs on Chrome. `known.js` there holds any case that fails on Chrome for want of a fix (empty at the first run).
+
+First run 2026-12-12, M5 Pro, Brave 159.1.101.63 (Chromium 159): renderer `ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)`, vendor `Google Inc. (Apple)`, WebGL 2.0 (OpenGL ES 3.0 Chromium), float readback yes, **not** a software rasterizer — headless Brave with the driver's `GPU_FLAGS` (`--headless`, no `--disable-gpu`) reaches Apple's GPU through Metal, the same silicon the sleepy run above uses, so this is a statement about the Chrome engine, not about another GPU. All 9 cases within the figure, alpha exactly 1, no tie flip on the piecewise-constant cases, no `known` records. Command (sandbox off):
+
+```sh
+perl scripts/guide-trial/with-timeout.pl 400 node --test scripts/host-conformance/gpu/prerelease/gpu-chrome.prerelease.js
+```
+
+Per-case worst difference on Chrome (with the WebKit worst of 2026-12-07 above): noise-64 1.8e-5 (1.8e-5), lens-64 6e-8 (under 5e-7), chart-64 6.4e-5 (6.4e-5), swirl-150 0 (0), bulge-150 0 (0), domain-warp-132x90 2.18e-4 (2.2e-4), domain-warp-stress 5.181e-3 under its 1e-2 override (5.181e-3), coverage-64x48 2.7e-7 (under 1e-6), swirl-74 0 (0). The stress case's worst lands on the same pixel (129, 71) with the same value the 2026-12-07 run and the JS kit recorded: the overshoot is the shader's f32 math, reproduced on a second engine, not the browser's.
+
+For an agent debugging "the picture is wrong in Chrome": a case within the figure here means the shader agrees with the interpreter on this Chrome host. A case that fails here but passes on WebKit is reported with its worst difference, pixel and param set, and is what to debug; `known.js` holds it until its leaf fixes it. Where headless Chromium falls back to SwiftShader the run says `software rasterizer yes` and is still a conformance result for the shader's math, not a statement about any GPU.
+
 ## Tests
 
-`test/lib.test.js` (in `npm test`): the page builder, the readback bytes, the cases' arguments, and that each fault names one site. `prerelease/gpu-parity.prerelease.js` (`npm run test:prerelease`, or the file alone; about 14 s): `check`'s cases within the figure and the fault run; it skips with the reason where sleepy (or `wb`) is not available.
+`test/lib.test.js` (in `npm test`): the page builder, the readback bytes, the cases' arguments, and that each fault names one site. `prerelease/gpu-parity.prerelease.js` (`npm run test:prerelease`, or the file alone; about 14 s): `check`'s cases within the figure and the fault run; it skips with the reason where sleepy (or `wb`) is not available. The same cases on the Chrome engine live in [scripts/host-conformance/gpu/](../host-conformance/gpu/) (above).
 
 ## Traps
 

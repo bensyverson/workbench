@@ -1,0 +1,17 @@
+# gpu/: the gpu-parity cases on the Chrome engine
+
+The GPU half of host conformance (parent leaf `tPzlDR`, leaf `zyMqTJ`): the cases of [scripts/gpu-parity](../../gpu-parity/README.md) — the shader `wb gpu` emits, the page holding the real web/gpu.js, the figure of crates/bench-gpu (1e-3 per color component, alpha exactly 1, and the warp stress case's one override with its reason) — run on the Chrome engine of the shared driver instead of sleepy/WebKit. An agent debugging "the picture is wrong in Chrome" needs to know whether the shader or the browser is at fault: every run prints the renderer line (vendor, renderer, WebGL version, float readback, and whether the renderer is a software rasterizer), and a case outside the figure is reported with its worst difference, pixel and param set the way gpu-parity reports it.
+
+- `prerelease/gpu-chrome.prerelease.js` (`npm run test:prerelease` finds it; or the file alone): every recorded case within the figure, plus the planted-fault run's control (the unplanted swirl-74 shader), which must pass. It skips with the reason where there is no Chromium-family browser, no WebGL2, or no `EXT_color_buffer_float`. Needs the sandbox off: headless Brave launches through macOS services and binds a port. The planted-fault run itself stays in gpu-parity's WebKit prerelease; it is engine-specific and need not repeat here.
+- `known.js`: a case that fails on Chrome for want of a fix is recorded here with the leaf that tracks it — printed (`known: ...`), not failed, so the suite stays green; a case that now passes makes its record stale and the test says so. `WB_GPU_CHROME_STRICT=1` fails on them too. Empty.
+- `lib.js`: `plantDifference`, the one float this test plants (`WB_GPU_PLANT=1` moves it to see the check go red; the product is unchanged).
+- The engine, the launch flags (`GPU_FLAGS`) and the skip convention are the shared driver's ([../README.md](../README.md)); the page, the cases and the figure are gpu-parity's ([../../gpu-parity/lib.js](../../gpu-parity/lib.js), [cases.js](../../gpu-parity/cases.js)). No crate, `web/` or driver file changes.
+
+```
+perl scripts/guide-trial/with-timeout.pl 400 node --test scripts/host-conformance/gpu/prerelease/gpu-chrome.prerelease.js    # sandbox off; about 70 s with a warm wb build
+node --test "scripts/host-conformance/gpu/test/*.js" scripts/gpu-parity/test/lib.test.js                                    # fast tests, no browser
+```
+
+## First run (2026-12-12, M5 Pro, Brave 159.1.101.63 (Chromium 159), wb built from this tree): green, no records
+
+All 9 cases within the figure, alpha exactly 1, control passes, no tie flip on the piecewise-constant cases (swirl, bulge), no `known` records. Renderer: `ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)`, vendor `Google Inc. (Apple)`, WebGL 2.0 (OpenGL ES 3.0 Chromium), float readback yes, not a software rasterizer — headless Brave with `GPU_FLAGS` reaches Apple's GPU through Metal, the same silicon sleepy uses, so this run is a statement about the Chrome engine, not about another GPU. Per-case worsts, and the stress case reproducing the recorded 5.18e-3 on the same pixel: [the gpu-parity README](../../gpu-parity/README.md) ("The same cases on Chrome"). Not measured: a machine whose headless Chromium falls back to SwiftShader (a run there says `software rasterizer yes` and is still a conformance result for the shader's math), Chrome on Windows or Linux, Firefox.

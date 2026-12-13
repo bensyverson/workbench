@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASES, FAULTS } from "../cases.js";
-import { caseArgs, gridLabel, outsideFigure, pageHtml, parsePixel, plain, readbackBytes } from "../lib.js";
+import { caseArgs, gridLabel, outsideFigure, pageHtml, parsePixel, plain, readbackBytes, softwareRenderer } from "../lib.js";
 
 test("a fault counts as caught only by wb's verdict (exit 1), never by a failure to compare", () => {
   assert.equal(outsideFigure({ ok: false, status: 1, text: "" }), true);
@@ -21,6 +21,19 @@ test("the page holds the real web/gpu.js and abi.js and the jobs, and escapes `<
   assert.equal(html.split("</script>").length, 2, "only the page's own script close");
   assert.match(html, /a \\u003c b \\u003c\/script>/);
   assert.match(html, /id="result"/);
+});
+
+test("the page marks itself done, so the Chromium engine of the shared driver reads it once finished", () => {
+  const html = pageHtml([{ glsl: "", table: "00", width: 1, height: 1, words: [] }]);
+  assert.match(html, /result\.setAttribute\("data-done", "ok"\)/);
+});
+
+test("a renderer is a software rasterizer only by its vendor or renderer string", () => {
+  /** @param {string} renderer @param {string} [vendor] */
+  const r = (renderer, vendor = "Google Inc.") => ({ vendor, renderer, version: "WebGL 2.0", floatReadback: true });
+  assert.equal(softwareRenderer(r("ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro)")), false);
+  assert.equal(softwareRenderer(r("ANGLE (Google, SwiftShader Device)")), true);
+  assert.equal(softwareRenderer(r("llvmpipe", "WebKit")), true);
 });
 
 test("a readback is the sets' floats one after another", () => {

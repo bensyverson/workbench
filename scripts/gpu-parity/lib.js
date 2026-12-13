@@ -4,6 +4,8 @@
 // came from) is Rust's (crates/bench-gpu/src/compare.rs); this file only moves bytes.
 
 import { spawnSync } from "node:child_process";
+import { runPage } from "../host-conformance/engines.js";
+import { GPU_FLAGS } from "../host-conformance/chromium.js";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -177,6 +179,8 @@ function rendererInfo() {
     floatReadback: !!gl.getExtension("EXT_color_buffer_float"),
   };
 }
+// data-done: the Chromium engine of the shared driver reads the element only once the page marks it finished
+// (scripts/host-conformance/README.md); sleepy's query ignores it.
 const result = document.getElementById("result");
 try {
   const gpu = createGpu({ canvasOf: () => null, makeCanvas: () => document.createElement("canvas"), answer: (b) => answers.push(readAnswer(b)) });
@@ -196,8 +200,10 @@ try {
     return { id, error: bad ?? null, sets: bad ? [] : sets };
   });
   result.textContent = JSON.stringify({ renderer: rendererInfo(), jobs });
+  result.setAttribute("data-done", "ok");
 } catch (err) {
   result.textContent = JSON.stringify({ renderer: null, error: String((err && err.stack) || err), jobs: [] });
+  result.setAttribute("data-done", "ok");
 }
 `;
   return `<!doctype html>
@@ -209,6 +215,31 @@ ${plain(web("gpu.js"))}
 ${run}
 </script>
 `;
+}
+
+/**
+ * The page's own answer text as `{ renderer, jobs }`, or a throw naming the console when the page never finished.
+ * @param {import("../host-conformance/types.js").PageRun} got
+ */
+function answerOf(got) {
+  if (got.failed) throw new Error(`the page failed: ${got.text}`);
+  if (typeof got.text !== "string" || got.text === "running") throw new Error("the page's script did not run to its end");
+  const out = JSON.parse(got.text);
+  if (out.error) throw new Error(`the page failed: ${out.error}`);
+  return out;
+}
+
+/**
+ * Draws `jobs` in the Chrome engine of the shared driver (a Chromium-family browser, `--headless` without `--disable-gpu`, so it
+ * gets WebGL2: scripts/host-conformance/README.md). The same page and the same answer as `draw`, which stays on sleepy.
+ * Needs the sandbox off.
+ * @param {Job[]} jobs
+ * @param {{ timeoutMs?: number }} [options]
+ * @returns {Promise<{ renderer: Renderer | null, jobs: Drawn[] }>}
+ */
+export async function drawChromium(jobs, options = {}) {
+  const got = await runPage("chromium", { html: pageHtml(jobs) }, { flags: GPU_FLAGS, timeoutMs: options.timeoutMs ?? 300000 });
+  return answerOf(got);
 }
 
 /**
@@ -249,6 +280,21 @@ export function probe() {
 
 /** @param {Renderer} r */
 export const rendererLine = (r) => `renderer: ${r.renderer} (vendor ${r.vendor}, ${r.version}, float readback ${r.floatReadback ? "yes" : "no"})`;
+
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software/i;
+
+/**
+ * Whether a renderer is a software rasterizer (SwiftShader, llvmpipe) rather than a GPU's driver. A result on one is a
+ * conformance result for the shader's math; it is not a statement about any GPU.
+ * @param {Renderer} r
+ */
+export const softwareRenderer = (r) => SOFTWARE.test(`${r.vendor} ${r.renderer}`);
+
+/**
+ * The renderer line with the software flag, for runs whose renderer may be software (the Chrome half).
+ * @param {Renderer} r
+ */
+export const rendererLineWithSoftware = (r) => `${rendererLine(r)}, software rasterizer ${softwareRenderer(r) ? "yes" : "no"}`;
 
 /**
  * The bytes of the floats a page handed back: little-endian f32, the file `wb gpu --readback` reads.
@@ -298,6 +344,23 @@ export function jobOf(s, glsl) {
 }
 
 /**
+ * Each case's drawn floats held to its reference. A drawn job's error is a failure of the case, not of the comparison.
+ * @param {string} wb
+ * @param {Case[]} cases
+ * @param {{ renderer: Renderer | null, jobs: Drawn[] }} drawn
+ * @param {(bytes: Buffer) => Buffer} [plant] corrupts the bytes before the comparison (a planted fault, to see the check go red)
+ * @returns {{ case: Case, ok: boolean, text: string }[]}
+ */
+function compareDrawn(wb, cases, drawn, plant) {
+  return cases.map((c, i) => {
+    const d = drawn.jobs[i];
+    if (d.error) return { case: c, ok: false, text: `the GPU did not draw ${c.name}: ${d.error}\n` };
+    const r = compareReadback(wb, c, (plant ?? ((b) => b))(readbackBytes(d.sets)));
+    return { case: c, ok: r.ok, text: r.text };
+  });
+}
+
+/**
  * Every case: the shader from `wb gpu`, one page for all of them, then each readback held to its reference.
  * @param {string} wb
  * @param {string} sleepy
@@ -307,11 +370,18 @@ export function jobOf(s, glsl) {
 export function runCases(wb, sleepy, cases) {
   const shaders = cases.map((c) => shaderOf(wb, c));
   const drawn = draw(sleepy, shaders.map((s) => jobOf(s)));
-  const results = cases.map((c, i) => {
-    const d = drawn.jobs[i];
-    if (d.error) return { case: c, ok: false, text: `the GPU did not draw ${c.name}: ${d.error}\n` };
-    const r = compareReadback(wb, c, readbackBytes(d.sets));
-    return { case: c, ok: r.ok, text: r.text };
-  });
-  return { renderer: drawn.renderer, results };
+  return { renderer: drawn.renderer, results: compareDrawn(wb, cases, drawn) };
+}
+
+/**
+ * Every case on the Chrome engine: the same shaders, the same page and the same figure as `runCases`.
+ * @param {string} wb
+ * @param {Case[]} cases
+ * @param {{ timeoutMs?: number, plant?: (bytes: Buffer) => Buffer }} [options]
+ * @returns {Promise<{ renderer: Renderer | null, results: { case: Case, ok: boolean, text: string }[] }>}
+ */
+export async function runCasesChromium(wb, cases, options = {}) {
+  const shaders = cases.map((c) => shaderOf(wb, c));
+  const drawn = await drawChromium(shaders.map((s) => jobOf(s)), options);
+  return { renderer: drawn.renderer, results: compareDrawn(wb, cases, drawn, options.plant) };
 }
