@@ -68,6 +68,18 @@ if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = native ]; then
   exit $?
 fi
 
+# A tool leg chose its own route (a native main.c, a Bench file run by wb, anything): the checks cannot assume
+# Bench source, so they ask only that run.sh and REPORT.md exist. The leg's run.sh is read and run by hand.
+if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = tool ]; then
+  for f in run.sh REPORT.md; do
+    if [ -f "$leg/$f" ]; then step PASS "$f exists"; else step FAIL "$f missing"; fi
+  done
+  result="RESULT: $pass/$total steps passed (mechanical only: read REPORT.md and run.sh, run it by hand on a CSV, and note which route the leg took)"
+  echo "$result" | tee -a "$log"
+  [ "$pass" = "$total" ]
+  exit $?
+fi
+
 # Entry files: .bench outside packages/, wb/ and bin/, sorted.
 entries=()
 while IFS= read -r f; do entries+=("$f"); done < <(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" -o -path "$leg/.wb-bin" -o -name packages \) -prune -o -type f -name '*.bench' -print | drop_repo_copies "$leg" | LC_ALL=C sort)

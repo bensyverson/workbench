@@ -47,6 +47,8 @@ With the photo rerun's changes (2026-12-11), by the test's estimate: `topics/hos
 
 With `topics/native.md` (leaf `rOeKKe`, 2026-12-12; the topic is `native` because `wb help export` is the verb's help), by the test's estimate: `topics/native.md` about 1,500 (not the largest); `start.md` gained the topic row and paid for it with six tightened clauses, so the first read is just under 8,100. Not measured by the API counter.
 
+With the file-path routing (leaf `7cJYVt`, 2026-12-12), by the test's estimate: `topics/batch.md` about 1,330, `start.md` about the same as before (its two routing rows say which route takes a file path; four clauses tightened to stay in the first read's 8,100). Not measured by the API counter.
+
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
 With the csv ceiling and the book's stdin rule (leaves `6DNYEg`, `WAImmx`, 2026-12-10), by the test's estimate: `topics/host.md` 2,895 — under `views-and-controls.md`, so the first read did not move: the csv ceiling (about 2 MB, cells) and the sliced reader went into the `csv` row, paid for by merging the headless script's general verb lines into one pointer and tightening four clauses. `start.md` 2,910 (`int(<f>)` wants `floor()` first; the duplicate "fix the first finding" clause and the trap-title pointer gave it back), `topics/book.md` 2,138 (the empty-page Quick Start rule, `--book`'s stdin), and the first read 8,089. Not measured by the API counter.

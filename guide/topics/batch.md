@@ -16,6 +16,7 @@ wb bench run <file>.bench <fn> '[<json arg>]' --engine c --steps <n> --cells <n>
 - **Without `--out`** the result is JSON on stdout: a `String` arrives quoted and escaped, so do not redirect it into a file.
 - **`--out <file>`** writes a `String` as its UTF-8 text and `Bytes` as itself, then prints `wrote <file>`. Any other result type, and a `ui:` entry, is a usage error (exit 2) and writes nothing: build the text (CSV, JSON) or the bytes (a WAV header with `setU32le`) inside the function. One call writes one file; for several, call once per file.
 - **A trap or a failed call** writes no file: exit 1, or 3 when a budget ran out.
+- **The input is the command line**: the JSON arguments, with the environment, must fit the operating system's argument limit (1,048,576 bytes here; a call of about 1,045,000 bytes was the largest that ran, measured 2026-12-12; one argument may be 128 KB on Linux), and `wb bench run` reads no file or stdin. Past it the shell says `Argument list too long`. Do not chunk a file into arguments. A tool that reads a person's file path is not batch: build it with `wb export c` (`guide/topics/native.md`).
 
 ## Make it fast: `--engine c`
 

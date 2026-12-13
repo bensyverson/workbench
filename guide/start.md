@@ -1,6 +1,6 @@
 # Start here
 
-A workbench is a page where a person writes short Programs in a small language and sees them run in live views they can drag, click and play. You build the language and its views in Bench; `wb` checks every line and puts it all in one page.
+A workbench is a page where a person writes short Programs in a small language and sees them run in live views they can drag, click and play. You build the language and its views in Bench; `wb` checks every line and puts it in one page.
 
     First:  write the Program a person would type, then copy guide/skeleton/
     Learn:  this page, then guide/topics/recipes.md and guide/topics/traps.md
@@ -34,7 +34,7 @@ Keep every word a person would change in the Program, even while it runs (`guide
   <workbench>.bench              only to compose packages (guide/topics/composing.md)
 ```
 
-**Copy `guide/skeleton/` to start** and rename every name to your domain's. A stale hash is a K006 warning: `wb package hash packages/<package>`. One file also works (every declaration `pub`; `export` is A054) but shows the machinery: prefer the package.
+**Copy `guide/skeleton/` to start** and rename every name to your domain's. A stale hash is a K006 warning: `wb package hash packages/<package>`. One file also works (every declaration `pub`) but shows the machinery: use the package.
 
 ```bench-shape
 export builder <B> {
@@ -119,7 +119,8 @@ pub fn demo(xs: [f64]) -> String {
     a Quick Start or book that teaches the page        guide/topics/book.md
     a person's file or photo, today, memory, saving    guide/topics/host.md
     a catalog or data files, CSV, JSON, dates          guide/topics/data-files.md
-    no page: a sweep, a render, a file out             guide/topics/batch.md
-    a command-line tool or native program              guide/topics/native.md
+    no page: a sweep, a render, a Program run with args    guide/topics/batch.md
+    a command-line tool: reads a person's file path      guide/topics/native.md
+      (`wb export c`)
 
-If you need more than a few lines of a reference, say so in your report: the guide is missing something.
+If you need more than a few lines of a reference, say so in your report: the guide lacks something.

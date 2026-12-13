@@ -87,6 +87,7 @@ run="$(run_dir "$leg")"
 mkdir -p "$run"
 trial_arm > "$run/arm.txt"
 if is_headless "$task"; then echo headless > "$run/deliverable.txt"; fi
+if is_tool "$task"; then echo tool > "$run/deliverable.txt"; fi
 if is_native "$task"; then echo native > "$run/deliverable.txt"; echo "$task" > "$run/native.txt"; echo "wb export c from $(main_wb): $("$(main_wb)" --version 2>/dev/null | head -1 || true)" > "$run/pinned.txt"; fi
 [ "$(trial_arm)" = e ] || is_native "$task" || cp "$pin/pinned.txt" "$run/pinned.txt"
 
