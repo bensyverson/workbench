@@ -161,6 +161,54 @@ node --test "scripts/host-conformance/boot/test/*.js"                 # fast tes
 
 Damaged core (`known.js`, leaf `ykJ6F5`): a core that is not gzip shows the page's error in both (WebKit `The page could not start: Failed to Decode Data.`, Chrome `... Failed to fetch`: the message is the browser's own). A core that inflates to bytes the engine refuses (`bad-magic`, `truncated`) shows **a blank page, no message and nothing on the console, in both browsers**, while the page keeps starting Workers (8 in the 6 to 8 s the test waits): the editor core's worker answers its boot call with a trap that `startCore` (`web/host.js`) does not read. No product change was made; the records stand until the leaf is fixed.
 
+## hit/: does a person's pointer reach the control `wb run`'s `press at=` presses?
+
+`wb run` presses the element its own hit test finds at a point (`crates/wb-core/src/headless/hit.rs`); a person's pointer goes to whatever the browser's layout puts under it. A disagreement passes headless and does nothing for a real tap. `hit/` asks both, in each browser, at the same points.
+
+- **The fixtures** (`fixtures.js`, 9): `panels` (buttons, small handles, a wide bar), `overlap` (later wins, large over small and small over large, a group whose gap shows what lies under it), `translate`, `scale` (stretch, shrink, mirror, nested), `quarter-turn` (90, 180, 270 and a 30-degree turn the core refuses), `covers` (plain shapes over controls: a rect, a circle, a turned square, a veil with `fill: .noPaint`, an opacity cover), `chart` (a non-game view: a bar chart with a plot background, bars, a legend and a band over the bars), `round` (circles and ellipses as controls, a stroke-only outline and a disc over controls) and `stack` (a workbench, `fixtures/stack/`: a floor of controls, a `hits: .all` layer over it, a `hits: .marked` layer on top). Each draws into one 600 by 300 svg through `scene.js`, whose controls send `Pick(id: N)` and carry `title: "eN"`; the Program's `readout` view says how many presses it has heard and which control the last reached. No fixture's vocabulary is the kit's: every shape is written by the fixture.
+- **The core side** (`headless.js`): one `wb run --json` script per chunk of 40 points, `press view=<pane> at=<x>,<y>` and `print pane=<readout>` for each. A press nothing listens to is refused (WB030) and ends the script (the lines after it cascade), so that point's answer is `none` and the script starts again after it; chunks run six at a time. Nothing in the answer needs the page's key paths: the control a press reached is read back from the state.
+- **The browser side** (`page.js`): the page `wb bundle` writes, with one script added. It waits for the page to settle, opens the fixture's tab, takes the pane's svg (the stack's inner `svg[viewBox]`), maps each point through the svg's `getScreenCTM()` and asks `document.elementFromPoint`. The answer is the `title` of the nearest control at or above the element found (`eN`), `none` where the element is in the pane with no control above it, `outside:<tag>` where it is not in the pane. (The brief said to map the node through `dom.js`'s own table; that table is private to the page's closure, so the control's `title` stands in for it, and `wb run`'s `names` reads the same titles back as labels.)
+- **The points** (`points.js`): a grid of step 19 from 7 (never on a round edge; 31 by 16), each control's own `names` point, and a ring of 16 points around it (9 and 5 px: a small control is asked from outside its shape). The core is also asked 1 px away on each axis; **a point counts only where the core's answer holds across those 4 neighbors** (an edge, where one pixel is another answer, is dropped and counted). About 560 to 890 samples a fixture, 5,675 compared per browser across the 9.
+- **What a difference is** (`compare.js`): the core's documented 12 px **aim** (`bench/VIEWS.md` and the wb-core README, Gestures: `at=` gives "the element drawn last there, else the nearest landed within 12 px"): the browser reaches nothing and the core's control is within 12 px of the point its own `names` lists. A **refused** element (a fixture's `refuses`, the 30-degree turn; the page itself warns W015): points where the browser reaches it are listed, not compared. A **known** record. Anything else is **real** and fails, naming fixture, point and both controls.
+- **`known.js`:** keyed by fixture and by `<what the core presses> -> <what the browser reaches>`. Printed with its points, not failed; a record no point shows **fails as stale**, naming it, so a fix to `hit.rs` is a deletion here. `WB_HIT_STRICT=1` ignores them (the findings red).
+- **A planted fault:** `WB_HIT_PLANT=1` lays a `position: fixed` div over a 160 by 60 px part of every fixture (a stylesheet or overlay of the page's own; it changes only the page the browser is asked in). Every fixture goes red: `panels in sleepy: 45 of 832 compared points reach another control in the browser than the core presses: (151,100): core presses e6 [button 1,1], browser reaches outside:div.plant`.
+- **Window and display:** both browsers get a 2400 by 1000 window (`RUN`): the dock leaves the pane's svg whole there (at 1280 wide the right-hand tile is clipped and `elementFromPoint` reads null or a dock element); the test fails with that reason if the svg is not inside the window. `devicePixelRatio` is 1 in both (headless); the svg's place and the window are printed.
+
+```
+perl scripts/guide-trial/with-timeout.pl 900 node --test scripts/host-conformance/hit/prerelease/hit.prerelease.js    # sandbox off; about 60 s
+WB_HIT_PLANT=1 ...                                                                                                      # the planted layer: red
+node --test "scripts/host-conformance/hit/test/*.js"                                                                    # fast tests; the one that runs wb skips with none
+```
+
+Needs a `wb` build (`WB_BIN`, else `target/release/wb` or `debug/wb` here or in the main checkout) and a browser; an absent one skips.
+
+### First run (2026-12-12, M5 Pro, sleepy 0.2.0 (WebKit), Brave 159.1.101.63, `wb` is the main checkout's `target/release/wb`)
+
+WebKit and Brave answer **identically at every sample point of every fixture**. Per browser: 5,675 points compared, 5,374 agree, 180 differ only by the 12 px aim, 121 are the known records below, 0 real, 0 stale; 9 points reach the refused 30-degree turn (listed).
+
+| Fixture | samples | dropped (edge) | compared | agree | aim | known | refused |
+|---|---|---|---|---|---|---|---|
+| panels | 886 | 54 | 832 | 753 | 79 | 0 | 0 |
+| overlap | 665 | 31 | 634 | 619 | 15 | 0 | 0 |
+| translate | 631 | 9 | 622 | 614 | 8 | 0 | 0 |
+| scale | 631 | 16 | 615 | 615 | 0 | 0 | 0 |
+| quarter-turn | 563 | 5 | 549 | 535 | 14 | 0 | 9 |
+| covers | 614 | 14 | 600 | 589 | 11 | 0 | 0 |
+| chart | 664 | 4 | 660 | 660 | 0 | 0 | 0 |
+| round | 614 | 13 | 601 | 542 | 20 | 39 | 0 |
+| stack | 562 | 0 | 562 | 447 | 33 | 82 | 0 |
+
+The known records (`known.js`), each a real disagreement a person would meet:
+
+- **A circle is pressed by its square box** (`round`: 4 points on a circle control, 2 on a circle drawn over a rect): the box's corners press it in the core; the page's pointer finds nothing there, or the control below. Leaf `ZQsRhN`.
+- **An ellipse the core cannot aim at** (`round`: 29 points): `hit.rs` reads `cx` and `cy` where `bench/VIEWS.md` `[attr.table]` gives an ellipse `rx` and `ry` (its place is a `translate`), so the core finds no box and a press inside it reaches nothing; the page's pointer reaches it. Leaf `ZQsRhN`.
+- **A stroke-only outline over a control** (`round`: 4 points): the core models no stroke and presses the control under the ring; the page's pointer hits the ring (no gesture), so a person's press does nothing. Leaf `ZQsRhN`.
+- **A `send` control in a `hits: .marked` stack layer is dead in the page** (`stack`: 82 points on the two controls of the top layer, found by this run; not in the brief): `web/host.css` gives a `.wb-hits-marked` layer `pointer-events: none` except `[wb-grip]`, `[wb-drag]`, `[wb-control]`, `[wb-param]`, `[wb-edit]`, `[wb-over]`, native controls and `[tabindex]`; the element's computed `pointer-events` is `none` and it carries none of those. The core presses it. The fix is the main thread's to file (the CSS list, the mark a `send` gets, or the core's `.marked` model); not filed here.
+
+What agrees, which was the bet: panels; later-drawn wins in every overlap; nested `translate`s, `scale` (a stretch, a shrink, a mirror, two scales in one list) and 90, 180 and 270 degree turns (alone and with a translate or a scale); a plain rect, circle or turned square covering a control; `fill: .noPaint` and a bare `opacity` leaving it; a bar chart with a band over it; a `hits: .all` layer taking every point of its box and blocking the floor under it.
+
+Not measured, and not claimed: Chrome on another machine, Safari on iOS, a coarse pointer, page zoom or a `devicePixelRatio` other than 1, a pointer dispatched through the browser (`elementFromPoint` is the layout's answer, not an event: the page's own listeners, capture and holds are not exercised), a fixture inside an HTML-flow view (the core has no layout for it), text and paths over controls (not modeled by the core; not in a fixture).
+
 ## Traps
 
 - **A conformance page that inlines a 14 MB wasm takes WebKit 47 s to load (it loads the page twice) and Brave fine** → gzip it and `DecompressionStream` it in the page: the same page loads in under a second. (confirmed 2026-12-12)
@@ -173,3 +221,4 @@ Damaged core (`known.js`, leaf `ykJ6F5`): a core that is not gzip shows the page
 - **A page that never calls `done` times out** → in Chromium the error lists the console errors seen, which is usually the reason; in sleepy the budget message has no console, so run the page by hand with `sleepy console <url>`. (confirmed 2026-12-12)
 - **A Chromium test leaves `Brave Browser` processes behind** → it was killed from outside (`SIGKILL` of node, a `with-timeout.pl` expiry mid-run); the driver kills its own child in `finally`, so look for stray `host-conformance-` profile folders in the temp directory and for browsers launched with them (`pgrep -fl host-conformance-`), and kill those by pid. (confirmed 2026-12-12)
 - **Error `text` in WebKit has no message** → `pageHtml` already prefixes `Name: message` to the stack; a page's own `catch` that logs `err.stack` alone loses it in sleepy. (confirmed 2026-12-12)
+- **The hit test reads `null` or a dock element where the svg should be** → the window is too narrow, the dock clips the pane; `hit/` runs both browsers at 2400x1000 and fails with the svg's place and the window when it is not inside. (confirmed 2026-12-12)

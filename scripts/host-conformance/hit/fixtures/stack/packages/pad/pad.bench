@@ -1,0 +1,54 @@
+bench 1
+use view { Node, View, Extent, el, text, send }
+
+// The views of the hit test's stacked fixture (scripts/host-conformance/hit): three layers of one part, in frame units 60 by 30.
+// Each control sends `Pick(id: N)` and carries `title: "eN"`; the readout says how many presses the part heard and which
+// control the last one reached.
+
+frame Plane: 2
+
+record Pick { id: int in 0...99 }
+record State { out last: int, out n: int }
+export builder Pad { gain: int in 1...5 = 1 }
+pub language Pad {
+  fn init(p: Pad) -> State { return State(last: -1, n: 0) }
+  fn step(st: inout State, p: Pad, pick: [Pick max 8]) {
+    for x in pick {
+      st.last = x.id
+      st.n += 1
+    }
+  }
+  fn text(st: State, p: Pad) -> String { return "n={st.n} last={st.last}" }
+}
+
+pub ui Pad {
+  control pick = .record
+  frame Plane(st: State, p: Pad) -> Extent { return Extent(min: vec2(0.0, 0.0), max: vec2(60.0, 30.0)) }
+  /// Readout
+  fn readout(st: State, p: Pad, w: View) -> Node {
+    return el(.div, .(), [text("n={st.n} last={st.last}")])
+  }
+  /// Floor: the bottom layer, whose controls the layer above takes the points of
+  fn floor(st: State, p: Pad, w: View) -> Node @ Plane {
+    return el(.svg, .(), [
+      el(.rect, .(x: 2.0, y: 2.0, width: 20.0, height: 12.0, title: "e0", on: send(pick, Pick(id: 0))), []),
+      el(.rect, .(x: 30.0, y: 2.0, width: 20.0, height: 12.0, title: "e1", on: send(pick, Pick(id: 1))), []),
+      el(.rect, .(x: 2.0, y: 18.0, width: 56.0, height: 10.0, title: "e2", on: send(pick, Pick(id: 2))), []),
+    ])
+  }
+  /// Veil: the middle layer, `hits: .all`: it takes every point of its box, and a control of its own
+  fn veil(st: State, p: Pad, w: View) -> Node @ Plane {
+    return el(.svg, .(), [
+      el(.rect, .(x: 10.0, y: 0.0, width: 14.0, height: 16.0, title: "e3", on: send(pick, Pick(id: 3))), []),
+      el(.rect, .(x: 36.0, y: 8.0, width: 20.0, height: 14.0), []),
+    ])
+  }
+  /// Top: the top layer, `hits: .marked`: only its controls take a point; its plain shape takes none
+  fn top(st: State, p: Pad, w: View) -> Node @ Plane {
+    return el(.svg, .(), [
+      el(.rect, .(x: 40.0, y: 18.0, width: 16.0, height: 10.0, title: "e4", on: send(pick, Pick(id: 4))), []),
+      el(.rect, .(x: 26.0, y: 20.0, width: 10.0, height: 8.0, title: "e5", on: send(pick, Pick(id: 5))), []),
+      el(.rect, .(x: 4.0, y: 4.0, width: 12.0, height: 10.0), []),
+    ])
+  }
+}

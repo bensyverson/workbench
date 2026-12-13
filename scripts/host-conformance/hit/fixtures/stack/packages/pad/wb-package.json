@@ -1,0 +1,9 @@
+{
+  "name": "pad",
+  "version": "0.1.0",
+  "description": "The views of the hit test's stacked fixture.",
+  "modules": ["pad.bench"],
+  "files": {
+    "pad.bench": "sha256-T8ZIsiPT3S2PMQaJERJHLze8d7wad5v0KVKMFN5XiYM="
+  }
+}

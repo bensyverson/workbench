@@ -1,0 +1,13 @@
+bench 1
+use workbench { Workbench }
+use pad { Pad }
+
+// Three layers of one part: a floor of controls, a `hits: .all` veil over it, and a `hits: .marked` layer on top. The
+// part's readout sits beside them so a run can say which control a press reached.
+let a = Pad()
+pub let w = Workbench()
+  .part(a)
+  .show(.row(items: [
+    (4.0, .stack(items: [a.view.floor, .over(view: a.view.veil, hits: .all), .over(view: a.view.top, hits: .marked)])),
+    (1.0, .view(at: a.view.readout)),
+  ]))
