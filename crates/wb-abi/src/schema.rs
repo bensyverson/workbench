@@ -418,6 +418,15 @@ strings! {
 }
 
 strings! {
+    /// The mark on an element that takes a pointer gesture (a `send`, `set`, `hold` or `grip` `on:`, or a `drag:`): the kit
+    /// sets `ATTR`, empty, on each such element, and the page's stylesheet lets marked elements through a `hits: .marked`
+    /// stack layer (`[wb.stack]`), which is exactly the set the core's hit test presses there.
+    gesture_mark {
+        ATTR = "wb-gesture",
+    }
+}
+
+strings! {
     /// The attribute that asks the page to scroll a node into view when it is set or its value changes (the Book pane's heading
     /// that a `wb:book?...&at=<anchor>` link names; the value is a counter, so the same heading can be asked again).
     reveal_mark {

@@ -306,3 +306,32 @@ fn a_gesture_asks_the_page_for_the_events_it_needs() {
     let g = d.gestures.expect("gestures");
     assert!(g.on.is_none() && g.drag.is_some() && g.over.is_some());
 }
+
+#[test]
+fn gesture_elements_carry_the_mark_a_marked_layer_lets_through() {
+    // A `hits: .marked` stack layer passes the pointer through all but its marked elements (WORKBENCH.md `[wb.stack]`);
+    // the page's stylesheet lets through what carries the mark, and the core's hit test presses exactly the elements
+    // whose listeners include a pointer down. So the mark goes on those and on nothing else.
+    let ck = common::checked(GESTURES);
+    let v = common::run(&ck, "gestures");
+    let bench_rt::Val::List(ref items) = v else {
+        panic!("list")
+    };
+    let reader = Reader::new(&ck);
+    let marked = |i: usize| {
+        low(&reader.node(&items[i]).expect("node"))
+            .attrs
+            .contains_key("wb-gesture")
+    };
+    // a grip, a send, a set and a drag carry it
+    assert!(
+        marked(0) && marked(1) && marked(2) && marked(6),
+        "grip, send, set and drag carry the mark"
+    );
+    // a bound or played native input (no pointer-down listener of its own; the page whitelists native controls) and a
+    // plain element do not
+    assert!(
+        !marked(3) && !marked(4) && !marked(5) && !marked(7),
+        "native inputs and a plain element carry none"
+    );
+}

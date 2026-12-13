@@ -885,12 +885,12 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
     view.render(&node, None, &opts).unwrap();
     let markup = view.dom().unwrap().markup();
     assert!(
-        markup.contains("<button data-hold=\"\">Hold</button>")
-            && markup.contains("<button data-hold=\"\">Latch</button>"),
+        markup.contains("<button data-hold=\"\" wb-gesture=\"\">Hold</button>")
+            && markup.contains("<button data-hold=\"\" wb-gesture=\"\">Latch</button>"),
         "{markup}"
     );
     assert!(
-        markup.contains("<button data-hold=\"\">63</button>"),
+        markup.contains("<button data-hold=\"\" wb-gesture=\"\">63</button>"),
         "the last of four triggers from 60: {markup}"
     );
     assert!(

@@ -12,11 +12,4 @@ export const KNOWN = new Map([
       ["under an outline -> none", "the core models no stroke: a stroke-only circle drawn over a control covers nothing there, while the page's pointer hits its line, so the control is pressed under a ring where nothing is (the outline has no gesture; leaf ZQsRhN)"],
     ]),
   ],
-  [
-    "stack",
-    new Map([
-      ["top right -> none", "a `send` control in a `hits: .marked` layer is pressed by the core and unreachable in the page: host.css gives a `.wb-hits-marked` layer pointer-events none except [wb-grip], [wb-drag], [wb-control], [wb-param], [wb-edit], [wb-over], native controls and tabindex, and a `send` element carries none of them (computed pointer-events none on the element). A person's click on it does nothing"],
-      ["top middle -> none", "the same for a second `send` control of the `.marked` layer"],
-    ]),
-  ],
 ]);

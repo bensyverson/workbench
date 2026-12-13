@@ -75,9 +75,13 @@ fn a_hold_without_for_stays_down_until_release_and_the_release_lets_go() {
         "hold label=Kick\nwait for=0.2\nprint pane=pads_view\nrelease\nwait for=0.2\nprint pane=pads_view\n",
     );
     let text = batch_text(&b);
-    assert!(text.contains("<div data-held=\"\">Kick</div>"), "{text}");
+    // the pad carries the pointer-gesture mark (`hits: .marked` layers let it through) and, while held, data-held
     assert!(
-        text.rfind("data-held").unwrap() < text.rfind("<div>Kick</div>").unwrap(),
+        text.contains("<div data-held=\"\" wb-gesture=\"\">Kick</div>"),
+        "{text}"
+    );
+    assert!(
+        text.rfind("data-held").unwrap() < text.rfind("<div wb-gesture=\"\">Kick</div>").unwrap(),
         "{text}"
     );
 }

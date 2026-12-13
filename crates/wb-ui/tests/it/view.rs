@@ -72,8 +72,9 @@ fn a_recursive_tree_shows_and_a_second_state_sends_only_what_changed() {
     // ul, li sum, span, ul, li term, span, ul, li factor, span, ul, li leaf, span, ul
     assert_eq!(created, 13);
     let sums = r.view.dom().map(DomNode::markup).expect("dom");
-    assert!(sums.contains("<span>sum</span>"), "{sums}");
-    // the row's click is a gesture on the span, so the page is asked to forward it
+    // the row's click is a gesture on the span: it carries the mark a `hits: .marked` layer lets through, and the
+    // page is asked to forward it
+    assert!(sums.contains("<span wb-gesture=\"\">sum</span>"), "{sums}");
     assert!(
         first
             .iter()

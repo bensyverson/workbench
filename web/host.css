@@ -146,7 +146,7 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-hits-all { pointer-events: auto; }
 .wb-hits-marked { pointer-events: none; }
 .wb-hits-marked [wb-grip], .wb-hits-marked [wb-drag], .wb-hits-marked [wb-control], .wb-hits-marked [wb-param],
-.wb-hits-marked [wb-edit], .wb-hits-marked [wb-over], .wb-hits-marked button, .wb-hits-marked input,
+.wb-hits-marked [wb-edit], .wb-hits-marked [wb-over], .wb-hits-marked [wb-gesture], .wb-hits-marked button, .wb-hits-marked input,
 .wb-hits-marked select, .wb-hits-marked textarea, .wb-hits-marked a[href], .wb-hits-marked [tabindex],
 .wb-hits-marked [contenteditable] { pointer-events: auto; }
 .wb-hits-none, .wb-hits-none * { pointer-events: none; }

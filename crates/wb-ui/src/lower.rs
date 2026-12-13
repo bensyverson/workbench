@@ -6,7 +6,7 @@ use crate::dom::{Canvas, DomNode, Gestures};
 use crate::node::{Color, Element, GestureKind, Node, Surface, Transform, Value};
 use crate::table::{AttrTy, Dom, Ns};
 use bench_rt::fmt::js_f64;
-use wb_abi::schema::{event, hold_mark};
+use wb_abi::schema::{event, gesture_mark, hold_mark};
 
 /// The kit's three font stacks (`face`).
 pub const FACE_SANS: &str = "system-ui, -apple-system, \"Segoe UI\", sans-serif";
@@ -292,6 +292,12 @@ impl<'a> Lowering<'a> {
         }
         if gestures.on.is_some() || gestures.drag.is_some() || gestures.over.is_some() || gestures.drop.is_some() {
             d.listens = listens_of(e, &gestures);
+            // The page's stylesheet lets an element that takes a pointer gesture through a `hits: .marked` stack layer
+            // (WORKBENCH.md `[wb.stack]`): mark exactly the elements the core's hit test presses there, the ones that
+            // listen for a pointer down (headless `takes`), and nothing else.
+            if d.listens.contains(&event::POINTER_DOWN) {
+                d.attrs.insert(gesture_mark::ATTR.into(), String::new());
+            }
             d.gestures = Some(gestures);
         }
         if let Some(range) = self.opts.range_of.and_then(|f| f(e)) {
