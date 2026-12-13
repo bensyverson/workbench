@@ -6,11 +6,8 @@
 
 /**
  * Damage the page answers with a blank root (no message, no console error) in both browsers, though web/boot.js promises
- * "The page could not start: ...": a gzip stream that inflates to bytes the engine refuses (not wasm, or half of it). The editor
- * core's worker answers its boot call with a trap, `startCore` (web/host.js) does not read it, and the page goes on with no core.
+ * "The page could not start: ...". Empty since leaf ykJ6F5: `startCore` (web/host.js) reads the boot answer's trap and
+ * throws it, and both browsers show the engine's reason.
  * @type {ReadonlyMap<Damage, string>}
  */
-export const BLANK = new Map([
-  ["bad-magic", "a gzipped core that is not wasm leaves a blank page, no message (leaf ykJ6F5)"],
-  ["truncated", "a gzipped core cut in half leaves a blank page, no message (leaf ykJ6F5)"],
-]);
+export const BLANK = new Map();

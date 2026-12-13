@@ -141,6 +141,11 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
         // any word is a sign of life: the watchdog counts from here
         watch(w);
         if (m.beat) return;
+        // The worker took the boot bytes and the engine refused them: it will never come up, and nothing is
+        // owed it. Settled here so a job is answered `unavailable` at once, not after the start's give-up timer
+        // (the trap used to fall through every branch below and be dropped; leaf ykJ6F5). A slice's trap carries
+        // `more` and its call's id, so it is not this.
+        if (m.id === 0 && m.trap !== undefined && !m.more) { settle(false); return; }
         if (m.ready) {
           up = true;
           booted = true;

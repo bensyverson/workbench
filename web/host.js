@@ -470,6 +470,9 @@ export function createHost(wasmBytes, hooks) {
   }
 
   async function startCore() {
+    /** The boot answer when the worker trapped it: the engine refused the core's bytes themselves. @type {{ trap?: string, panic?: string } | null} */
+    let bootTrap = null;
+    let booted = false;
     try {
       const url = URL.createObjectURL(new Blob([workerSource()], { type: "text/javascript" }));
       const w = new Worker(url);
@@ -479,12 +482,26 @@ export function createHost(wasmBytes, hooks) {
       };
       w.onerror = () => { /* a start failure surfaces as the boot call never answering; see below */ };
       worker = w;
-      await Promise.race([
+      const m = await Promise.race([
         rawCall("boot", [], { bytes: wasmBytes.slice(0) }),
         new Promise((_, rej) => setTimeout(() => rej(new Error("worker did not start")), 4000)),
       ]);
+      if (m && m.trap !== undefined) bootTrap = m;
+      else booted = true;
     } catch {
-      // No Worker (or no blob workers): run the same driver on the main thread.
+      // No Worker (or no blob workers, or it never answered): fall through to the main-thread driver below.
+    }
+    if (bootTrap) {
+      // The worker took the core's bytes and the engine refused them: the inline driver would be refused the
+      // same bytes, so this is the page's failure to say, not a reason to fall back. Thrown so the page's start
+      // (boot.js's `main().catch`) shows it, instead of the page going on with a core that never loaded, trapping
+      // on every call and restarting workers until it gives up (leaf ykJ6F5).
+      if (worker) worker.terminate();
+      worker = null;
+      throw new Error(bootTrap.panic || bootTrap.trap);
+    }
+    if (booted) return;
+    {
       worker = null;
       /** @type {any} */ let exports = null;
       const { instance } = await WebAssembly.instantiate(wasmBytes, coreImports(() => exports));
