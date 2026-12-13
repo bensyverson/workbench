@@ -4574,7 +4574,7 @@
      "path": "col/button[1]",
      "x": 0,
      "y": 15,
-     "w": 32,
+     "w": 33,
      "h": 19,
      "props": {
       "disabled": true
@@ -4586,7 +4586,7 @@
        "text": "😀",
        "x": 8,
        "y": 17,
-       "w": 16
+       "w": 17
       }
      ]
     },
@@ -4684,7 +4684,7 @@
    "lines": [
     "col 0,0 200x68",
     "  text 0,0 11x15 \"漢\"",
-    "  button 0,15 32x19 \"😀\" disabled",
+    "  button 0,15 33x19 \"😀\" disabled",
     "  tabs 0,34 200x34 labels=[\"ת\"]",
     "    tab \"ת\"",
     "      text 0,53 7x15 \"a\"",
@@ -23986,8 +23986,8 @@
     "paths": [
      "col/col[0]/button[0]"
     ],
-    "detail": "\"😀 30°\" needs 59 px, has 12",
-    "fix": "no one change tried here fixes this without a new problem: col/col[0]/button[0] is 47 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 30°\" needs 60 px, has 12",
+    "fix": "no one change tried here fixes this without a new problem: col/col[0]/button[0] is 48 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -24019,7 +24019,7 @@
     "paths": [
      "col/col[0]/text[1]"
     ],
-    "detail": "\"ünï 😀 😀\" needs 65 px, has 12",
+    "detail": "\"ünï 😀 😀\" needs 68 px, has 12",
     "fix": "set wrap: true on col/col[0]/text[1]; or maxLines: 1 on col/col[0]/text[1] if the cut is meant",
     "unseen": false
    },
@@ -24047,7 +24047,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-UW5XrmsxwnAyYm8uMmWFSQcLzX7bfgTEDgJmgfJKADU=",
+   "linesSha256": "sha256-wh8wKBScGCXu8jiFVqYIhs1rOfeZrzDs6sEiAwniTWo=",
    "clean": false
   }
  },
@@ -24198,7 +24198,7 @@
     "paths": [
      "col/row[1]/text[0]"
     ],
-    "detail": "\"Ω 😀\" needs 29 px, has 21",
+    "detail": "\"Ω 😀\" needs 31 px, has 21",
     "fix": "set wrap: true on col/row[1]/text[0]; or maxLines: 1 on col/row[1]/text[0] if the cut is meant",
     "unseen": false
    },
@@ -24270,7 +24270,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-EQiOw7JhVcNI9CgmDNurwlEtgUJnhidsf6dttr4fEeo=",
+   "linesSha256": "sha256-9G8iXdhHCsc2dbB2PWMLWpJW2u8TRwTR7kOCm7Ixa74=",
    "clean": false
   }
  },
@@ -24298,7 +24298,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-BrRb5tMmHP061PDjq1Hnyd8rnw5zM7DSzTtiYEP4F74=",
+  "rootSha256": "sha256-239u6ngMHXMiKNP8cSN4BFDWULO0lXJ9TqKAENaQlLQ=",
   "cell": {
    "width": 320,
    "height": 200
@@ -24532,8 +24532,8 @@
     "paths": [
      "col/row[4]/col[1]/text[3]"
     ],
-    "detail": "\"30° 30° 😀 😀\" needs 92 px, has 20",
-    "fix": "raise col/row[4]/col[1]/text[3] width to 92; or maxLines: 1 on col/row[4]/col[1]/text[3] if the cut is meant",
+    "detail": "\"30° 30° 😀 😀\" needs 95 px, has 20",
+    "fix": "raise col/row[4]/col[1]/text[3] width to 95; or maxLines: 1 on col/row[4]/col[1]/text[3] if the cut is meant",
     "unseen": true
    },
    {
@@ -24555,7 +24555,7 @@
     "paths": [
      "col/row[4]/col[1]/text[5]"
     ],
-    "detail": "content needs 15.1 px wide, has 8",
+    "detail": "content needs 16.5 px wide, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -24577,7 +24577,7 @@
     "paths": [
      "col/row[4]/col[1]/text[6]"
     ],
-    "detail": "\"xxxxxxxxxxxxxx a Ω 😀\" needs 145 px, has 70",
+    "detail": "\"xxxxxxxxxxxxxx a Ω 😀\" needs 147 px, has 70",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -24618,7 +24618,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-GYzW3B56GQFz8C7RDdbYHt6LhYvUhzkKm74wth0olik=",
+   "linesSha256": "sha256-C0HZD4pOpxQx0KnUnT65wVTCPwHgDuFkxO8qr93IPf0=",
    "clean": false
   }
  },
@@ -24627,7 +24627,7 @@
   "input": "{\"name\":\"seeded tree 8\",\"cell\":{\"width\":60,\"height\":40},\"tree\":{\"ui\":\"button\",\"args\":[\"😀 owner of this job 30°\",{\"height\":20,\"disabled\":true}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-dBEK3PN/fBz3btuD3nh7hVJzlbDrZ1M8811LpdOxmkY=",
+  "rootSha256": "sha256-7J9/0Hz7jt/ijHXqwC0k4fEZ5iEKwH+RsyHqZCJbcSI=",
   "cell": {
    "width": 60,
    "height": 40
@@ -24641,8 +24641,8 @@
     "paths": [
      "button"
     ],
-    "detail": "\"😀 owner of this job 30°\" needs 182 px, has 60",
-    "fix": "no one change tried here fixes this without a new problem: button is 122 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 owner of this job 30°\" needs 183 px, has 60",
+    "fix": "no one change tried here fixes this without a new problem: button is 123 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -24658,7 +24658,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-w4U7wya9JpPX6aWa/yK7fqzwoI0DPj14EuFH6sxI4W4=",
+   "linesSha256": "sha256-a3fyr6ObhSEXAA6QnEVcAc052wSJJgDlucaRpINRyJo=",
    "clean": false
   }
  },
@@ -25076,7 +25076,7 @@
   "input": "{\"name\":\"seeded tree 17\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"col\",\"args\":[{\"height\":{\"fill\":2},\"gap\":6,\"pad\":12,\"justifyContent\":\"center\"},{\"ui\":\"text\",\"args\":[\"30° north-glass-house owner of this job\",{\"align\":\"end\",\"key\":2}]},{\"ui\":\"button\",\"args\":[\"Ω mixer level\",{\"width\":\"fit\",\"height\":20,\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"height\":120}]},{\"ui\":\"button\",\"args\":[\"north-glass-house ünï mixer north-glass-house\",{\"width\":\"fill\",\"height\":70,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"😀\",{\"height\":\"fill\",\"wrap\":true,\"key\":2}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":{\"fill\":2},\"height\":{\"fill\":2}}]},{\"ui\":\"button\",\"args\":[\"level 30° 30° level\",{\"width\":\"fill\",\"disabled\":true}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-5Z/NcNj5uaMK/WLsy+cGJOWa88X7GEfoOfAs+fhxxXU=",
+  "rootSha256": "sha256-+eMe1mBRxINY0QJXWPj7C1wW6BrHaRXImTh1O8AvhGg=",
   "cell": {
    "width": 320,
    "height": 200
@@ -25121,7 +25121,7 @@
     "paths": [
      "col/text[4]"
     ],
-    "detail": "16x0",
+    "detail": "17x0",
     "fix": "no one change tried here fixes this without a new problem: col/text[4] has no room; take something out or give it more room",
     "unseen": false
    },
@@ -25149,7 +25149,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-xw9J3ctgtQXKkpgPoUMB4Eu4QsjiP4SWYnNpX/teY0Q=",
+   "linesSha256": "sha256-QKL6vmk8breMWeRdNsWwMOM2CrmbQCsLuBq8kkFSNVE=",
    "clean": false
   }
  },
@@ -25289,7 +25289,7 @@
     "paths": [
      "col/text[0]"
     ],
-    "detail": "\"漢字 owner of this job 😀 owner of this job\" needs 290 px, has 8",
+    "detail": "\"漢字 owner of this job 😀 owner of this job\" needs 291 px, has 8",
     "fix": "set maxLines: 1 on col/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -25306,7 +25306,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-UcHpjUBec8++r+/JHF696CYS0hZJOGbkzdP4EMnELGQ=",
+   "linesSha256": "sha256-ZBgYDbrD01hTdiVG809j/Z13cYMlxb9SLFj07yO69e8=",
    "clean": false
   }
  },
@@ -25386,7 +25386,7 @@
   "input": "{\"name\":\"seeded tree 25\",\"cell\":{\"width\":120,\"height\":80},\"tree\":{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"a long tab label\",\"one\"],\"width\":20,\"height\":70},{\"ui\":\"row\",\"args\":[{\"width\":40,\"height\":20,\"gap\":30},{\"ui\":\"button\",\"args\":[\"😀 漢字 😀 level\",{\"width\":40,\"height\":120,\"disabled\":true}]},{\"ui\":\"col\",\"args\":[{\"width\":40,\"gap\":30,\"pad\":[2,10],\"scroll\":true,\"alignItems\":\"end\"},{\"ui\":\"text\",\"args\":[\"mixer a\",{\"width\":40,\"height\":70,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"😀 Ω 漢字 ünï\",{\"height\":70,\"maxLines\":1,\"align\":\"end\"}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"height\":40}]},{\"ui\":\"text\",\"args\":[\"漢字 30°\",{\"width\":40,\"height\":70}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":70,\"height\":{\"fill\":2}}]}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":{\"fill\":2},\"height\":120}]},{\"ui\":\"grid\",\"args\":[{\"columns\":[40],\"pad\":6,\"height\":{\"fill\":2}},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"a xxxxxxxxxxxxxx level\",{\"width\":120,\"height\":70,\"disabled\":true}]}]}]},{\"ui\":\"grid\",\"args\":[{\"columns\":[20],\"pad\":[2,8],\"width\":{\"fill\":2}},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":120}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"漢字 a level 30°\",{\"height\":8,\"disabled\":true}]}]}]}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"height\":\"fit\"}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-ALnK4FeIcaKv54V6pjiOpvEEWFpGKs1kY0VSQm0BUdI=",
+  "rootSha256": "sha256-SLbro5yiOpeeqCPJvrnLz55aZx5lbfeMo0jkNd5XRgw=",
   "cell": {
    "width": 120,
    "height": 80
@@ -25444,8 +25444,8 @@
     "paths": [
      "tabs/row[0]/button[0]"
     ],
-    "detail": "\"😀 漢字 😀 level\" needs 123 px, has 40",
-    "fix": "no one change tried here fixes this without a new problem: tabs/row[0]/button[0] is 83 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 漢字 😀 level\" needs 126 px, has 40",
+    "fix": "no one change tried here fixes this without a new problem: tabs/row[0]/button[0] is 86 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -25642,7 +25642,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-6845sJrtF1oyRHMTcAeMhCyF3CTqQe5Ku6drhUje+gA=",
+   "linesSha256": "sha256-Y8PAIQn+U0e9qPzqm/EAUrg3prYo7m8lYeGHD27syiM=",
    "clean": false
   }
  },
@@ -25831,8 +25831,8 @@
     "paths": [
      "col/text[3]"
     ],
-    "detail": "\"Ω 😀 30° level\" needs 97 px, has 8",
-    "fix": "raise col/text[3] width to 97; or maxLines: 1 on col/text[3] if the cut is meant",
+    "detail": "\"Ω 😀 30° level\" needs 99 px, has 8",
+    "fix": "raise col/text[3] width to 99; or maxLines: 1 on col/text[3] if the cut is meant",
     "unseen": false
    },
    {
@@ -25893,7 +25893,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-vI2Tewts3AfPkVnWtPBxAzetDzJ4Bk0zECtzMvSXK7k=",
+   "linesSha256": "sha256-Ckt9XZdVHSQqcvJoX2Wt8Nwwk6KUadLfLla55QCoOlw=",
    "clean": false
   }
  },
@@ -26603,7 +26603,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-JuW2EwYmP+pzS4sXpVHZNTHE2etN0KmlbbjNdEuLwLs=",
+  "rootSha256": "sha256-Iu76dP97Rz1f5BC5NE+O6QYPUasroc4bXztADcxvxEk=",
   "cell": {
    "width": 200,
    "height": 100
@@ -26731,8 +26731,8 @@
     "paths": [
      "col/row[1]/button[1]"
     ],
-    "detail": "\"😀 mixer 😀 a\" needs 108 px, has 20",
-    "fix": "raise col/row[1]/button[1] width to 108 and lower col/row[1]/meter[4] width from 120 to 32",
+    "detail": "\"😀 mixer 😀 a\" needs 111 px, has 20",
+    "fix": "raise col/row[1]/button[1] width to 111 and lower col/row[1]/space[5] width from 120 to 29",
     "unseen": false
    },
    {
@@ -26831,8 +26831,8 @@
     "paths": [
      "col/col[3]/text[5]"
     ],
-    "detail": "\"😀 owner of this job 30°\" needs 166 px, has 40",
-    "fix": "raise col/col[3]/text[5] width to 166; or maxLines: 1 on col/col[3]/text[5] if the cut is meant",
+    "detail": "\"😀 owner of this job 30°\" needs 167 px, has 40",
+    "fix": "raise col/col[3]/text[5] width to 167; or maxLines: 1 on col/col[3]/text[5] if the cut is meant",
     "unseen": true
    },
    {
@@ -26984,7 +26984,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-wfmccoz7dWagglr9FBLkNYr67Q2ZnuTFofUrTCgGJdk=",
+   "linesSha256": "sha256-cOxDReiHES1EYp7ohVimr02W4wG6hfRg1kCkYIAUqb8=",
    "clean": false
   }
  },
@@ -26993,7 +26993,7 @@
   "input": "{\"name\":\"seeded tree 42\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[20,{\"fill\":2}],\"gap\":10,\"pad\":[2,8],\"width\":\"fill\",\"height\":{\"fill\":2}},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4}]},{\"ui\":\"button\",\"args\":[\"a 😀 xxxxxxxxxxxxxx\",{\"width\":\"fit\",\"height\":{\"fill\":2},\"disabled\":true}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"mixer a level 😀\",{\"height\":\"fit\",\"wrap\":true,\"align\":\"end\"}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":70,\"height\":20}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"xxxxxxxxxxxxxx mixer mixer north-glass-house\",{\"height\":40,\"disabled\":true}]},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"space\",\"args\":[{\"width\":40,\"height\":\"fill\"}]},{\"ui\":\"text\",\"args\":[\"level Ω\",{\"width\":{\"fill\":2},\"align\":\"center\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"Ω\",{\"width\":70,\"height\":20,\"disabled\":true}]},null]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-2tBlq+eDwWWEfk3MVqemae5cJe66PyLY0xHpxMpTefU=",
+  "rootSha256": "sha256-uN3InXTX+j2/0QblfbH/wX1VfI67IJ8M73Qwe9Tv7Hc=",
   "cell": {
    "width": 320,
    "height": 200
@@ -27082,7 +27082,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-tcr4DbrJENfDzbUoZOuVlzFeWlyaDGGBHH8QnIfB94A=",
+   "linesSha256": "sha256-ZJRHi6Vw3jVsuH2w2XcQpG5Kyvo4TDsj3rHyCtuCzUA=",
    "clean": false
   }
  },
@@ -27561,7 +27561,7 @@
     "paths": [
      "tabs/text[0]"
     ],
-    "detail": "\"30° mixer 😀 xxxxxxxxxxxxxx\" needs 186 px, has 8",
+    "detail": "\"30° mixer 😀 xxxxxxxxxxxxxx\" needs 187 px, has 8",
     "fix": "set maxLines: 1 on tabs/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -27578,7 +27578,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-KA4YaFTgWGuRdj14+FCbSoFRA3QDsqmLq6boMMMSPwg=",
+   "linesSha256": "sha256-UXEyoAb/QPlZQ/fvfcwtdbIyI9sPSMjja2Q2G0p2WJQ=",
    "clean": false
   }
  },
@@ -27894,7 +27894,7 @@
      "col/grid[0]/gridRow[2]/text[1]",
      "col/grid[0]/gridRow[3]/text[1]"
     ],
-    "detail": "\"owner of this job xxxxxxxxxxxxxx 漢字 😀\" needs 269 px, has 12",
+    "detail": "\"owner of this job xxxxxxxxxxxxxx 漢字 😀\" needs 271 px, has 12",
     "fix": "set maxLines: 1 on col/grid[0]/gridRow[2]/text[1] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -28282,7 +28282,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-ov9Vf7F5ZpapuSLVQfWMUGCWIS1LjA4+5bPulhbMEOU=",
+   "linesSha256": "sha256-FoSvklzpREhcQL4Bb2GDY7LQZxba2a4L1+wor+uNiak=",
    "clean": false
   }
  },
@@ -28409,7 +28409,7 @@
   "input": "{\"name\":\"seeded tree 62\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[{\"fill\":2},{\"fill\":2}],\"gap\":4,\"pad\":[2,8],\"width\":\"fit\",\"height\":70},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"col\",\"args\":[{\"width\":40,\"height\":70,\"gap\":6,\"justifyContent\":\"end\",\"alignItems\":\"center\"},{\"ui\":\"space\",\"args\":[{\"width\":8,\"height\":70}]},{\"ui\":\"space\",\"args\":[{\"height\":{\"fill\":2}}]},{\"ui\":\"text\",\"args\":[\"north-glass-house a north-glass-house a\",{\"width\":120,\"height\":8,\"wrap\":true,\"align\":\"center\",\"key\":3}]},{\"ui\":\"button\",\"args\":[\"😀 xxxxxxxxxxxxxx 30° 30°\",{\"width\":20,\"height\":8,\"disabled\":true}]}]},{\"ui\":\"row\",\"args\":[{\"width\":20,\"gap\":30,\"pad\":12,\"justifyContent\":\"end\",\"alignItems\":\"center\"},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":70,\"height\":70}]},{\"ui\":\"space\",\"args\":[{\"width\":40,\"height\":20}]},{\"ui\":\"text\",\"args\":[\"Ω 😀 mixer\",{\"width\":70,\"height\":120,\"align\":\"end\",\"key\":2}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":40}]},{\"ui\":\"button\",\"args\":[\"漢字\",{\"width\":40,\"disabled\":true}]},{\"ui\":\"space\",\"args\":[{\"width\":\"fit\",\"height\":8}]},{\"ui\":\"text\",\"args\":[\"漢字 a a Ω\",{\"width\":120,\"height\":20}]}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,{\"ui\":\"col\",\"args\":[{\"width\":70,\"height\":{\"fill\":2},\"gap\":14},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":\"fit\"}]},{\"ui\":\"button\",\"args\":[\"owner of this job north-glass-house a level\",{\"width\":70,\"height\":\"fit\",\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":\"fit\"}]},{\"ui\":\"space\",\"args\":[{\"width\":40}]}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,{\"ui\":\"col\",\"args\":[{\"width\":8,\"height\":20,\"gap\":2,\"pad\":[2,10],\"justifyContent\":\"space_between\"},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fill\",\"height\":70}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":{\"fill\":2}}]},{\"ui\":\"text\",\"args\":[\"a xxxxxxxxxxxxxx ünï a\",{}]},{\"ui\":\"text\",\"args\":[\"30° xxxxxxxxxxxxxx owner of this job\",{\"width\":{\"fill\":2},\"height\":70,\"maxLines\":3}]},{\"ui\":\"button\",\"args\":[\"😀 owner of this job north-glass-house\",{\"width\":8,\"height\":20,\"disabled\":true}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fit\",\"height\":40}]}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"col\",\"args\":[{\"width\":{\"fill\":2},\"height\":70,\"justifyContent\":\"space_between\",\"alignItems\":\"center\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":120}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4}]},{\"ui\":\"text\",\"args\":[\"north-glass-house ünï Ω\",{\"width\":\"fill\",\"height\":8,\"wrap\":true,\"maxLines\":1}]},{\"ui\":\"button\",\"args\":[\"30°\",{\"width\":40,\"height\":8,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"ünï\",{\"width\":120,\"height\":\"fill\",\"align\":\"center\"}]},{\"ui\":\"button\",\"args\":[\"xxxxxxxxxxxxxx a a ünï\",{\"height\":\"fit\",\"disabled\":true}]},{\"ui\":\"space\",\"args\":[{\"width\":20,\"height\":120}]}]},{\"ui\":\"row\",\"args\":[{\"width\":40,\"height\":8,\"gap\":14},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":20,\"height\":40}]},{\"ui\":\"text\",\"args\":[\"30°\",{\"width\":70,\"wrap\":true,\"maxLines\":1}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fit\",\"height\":70}]},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx xxxxxxxxxxxxxx owner of this job a\",{\"width\":\"fit\",\"height\":\"fit\",\"wrap\":true,\"align\":\"end\"}]}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"height\":120}]},{\"ui\":\"space\",\"args\":[{\"width\":20,\"height\":{\"fill\":2}}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-nLZdnX0eC+lpqawqtDWM2jWNtZDtu+uR4c0UDEIfpy4=",
+  "rootSha256": "sha256-RtLsW0tIqfJ6S1xJIhUlqcTzw42nWjCbkFz7D2R5k8c=",
   "cell": {
    "width": 320,
    "height": 200
@@ -28481,8 +28481,8 @@
     "paths": [
      "grid/gridRow[0]/col[0]/button[3]"
     ],
-    "detail": "\"😀 xxxxxxxxxxxxxx 30° 30°\" needs 188 px, has 20",
-    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[0]/col[0]/button[3] is 168 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 xxxxxxxxxxxxxx 30° 30°\" needs 190 px, has 20",
+    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[0]/col[0]/button[3] is 170 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -28524,6 +28524,17 @@
    },
    {
     "number": 9,
+    "kind": "clipped",
+    "path": "grid/gridRow[0]/row[1]/text[2]",
+    "paths": [
+     "grid/gridRow[0]/row[1]/text[2]"
+    ],
+    "detail": "\"Ω 😀 mixer\" needs 72 px, has 70",
+    "fix": "raise grid/gridRow[0]/row[1]/text[2] width to 72 and lower grid/gridRow[0]/row[1]/text[6] width from 120 to 118; or maxLines: 1 on grid/gridRow[0]/row[1]/text[2] if the cut is meant",
+    "unseen": false
+   },
+   {
+    "number": 10,
     "kind": "unmeasured",
     "path": "grid/gridRow[0]/row[1]/text[2]",
     "paths": [
@@ -28534,7 +28545,7 @@
     "unseen": false
    },
    {
-    "number": 10,
+    "number": 11,
     "kind": "unmeasured",
     "path": "grid/gridRow[0]/row[1]/button[4]",
     "paths": [
@@ -28545,7 +28556,7 @@
     "unseen": false
    },
    {
-    "number": 11,
+    "number": 12,
     "kind": "unmeasured",
     "path": "grid/gridRow[0]/row[1]/text[6]",
     "paths": [
@@ -28556,7 +28567,7 @@
     "unseen": false
    },
    {
-    "number": 12,
+    "number": 13,
     "kind": "empty",
     "path": "grid/gridRow[1]/col[1]/slider[0]",
     "paths": [
@@ -28568,7 +28579,7 @@
     "unseen": false
    },
    {
-    "number": 13,
+    "number": 14,
     "kind": "clipped",
     "path": "grid/gridRow[1]/col[1]/button[1]",
     "paths": [
@@ -28579,7 +28590,7 @@
     "unseen": false
    },
    {
-    "number": 14,
+    "number": 15,
     "kind": "overflow",
     "axis": "wide",
     "path": "grid/gridRow[2]/col[1]",
@@ -28591,19 +28602,19 @@
     "unseen": false
    },
    {
-    "number": 15,
+    "number": 16,
     "kind": "overflow",
-    "axis": "high",
     "path": "grid/gridRow[2]/col[1]",
     "paths": [
      "grid/gridRow[2]/col[1]"
     ],
     "detail": "content needs 244 px high, has 20",
     "fix": "no one change tried here fixes this without a new problem: grid/gridRow[2]/col[1] is 224 px short in height; take something out or give it more room",
-    "unseen": false
+    "unseen": false,
+    "axis": "high"
    },
    {
-    "number": 16,
+    "number": 17,
     "kind": "empty",
     "path": "grid/gridRow[2]/col[1]/meter[0]",
     "paths": [
@@ -28614,7 +28625,7 @@
     "unseen": false
    },
    {
-    "number": 17,
+    "number": 18,
     "kind": "empty",
     "path": "grid/gridRow[2]/col[1]/slider[1]",
     "paths": [
@@ -28625,7 +28636,7 @@
     "unseen": false
    },
    {
-    "number": 18,
+    "number": 19,
     "kind": "empty",
     "path": "grid/gridRow[2]/col[1]/text[2]",
     "paths": [
@@ -28636,7 +28647,7 @@
     "unseen": false
    },
    {
-    "number": 19,
+    "number": 20,
     "kind": "empty",
     "path": "grid/gridRow[2]/col[1]/text[3]",
     "paths": [
@@ -28647,18 +28658,18 @@
     "unseen": false
    },
    {
-    "number": 20,
+    "number": 21,
     "kind": "clipped",
     "path": "grid/gridRow[2]/col[1]/button[4]",
     "paths": [
      "grid/gridRow[2]/col[1]/button[4]"
     ],
-    "detail": "\"😀 owner of this job north-glass-house\" needs 277 px, has 8",
-    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[2]/col[1]/button[4] is 269 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 owner of this job north-glass-house\" needs 279 px, has 8",
+    "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
    {
-    "number": 21,
+    "number": 22,
     "kind": "unmeasured",
     "path": "grid/gridRow[2]/col[1]/button[4]",
     "paths": [
@@ -28669,7 +28680,7 @@
     "unseen": false
    },
    {
-    "number": 22,
+    "number": 23,
     "kind": "empty",
     "path": "grid/gridRow[2]/col[1]/meter[5]",
     "paths": [
@@ -28680,7 +28691,7 @@
     "unseen": false
    },
    {
-    "number": 23,
+    "number": 24,
     "kind": "empty",
     "path": "grid/gridRow[3]/col[0]/text[4]",
     "paths": [
@@ -28691,19 +28702,19 @@
     "unseen": false
    },
    {
-    "number": 24,
+    "number": 25,
     "kind": "overflow",
-    "axis": "high",
     "path": "grid/gridRow[3]/row[1]",
     "paths": [
      "grid/gridRow[3]/row[1]"
     ],
     "detail": "content needs 150 px high, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
-    "unseen": false
+    "unseen": false,
+    "axis": "high"
    },
    {
-    "number": 25,
+    "number": 26,
     "kind": "squeezed",
     "path": "grid/gridRow[3]/row[1]/meter[0]",
     "paths": [
@@ -28714,19 +28725,19 @@
     "unseen": false
    },
    {
-    "number": 26,
+    "detail": "0x70",
+    "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "kind": "empty",
+    "number": 27,
     "path": "grid/gridRow[3]/row[1]/meter[2]",
     "paths": [
      "grid/gridRow[3]/row[1]/meter[2]"
     ],
-    "detail": "0x70",
-    "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    }
   ],
   "report": {
-   "linesSha256": "sha256-HOgzLGaNrcoYxFFrGkFBYzRGp2dOpdFOyzjLQD8Ru0I=",
+   "linesSha256": "sha256-9NsZhFaJXywrDUJOVMyz5a2KCSKx98cA/eIdVd9tjiA=",
    "clean": false
   }
  },
@@ -28813,8 +28824,8 @@
     "paths": [
      "row/button[0]"
     ],
-    "detail": "\"30° 30° 😀 owner of this job\" needs 209 px, has 40",
-    "fix": "raise row/button[0] width to 209",
+    "detail": "\"30° 30° 😀 owner of this job\" needs 210 px, has 40",
+    "fix": "raise row/button[0] width to 210",
     "unseen": false
    },
    {
@@ -28876,7 +28887,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-K8scyqm7BJV3/nQucFZcLS0jbTzrmcDXqO0cTJioRpw=",
+   "linesSha256": "sha256-hC4y6lwiatF84S2cI2rj1loGhN4/uEwk6pKCjxHD0A8=",
    "clean": false
   }
  },
@@ -29115,8 +29126,8 @@
     "paths": [
      "col/col[2]/grid[0]/gridRow[0]/button[0]"
     ],
-    "detail": "\"😀 owner of this job ünï\" needs 182 px, has 20",
-    "fix": "raise col/col[2]/grid[0]/gridRow[0]/button[0] width to 182 and widen columns[0] of col/col[2]/grid[0] to 182",
+    "detail": "\"😀 owner of this job ünï\" needs 183 px, has 20",
+    "fix": "raise col/col[2]/grid[0]/gridRow[0]/button[0] width to 183 and widen columns[0] of col/col[2]/grid[0] to 183",
     "unseen": false
    },
    {
@@ -29189,7 +29200,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-QC4cxxWbxsiddp2c6asNekj2/2FM0U9PiYoLoa03BGM=",
+   "linesSha256": "sha256-lenvp32jH/BKIBa6PW7cMz7V/nXx9NwdPUluPCm/QxE=",
    "clean": false
   }
  },
@@ -29198,7 +29209,7 @@
   "input": "{\"name\":\"seeded tree 66\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"col\",\"args\":[{\"width\":120,\"height\":120,\"gap\":14,\"pad\":4,\"justifyContent\":\"end\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":\"fill\"}]},{\"ui\":\"text\",\"args\":[\"ünï 😀 north-glass-house 😀\",{\"width\":8,\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"😀\",{\"width\":70,\"height\":20}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":40,\"height\":{\"fill\":2}}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-WWNdCu3R7UbbwL6G61ViEHW+QT4HrFIDqRjUUXTAPXY=",
+  "rootSha256": "sha256-jdlcJyQgOc/f5xAkNyoXbxSjU5DaLg+5nKQIu40m7gE=",
   "cell": {
    "width": 200,
    "height": 100
@@ -29224,7 +29235,7 @@
     "paths": [
      "col/text[1]"
     ],
-    "detail": "\"ünï 😀 north-glass-house 😀\" needs 187 px, has 8",
+    "detail": "\"ünï 😀 north-glass-house 😀\" needs 190 px, has 8",
     "fix": "set maxLines: 1 on col/text[1] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -29252,7 +29263,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-ikt+AzSbiWmMjDHmYBwx/B2s95xHqa5MCnctiw0pdLM=",
+   "linesSha256": "sha256-UiaYA5Pm9dFNSk7t1qJA/xREw2OyAfP4bIvRJbhTTQs=",
    "clean": false
   }
  },
@@ -29321,7 +29332,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-LfCgPwBNVYf2r3sh2dqHxjpJ5ARWMZoNPSOC+9NdENk=",
+  "rootSha256": "sha256-j29KeagLsgqHU8kN9/GOXuRv6goO5xuUFJS6bqHleHM=",
   "cell": {
    "width": 60,
    "height": 40
@@ -29404,8 +29415,8 @@
     "paths": [
      "row/col[0]/button[3]"
     ],
-    "detail": "\"a 漢字 😀 漢字\" needs 103 px, has 8",
-    "fix": "raise row/col[0]/button[3] width to 103",
+    "detail": "\"a 漢字 😀 漢字\" needs 104 px, has 8",
+    "fix": "raise row/col[0]/button[3] width to 104",
     "unseen": false
    },
    {
@@ -29494,8 +29505,8 @@
     "paths": [
      "row/row[2]/button[0]"
     ],
-    "detail": "\"😀 north-glass-house\" needs 154 px, has 120",
-    "fix": "no one change tried here fixes this without a new problem: row/row[2]/button[0] is 34 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 north-glass-house\" needs 156 px, has 120",
+    "fix": "no one change tried here fixes this without a new problem: row/row[2]/button[0] is 36 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -29533,7 +29544,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-K7gk2sOkL7h5QKLmTTLO5dXLMNxZJRYTZIqPqU4nfnI=",
+   "linesSha256": "sha256-Id53otPe0U4wExuv4g4zb0RCn3VOQ9FbNZn48f7phK0=",
    "clean": false
   }
  },
@@ -29542,7 +29553,7 @@
   "input": "{\"name\":\"seeded tree 69\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"a long tab label\",\"a long tab label\",\"one\"],\"width\":{\"fill\":2},\"height\":120},{\"ui\":\"col\",\"args\":[{\"width\":\"fit\",\"height\":120,\"pad\":4},{\"ui\":\"grid\",\"args\":[{\"columns\":[40,40,{\"fill\":2}],\"gap\":4,\"width\":40,\"height\":\"fill\"},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"text\",\"args\":[\"owner of this job 😀 30° ünï\",{\"height\":8,\"align\":\"end\"}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70,\"height\":20}]},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"Ω a\",{\"width\":70,\"height\":70}]},{\"ui\":\"text\",\"args\":[\"😀 漢字\",{\"width\":\"fill\",\"height\":40,\"wrap\":true,\"maxLines\":1}]},{\"ui\":\"text\",\"args\":[\"level\",{\"width\":70,\"height\":\"fit\"}]}]}]},{\"ui\":\"grid\",\"args\":[{\"columns\":[20,\"fill\",\"fill\"],\"pad\":6,\"height\":120},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"text\",\"args\":[\"north-glass-house level north-glass-house\",{\"width\":40,\"height\":40,\"align\":\"end\",\"key\":3}]},{\"ui\":\"space\",\"args\":[{}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":20,\"height\":20}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,null,null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx a Ω\",{\"width\":40,\"height\":\"fill\",\"align\":\"center\"}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":40}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"height\":70}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"space\",\"args\":[{\"width\":\"fit\",\"height\":{\"fill\":2}}]},{\"ui\":\"button\",\"args\":[\"north-glass-house\",{\"height\":70,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"漢字 30° ünï\",{\"height\":{\"fill\":2}}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"30° a a Ω\",{\"width\":{\"fill\":2},\"height\":{\"fill\":2},\"wrap\":true,\"align\":\"center\",\"key\":1}]},{\"ui\":\"button\",\"args\":[\"Ω level\",{\"width\":120,\"height\":8,\"disabled\":true}]},{\"ui\":\"space\",\"args\":[{\"height\":\"fill\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"😀 30° north-glass-house 30°\",{\"width\":{\"fill\":2},\"height\":120,\"wrap\":true}]},{\"ui\":\"text\",\"args\":[\"level\",{\"width\":40,\"height\":{\"fill\":2},\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"ünï\",{\"width\":40,\"height\":70,\"align\":\"end\",\"key\":1}]}]}]}]},{\"ui\":\"space\",\"args\":[{\"width\":70,\"height\":70}]},{\"ui\":\"col\",\"args\":[{\"height\":120,\"gap\":30,\"alignItems\":\"end\"},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"a long tab label\",\"a long tab label\",\"xxxxxxxxxxxx\"],\"width\":40,\"height\":20},{\"ui\":\"space\",\"args\":[{\"width\":20}]},{\"ui\":\"text\",\"args\":[\"漢字 漢字\",{\"width\":120,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"Ω\",{\"width\":\"fill\",\"height\":70,\"maxLines\":3,\"align\":\"center\"}]}]},{\"ui\":\"row\",\"args\":[{\"width\":70,\"height\":120,\"gap\":2},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20,\"height\":70}]},{\"ui\":\"text\",\"args\":[\"ünï xxxxxxxxxxxxxx mixer north-glass-house\",{}]},{\"ui\":\"button\",\"args\":[\"xxxxxxxxxxxxxx xxxxxxxxxxxxxx\",{\"width\":{\"fill\":2},\"height\":120,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"mixer xxxxxxxxxxxxxx\",{\"width\":8,\"height\":70}]},{\"ui\":\"text\",\"args\":[\"😀 漢字 level north-glass-house\",{\"width\":\"fit\",\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"ünï a\",{\"height\":70,\"maxLines\":1}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20}]}]},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"xxxxxxxxxxxx\",\"a long tab label\",\"a long tab label\"],\"width\":120},{\"ui\":\"text\",\"args\":[\"owner of this job xxxxxxxxxxxxxx\",{\"width\":{\"fill\":2},\"height\":40,\"wrap\":true,\"align\":\"center\"}]},{\"ui\":\"button\",\"args\":[\"xxxxxxxxxxxxxx\",{\"width\":{\"fill\":2},\"height\":70,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"level\",{\"width\":{\"fill\":2},\"height\":\"fit\",\"align\":\"center\"}]}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-g9W9M/xEUHFxtGzCax51m7puszm9UiSmwvY6QxJH5do=",
+  "rootSha256": "sha256-Mx0uS+48Y5BCix9oKKHLU/LeTO/gf1ssyrptCGE5Yys=",
   "cell": {
    "width": 260,
    "height": 60
@@ -29623,8 +29634,8 @@
     "paths": [
      "tabs/col[0]/grid[0]/gridRow[0]/text[0]"
     ],
-    "detail": "\"owner of this job 😀 30° ünï\" needs 193 px, has 40",
-    "fix": "widen columns[0] of tabs/col[0]/grid[0] to 193; or maxLines: 1 on tabs/col[0]/grid[0]/gridRow[0]/text[0] if the cut is meant",
+    "detail": "\"owner of this job 😀 30° ünï\" needs 194 px, has 40",
+    "fix": "widen columns[0] of tabs/col[0]/grid[0] to 194; or maxLines: 1 on tabs/col[0]/grid[0]/gridRow[0]/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -29935,7 +29946,7 @@
     "paths": [
      "tabs/col[2]/row[1]/text[4]"
     ],
-    "detail": "\"😀 漢字 level north-glass-house\" needs 208 px, has 70",
+    "detail": "\"😀 漢字 level north-glass-house\" needs 209 px, has 70",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -29975,7 +29986,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-NSHjgjNwnyVwZZ+fPOgAbbkyc6ZBqXlQqC5lH7Zkor4=",
+   "linesSha256": "sha256-9eR+LQGm3t/sYn/DpckcC/hO6w2vBY4MZP9i0C8TjiY=",
    "clean": false
   }
  },
@@ -30003,7 +30014,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-9xfGWOoeX7cDq/Un1O9AdSBS2VaWRMmCdn4XmUoErFw=",
+  "rootSha256": "sha256-HHfBWfJCLJiI1dNqnf0Z87TeiSvKLXH9iy5EKrzCHkY=",
   "cell": {
    "width": 120,
    "height": 80
@@ -30209,8 +30220,8 @@
     "paths": [
      "col/col[1]/grid[0]/gridRow[3]/text[0]"
     ],
-    "detail": "\"😀 Ω owner of this job level\" needs 193 px, has 40",
-    "fix": "raise col/col[1]/grid[0]/gridRow[3]/text[0] width to 193 and widen columns[0] of col/col[1]/grid[0] to 193; or maxLines: 1 on col/col[1]/grid[0]/gridRow[3]/text[0] if the cut is meant",
+    "detail": "\"😀 Ω owner of this job level\" needs 194 px, has 40",
+    "fix": "raise col/col[1]/grid[0]/gridRow[3]/text[0] width to 194 and widen columns[0] of col/col[1]/grid[0] to 194; or maxLines: 1 on col/col[1]/grid[0]/gridRow[3]/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -30332,7 +30343,7 @@
     "paths": [
      "col/col[1]/row[3]/text[3]"
     ],
-    "detail": "\"漢字 😀 north-glass-house\" needs 167 px, has 20",
+    "detail": "\"漢字 😀 north-glass-house\" needs 169 px, has 20",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -30664,7 +30675,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-kjyZKA+S2uezdAUBWj3y8OQYQGT9qDs5Y70wSGTyyGs=",
+   "linesSha256": "sha256-W/OQvO2lj1YOk/79HD9YAQF+YWHYlNlVlxrMAQpcx6E=",
    "clean": false
   }
  },
@@ -30800,7 +30811,7 @@
     "paths": [
      "grid/gridRow[0]/grid[0]/gridRow[4]/text[1]"
     ],
-    "detail": "\"xxxxxxxxxxxxxx xxxxxxxxxxxxxx 😀 ünï\" needs 247 px, has 20",
+    "detail": "\"xxxxxxxxxxxxxx xxxxxxxxxxxxxx 😀 ünï\" needs 249 px, has 20",
     "fix": "set maxLines: 1 on grid/gridRow[0]/grid[0]/gridRow[4]/text[1] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -30865,7 +30876,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-t6ShhupBiPIEyqe0SHH9JWC64/jz+uTljGY12T99RXM=",
+   "linesSha256": "sha256-q5K8oWuYptb/c/gQOVSevjiR2Lb/Y9OwouKHKnptsk8=",
    "clean": false
   }
  },
@@ -30874,7 +30885,7 @@
   "input": "{\"name\":\"seeded tree 72\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":{\"fill\":2},\"height\":120,\"gap\":14,\"pad\":4,\"alignItems\":\"end\"},{\"ui\":\"text\",\"args\":[\"30° ünï xxxxxxxxxxxxxx\",{\"height\":40,\"align\":\"end\",\"key\":1}]},{\"ui\":\"space\",\"args\":[{\"height\":120}]},{\"ui\":\"button\",\"args\":[\"a 😀 level north-glass-house\",{\"width\":40,\"height\":120,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"ünï level 😀 xxxxxxxxxxxxxx\",{\"height\":8}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"height\":120}]},{\"ui\":\"text\",\"args\":[\"owner of this job\",{\"width\":20,\"height\":8,\"wrap\":true,\"key\":1}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-iPJNDKsrbV4oz0MQnad53JMXY6fG2w0hMDNPZeYZC+g=",
+  "rootSha256": "sha256-X1xcjV0pcTR3g+u7P4tMgdN74mrRTXxoMlg3SBPntGs=",
   "cell": {
    "width": 320,
    "height": 200
@@ -30897,8 +30908,8 @@
     "paths": [
      "row"
     ],
-    "detail": "content needs 475 px wide, has 320",
-    "fix": "no one change tried here fixes this without a new problem: row is 155 px short in width; take something out or give it more room",
+    "detail": "content needs 476 px wide, has 320",
+    "fix": "no one change tried here fixes this without a new problem: row is 156 px short in width; take something out or give it more room",
     "unseen": false
    },
    {
@@ -30920,8 +30931,8 @@
     "paths": [
      "row/button[2]"
     ],
-    "detail": "\"a 😀 level north-glass-house\" needs 209 px, has 40",
-    "fix": "no one change tried here fixes this without a new problem: row/button[2] is 169 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"a 😀 level north-glass-house\" needs 210 px, has 40",
+    "fix": "no one change tried here fixes this without a new problem: row/button[2] is 170 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -30983,7 +30994,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-Ey8NQxgH3w/wb3zvsuM3MPMllKuvLUhrWNe2eAhIDZM=",
+   "linesSha256": "sha256-Ul+AkzqX6e7G454C3dY8XJvZIs9dc1abUs/svq/dUkI=",
    "clean": false
   }
  },
@@ -31002,7 +31013,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-pCjq4wjLaW1OuVT6zccD7FP+uTs06itkWwu2R7wvrqM=",
+  "rootSha256": "sha256-s/u8e5mP2E5BUvVjE9EIatbRucYubymklC9qCj8Mu/w=",
   "cell": {
    "width": 60,
    "height": 40
@@ -31158,8 +31169,8 @@
     "paths": [
      "col/grid[1]/gridRow[2]/button[0]"
     ],
-    "detail": "\"😀 Ω ünï north-glass-house\" needs 195 px, has 40",
-    "fix": "no one change tried here fixes this without a new problem: col/grid[1]/gridRow[2]/button[0] is 155 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 Ω ünï north-glass-house\" needs 197 px, has 40",
+    "fix": "no one change tried here fixes this without a new problem: col/grid[1]/gridRow[2]/button[0] is 157 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -31221,7 +31232,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-3IV0zpbOCbiF7jDp2YhfuOE6/AVQC0FOryPMZI64CQE=",
+   "linesSha256": "sha256-c/7SY6hZcD2MWL7tpHGlrDcef302BKn+6vpakFH5R/4=",
    "clean": false
   }
  },
@@ -31382,7 +31393,7 @@
     "paths": [
      "col/row[1]/text[6]"
     ],
-    "detail": "\"owner of this job a 😀 level\" needs 193 px, has 17",
+    "detail": "\"owner of this job a 😀 level\" needs 194 px, has 17",
     "fix": "set maxLines: 1 on col/row[1]/text[6] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -31410,7 +31421,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-sxyHnKLgWmlttT+z+EDw4oQPWue2JXk9hty4p+H+o5Q=",
+   "linesSha256": "sha256-rt78B5Ns2I8zl9y7xhSAci7xNvQ8BxJsZSAbPHHscTM=",
    "clean": false
   }
  },
@@ -31429,7 +31440,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-CeK1ya5e/d39mqx2jWNwBRrBWXYW8kfVMIJHoAS/Mqk=",
+  "rootSha256": "sha256-vbnx3NzDpzCPjH+8ByGbz79E2b0LTNlwqPVj9QQIGnw=",
   "cell": {
    "width": 120,
    "height": 80
@@ -31567,8 +31578,8 @@
     "paths": [
      "row/tabs[3]/col[0]/button[2]"
     ],
-    "detail": "\"😀 漢字 Ω\" needs 74 px, has 40",
-    "fix": "raise row/tabs[3]/col[0]/button[2] width to 74",
+    "detail": "\"😀 漢字 Ω\" needs 75 px, has 40",
+    "fix": "raise row/tabs[3]/col[0]/button[2] width to 75",
     "unseen": false
    },
    {
@@ -31690,7 +31701,7 @@
     "paths": [
      "row/tabs[3]/row[1]/text[4]"
     ],
-    "detail": "\"😀 a Ω a\" needs 56 px, has 40",
+    "detail": "\"😀 a Ω a\" needs 58 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -31815,7 +31826,7 @@
     "paths": [
      "row/tabs[4]/grid[2]/gridRow[1]/text[0]"
     ],
-    "detail": "\"😀 mixer level a\" needs 111 px, has 8",
+    "detail": "\"😀 mixer level a\" needs 112 px, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -31844,7 +31855,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-3MqX/cQNWgIAF0fWCFyGdZXa2e+TVzcVEGngTEL5b34=",
+   "linesSha256": "sha256-uHGMddL/fle9Gpi9RAiIw7tTS7qx/Mk3/Fw4BQICPUA=",
    "clean": false
   }
  },
@@ -31969,8 +31980,8 @@
     "paths": [
      "tabs/col[0]/button[1]"
     ],
-    "detail": "\"30° 😀\" needs 59 px, has 12",
-    "fix": "widen tabs/col[0] from 20 to 67",
+    "detail": "\"30° 😀\" needs 60 px, has 12",
+    "fix": "widen tabs/col[0] from 20 to 68",
     "unseen": false
    },
    {
@@ -32059,7 +32070,7 @@
     "paths": [
      "tabs/col[0]/col[3]/text[1]"
     ],
-    "detail": "\"😀 a xxxxxxxxxxxxxx\" needs 132 px, has 16",
+    "detail": "\"😀 a xxxxxxxxxxxxxx\" needs 133 px, has 16",
     "fix": "set wrap: true on tabs/col[0]/col[3]/text[1]; or maxLines: 1 on tabs/col[0]/col[3]/text[1] if the cut is meant",
     "unseen": false
    },
@@ -32142,7 +32153,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-FPRM3dGwQUveyFNuPlI4Hp0USaYZMorJfTwnorH/s3I=",
+   "linesSha256": "sha256-bKcS+5v4/MG5QRwvo+eUKEJOAkzLor2LwYooYdG0gzU=",
    "clean": false
   }
  },
@@ -32774,7 +32785,7 @@
   "input": "{\"name\":\"seeded tree 89\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"col\",\"args\":[{\"width\":\"fill\",\"height\":{\"fill\":2},\"gap\":30,\"pad\":12,\"justifyContent\":\"center\",\"alignItems\":\"center\"},{\"ui\":\"button\",\"args\":[\"xxxxxxxxxxxxxx 30° xxxxxxxxxxxxxx\",{\"width\":\"fill\",\"height\":\"fit\",\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"30° north-glass-house ünï 😀\",{\"width\":40,\"height\":{\"fill\":2},\"align\":\"end\",\"key\":1}]},{\"ui\":\"text\",\"args\":[\"ünï 😀 owner of this job mixer\",{\"width\":120,\"height\":20}]},{\"ui\":\"row\",\"args\":[{\"width\":70,\"height\":120,\"gap\":2,\"pad\":4,\"scroll\":true,\"justifyContent\":\"end\"},{\"ui\":\"text\",\"args\":[\"Ω 30° xxxxxxxxxxxxxx\",{\"width\":8,\"height\":70,\"align\":\"end\"}]},{\"ui\":\"space\",\"args\":[{\"height\":120}]},{\"ui\":\"text\",\"args\":[\"owner of this job north-glass-house north-glass-house 30°\",{\"height\":\"fill\"}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":8,\"height\":20}]},{\"ui\":\"text\",\"args\":[\"north-glass-house 漢字\",{\"width\":\"fit\",\"height\":40,\"wrap\":true}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":40,\"height\":{\"fill\":2}}]},{\"ui\":\"button\",\"args\":[\"30° owner of this job xxxxxxxxxxxxxx 30°\",{\"height\":8,\"disabled\":true}]}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4}]},{\"ui\":\"space\",\"args\":[{\"width\":20,\"height\":20}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-x4nhPtdSPrlp11Muv9A5smNWd9b7Xph9MczwfY6uI20=",
+  "rootSha256": "sha256-PdFluDlYdCWF2tgWP+f+Vtt/rGSz89kNu51jXg9eczw=",
   "cell": {
    "width": 260,
    "height": 60
@@ -32811,8 +32822,8 @@
     "paths": [
      "col/text[1]"
     ],
-    "detail": "\"30° north-glass-house ünï 😀\" needs 193 px, has 40",
-    "fix": "raise col/text[1] width to 193; or maxLines: 1 on col/text[1] if the cut is meant",
+    "detail": "\"30° north-glass-house ünï 😀\" needs 194 px, has 40",
+    "fix": "raise col/text[1] width to 194; or maxLines: 1 on col/text[1] if the cut is meant",
     "unseen": false
    },
    {
@@ -32844,8 +32855,8 @@
     "paths": [
      "col/text[2]"
     ],
-    "detail": "\"ünï 😀 owner of this job mixer\" needs 207 px, has 120",
-    "fix": "raise col/text[2] width to 207; or maxLines: 1 on col/text[2] if the cut is meant",
+    "detail": "\"ünï 😀 owner of this job mixer\" needs 208 px, has 120",
+    "fix": "raise col/text[2] width to 208; or maxLines: 1 on col/text[2] if the cut is meant",
     "unseen": false
    },
    {
@@ -32952,7 +32963,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-kimcBfgEm8Zkj7KN25Z5fyes00W2kqnAMYUjRuxuKc4=",
+   "linesSha256": "sha256-aEpI0dody06qGSf1l1sioSx0Saxzf5PXfsOa3pSe1JQ=",
    "clean": false
   }
  },
@@ -33035,7 +33046,7 @@
   "input": "{\"name\":\"seeded tree 91\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"col\",\"args\":[{\"height\":8,\"gap\":2,\"pad\":12,\"scroll\":true,\"justifyContent\":\"end\",\"alignItems\":\"end\"},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"xxxxxxxxxxxx\",\"a long tab label\",\"a long tab label\"],\"width\":{\"fill\":2}},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4}]},{\"ui\":\"text\",\"args\":[\"😀 漢字 ünï 30°\",{\"width\":40,\"height\":40,\"wrap\":true}]},{\"ui\":\"text\",\"args\":[\"漢字 owner of this job a\",{\"width\":20,\"height\":120,\"align\":\"end\"}]}]},{\"ui\":\"button\",\"args\":[\"30° a level\",{\"width\":\"fit\",\"height\":120,\"disabled\":true}]},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"a long tab label\",\"xxxxxxxxxxxx\"],\"width\":\"fit\",\"height\":8},{\"ui\":\"text\",\"args\":[\"ünï Ω 漢字 ünï\",{\"width\":20,\"height\":40,\"wrap\":true,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"mixer ünï 😀 a\",{\"width\":70,\"height\":20,\"wrap\":true,\"align\":\"end\"}]}]},{\"ui\":\"grid\",\"args\":[{\"columns\":[70,20,\"fit\"],\"gap\":10,\"width\":\"fill\",\"height\":8},{\"ui\":\"gridRow\",\"args\":[{},null,{\"ui\":\"button\",\"args\":[\"a owner of this job 😀 a\",{\"width\":\"fill\",\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":8,\"height\":\"fit\"}]}]}]},{\"ui\":\"button\",\"args\":[\"ünï\",{\"width\":8,\"height\":40,\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":\"fill\",\"height\":70}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-RaXNOCu/+2AYsSmX8caEJtwKsf+4h9PD1BuQwlHi76A=",
+  "rootSha256": "sha256-OZlOL73hWxPice5z86AZsOI3QpcF69mHUia3IZ/Kfwc=",
   "cell": {
    "width": 200,
    "height": 100
@@ -33200,8 +33211,8 @@
     "paths": [
      "col/grid[3]/gridRow[0]/button[1]"
     ],
-    "detail": "\"a owner of this job 😀 a\" needs 182 px, has 20",
-    "fix": "no one change tried here fixes this without a new problem: col/grid[3]/gridRow[0]/button[1] is 162 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"a owner of this job 😀 a\" needs 183 px, has 20",
+    "fix": "no one change tried here fixes this without a new problem: col/grid[3]/gridRow[0]/button[1] is 163 px short in width; shorten the label, take something out or give it more room",
     "unseen": true
    },
    {
@@ -33239,7 +33250,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-X4sfYzsbQysMh9SDdKyka37fnLCs5xc8w7QFSZ8Tpf4=",
+   "linesSha256": "sha256-sXYYQcMuHIwSIJlUfeeeYFuPgDD5HbNc6QTTMJNtQls=",
    "clean": false
   }
  },
@@ -33351,7 +33362,7 @@
   "input": "{\"name\":\"seeded tree 96\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[{\"fill\":2},40,\"fit\"],\"pad\":6,\"width\":8,\"height\":{\"fill\":2}},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"text\",\"args\":[\"漢字\",{\"width\":40,\"height\":20,\"key\":3}]},{\"ui\":\"text\",\"args\":[\"a 😀\",{\"width\":\"fill\",\"height\":\"fill\",\"wrap\":true,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"30°\",{\"width\":{\"fill\":2},\"height\":40,\"wrap\":true,\"maxLines\":3}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":20,\"height\":{\"fill\":2}}]},{\"ui\":\"space\",\"args\":[{\"width\":8,\"height\":40}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"height\":8}]},{\"ui\":\"button\",\"args\":[\"mixer xxxxxxxxxxxxxx 😀\",{\"disabled\":true}]},{\"ui\":\"space\",\"args\":[{\"width\":70}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-CqLt112VMq6g3ZZKjRpdwJQ3KMfZWkgJL9vI+BNVtxw=",
+  "rootSha256": "sha256-fuCGakvE1Dbop1/hAlXG687fua4R1ayma3D5lLxyMSk=",
   "cell": {
    "width": 200,
    "height": 100
@@ -33445,8 +33456,8 @@
     "paths": [
      "grid/gridRow[2]/button[1]"
     ],
-    "detail": "\"mixer xxxxxxxxxxxxxx 😀\" needs 175 px, has 40",
-    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[2]/button[1] is 135 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"mixer xxxxxxxxxxxxxx 😀\" needs 176 px, has 40",
+    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[2]/button[1] is 136 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -33462,7 +33473,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-yX3jIhu/32AsKv7G8xiLzMy2DO8cnJhyoDFdY0iFxsA=",
+   "linesSha256": "sha256-QJ+BcV6t8q4ayZXgYm8S8x+n1kelQ6JUxkdr4gpVOBo=",
    "clean": false
   }
  },
@@ -34329,7 +34340,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-TOV6Jp7Lcl/3hzcgAju5Y5seabFJRfnq4I7Fii4coCY=",
+  "rootSha256": "sha256-dtJvIHXry3uVFKGHyahmxmA8G9uEFh9xNPei7Z36rFc=",
   "cell": {
    "width": 60,
    "height": 40
@@ -34745,7 +34756,7 @@
     "paths": [
      "col/col[4]/text[0]"
     ],
-    "detail": "\"😀 level level\" needs 97 px, has 40",
+    "detail": "\"😀 level level\" needs 99 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -34848,7 +34859,7 @@
     "paths": [
      "col/col[4]/row[3]/text[4]"
     ],
-    "detail": "\"north-glass-house 😀\" needs 138 px, has 68",
+    "detail": "\"north-glass-house 😀\" needs 140 px, has 68",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -34894,7 +34905,7 @@
     "paths": [
      "col/row[5]"
     ],
-    "detail": "content needs 739 px wide, has 112",
+    "detail": "content needs 740 px wide, has 112",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -35210,7 +35221,7 @@
     "paths": [
      "col/col[6]/col[1]/button[2]"
     ],
-    "detail": "\"漢字 level 😀 mixer\" needs 142 px, has 84",
+    "detail": "\"漢字 level 😀 mixer\" needs 144 px, has 84",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -35339,7 +35350,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-YvPrqdMaOUNE+M+oAX6+zJMNJ4n0f+u+tSNXhM1JeLE=",
+   "linesSha256": "sha256-WQdK53tgSpRBdF5RfKSUSd26pOqtljWFB7GuPxt0WUs=",
    "clean": false
   }
  },
@@ -35402,8 +35413,8 @@
     "paths": [
      "col/text[3]"
     ],
-    "detail": "\"mixer 😀 30° owner of this job\" needs 207 px, has 12",
-    "fix": "widen col from 20 to 215; or maxLines: 1 on col/text[3] if the cut is meant",
+    "detail": "\"mixer 😀 30° owner of this job\" needs 208 px, has 12",
+    "fix": "widen col from 20 to 216; or maxLines: 1 on col/text[3] if the cut is meant",
     "unseen": true
    },
    {
@@ -35441,7 +35452,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-a/TKSLRSeMDZaiZzsuaoKxBg7uMdFOG8jgjKciK8n3U=",
+   "linesSha256": "sha256-zN7D3tdHLNXZ7AG+xIeGZZzSeqGSvG8TRlbw+8rW0kA=",
    "clean": false
   }
  },
@@ -35719,8 +35730,8 @@
     "paths": [
      "grid/gridRow[1]/button[0]"
     ],
-    "detail": "\"漢字 mixer 😀\" needs 101 px, has 8",
-    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[1]/button[0] is 93 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"漢字 mixer 😀\" needs 103 px, has 8",
+    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[1]/button[0] is 95 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -35748,7 +35759,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-DtVrjauwD1uqoHpA/rNcCqdSk26MtNYvq5x3qS3ynGM=",
+   "linesSha256": "sha256-+G1U4jaPp9uuik/R20ePpQeRdlyVygF2xCT8DvT2Tkg=",
    "clean": false
   }
  },
@@ -35945,8 +35956,8 @@
     "paths": [
      "row/button[2]"
     ],
-    "detail": "\"north-glass-house mixer 😀 😀\" needs 217 px, has 70",
-    "fix": "no one change tried here fixes this without a new problem: row/button[2] is 147 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"north-glass-house mixer 😀 😀\" needs 220 px, has 70",
+    "fix": "no one change tried here fixes this without a new problem: row/button[2] is 150 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -36007,7 +36018,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-oEpbaYVlimTM7WwMwk+KSW2GgVpfTRlcsmpHNBxB0YY=",
+   "linesSha256": "sha256-wJF19+DgMiyCQ2tW35rwqMqipTn7RBUzbN8reSYJE7w=",
    "clean": false
   }
  },
@@ -36112,7 +36123,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-pmP7WYIy0UxBhhguQJTFGynZLSJiHm5hjKP0xln+1Ls=",
+  "rootSha256": "sha256-ZjXP4cWf0gG60Z/LZ+l70LToWmfoJ5O3onfXsgm+FjU=",
   "cell": {
    "width": 200,
    "height": 100
@@ -36225,7 +36236,7 @@
     "paths": [
      "col/grid[1]/gridRow[0]/text[2]"
     ],
-    "detail": "\"mixer 😀 mixer a\" needs 111 px, has 20",
+    "detail": "\"mixer 😀 mixer a\" needs 112 px, has 20",
     "fix": "set maxLines: 1 on col/grid[1]/gridRow[0]/text[2] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -36326,8 +36337,8 @@
     "paths": [
      "col/col[2]/text[1]"
     ],
-    "detail": "\"mixer a Ω 😀\" needs 84 px, has 70",
-    "fix": "raise col/col[2]/text[1] width to 84; or maxLines: 1 on col/col[2]/text[1] if the cut is meant",
+    "detail": "\"mixer a Ω 😀\" needs 85 px, has 70",
+    "fix": "raise col/col[2]/text[1] width to 85; or maxLines: 1 on col/col[2]/text[1] if the cut is meant",
     "unseen": false
    },
    {
@@ -36473,7 +36484,7 @@
     "paths": [
      "col/grid[3]/gridRow[2]/text[1]"
     ],
-    "detail": "\"😀 mixer xxxxxxxxxxxxxx north-glass-house\" needs 282 px, has 70",
+    "detail": "\"😀 mixer xxxxxxxxxxxxxx north-glass-house\" needs 283 px, has 70",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -36538,7 +36549,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-cBiphSZZINT8tPghoSeCrJIxWSYvnWiJ1gXkx3QVaBQ=",
+   "linesSha256": "sha256-o5sCm8cHHGpICiQ80uTgy1oMJc/vpSROvmd8DodtVXM=",
    "clean": false
   }
  },
@@ -36650,7 +36661,7 @@
   "input": "{\"name\":\"seeded tree 129\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"col\",\"args\":[{\"width\":\"fit\",\"height\":{\"fill\":2},\"gap\":6,\"justifyContent\":\"end\"},{\"ui\":\"button\",\"args\":[\"😀 xxxxxxxxxxxxxx\",{\"width\":20,\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":8,\"height\":\"fit\"}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20,\"height\":20}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70,\"height\":\"fill\"}]},{\"ui\":\"text\",\"args\":[\"漢字 owner of this job ünï 😀\",{\"width\":{\"fill\":2}}]},{\"ui\":\"text\",\"args\":[\"a Ω mixer mixer\",{\"width\":\"fit\",\"height\":{\"fill\":2},\"key\":3}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":{\"fill\":2}}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-B/nlIAlcmB2Czh738nUFaqroCcW/uizbN6I5jcQbq9g=",
+  "rootSha256": "sha256-VF0/cyo1Jykz8hUtCJyutae3gFQM+GuGKeFfr12ort8=",
   "cell": {
    "width": 260,
    "height": 60
@@ -36676,8 +36687,8 @@
     "paths": [
      "col/button[0]"
     ],
-    "detail": "\"😀 xxxxxxxxxxxxxx\" needs 134 px, has 20",
-    "fix": "raise col/button[0] width to 134",
+    "detail": "\"😀 xxxxxxxxxxxxxx\" needs 135 px, has 20",
+    "fix": "raise col/button[0] width to 135",
     "unseen": false
    },
    {
@@ -36748,7 +36759,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-1YzwrTaGT4qjgDI/8/4WxHzueBiPSFOJ5d3bkaQj1ug=",
+   "linesSha256": "sha256-9ej5QRdwBmCunA04ap2vARbyQO5bdq9V/RPu5cVryF8=",
    "clean": false
   }
  },
@@ -36792,7 +36803,7 @@
      "grid/gridRow[0]/text[0]",
      "grid/gridRow[1]/text[0]"
     ],
-    "detail": "\"ünï xxxxxxxxxxxxxx 😀 漢字\" needs 174 px, has 40",
+    "detail": "\"ünï xxxxxxxxxxxxxx 😀 漢字\" needs 175 px, has 40",
     "fix": "set maxLines: 1 on grid/gridRow[1]/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -36877,7 +36888,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-4cMaItvWYWV9naevGHjUhLC1NHS0GHx6mYEaC2HfIRo=",
+   "linesSha256": "sha256-ybnhKjXxR3xNftQxxbneoHmeekS85LhOnOfDT73Du2w=",
    "clean": false
   }
  },
@@ -36923,7 +36934,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-msrLYmB4TnXrmVWZE+CM11jl9YlbFrNAqQ492hCEXMk=",
+  "rootSha256": "sha256-jWAOM4pw6TTFjZAF8I3JlpHNVEX4TDEDe1xzByMo6dw=",
   "cell": {
    "width": 200,
    "height": 100
@@ -37572,7 +37583,7 @@
     "paths": [
      "row/col[6]/col[6]/button[3]"
     ],
-    "detail": "\"30° 😀 north-glass-house a\" needs 195 px, has 70",
+    "detail": "\"30° 😀 north-glass-house a\" needs 197 px, has 70",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -37606,7 +37617,7 @@
     "paths": [
      "row/col[6]/col[6]/text[5]"
     ],
-    "detail": "content needs 15.1 px wide, has 8",
+    "detail": "content needs 16.5 px wide, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -37645,7 +37656,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-QT99pZpv/rdyRX4jkW0aTjuNNQB7ZXCm755fqOtTi2E=",
+   "linesSha256": "sha256-T3iLrxXICOwuiIY/wfz3shI6sJDEIFu6bPT59nI2Hlg=",
    "clean": false
   }
  },
@@ -37664,7 +37675,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-/AJejphHv118fqiexeW/pLmhbaW7o0QovTaqS2h/eBM=",
+  "rootSha256": "sha256-dcQTuwy/TsPk5PJTPXjwbrnFO039Zel3ietjyDvVp/s=",
   "cell": {
    "width": 320,
    "height": 200
@@ -37724,8 +37735,8 @@
     "paths": [
      "tabs/col[0]/col[0]/text[2]"
     ],
-    "detail": "\"north-glass-house 30° 漢字 😀\" needs 194 px, has 50",
-    "fix": "widen tabs/col[0] from 70 to 214; or maxLines: 1 on tabs/col[0]/col[0]/text[2] if the cut is meant",
+    "detail": "\"north-glass-house 30° 漢字 😀\" needs 196 px, has 50",
+    "fix": "widen tabs/col[0] from 70 to 216; or maxLines: 1 on tabs/col[0]/col[0]/text[2] if the cut is meant",
     "unseen": false
    },
    {
@@ -37977,7 +37988,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-Egg4AZ2GXL3yf0lxBg53MXGK0oPLoGt0xLLMXdAL0Vk=",
+   "linesSha256": "sha256-OkZvT9r+e9tCAq93p5BpwohOVB5NzjxPUCEdwNqyVLE=",
    "clean": false
   }
  },
@@ -38124,7 +38135,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-oCVpJRQ1GrOoDEVjGirQevPSNAwZOndDxwTQ4Du+MTE=",
+  "rootSha256": "sha256-z+KvBxaofr2JLCFQv/wZeuNPban998JdrzLae7Kkwug=",
   "cell": {
    "width": 260,
    "height": 60
@@ -38308,8 +38319,8 @@
     "paths": [
      "row/col[1]/text[0]"
     ],
-    "detail": "content needs 15.1 px wide, has 8",
-    "fix": "raise row/col[1]/text[0] width to 16",
+    "detail": "content needs 16.5 px wide, has 8",
+    "fix": "raise row/col[1]/text[0] width to 17",
     "unseen": false
    },
    {
@@ -38479,7 +38490,7 @@
     "paths": [
      "row/tabs[3]/row[0]/text[5]"
     ],
-    "detail": "\"north-glass-house ünï 😀\" needs 166 px, has 8",
+    "detail": "\"north-glass-house ünï 😀\" needs 167 px, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -38708,7 +38719,7 @@
     "paths": [
      "row/tabs[5]/row[2]/text[4]"
     ],
-    "detail": "\"mixer xxxxxxxxxxxxxx 😀 xxxxxxxxxxxxxx\" needs 261 px, has 8",
+    "detail": "\"mixer xxxxxxxxxxxxxx 😀 xxxxxxxxxxxxxx\" needs 263 px, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -38741,7 +38752,7 @@
     "paths": [
      "row/tabs[5]/row[2]/button[6]"
     ],
-    "detail": "\"level 漢字 😀 😀\" needs 123 px, has 40",
+    "detail": "\"level 漢字 😀 😀\" needs 126 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -38818,7 +38829,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-Bkpp1tc8lmubeoiYgxopjj8gwQkgoGdJSDNZ+mSAwM0=",
+   "linesSha256": "sha256-J+lKFwuuqj+hMmkrC0s0FGzgxoQJPYVocCaBRv754H4=",
    "clean": false
   }
  },
@@ -39112,7 +39123,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-VF5r5zdBXmg6fh8wfQ3WSj4ITQpAfN/q1ahreuSO49s=",
+  "rootSha256": "sha256-VESU6ybk5g/Joh/Veyf36b9xVHQGbzGnJv1GE/aWmj4=",
   "cell": {
    "width": 60,
    "height": 40
@@ -39884,8 +39895,8 @@
     "paths": [
      "row/col[0]/tabs[3]/button[0]"
     ],
-    "detail": "\"Ω 30° 😀\" needs 72 px, has 70",
-    "fix": "raise row/col[0]/tabs[3]/button[0] width to 72",
+    "detail": "\"Ω 30° 😀\" needs 74 px, has 70",
+    "fix": "raise row/col[0]/tabs[3]/button[0] width to 74",
     "unseen": false
    },
    {
@@ -39924,7 +39935,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-ItwtvgOGZbQ+GP1YNbWczwLSQ/w8z/Ek+HoYvZSU5Sg=",
+   "linesSha256": "sha256-WFakGq6W/pwDTwKvwU9bilGb239oVy3R8sdyEyal/DU=",
    "clean": false
   }
  },
@@ -39996,7 +40007,7 @@
   "input": "{\"name\":\"seeded tree 149\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":{\"fill\":2},\"height\":120,\"gap\":2,\"pad\":4,\"justifyContent\":\"space_between\"},{\"ui\":\"text\",\"args\":[\"😀 owner of this job a\",{\"width\":8,\"height\":\"fit\",\"maxLines\":3,\"align\":\"end\"}]},{\"ui\":\"row\",\"args\":[{\"width\":\"fill\",\"height\":120,\"pad\":[2,10],\"scroll\":true,\"justifyContent\":\"center\"},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":8,\"height\":\"fit\"}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":\"fill\",\"height\":20}]},{\"ui\":\"col\",\"args\":[{\"width\":{\"fill\":2},\"height\":8,\"gap\":14,\"pad\":4,\"justifyContent\":\"center\"},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":8,\"height\":120}]},{\"ui\":\"space\",\"args\":[{\"width\":\"fill\",\"height\":\"fit\"}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fill\",\"height\":\"fit\"}]},{\"ui\":\"text\",\"args\":[\"mixer\",{\"width\":\"fit\",\"height\":40,\"align\":\"center\",\"key\":3}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fit\",\"height\":{\"fill\":2}}]},{\"ui\":\"button\",\"args\":[\"ünï 😀\",{\"width\":40,\"height\":\"fit\",\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"漢字\",{\"width\":40,\"height\":\"fit\",\"key\":3}]}]}]},{\"ui\":\"text\",\"args\":[\"漢字 😀 level\",{\"width\":\"fit\",\"height\":40}]},{\"ui\":\"grid\",\"args\":[{\"columns\":[\"fill\",70],\"width\":\"fit\",\"height\":40},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"漢字 ünï mixer 30°\",{\"width\":70,\"height\":8,\"wrap\":true,\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"😀 xxxxxxxxxxxxxx 30° north-glass-house\",{\"width\":40,\"height\":{\"fill\":2},\"wrap\":true,\"align\":\"center\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":120}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70}]},{\"ui\":\"text\",\"args\":[\"mixer\",{\"width\":{\"fill\":2},\"height\":\"fit\",\"maxLines\":1,\"align\":\"end\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,{\"ui\":\"button\",\"args\":[\"level\",{\"width\":\"fit\",\"height\":120,\"disabled\":true}]}]}]},{\"ui\":\"row\",\"args\":[{\"width\":{\"fill\":2},\"gap\":14,\"justifyContent\":\"space_between\",\"alignItems\":\"end\"},{\"ui\":\"row\",\"args\":[{\"width\":8,\"height\":8,\"gap\":14,\"justifyContent\":\"center\",\"alignItems\":\"end\"},{\"ui\":\"text\",\"args\":[\"north-glass-house\",{\"width\":20,\"height\":{\"fill\":2},\"align\":\"center\"}]}]},{\"ui\":\"col\",\"args\":[{\"width\":70,\"pad\":12,\"scroll\":true,\"justifyContent\":\"space_between\",\"alignItems\":\"end\"},{\"ui\":\"button\",\"args\":[\"north-glass-house north-glass-house\",{\"width\":8,\"disabled\":true}]}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70,\"height\":40}]}]},{\"ui\":\"col\",\"args\":[{\"width\":40,\"height\":8,\"pad\":12,\"scroll\":true,\"justifyContent\":\"center\",\"alignItems\":\"end\"},{\"ui\":\"text\",\"args\":[\"Ω level north-glass-house\",{\"width\":20,\"height\":70,\"wrap\":true}]},{\"ui\":\"row\",\"args\":[{\"width\":40,\"height\":20,\"gap\":14,\"pad\":[2,10],\"justifyContent\":\"center\"},{\"ui\":\"text\",\"args\":[\"owner of this job owner of this job\",{\"width\":40,\"height\":20,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx north-glass-house north-glass-house\",{\"width\":\"fill\",\"height\":8,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"owner of this job mixer\",{\"width\":8,\"height\":40,\"wrap\":true,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"ünï ünï 漢字 owner of this job\",{\"width\":70,\"maxLines\":1,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"level\",{\"width\":120,\"height\":40}]},{\"ui\":\"text\",\"args\":[\"Ω level 😀\",{\"wrap\":true,\"maxLines\":2,\"align\":\"center\"}]}]},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"xxxxxxxxxxxx\",\"xxxxxxxxxxxx\",\"a long tab label\"],\"width\":20,\"height\":120},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":40}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":{\"fill\":2},\"height\":120}]}]},{\"ui\":\"col\",\"args\":[{\"width\":\"fill\",\"height\":{\"fill\":2},\"gap\":14,\"alignItems\":\"center\"},{\"ui\":\"text\",\"args\":[\"漢字 a 漢字\",{\"wrap\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70,\"height\":20}]},{\"ui\":\"space\",\"args\":[{\"width\":\"fill\",\"height\":20}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":40,\"height\":120}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":70}]},{\"ui\":\"text\",\"args\":[\"ünï xxxxxxxxxxxxxx 漢字 mixer\",{\"width\":120,\"height\":40,\"align\":\"center\"}]}]}]},{\"ui\":\"button\",\"args\":[\"漢字 xxxxxxxxxxxxxx\",{\"width\":40,\"height\":120,\"disabled\":true}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-loGMIkXbPcgqKKcIhop6bl+rJ8J/cp8djBrUabIXJDg=",
+  "rootSha256": "sha256-qtA3+fEP0rp3Hy0CZ4HO9He4zH3Zvp8L85jD+MFzwEg=",
   "cell": {
    "width": 260,
    "height": 60
@@ -40045,8 +40056,8 @@
     "paths": [
      "row"
     ],
-    "detail": "content needs 333 px wide, has 260",
-    "fix": "no one change tried here fixes this without a new problem: row is 73 px short in width; take something out or give it more room",
+    "detail": "content needs 335 px wide, has 260",
+    "fix": "no one change tried here fixes this without a new problem: row is 75 px short in width; take something out or give it more room",
     "unseen": false
    },
    {
@@ -40068,7 +40079,7 @@
     "paths": [
      "row/text[0]"
     ],
-    "detail": "\"😀 owner of this job a\" needs 152 px, has 8",
+    "detail": "\"😀 owner of this job a\" needs 153 px, has 8",
     "fix": "set maxLines: 1 on row/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -40178,8 +40189,8 @@
     "paths": [
      "row/row[1]/col[2]/button[5]"
     ],
-    "detail": "\"ünï 😀\" needs 59 px, has 40",
-    "fix": "raise row/row[1]/col[2]/button[5] width to 59",
+    "detail": "\"ünï 😀\" needs 60 px, has 40",
+    "fix": "raise row/row[1]/col[2]/button[5] width to 60",
     "unseen": true
    },
    {
@@ -40584,7 +40595,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-XQYYsFDm05SbPRUGMUayKrQ4lWU3IfJQ6KC2OhAFw+Q=",
+   "linesSha256": "sha256-OSy4mifvbqmM+GasOCKXBzjrmGmk5rCTD9TQo/kzvok=",
    "clean": false
   }
  },
@@ -40593,7 +40604,7 @@
   "input": "{\"name\":\"seeded tree 150\",\"cell\":{\"width\":120,\"height\":80},\"tree\":{\"ui\":\"col\",\"args\":[{\"height\":20,\"gap\":30,\"pad\":4,\"alignItems\":\"center\"},{\"ui\":\"text\",\"args\":[\"ünï 30° mixer\",{\"width\":70,\"maxLines\":3}]},{\"ui\":\"text\",\"args\":[\"😀 north-glass-house\",{\"width\":40,\"height\":\"fill\",\"align\":\"center\"}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20,\"height\":\"fit\"}]},{\"ui\":\"text\",\"args\":[\"Ω owner of this job 漢字 north-glass-house\",{\"width\":120,\"height\":120,\"align\":\"end\"}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-lWj5oOuTNIYJ1NmKtV52heKQrfQmd4mFNXHBo9zNZF4=",
+  "rootSha256": "sha256-tFpCByb2Z1Acq2F9SX5cIjaiUxo47Vqg2B/98+MV8GU=",
   "cell": {
    "width": 120,
    "height": 80
@@ -40650,7 +40661,7 @@
     "paths": [
      "col/text[1]"
     ],
-    "detail": "\"😀 north-glass-house\" needs 138 px, has 40",
+    "detail": "\"😀 north-glass-house\" needs 140 px, has 40",
     "fix": "set wrap: true on col/text[1]; or maxLines: 1 on col/text[1] if the cut is meant",
     "unseen": false
    },
@@ -40711,7 +40722,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-bYT+n1VwhZpQPw9twKeu+2iSw+j16qRZTBY8sFS1hEU=",
+   "linesSha256": "sha256-R1W8BO9vITCPGnF7FoNtPD6dI4FCOmkz/LFCk4Vr5Ok=",
    "clean": false
   }
  },
@@ -40813,8 +40824,8 @@
     "paths": [
      "row/tabs[0]/button[1]"
     ],
-    "detail": "\"30° 😀 30° 漢字\" needs 115 px, has 40",
-    "fix": "raise row/tabs[0]/button[1] width to 115",
+    "detail": "\"30° 😀 30° 漢字\" needs 116 px, has 40",
+    "fix": "raise row/tabs[0]/button[1] width to 116",
     "unseen": false
    },
    {
@@ -40934,7 +40945,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-y2/Z11sDSij4T7jq+yvpOQolE6Ebyb7jq4SywO+00so=",
+   "linesSha256": "sha256-mxvjN73g7OjcErc1ZqCDdGxhL2XE8AQODhZdnsP7BjI=",
    "clean": false
   }
  },
@@ -40953,7 +40964,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-9WIK5T/1kudUyxRElcqDJLyY2//eCqJbfXAk0Y4A0/8=",
+  "rootSha256": "sha256-oihXZKYP5FeUeC85p0+unjgJD3SRe7eoXeYlVRg/ybg=",
   "cell": {
    "width": 60,
    "height": 40
@@ -41074,8 +41085,8 @@
     "paths": [
      "row/row[1]/row[0]/button[3]"
     ],
-    "detail": "\"😀 level Ω 30°\" needs 113 px, has 70",
-    "fix": "raise row/row[1]/row[0]/button[3] width to 113 and lower row/row[1]/row[0]/text[0] width from 120 to 77",
+    "detail": "\"😀 level Ω 30°\" needs 115 px, has 70",
+    "fix": "raise row/row[1]/row[0]/button[3] width to 115 and lower row/row[1]/row[0]/text[0] width from 120 to 75",
     "unseen": false
    },
    {
@@ -41096,8 +41107,8 @@
     "paths": [
      "row/row[1]/row[0]/text[4]"
     ],
-    "detail": "\"ünï a 😀 30°\" needs 84 px, has 40",
-    "fix": "raise row/row[1]/row[0]/text[4] width to 84 and lower row/row[1]/row[0]/text[0] width from 120 to 76; or maxLines: 1 on row/row[1]/row[0]/text[4] if the cut is meant",
+    "detail": "\"ünï a 😀 30°\" needs 85 px, has 40",
+    "fix": "raise row/row[1]/row[0]/text[4] width to 85 and lower row/row[1]/row[0]/text[0] width from 120 to 75; or maxLines: 1 on row/row[1]/row[0]/text[4] if the cut is meant",
     "unseen": false
    },
    {
@@ -41207,7 +41218,7 @@
     "paths": [
      "row/col[2]/row[2]/button[2]"
     ],
-    "detail": "\"漢字 😀\" needs 60 px, has 20",
+    "detail": "\"漢字 😀\" needs 62 px, has 20",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -41348,7 +41359,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-eVHhw+yK91eyZGzitxnijYELMbk7lpgFJWGxSbOoBHk=",
+   "linesSha256": "sha256-OEQ5JKwHlOEC/u9EoVpk/ZxgPJJQi+fLE9hCQEPspOA=",
    "clean": false
   }
  },
@@ -41415,7 +41426,7 @@
   "input": "{\"name\":\"seeded tree 156\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"col\",\"args\":[{\"width\":20,\"height\":{\"fill\":2},\"gap\":6,\"pad\":[2,10],\"alignItems\":\"end\"},{\"ui\":\"grid\",\"args\":[{\"columns\":[40,\"fill\"],\"pad\":6,\"height\":40},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"level owner of this job\",{\"width\":{\"fill\":2},\"height\":20,\"maxLines\":1}]},{\"ui\":\"space\",\"args\":[{\"width\":{\"fill\":2},\"height\":{\"fill\":2}}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx 😀\",{\"width\":{\"fill\":2},\"height\":8}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":{\"fill\":2},\"height\":20}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":120,\"height\":70}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":40,\"height\":\"fit\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"漢字 mixer north-glass-house\",{\"width\":{\"fill\":2},\"height\":20}]},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"a\",{\"width\":20,\"height\":120,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"😀 owner of this job level 😀\",{\"width\":70,\"height\":120,\"wrap\":true}]}]}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":40,\"height\":8}]},{\"ui\":\"row\",\"args\":[{\"width\":70,\"height\":40,\"gap\":2,\"justifyContent\":\"center\"},{\"ui\":\"button\",\"args\":[\"owner of this job a\",{\"width\":\"fit\",\"height\":20,\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":8,\"height\":20}]},{\"ui\":\"space\",\"args\":[{\"width\":\"fit\"}]},{\"ui\":\"button\",\"args\":[\"north-glass-house xxxxxxxxxxxxxx\",{\"width\":8,\"disabled\":true}]},{\"ui\":\"button\",\"args\":[\"ünï level xxxxxxxxxxxxxx\",{\"width\":20,\"height\":8,\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20,\"height\":40}]}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-aV/yzoq5eG2QAFdDGbI8WupSjb6yvIzdeoTUgwAhfvo=",
+  "rootSha256": "sha256-4cOVmDT1RZNKJaSeRLGRMJMPD9oQ5v1wIogo/gO8aew=",
   "cell": {
    "width": 200,
    "height": 100
@@ -41675,7 +41686,7 @@
   "input": "{\"name\":\"seeded tree 157\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"col\",\"args\":[{\"width\":40,\"height\":{\"fill\":2},\"gap\":6,\"pad\":[2,10],\"justifyContent\":\"end\"},{\"ui\":\"text\",\"args\":[\"漢字 level\",{\"width\":70,\"height\":40,\"maxLines\":2}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":8,\"height\":\"fill\"}]},{\"ui\":\"text\",\"args\":[\"😀 north-glass-house xxxxxxxxxxxxxx owner of this job\",{\"width\":\"fit\",\"height\":40,\"wrap\":true}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-WkJ5zv5HhpaFbeaC8T5xaxKR4rB8Lb68Icx+R1+lEBU=",
+  "rootSha256": "sha256-SdKfl5C6Sh4gkd1f6KKflxkxiOgAVilyGceo04N8XZs=",
   "cell": {
    "width": 320,
    "height": 200
@@ -41758,7 +41769,7 @@
   "input": "{\"name\":\"seeded tree 158\",\"cell\":{\"width\":60,\"height\":40},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":\"fill\",\"height\":40,\"gap\":6,\"pad\":[2,10],\"justifyContent\":\"space_between\"},{\"ui\":\"col\",\"args\":[{\"width\":40,\"gap\":14,\"pad\":[2,10],\"justifyContent\":\"end\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"height\":120}]},{\"ui\":\"row\",\"args\":[{\"width\":\"fit\",\"height\":\"fill\",\"gap\":14,\"pad\":12,\"justifyContent\":\"end\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"a xxxxxxxxxxxxxx\",{\"width\":40,\"wrap\":true,\"align\":\"center\",\"key\":3}]}]},{\"ui\":\"button\",\"args\":[\"a\",{\"width\":\"fill\",\"height\":20,\"disabled\":true}]},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"a long tab label\",\"one\",\"a long tab label\"]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":8,\"height\":8}]},{\"ui\":\"space\",\"args\":[{\"width\":120,\"height\":\"fill\"}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":40,\"height\":40}]}]},{\"ui\":\"space\",\"args\":[{\"width\":8,\"height\":\"fill\"}]},{\"ui\":\"col\",\"args\":[{\"width\":40,\"height\":40,\"gap\":14,\"pad\":12},{\"ui\":\"space\",\"args\":[{\"width\":\"fill\",\"height\":40}]},{\"ui\":\"button\",\"args\":[\"north-glass-house\",{\"width\":{\"fill\":2},\"height\":20,\"disabled\":true}]},{\"ui\":\"space\",\"args\":[{\"height\":120}]},{\"ui\":\"text\",\"args\":[\"a\",{\"width\":40,\"height\":{\"fill\":2},\"align\":\"end\"}]}]},{\"ui\":\"text\",\"args\":[\"north-glass-house xxxxxxxxxxxxxx 😀\",{\"height\":120,\"align\":\"center\"}]}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fit\",\"height\":40}]},{\"ui\":\"row\",\"args\":[{\"width\":20,\"gap\":30,\"justifyContent\":\"end\"},{\"ui\":\"row\",\"args\":[{\"width\":\"fill\",\"height\":20,\"gap\":14,\"scroll\":true,\"alignItems\":\"end\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":{\"fill\":2},\"height\":{\"fill\":2}}]},{\"ui\":\"text\",\"args\":[\"level mixer\",{\"width\":70,\"height\":{\"fill\":2},\"wrap\":true}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":120,\"height\":70}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":20,\"height\":{\"fill\":2}}]},{\"ui\":\"button\",\"args\":[\"漢字 xxxxxxxxxxxxxx\",{\"width\":\"fit\",\"height\":120,\"disabled\":true}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"height\":\"fill\"}]}]}]},{\"ui\":\"col\",\"args\":[{\"width\":70,\"height\":40,\"gap\":30,\"pad\":[2,10],\"justifyContent\":\"center\",\"alignItems\":\"end\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20,\"height\":70}]},{\"ui\":\"row\",\"args\":[{\"height\":\"fill\",\"gap\":2},{\"ui\":\"button\",\"args\":[\"30°\",{\"width\":8,\"height\":20,\"disabled\":true}]}]},{\"ui\":\"button\",\"args\":[\"north-glass-house 30° a\",{\"width\":70,\"height\":\"fill\",\"disabled\":true}]},{\"ui\":\"col\",\"args\":[{\"height\":\"fill\",\"gap\":30,\"pad\":12,\"justifyContent\":\"space_between\",\"alignItems\":\"end\"},{\"ui\":\"text\",\"args\":[\"Ω 😀\",{\"width\":{\"fill\":2},\"align\":\"center\"}]},{\"ui\":\"button\",\"args\":[\"a xxxxxxxxxxxxxx mixer 漢字\",{\"width\":70,\"height\":70,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"漢字 mixer a 30°\",{\"width\":40,\"height\":\"fill\",\"wrap\":true}]},{\"ui\":\"button\",\"args\":[\"30°\",{\"height\":\"fill\",\"disabled\":true}]}]}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":8,\"height\":40}]},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"one\"],\"width\":70},{\"ui\":\"button\",\"args\":[\"😀 30° xxxxxxxxxxxxxx xxxxxxxxxxxxxx\",{\"width\":70,\"height\":\"fill\",\"disabled\":true}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-emrNDqdK1ViJ9lKCC8jDJ3kALgOjkBPTofSztaLm+uE=",
+  "rootSha256": "sha256-30Yuq3WGLeJek3NyhhSur1VqFcBquxMznRMjVYZCZSI=",
   "cell": {
    "width": 60,
    "height": 40
@@ -41922,7 +41933,7 @@
     "paths": [
      "row/col[0]/text[6]"
     ],
-    "detail": "\"north-glass-house xxxxxxxxxxxxxx 😀\" needs 241 px, has 20",
+    "detail": "\"north-glass-house xxxxxxxxxxxxxx 😀\" needs 242 px, has 20",
     "fix": "set maxLines: 1 on row/col[0]/text[6] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -42112,7 +42123,7 @@
     "paths": [
      "row/col[3]/col[3]/text[0]"
     ],
-    "detail": "\"Ω 😀\" needs 29 px, has 26",
+    "detail": "\"Ω 😀\" needs 31 px, has 26",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -42211,7 +42222,7 @@
     "paths": [
      "row/tabs[5]/button[0]"
     ],
-    "detail": "\"😀 30° xxxxxxxxxxxxxx xxxxxxxxxxxxxx\" needs 263 px, has 70",
+    "detail": "\"😀 30° xxxxxxxxxxxxxx xxxxxxxxxxxxxx\" needs 265 px, has 70",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -42228,7 +42239,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-gtpo0Q4rs3zaQx8HBG7sxCG3kiUtJ+v5S1nrQB8cHH0=",
+   "linesSha256": "sha256-jc7FjkJHw0hl6AzrPGFDueD8o1iOH5V/rBwNeYXMK3U=",
    "clean": false
   }
  },
@@ -42298,8 +42309,8 @@
     "paths": [
      "grid/gridRow[1]/button[0]"
     ],
-    "detail": "\"😀\" needs 32 px, has 20",
-    "fix": "raise grid/gridRow[1]/button[0] width to 32",
+    "detail": "\"😀\" needs 33 px, has 20",
+    "fix": "raise grid/gridRow[1]/button[0] width to 33",
     "unseen": false
    },
    {
@@ -42326,7 +42337,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-cz5JmYrUMYzX36ueFNArX93q1N/ItLRjjWfkXdBNlSY=",
+   "linesSha256": "sha256-pIizoYQAgjx85UqqA/xIirYVwi6DnQIEpHPUSCIK7vI=",
    "clean": false
   }
  },
@@ -42577,7 +42588,7 @@
   "input": "{\"name\":\"seeded tree 164\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"col\",\"args\":[{\"width\":\"fill\",\"height\":8,\"gap\":30,\"pad\":4,\"scroll\":true,\"justifyContent\":\"end\"},{\"ui\":\"col\",\"args\":[{\"width\":\"fit\",\"gap\":14,\"pad\":4,\"scroll\":true,\"alignItems\":\"center\"},{\"ui\":\"space\",\"args\":[{\"height\":{\"fill\":2}}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"height\":8}]},{\"ui\":\"button\",\"args\":[\"a north-glass-house 漢字\",{\"width\":20,\"height\":\"fill\",\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"owner of this job 😀 ünï mixer\",{\"height\":\"fill\",\"maxLines\":3}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":120,\"height\":20}]}]},{\"ui\":\"text\",\"args\":[\"Ω\",{\"width\":8,\"height\":{\"fill\":2},\"wrap\":true,\"align\":\"center\"}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-4ERJyb980YvWMMWeRu9jH0Hr1pF0wlQO9Wt6wf2VS0s=",
+  "rootSha256": "sha256-JSvveYuXIcQxuBM49X6oYTvoQDWUqMmVDstFgVKdzew=",
   "cell": {
    "width": 260,
    "height": 60
@@ -42646,7 +42657,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-IxnH80n6Ds2EQMAdrn2CN77XMAQAqnSIo4LOGNV2wyg=",
+   "linesSha256": "sha256-1eHWBOSzsj9M1vep6sOJ3VBtx4tjs6oOohDIUq3nMIk=",
    "clean": false
   }
  },
@@ -42849,7 +42860,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-5cRJzmNj+Io9xVKoBUc5dkwFcGbTKsYOrCs+oTsjvnY=",
+  "rootSha256": "sha256-CCWs0h0aXv3d/BlAqiTvKrRgjyiVf4SAyEJ+eU0jG8E=",
   "cell": {
    "width": 320,
    "height": 200
@@ -42921,8 +42932,8 @@
      "col/col[0]/grid[0]/gridRow[2]/button[0]",
      "col/col[0]/grid[0]/gridRow[4]/button[0]"
     ],
-    "detail": "\"Ω 漢字 😀 level\" needs 115 px, has 40",
-    "fix": "no one change tried here fixes this without a new problem: col/col[0]/grid[0]/gridRow[4]/button[0] is 75 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"Ω 漢字 😀 level\" needs 116 px, has 40",
+    "fix": "no one change tried here fixes this without a new problem: col/col[0]/grid[0]/gridRow[4]/button[0] is 76 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -42944,7 +42955,7 @@
     "paths": [
      "col/col[0]/grid[0]/gridRow[3]/text[0]"
     ],
-    "detail": "\"Ω 😀 level\" needs 70 px, has 40",
+    "detail": "\"Ω 😀 level\" needs 72 px, has 40",
     "fix": "set maxLines: 1 on col/col[0]/grid[0]/gridRow[3]/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": true
    },
@@ -43222,7 +43233,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-EVbjPguuzQullwFeDMdPf8fl+YAsqqGnEbpEadXytOQ=",
+   "linesSha256": "sha256-X8pVtuxjGuW2+yHAgVfF3AEUu9IL8JzcBH6Y6rMROW4=",
    "clean": false
   }
  },
@@ -43291,8 +43302,8 @@
     "paths": [
      "tabs/text[2]"
     ],
-    "detail": "\"😀 30°\" needs 43 px, has 20",
-    "fix": "widen tabs from 20 to 43; or maxLines: 1 on tabs/text[2] if the cut is meant",
+    "detail": "\"😀 30°\" needs 44 px, has 20",
+    "fix": "widen tabs from 20 to 44; or maxLines: 1 on tabs/text[2] if the cut is meant",
     "unseen": false
    },
    {
@@ -43308,7 +43319,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-X6OYRVe5KqlM6fOdtjrPb23uoDzz4XloU7AVF4HoReI=",
+   "linesSha256": "sha256-Awmt4roxPpJMgYAnhWU5F/jBTIZSEbyWqBTgQ0n3X6c=",
    "clean": false
   }
  },
@@ -43612,8 +43623,8 @@
     "paths": [
      "col/tabs[3]/row[0]/text[0]"
     ],
-    "detail": "\"30° level 😀 mixer\" needs 125 px, has 20",
-    "fix": "raise col/tabs[3]/row[0]/text[0] width to 125; or maxLines: 1 on col/tabs[3]/row[0]/text[0] if the cut is meant",
+    "detail": "\"30° level 😀 mixer\" needs 126 px, has 20",
+    "fix": "raise col/tabs[3]/row[0]/text[0] width to 126; or maxLines: 1 on col/tabs[3]/row[0]/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -43707,7 +43718,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-lowino4fHf4p5EMjnWJzQOfDVr4I2guF8mgOGuyuu7o=",
+   "linesSha256": "sha256-YyHv18xQ9qbGOHFy3Q4T8FhBWkrNDTGV02QdA09kzHU=",
    "clean": false
   }
  },
@@ -43877,7 +43888,7 @@
   "input": "{\"name\":\"seeded tree 176\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"button\",\"args\":[\"owner of this job 😀 30°\",{\"height\":70,\"disabled\":true}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-zgEIwI9xIWJA34h766mtBTGUTcG91IAtuaj1vTdHg/I=",
+  "rootSha256": "sha256-zBvRtiFJjFU7+paDeYV+XZEO6RCNyS8t5C+OxNF1xYY=",
   "cell": {
    "width": 200,
    "height": 100
@@ -43897,7 +43908,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-BvQ5IMcHCMCuKAjOY8CVQrAauE/Wq6eJH9oXaIDUvw4=",
+   "linesSha256": "sha256-k4gFoI7whfSQzVQUN0shWQZ7MPds0FWXfQ3IiqEwLak=",
    "clean": false
   }
  },
@@ -43906,7 +43917,7 @@
   "input": "{\"name\":\"seeded tree 177\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[\"fit\"],\"height\":\"fill\"},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"text\",\"args\":[\"😀 a 😀\",{\"width\":40,\"height\":40}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"😀\",{\"width\":8,\"height\":\"fill\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},null]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-9jVBH0DHAzNw86lfqhJs079MSg0g/VqI7Whi/q1hIpk=",
+  "rootSha256": "sha256-NzTrXiCsCFYaOaT5rXtPZPPbZqc88rGfhG/1pHsRpjg=",
   "cell": {
    "width": 320,
    "height": 200
@@ -43921,8 +43932,8 @@
      "grid/gridRow[0]/text[0]",
      "grid/gridRow[1]/text[0]"
     ],
-    "detail": "\"😀 a 😀\" needs 51 px, has 40",
-    "fix": "raise grid/gridRow[0]/text[0] width to 51 and widen columns[0] of grid to 51; or maxLines: 1 on grid/gridRow[0]/text[0] if the cut is meant",
+    "detail": "\"😀 a 😀\" needs 54 px, has 40",
+    "fix": "raise grid/gridRow[0]/text[0] width to 54 and widen columns[0] of grid to 54; or maxLines: 1 on grid/gridRow[0]/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -43950,7 +43961,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-dq65pFuu3Z1C9JNpbYdXL+SV6xKtXVeBZlHo8lRVCAE=",
+   "linesSha256": "sha256-/clNKj+GN8nhDnM3tFsLTG8cIjL77C/hUwMgOroTtxg=",
    "clean": false
   }
  },
@@ -44169,7 +44180,7 @@
   "input": "{\"name\":\"seeded tree 181\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"row\",\"args\":[{\"height\":{\"fill\":2},\"gap\":30,\"pad\":4,\"alignItems\":\"end\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20,\"height\":70}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":120,\"height\":70}]},{\"ui\":\"text\",\"args\":[\"30° north-glass-house level 30°\",{\"width\":70,\"height\":{\"fill\":2}}]},{\"ui\":\"text\",\"args\":[\"30° 😀\",{\"width\":\"fill\",\"height\":8}]},{\"ui\":\"button\",\"args\":[\"north-glass-house 😀\",{\"height\":20,\"disabled\":true}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fit\",\"height\":{\"fill\":2}}]},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx north-glass-house owner of this job\",{\"align\":\"end\"}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-+q0SpiM3jNMfErRzKxM9dryZfGlVewesRk5PAdNcPqM=",
+  "rootSha256": "sha256-RmJuShb3vpOjf9w8AeDnOa/LjMwdqEUGlqpWXJl0Vts=",
   "cell": {
    "width": 200,
    "height": 100
@@ -44184,8 +44195,8 @@
     "paths": [
      "row"
     ],
-    "detail": "content needs 744 px wide, has 200",
-    "fix": "no one change tried here fixes this without a new problem: row is 544 px short in width; take something out or give it more room",
+    "detail": "content needs 746 px wide, has 200",
+    "fix": "no one change tried here fixes this without a new problem: row is 546 px short in width; take something out or give it more room",
     "unseen": false
    },
    {
@@ -44267,7 +44278,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-yreVxscunMey3GH7ftYKMfdwZX+xSK5/tgvA4fP0Cxo=",
+   "linesSha256": "sha256-tdz9282/crbUyo2EJPYnL78hLnCXeQ5T7SH4IbO/3Yk=",
    "clean": false
   }
  },
@@ -44498,7 +44509,7 @@
   "input": "{\"name\":\"seeded tree 185\",\"cell\":{\"width\":120,\"height\":80},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[\"fill\",{\"fill\":2},20],\"gap\":10,\"pad\":6,\"width\":{\"fill\":2},\"height\":70},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"col\",\"args\":[{\"width\":{\"fill\":2},\"height\":40,\"gap\":14},{\"ui\":\"button\",\"args\":[\"mixer\",{\"width\":8,\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"north-glass-house\",{\"width\":{\"fill\":2},\"height\":120,\"wrap\":true,\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"mixer\",{\"width\":{\"fill\":2},\"height\":\"fill\"}]},{\"ui\":\"button\",\"args\":[\"30°\",{\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"😀 a Ω xxxxxxxxxxxxxx\",{\"width\":120,\"wrap\":true,\"key\":3}]},{\"ui\":\"text\",\"args\":[\"mixer ünï owner of this job\",{\"width\":40,\"height\":70,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"level\",{\"width\":\"fit\",\"height\":\"fill\",\"align\":\"center\"}]}]},{\"ui\":\"grid\",\"args\":[{\"columns\":[40],\"gap\":10,\"pad\":6,\"width\":\"fit\"},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":40,\"height\":40}]}]},{\"ui\":\"gridRow\",\"args\":[{},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"ünï 30° owner of this job\",{\"width\":40,\"height\":\"fill\",\"disabled\":true}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"owner of this job\",{\"width\":8,\"align\":\"center\",\"key\":3}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx owner of this job north-glass-house level\",{\"width\":40,\"height\":\"fill\",\"align\":\"center\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"owner of this job north-glass-house Ω level\",{\"width\":120,\"height\":{\"fill\":2},\"disabled\":true}]}]}]},{\"ui\":\"col\",\"args\":[{\"width\":{\"fill\":2},\"height\":70,\"gap\":6,\"pad\":12},{\"ui\":\"text\",\"args\":[\"Ω 漢字 漢字 owner of this job\",{\"width\":40,\"height\":120,\"maxLines\":3}]},{\"ui\":\"text\",\"args\":[\"Ω level\",{\"align\":\"end\"}]},{\"ui\":\"space\",\"args\":[{\"width\":{\"fill\":2},\"height\":{\"fill\":2}}]},{\"ui\":\"text\",\"args\":[\"😀 owner of this job level 漢字\",{\"width\":\"fit\",\"height\":\"fit\",\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"ünï owner of this job level\",{\"width\":20,\"height\":\"fill\"}]},{\"ui\":\"button\",\"args\":[\"😀 xxxxxxxxxxxxxx level\",{\"width\":20,\"height\":70,\"disabled\":true}]},{\"ui\":\"space\",\"args\":[{\"width\":70,\"height\":120}]}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,{\"ui\":\"button\",\"args\":[\"owner of this job xxxxxxxxxxxxxx xxxxxxxxxxxxxx\",{\"width\":70,\"height\":{\"fill\":2},\"disabled\":true}]},null]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-NQp17Be3aeOYnBNmL3n1J/ZNlkcQtHda3PdDiRVUyY8=",
+  "rootSha256": "sha256-HmFJwW7JkHnYe2Dcp6nmkLxkpocIQCDKA7R0Cglktso=",
   "cell": {
    "width": 120,
    "height": 80
@@ -44804,7 +44815,7 @@
     "paths": [
      "grid/gridRow[0]/col[2]/button[5]"
     ],
-    "detail": "\"😀 xxxxxxxxxxxxxx level\" needs 175 px, has 20",
+    "detail": "\"😀 xxxxxxxxxxxxxx level\" needs 176 px, has 20",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -44844,7 +44855,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-O0FqkMJBJKCt5hjNJq08VgLLlfPO2s/OHGDIX6mpyPQ=",
+   "linesSha256": "sha256-Dy+Ybzlvztl9BL8F9lSO5VUqoHkaAHWFxyfdp8usxjw=",
    "clean": false
   }
  },
@@ -44933,8 +44944,8 @@
     "paths": [
      "col/row[0]/row[2]/button[1]"
     ],
-    "detail": "\"😀 a owner of this job a\" needs 182 px, has 20",
-    "fix": "no one change tried here fixes this without a new problem: col/row[0]/row[2]/button[1] is 162 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 a owner of this job a\" needs 183 px, has 20",
+    "fix": "no one change tried here fixes this without a new problem: col/row[0]/row[2]/button[1] is 163 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -45062,7 +45073,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-grq8S3+TmdsXAjSkaDRYMNO52FzNEzNSu5rR1Xaow7k=",
+   "linesSha256": "sha256-WvgKCEaAZEljdHa7xKvswQQF01hoAE5uDqMadxH/Qi8=",
    "clean": false
   }
  },
@@ -45143,8 +45154,8 @@
     "paths": [
      "grid/gridRow[1]/button[0]"
     ],
-    "detail": "\"xxxxxxxxxxxxxx 😀\" needs 134 px, has 8",
-    "fix": "raise grid/gridRow[1]/button[0] width to 134 and widen columns[0] of grid to 134",
+    "detail": "\"xxxxxxxxxxxxxx 😀\" needs 135 px, has 8",
+    "fix": "raise grid/gridRow[1]/button[0] width to 135 and widen columns[0] of grid to 135",
     "unseen": false
    },
    {
@@ -45171,7 +45182,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-pUJhH7MepLmTlutAOrPZExrBc5221La3nxLjH/SbzBY=",
+   "linesSha256": "sha256-L/8q/WJtya0HC/cm0Hv+KjjgW1y0m5hvaD/dMzwD93I=",
    "clean": false
   }
  },
@@ -45321,8 +45332,8 @@
      "row/grid[0]/gridRow[1]/text[0]",
      "row/grid[0]/gridRow[4]/text[0]"
     ],
-    "detail": "\"xxxxxxxxxxxxxx 漢字 ünï 😀\" needs 174 px, has 70",
-    "fix": "widen columns[0] of row/grid[0] to 174; or maxLines: 1 on row/grid[0]/gridRow[1]/text[0] if the cut is meant",
+    "detail": "\"xxxxxxxxxxxxxx 漢字 ünï 😀\" needs 175 px, has 70",
+    "fix": "widen columns[0] of row/grid[0] to 175; or maxLines: 1 on row/grid[0]/gridRow[1]/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -45418,7 +45429,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-S3fsBy5QgkwybH0QTrH0iJu4stGL+cp7ukHSJMznQeA=",
+   "linesSha256": "sha256-u3tlGMMQcGhnm+j2y12vovGlmn5CQmeQLWhxa20lJUk=",
    "clean": false
   }
  },
@@ -45578,8 +45589,8 @@
     "paths": [
      "col/tabs[4]/text[0]"
     ],
-    "detail": "\"mixer 漢字 😀\" needs 85 px, has 40",
-    "fix": "raise col/tabs[4]/text[0] width to 85; or maxLines: 1 on col/tabs[4]/text[0] if the cut is meant",
+    "detail": "\"mixer 漢字 😀\" needs 87 px, has 40",
+    "fix": "raise col/tabs[4]/text[0] width to 87; or maxLines: 1 on col/tabs[4]/text[0] if the cut is meant",
     "unseen": true
    },
    {
@@ -45606,7 +45617,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-1yoOZKmkYO9pSDRZVm0w0HdkREC7xEi29PvlWy//CUA=",
+   "linesSha256": "sha256-hkm+5dNtvolZxKXwc8AXFw985RQ3XyvRWsci7EOEXpw=",
    "clean": false
   }
  },
@@ -45830,7 +45841,7 @@
   "input": "{\"name\":\"seeded tree 196\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"xxxxxxxxxxxx\",\"a long tab label\",\"one\"]},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"one\",\"xxxxxxxxxxxx\",\"xxxxxxxxxxxx\"],\"width\":120,\"height\":70},{\"ui\":\"text\",\"args\":[\"ünï\",{\"height\":20,\"wrap\":true}]},{\"ui\":\"text\",\"args\":[\"😀 mixer 😀 level\",{\"width\":\"fill\"}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":8,\"height\":8}]}]},{\"ui\":\"button\",\"args\":[\"a\",{\"width\":40,\"height\":\"fit\",\"disabled\":true}]},{\"ui\":\"col\",\"args\":[{\"width\":\"fill\",\"height\":120,\"gap\":6,\"scroll\":true},{\"ui\":\"space\",\"args\":[{\"width\":\"fill\",\"height\":8}]},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx\",{\"width\":\"fill\",\"height\":{\"fill\":2},\"wrap\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70,\"height\":{\"fill\":2}}]},{\"ui\":\"button\",\"args\":[\"😀\",{\"width\":120,\"height\":40,\"disabled\":true}]},{\"ui\":\"button\",\"args\":[\"mixer level\",{\"width\":8,\"height\":40,\"disabled\":true}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fill\",\"height\":\"fill\"}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-saTsAe1WwLuzafNliLfbKZ1CnkB5V5+yQa0XswXlbm4=",
+  "rootSha256": "sha256-vk6kY8psFDiNa4o33CBjdD6LFwnc6HCr/oc7r7IA54A=",
   "cell": {
    "width": 200,
    "height": 100
@@ -45875,6 +45886,17 @@
    },
    {
     "number": 4,
+    "kind": "clipped",
+    "path": "tabs/tabs[0]/text[1]",
+    "paths": [
+     "tabs/tabs[0]/text[1]"
+    ],
+    "detail": "\"😀 mixer 😀 level\" needs 122 px, has 120",
+    "fix": "widen tabs/tabs[0] from 120 to 122; or maxLines: 1 on tabs/tabs[0]/text[1] if the cut is meant",
+    "unseen": false
+   },
+   {
+    "number": 5,
     "kind": "unmeasured",
     "path": "tabs/tabs[0]/text[1]",
     "paths": [
@@ -45885,7 +45907,7 @@
     "unseen": false
    },
    {
-    "number": 5,
+    "number": 6,
     "kind": "squeezed",
     "path": "tabs/tabs[0]/slider[2]",
     "paths": [
@@ -45896,19 +45918,19 @@
     "unseen": false
    },
    {
-    "number": 6,
+    "number": 7,
     "kind": "squeezed",
-    "axis": "high",
     "path": "tabs/tabs[0]/slider[2]",
     "paths": [
      "tabs/tabs[0]/slider[2]"
     ],
     "detail": "a slider 8 px high cannot be pressed",
     "fix": "raise tabs/tabs[0]/slider[2] height from 8 to 11",
-    "unseen": false
+    "unseen": false,
+    "axis": "high"
    },
    {
-    "number": 7,
+    "number": 8,
     "kind": "unmeasured",
     "path": "tabs/col[2]/button[3]",
     "paths": [
@@ -45919,19 +45941,19 @@
     "unseen": false
    },
    {
-    "number": 8,
+    "detail": "\"mixer level\" needs 92 px, has 8",
+    "fix": "raise tabs/col[2]/button[4] width to 92",
     "kind": "clipped",
+    "number": 9,
     "path": "tabs/col[2]/button[4]",
     "paths": [
      "tabs/col[2]/button[4]"
     ],
-    "detail": "\"mixer level\" needs 92 px, has 8",
-    "fix": "raise tabs/col[2]/button[4] width to 92",
     "unseen": false
    }
   ],
   "report": {
-   "linesSha256": "sha256-7hKteCMP4KUwZxrvgqoeq/sxRZT/+xlqAbfer5h3RfI=",
+   "linesSha256": "sha256-GfmNo743md2vTAuTZUqqNQZAmJOASqnu3JeRzLWM/Rc=",
    "clean": false
   }
  },
@@ -46009,7 +46031,7 @@
   "input": "{\"name\":\"seeded tree 199\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":\"fit\",\"height\":8,\"pad\":[2,10],\"justifyContent\":\"end\"},{\"ui\":\"text\",\"args\":[\"😀\",{\"width\":{\"fill\":2},\"maxLines\":3}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":120,\"height\":{\"fill\":2}}]},{\"ui\":\"text\",\"args\":[\"ünï level mixer\",{\"width\":120,\"height\":\"fill\",\"wrap\":true,\"maxLines\":2,\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"level\",{\"width\":{\"fill\":2},\"height\":20,\"wrap\":true}]},{\"ui\":\"text\",\"args\":[\"north-glass-house\",{\"width\":20,\"height\":40,\"maxLines\":1,\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"Ω ünï\",{\"width\":40,\"height\":\"fill\",\"align\":\"center\",\"key\":2}]},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx 😀\",{\"width\":20,\"height\":120,\"wrap\":true}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-rzjuEjWemO8urCd15htn79XaIRpxDWKs8YYqDQhrKBQ=",
+  "rootSha256": "sha256-IB924cQizEEstksjJ34iR1GMpZCkFgXIkfEylYIorXE=",
   "cell": {
    "width": 260,
    "height": 60
@@ -46376,7 +46398,7 @@
   "input": "{\"name\":\"seeded tree 204\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"button\",\"args\":[\"😀\",{\"width\":{\"fill\":2},\"height\":40,\"disabled\":true}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-CpWHIk/3i8jXNbVJywDUbmc/Dx4wPM+Zl8RVAYHaN5A=",
+  "rootSha256": "sha256-mHA+s/q/FYt3boE8/C35bOEKgl9WRQrr/zufmICPIZ0=",
   "cell": {
    "width": 260,
    "height": 60
@@ -46443,8 +46465,8 @@
     "paths": [
      "tabs/text[0]"
     ],
-    "detail": "\"ünï 😀 a\" needs 56 px, has 20",
-    "fix": "raise tabs/text[0] width to 56; or maxLines: 1 on tabs/text[0] if the cut is meant",
+    "detail": "\"ünï 😀 a\" needs 58 px, has 20",
+    "fix": "raise tabs/text[0] width to 58; or maxLines: 1 on tabs/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -46471,7 +46493,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-7b9+vXutgbKCvLRJZBSX4YeU6KPrepfBu2792GpjhXo=",
+   "linesSha256": "sha256-UeDQQQMCbviccSUyXzGWPxJu1tPo3DLSBhwge8jDqxY=",
    "clean": false
   }
  },
@@ -46963,7 +46985,7 @@
   "input": "{\"name\":\"seeded tree 216\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[{\"fill\":2}],\"gap\":10,\"pad\":[2,8],\"width\":70,\"height\":\"fill\"},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"a Ω 😀\",{\"width\":{\"fill\":2},\"height\":{\"fill\":2},\"align\":\"end\",\"key\":3}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"owner of this job 漢字\",{\"width\":{\"fill\":2},\"height\":20,\"align\":\"center\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx\",{\"width\":20,\"height\":{\"fill\":2},\"wrap\":true,\"align\":\"end\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"漢字 a Ω\",{\"width\":{\"fill\":2}}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-Ak9BHU/miZwrD6EC6apxiflPbrqHB7AuNNOc1Q/EHFs=",
+  "rootSha256": "sha256-jCJjvqKJWY9ldlNtcBUfvBQjus4VbuVxe37c2WVNnVU=",
   "cell": {
    "width": 200,
    "height": 100
@@ -47718,7 +47740,7 @@
   "input": "{\"name\":\"seeded tree 220\",\"cell\":{\"width\":120,\"height\":80},\"tree\":{\"ui\":\"button\",\"args\":[\"mixer 😀\",{\"width\":120,\"height\":40,\"disabled\":true}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-dp+/dMUJHX2DJdIPS+O4p/UNecX0jmjr6bmaEGKYYIc=",
+  "rootSha256": "sha256-kRRULXoZQ2uXKDpZ4SDQEDCmq2EOME58tmeqWOKhjAo=",
   "cell": {
    "width": 120,
    "height": 80
@@ -47992,7 +48014,7 @@
   "input": "{\"name\":\"seeded tree 229\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[70],\"pad\":6,\"width\":{\"fill\":2},\"height\":20},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"text\",\"args\":[\"Ω\",{\"width\":40,\"height\":\"fit\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":40,\"height\":70}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"mixer 漢字 mixer\",{\"width\":{\"fill\":2},\"height\":\"fit\",\"align\":\"end\",\"key\":3}]}]},{\"ui\":\"gridRow\",\"args\":[{},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fit\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"height\":20}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"😀 漢字 漢字 30°\",{\"width\":\"fit\",\"height\":40,\"disabled\":true}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-xAnvhQIdTnK5YhIPHT82RZbRYG7IlQvFd/ogN587B10=",
+  "rootSha256": "sha256-xN3ufkbw2viWKUcuslLdUq6wotH5lDosOXIp46urJzM=",
   "cell": {
    "width": 260,
    "height": 60
@@ -48062,8 +48084,8 @@
     "paths": [
      "grid/gridRow[6]/button[0]"
     ],
-    "detail": "\"😀 漢字 漢字 30°\" needs 116 px, has 70",
-    "fix": "widen columns[0] of grid to 116",
+    "detail": "\"😀 漢字 漢字 30°\" needs 118 px, has 70",
+    "fix": "widen columns[0] of grid to 118",
     "unseen": false
    },
    {
@@ -48079,7 +48101,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-0uwml4VTcgvDrWYuPBFHNkdr9a/HVRCMFWH2GyQfoGY=",
+   "linesSha256": "sha256-Gf4ZglqpWs+v9sheGWOWcpEZk/2LG4MYv/nGStdvKsA=",
    "clean": false
   }
  },
@@ -48156,7 +48178,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-ZEBglqegE1S5a3ascyd6FqsDnspM13GD6gFal16GHQQ=",
+  "rootSha256": "sha256-RPJGdZAzTGT3uaudMaDlguEkUIFg+F6qj9WX13vA8M4=",
   "cell": {
    "width": 320,
    "height": 200
@@ -48526,7 +48548,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-1VYfYps+GGNDp7Woou8SbsSbCQvMUpVK4WY/xx/Rm8k=",
+  "rootSha256": "sha256-wt7mU5tSRmZQEmv0ESnfXsefI96dGZoMIOv+ll6zM8Q=",
   "cell": {
    "width": 320,
    "height": 200
@@ -48755,8 +48777,8 @@
     "paths": [
      "col/tabs[3]/button[1]"
     ],
-    "detail": "\"a xxxxxxxxxxxxxx xxxxxxxxxxxxxx 😀\" needs 250 px, has 120",
-    "fix": "raise col/tabs[3]/button[1] width to 250",
+    "detail": "\"a xxxxxxxxxxxxxx xxxxxxxxxxxxxx 😀\" needs 251 px, has 120",
+    "fix": "raise col/tabs[3]/button[1] width to 251",
     "unseen": false
    },
    {
@@ -48851,7 +48873,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-JP+10WZ6x24SpwL8cBC7fy3Jo699VjxX34BqibS5uSo=",
+   "linesSha256": "sha256-EMzUDdyz36p7QMrT+sa6BVmVyVTc7rHa/TxtUPgUpOc=",
    "clean": false
   }
  },
@@ -49639,7 +49661,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-xExxNQq1Quo1EZ9CBudoFZ6VhAAVgD+f6dqx5CgMIlE=",
+  "rootSha256": "sha256-iUjmU8xF5Hrz7gwGU0uJFBu8LMc46PJ9Ks1aRziIWZE=",
   "cell": {
    "width": 200,
    "height": 100
@@ -49770,7 +49792,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-vddSI54AxdkyOHOshm+OHfKwOnxy1XudMjB0gfhWaBY=",
+   "linesSha256": "sha256-zx43i2vEHL5yEvrvgb5/QfxmjhZBYo+N1cOMVXlxuBE=",
    "clean": false
   }
  },
@@ -50067,8 +50089,8 @@
     "paths": [
      "col/text[1]"
     ],
-    "detail": "\"owner of this job 😀 north-glass-house a\" needs 275 px, has 112",
-    "fix": "widen col from 120 to 283; or maxLines: 1 on col/text[1] if the cut is meant",
+    "detail": "\"owner of this job 😀 north-glass-house a\" needs 276 px, has 112",
+    "fix": "widen col from 120 to 284; or maxLines: 1 on col/text[1] if the cut is meant",
     "unseen": false
    },
    {
@@ -50106,7 +50128,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-JasDG/VztwK+EwSESyMXV7ML7qG1TJgfXEJ80Y82WpU=",
+   "linesSha256": "sha256-pLr6eG5RuZWQ8X9766e2U/v9zBvUl3Eguw+KG/q03hk=",
    "clean": false
   }
  },
@@ -50178,7 +50200,7 @@
   "input": "{\"name\":\"seeded tree 259\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"one\",\"one\",\"one\"],\"width\":20},{\"ui\":\"grid\",\"args\":[{\"columns\":[40],\"gap\":4,\"pad\":6,\"width\":8},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"button\",\"args\":[\"xxxxxxxxxxxxxx\",{\"width\":70,\"height\":70,\"disabled\":true}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":8,\"height\":\"fill\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"a ünï\",{\"height\":70,\"align\":\"center\",\"key\":3}]}]},{\"ui\":\"gridRow\",\"args\":[{},null]}]},{\"ui\":\"row\",\"args\":[{\"gap\":30,\"pad\":4,\"alignItems\":\"end\"},{\"ui\":\"button\",\"args\":[\"😀 xxxxxxxxxxxxxx\",{\"width\":40,\"disabled\":true}]},{\"ui\":\"button\",\"args\":[\"owner of this job\",{\"width\":20,\"disabled\":true}]},{\"ui\":\"space\",\"args\":[{\"width\":\"fit\",\"height\":{\"fill\":2}}]}]},{\"ui\":\"text\",\"args\":[\"30° a\",{\"width\":{\"fill\":2},\"height\":8,\"key\":3}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-iSgu2pnVZHn9DaJ76DK/waBrWqFdN8u+lQtp15U/Ypc=",
+  "rootSha256": "sha256-9vX7/M+zSp/ikLEXH+CX9+t7OZh9A+ioGBCYTah1t0I=",
   "cell": {
    "width": 260,
    "height": 60
@@ -50298,8 +50320,8 @@
     "paths": [
      "tabs/row[1]/button[0]"
     ],
-    "detail": "\"😀 xxxxxxxxxxxxxx\" needs 134 px, has 40",
-    "fix": "no one change tried here fixes this without a new problem: tabs/row[1]/button[0] is 94 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 xxxxxxxxxxxxxx\" needs 135 px, has 40",
+    "fix": "no one change tried here fixes this without a new problem: tabs/row[1]/button[0] is 95 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -50349,7 +50371,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-r/Uo5t5zJExH/H4Rc2+FU2yR7+xUbH5AKBRq27S4io4=",
+   "linesSha256": "sha256-BPj7WrDqPes82nZdHt3LbZiOzwoC5MQr3737exkztc0=",
    "clean": false
   }
  },
@@ -50877,7 +50899,7 @@
   "input": "{\"name\":\"seeded tree 263\",\"cell\":{\"width\":60,\"height\":40},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":{\"fill\":2},\"gap\":2,\"pad\":[2,10],\"justifyContent\":\"end\"},{\"ui\":\"row\",\"args\":[{\"width\":{\"fill\":2},\"height\":120,\"gap\":2,\"scroll\":true},{\"ui\":\"col\",\"args\":[{\"width\":20,\"height\":\"fill\",\"gap\":14,\"pad\":12},{\"ui\":\"text\",\"args\":[\"level\",{\"width\":70,\"wrap\":true}]},{\"ui\":\"text\",\"args\":[\"north-glass-house 漢字 Ω a\",{\"width\":120,\"maxLines\":1,\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"a\",{\"width\":20,\"wrap\":true,\"align\":\"end\"}]},{\"ui\":\"space\",\"args\":[{\"width\":120,\"height\":120}]},{\"ui\":\"text\",\"args\":[\"level north-glass-house 漢字 😀\",{\"width\":40,\"height\":70,\"wrap\":true,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"漢字 xxxxxxxxxxxxxx a 😀\",{\"width\":70,\"height\":\"fit\"}]}]},{\"ui\":\"space\",\"args\":[{\"width\":8,\"height\":\"fill\"}]},{\"ui\":\"space\",\"args\":[{\"width\":\"fit\"}]},{\"ui\":\"col\",\"args\":[{\"width\":20,\"gap\":6,\"pad\":4},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":40,\"height\":20}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":120,\"height\":20}]},{\"ui\":\"text\",\"args\":[\"owner of this job level owner of this job mixer\",{\"width\":40,\"height\":\"fill\",\"wrap\":true,\"align\":\"end\"}]}]},{\"ui\":\"button\",\"args\":[\"xxxxxxxxxxxxxx\",{\"width\":{\"fill\":2},\"disabled\":true}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":{\"fill\":2},\"height\":70}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-9U9yyCrkB3E2VDovl5Qnw87HWDEBgEHoXm8mIjYjQFg=",
+  "rootSha256": "sha256-oSWOfRP1gx2pRc6+5JhSSoKM3UFoI6u58cLiQLV4UgQ=",
   "cell": {
    "width": 60,
    "height": 40
@@ -50961,7 +50983,7 @@
     "paths": [
      "row/row[0]/col[0]/text[5]"
     ],
-    "detail": "\"漢字 xxxxxxxxxxxxxx a 😀\" needs 160 px, has 70",
+    "detail": "\"漢字 xxxxxxxxxxxxxx a 😀\" needs 162 px, has 70",
     "fix": "set wrap: true on row/row[0]/col[0]/text[5]; or maxLines: 1 on row/row[0]/col[0]/text[5] if the cut is meant",
     "unseen": true
    },
@@ -51012,7 +51034,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-7tE+zdx+HSCTGOucCltzmE9NUxCsMZYBc0hIvcJhy80=",
+   "linesSha256": "sha256-Vkpi6vk4MXyjzuD4ksFjX0Qq1MiAlBqkGBo7cfD4g7w=",
    "clean": false
   }
  },
@@ -51208,7 +51230,7 @@
   "input": "{\"name\":\"seeded tree 269\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"text\",\"args\":[\"30° ünï 😀\",{\"width\":20,\"height\":8,\"wrap\":true,\"align\":\"center\"}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-HvhiN8G15eHzTUEVFoFICNt/PprRHczBuoXh00aOTUI=",
+  "rootSha256": "sha256-aHPXqa6l46Cneh051l0Q9zwXVP8cxvny/NsGxE4Ocrc=",
   "cell": {
    "width": 260,
    "height": 60
@@ -51821,7 +51843,7 @@
   "input": "{\"name\":\"seeded tree 276\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[{\"fill\":2}],\"pad\":[2,8],\"width\":40,\"height\":70},{\"ui\":\"gridRow\",\"args\":[{},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":{\"fill\":2}}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"ünï north-glass-house owner of this job\",{\"width\":8,\"height\":20,\"align\":\"center\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"level 30° 😀\",{\"width\":120,\"height\":\"fill\"}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-P1ItgWWfI67ApAoDqC0wkf9PAqzP4oid1VOITaV3/bE=",
+  "rootSha256": "sha256-fiqoROrfg5OTGsGJ3JvhUR6Qk8F/9G7gXbVI1TPa+pk=",
   "cell": {
    "width": 200,
    "height": 100
@@ -52133,7 +52155,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-p+NZ+CLFef2dgBevDukIL3ts8QfIUgjb0mtiQEa+izM=",
+  "rootSha256": "sha256-b+8lTphK4wHod4Z/MyuJd0i6sF6CxB6A3Ms+rAMoft4=",
   "cell": {
    "width": 260,
    "height": 60
@@ -52541,7 +52563,7 @@
     "paths": [
      "col/row[4]/col[0]/text[2]"
     ],
-    "detail": "\"xxxxxxxxxxxxxx 😀 mixer mixer\" needs 200 px, has 120",
+    "detail": "\"xxxxxxxxxxxxxx 😀 mixer mixer\" needs 201 px, has 120",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -52620,7 +52642,7 @@
     "paths": [
      "col/row[4]/button[2]"
     ],
-    "detail": "\"30° north-glass-house Ω 😀\" needs 195 px, has 40",
+    "detail": "\"30° north-glass-house Ω 😀\" needs 197 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -52775,7 +52797,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-VphrYayPkuswNYopFs048eK30GiyYMeXl9WPyI3UNFs=",
+   "linesSha256": "sha256-2qUNOhs1EeZGoi6paN9NKcHE5FQmfPUv4uSTdEkvyj0=",
    "clean": false
   }
  },
@@ -52890,8 +52912,8 @@
     "paths": [
      "grid/gridRow[1]/button[0]"
     ],
-    "detail": "\"owner of this job 😀 owner of this job 漢字\" needs 306 px, has 20",
-    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[1]/button[0] is 286 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"owner of this job 😀 owner of this job 漢字\" needs 307 px, has 20",
+    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[1]/button[0] is 287 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -52929,7 +52951,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-l3mCCnSmvBqPEbWAZ92N011PC4fzpGyMfwJbab9HHjI=",
+   "linesSha256": "sha256-sPMQty40EwUifN/GDK6VIFRg8kOhEyPTIK2ehkHgm9E=",
    "clean": false
   }
  },
@@ -53247,8 +53269,8 @@
     "paths": [
      "row/col[0]/button[0]"
     ],
-    "detail": "\"😀 north-glass-house 漢字 mixer\" needs 224 px, has 8",
-    "fix": "no one change tried here fixes this without a new problem: row/col[0]/button[0] is 216 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 north-glass-house 漢字 mixer\" needs 225 px, has 8",
+    "fix": "no one change tried here fixes this without a new problem: row/col[0]/button[0] is 217 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -53454,7 +53476,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-wH70qN4/O53pAAzufFX5dJ25t59T1g3+/Z4u5EVmuBk=",
+   "linesSha256": "sha256-c8oVUzfwLiZLS5DP3zKLA+S/ZaDIoTUcXpS5aqHsvyA=",
    "clean": false
   }
  },
@@ -53463,7 +53485,7 @@
   "input": "{\"name\":\"seeded tree 291\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"col\",\"args\":[{\"height\":70,\"gap\":2,\"pad\":12},{\"ui\":\"text\",\"args\":[\"mixer 30° owner of this job\",{\"width\":\"fit\",\"height\":\"fit\",\"wrap\":true,\"maxLines\":1,\"key\":2}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":{\"fill\":2},\"height\":40}]},{\"ui\":\"text\",\"args\":[\"😀\",{\"height\":120,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"mixer\",{}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":\"fill\",\"height\":8}]},{\"ui\":\"text\",\"args\":[\"漢字 level 漢字 mixer\",{\"width\":120,\"height\":\"fit\"}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-9atuAWI5LoyNnxgZbj6zZE1yoL1a2UOcZ5flEWwmJSs=",
+  "rootSha256": "sha256-ndI8IkQWHxqoBrUKglaCN7V+/4urMKXAYmu3DKC00FU=",
   "cell": {
    "width": 200,
    "height": 100
@@ -53529,7 +53551,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-/R/k1mpOW+WmOad0Rn5832IVhndVCYgUpW0R5AlIIQI=",
+   "linesSha256": "sha256-uwYfsTbCTWW1OQ/OMaweXC0UsW7KubYxivORUSf7abs=",
    "clean": false
   }
  },
@@ -53842,8 +53864,8 @@
     "paths": [
      "row/row[3]/button[5]"
     ],
-    "detail": "\"😀 level mixer owner of this job\" needs 236 px, has 20",
-    "fix": "no one change tried here fixes this without a new problem: row/row[3]/button[5] is 216 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 level mixer owner of this job\" needs 238 px, has 20",
+    "fix": "no one change tried here fixes this without a new problem: row/row[3]/button[5] is 218 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -53894,7 +53916,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-mhA4Yoepa9nd4j3jxBTpQs/4ja/IBhMf2SJGddmKDe0=",
+   "linesSha256": "sha256-eHAlItAZGOId3KXBlKNN9eTipoh2GDBktYN/XzwZ5VI=",
    "clean": false
   }
  },
@@ -54275,7 +54297,7 @@
   "input": "{\"name\":\"seeded tree 304\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":{\"fill\":2},\"height\":\"fill\",\"pad\":12,\"scroll\":true,\"alignItems\":\"end\"},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"a long tab label\",\"one\",\"a long tab label\"],\"width\":120,\"height\":\"fit\"},{\"ui\":\"col\",\"args\":[{\"gap\":6,\"justifyContent\":\"end\",\"alignItems\":\"center\"},{\"ui\":\"text\",\"args\":[\"ünï a\",{\"width\":20,\"height\":20}]}]},{\"ui\":\"col\",\"args\":[{\"width\":{\"fill\":2},\"height\":40,\"gap\":6,\"pad\":4,\"justifyContent\":\"space_between\"},{\"ui\":\"text\",\"args\":[\"north-glass-house\",{\"width\":{\"fill\":2},\"height\":40,\"wrap\":true,\"align\":\"end\"}]},{\"ui\":\"button\",\"args\":[\"Ω\",{\"height\":{\"fill\":2},\"disabled\":true}]},{\"ui\":\"text\",\"args\":[\"😀\",{\"width\":40,\"height\":\"fill\",\"align\":\"center\",\"key\":3}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":20,\"height\":40}]},{\"ui\":\"text\",\"args\":[\"a xxxxxxxxxxxxxx mixer xxxxxxxxxxxxxx\",{\"height\":8,\"wrap\":true,\"align\":\"end\",\"key\":1}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":\"fit\",\"height\":120}]},{\"ui\":\"text\",\"args\":[\"漢字 xxxxxxxxxxxxxx xxxxxxxxxxxxxx a\",{\"width\":{\"fill\":2},\"height\":{\"fill\":2},\"align\":\"center\"}]}]},{\"ui\":\"col\",\"args\":[{\"width\":{\"fill\":2},\"height\":{\"fill\":2},\"gap\":6,\"pad\":12,\"alignItems\":\"center\"},{\"ui\":\"button\",\"args\":[\"Ω\",{\"width\":{\"fill\":2},\"disabled\":true}]}]}]},{\"ui\":\"space\",\"args\":[{\"width\":120}]},{\"ui\":\"row\",\"args\":[{\"height\":40,\"gap\":30},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"height\":\"fit\"}]}]},{\"ui\":\"col\",\"args\":[{\"width\":120,\"height\":70,\"gap\":2,\"pad\":[2,10],\"justifyContent\":\"center\"},{\"ui\":\"text\",\"args\":[\"mixer\",{\"width\":\"fill\",\"height\":\"fill\",\"align\":\"center\"}]},{\"ui\":\"col\",\"args\":[{\"height\":\"fill\",\"gap\":6,\"pad\":4,\"justifyContent\":\"center\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":40,\"height\":40}]}]},{\"ui\":\"text\",\"args\":[\"ünï ünï ünï 漢字\",{\"width\":40,\"wrap\":true,\"key\":2}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fill\",\"height\":{\"fill\":2}}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-EixNOanl8Yd4u0Gd3rDLWDotzlmycMcwT+JKHUU0dRU=",
+  "rootSha256": "sha256-RqBPITy9GR61v/YVPqO5o/h2Jqk4DfehBIMTFaBSIkc=",
   "cell": {
    "width": 260,
    "height": 60
@@ -55587,7 +55609,7 @@
     "paths": [
      "col/row[4]/grid[1]/gridRow[2]/button[0]"
     ],
-    "detail": "\"😀 ünï 漢字\" needs 88 px, has 8",
+    "detail": "\"😀 ünï 漢字\" needs 89 px, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -55740,7 +55762,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-zP2WItyStoYe++khvJTmUVd9gTHwNt0H5hRJ0kxG0fQ=",
+   "linesSha256": "sha256-4w13/lBiL4GyE73sWqCRjZeBRycVoXrn8zq8h35WDFk=",
    "clean": false
   }
  },
@@ -56116,8 +56138,8 @@
     "paths": [
      "grid/gridRow[1]/button[1]"
     ],
-    "detail": "\"😀 ünï Ω 😀\" needs 94 px, has 20",
-    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[1]/button[1] is 74 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"😀 ünï Ω 😀\" needs 97 px, has 20",
+    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[1]/button[1] is 77 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -56144,7 +56166,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-ab6jxcH/ZTNqvOiKxEz5MuTnmYMzcd20rUqX4atKCKs=",
+   "linesSha256": "sha256-rmxMGzaXkbTJdaTqbJ6ZF5VT28JH03X3T8O9zi7lEd0=",
    "clean": false
   }
  },
@@ -56199,7 +56221,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-j5PIlQKRtFvGIk800Zx+a64oJCNcY5TpL8Cioysj4mY=",
+  "rootSha256": "sha256-I31xug6ZWX4xRo9YvrgMpIUMR0PXNR/pr62Yqhy36Ws=",
   "cell": {
    "width": 260,
    "height": 60
@@ -56281,8 +56303,8 @@
     "paths": [
      "grid/gridRow[0]/col[0]/button[0]"
     ],
-    "detail": "\"漢字 😀 30° level\" needs 129 px, has 70",
-    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[0]/col[0]/button[0] is 59 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"漢字 😀 30° level\" needs 130 px, has 70",
+    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[0]/col[0]/button[0] is 60 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -56538,7 +56560,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-JBIthz/n0rx8YfdFrDi6mNt3E/XWJmDGdg8f6yC1QBs=",
+   "linesSha256": "sha256-ZV9ubG2ttoGFDhYhvJqT1fVA/axjbQmvU6OAEpPpGs0=",
    "clean": false
   }
  },
@@ -56587,7 +56609,7 @@
   "input": "{\"name\":\"seeded tree 321\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":\"fill\",\"height\":\"fill\",\"pad\":[2,10],\"scroll\":true},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx Ω owner of this job\",{\"width\":40,\"wrap\":true,\"maxLines\":3,\"align\":\"end\",\"key\":2}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"height\":{\"fill\":2}}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20,\"height\":\"fit\"}]},{\"ui\":\"space\",\"args\":[{\"width\":\"fill\",\"height\":120}]},{\"ui\":\"text\",\"args\":[\"😀 30° xxxxxxxxxxxxxx level\",{\"width\":{\"fill\":2},\"height\":120,\"wrap\":true,\"key\":1}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":20,\"height\":8}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-/K8g/QFCU6ZvdHxbGPuSl18h7KbvwOl3H06FUbd3zT8=",
+  "rootSha256": "sha256-9iYIa+lkpj/r3t+45uaB9jKCbM0Aj4DaMKw3Ikfqu6A=",
   "cell": {
    "width": 200,
    "height": 100
@@ -56661,7 +56683,7 @@
   "input": "{\"name\":\"seeded tree 322\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[70,20,40],\"pad\":6,\"height\":\"fit\"},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"漢字 😀 xxxxxxxxxxxxxx 漢字\",{\"width\":70,\"height\":\"fill\",\"disabled\":true}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":120,\"height\":8}]},{\"ui\":\"text\",\"args\":[\"ünï mixer level\",{\"width\":20,\"height\":20,\"wrap\":true}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,null,{\"ui\":\"button\",\"args\":[\"ünï a\",{\"width\":{\"fill\":2},\"height\":\"fit\",\"disabled\":true}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"mixer north-glass-house 30° mixer\",{\"width\":120,\"wrap\":true,\"key\":3}]},null,null]},{\"ui\":\"gridRow\",\"args\":[{},null,{\"ui\":\"button\",\"args\":[\"30° xxxxxxxxxxxxxx 漢字 ünï\",{\"width\":{\"fill\":2},\"disabled\":true}]},null]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":8,\"height\":\"fit\"}]},null,{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":\"fill\",\"height\":120}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"level a\",{\"wrap\":true}]},{\"ui\":\"text\",\"args\":[\"owner of this job owner of this job xxxxxxxxxxxxxx\",{\"align\":\"end\"}]},{\"ui\":\"space\",\"args\":[{\"width\":20,\"height\":20}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-FcPXy6sA+XjdhWNE4/Dz9JY6DJ4TDXrldY/YG/SzsQM=",
+  "rootSha256": "sha256-5hvSpaDDYjO8eMbDvo79JnIO6CpT8+iXFYa7j7CoI18=",
   "cell": {
    "width": 320,
    "height": 200
@@ -56687,8 +56709,8 @@
     "paths": [
      "grid/gridRow[0]/button[0]"
     ],
-    "detail": "\"漢字 😀 xxxxxxxxxxxxxx 漢字\" needs 192 px, has 70",
-    "fix": "raise grid/gridRow[0]/button[0] width to 192 and widen columns[0] of grid to 192",
+    "detail": "\"漢字 😀 xxxxxxxxxxxxxx 漢字\" needs 193 px, has 70",
+    "fix": "raise grid/gridRow[0]/button[0] width to 193 and widen columns[0] of grid to 193",
     "unseen": false
    },
    {
@@ -56807,7 +56829,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-GRHk9+pYDwKS8YO2Rh52YPXOiA0bzZh1mXr/klurcik=",
+   "linesSha256": "sha256-iaZnA2q4nKXePz5X4RZVpc8U1fmthH2KNAFNMGtywxk=",
    "clean": false
   }
  },
@@ -56868,7 +56890,7 @@
   "input": "{\"name\":\"seeded tree 324\",\"cell\":{\"width\":260,\"height\":60},\"tree\":{\"ui\":\"button\",\"args\":[\"30° xxxxxxxxxxxxxx 😀\",{\"height\":20,\"disabled\":true}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-YB8jtcOB+3S00R1Y2uzCtWFmLnq5mE8R7SEfkMfxqm0=",
+  "rootSha256": "sha256-vZQsg9xOZ1zDNYw13/k9muOQs5aHNRpTI+Ob1M/S72Q=",
   "cell": {
    "width": 260,
    "height": 60
@@ -56888,7 +56910,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-4UB+y5Puw1vx8JBxs4gIAjYpJ4+oT1WZgq7Dlkrs5qk=",
+   "linesSha256": "sha256-8KS/tdBdzixvHGE3PhzFy8AfFDCzhMUvJsLIj54aGxA=",
    "clean": false
   }
  },
@@ -56907,7 +56929,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-LJ4cdU/Uwa8tF/nQptEfV4gnESXYfuE95q+YRquhgBw=",
+  "rootSha256": "sha256-ypB2hjlopRzuP40+3IbiB+8KR4wf3GDU0kOzrrrcka8=",
   "cell": {
    "width": 120,
    "height": 80
@@ -57095,7 +57117,7 @@
     "paths": [
      "row/row[3]/text[2]"
     ],
-    "detail": "\"owner of this job 😀 north-glass-house a\" needs 275 px, has 20",
+    "detail": "\"owner of this job 😀 north-glass-house a\" needs 276 px, has 20",
     "fix": "set maxLines: 1 on row/row[3]/text[2] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -57168,7 +57190,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-TodU31bAB47MOtf8QVbSE0nSw1pLJUc9bgBVN8fwVRU=",
+   "linesSha256": "sha256-gNUiKTyaH6K3XKrVQf3eot0/VXciSCCzCSjIX/FWIj0=",
    "clean": false
   }
  },
@@ -57548,7 +57570,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-XsFkI1ZeuqZJDY6EjfHjcG6g1vGmucNjjXFe69Q6coc=",
+  "rootSha256": "sha256-hLqEzQks/KwvFTCuAMGAMbkfZTSFZJQm7L4apXJW/rg=",
   "cell": {
    "width": 200,
    "height": 100
@@ -57788,7 +57810,7 @@
     "paths": [
      "col/col[0]/grid[2]/gridRow[3]/text[0]"
     ],
-    "detail": "\"ünï 漢字 ünï 😀\" needs 99 px, has 8",
+    "detail": "\"ünï 漢字 ünï 😀\" needs 100 px, has 8",
     "fix": "set maxLines: 1 on col/col[0]/grid[2]/gridRow[3]/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -57799,7 +57821,7 @@
     "paths": [
      "col/col[0]/grid[2]/gridRow[4]/button[0]"
     ],
-    "detail": "\"漢字 Ω 😀\" needs 74 px, has 70",
+    "detail": "\"漢字 Ω 😀\" needs 75 px, has 70",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -57832,7 +57854,7 @@
     "paths": [
      "col/col[0]/text[4]"
     ],
-    "detail": "\"30° 😀\" needs 43 px, has 40",
+    "detail": "\"30° 😀\" needs 44 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -57867,7 +57889,7 @@
     "paths": [
      "col/col[0]/col[5]/text[0]"
     ],
-    "detail": "content needs 15.1 px wide, has 8",
+    "detail": "content needs 16.5 px wide, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -58268,7 +58290,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-B24VRww8W+LBDBCab/X57C8Uy7CDSBJoIatSycih8ck=",
+   "linesSha256": "sha256-wyIF5P+SWimrgd7poL2JBrHI+wDGybjcqS/OA/3amtg=",
    "clean": false
   }
  },
@@ -58287,7 +58309,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-W5ayJ8Lcaiddf2Z/VRAjccz1Q+P6K0n0nkJZ2En/jeI=",
+  "rootSha256": "sha256-8QZDgRNBBu34U4QxZDt9A2OTOSJU7cIavo9XIp2Xvmo=",
   "cell": {
    "width": 320,
    "height": 200
@@ -58475,7 +58497,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-m3qs+uzoh5ZtvdBV6ZR55Ig+cXPhUcbSQIglZJ2Lbko=",
+  "rootSha256": "sha256-+cTrvP+MpKUkbsARFhDsxfzLKBlf6/enUe6XA/5ak7A=",
   "cell": {
    "width": 200,
    "height": 100
@@ -58837,7 +58859,7 @@
     "paths": [
      "row/col[1]/row[6]"
     ],
-    "detail": "content needs 280 px wide, has 70",
+    "detail": "content needs 281 px wide, has 70",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -59342,7 +59364,7 @@
     "paths": [
      "row/row[3]/tabs[4]/text[1]"
     ],
-    "detail": "\"north-glass-house a 😀 😀\" needs 174 px, has 120",
+    "detail": "\"north-glass-house a 😀 😀\" needs 177 px, has 120",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -59488,7 +59510,7 @@
     "paths": [
      "row/row[5]/col[2]/text[3]"
     ],
-    "detail": "\"😀 level\" needs 56 px, has 8",
+    "detail": "\"😀 level\" needs 58 px, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -59618,7 +59640,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-rAdXYsNFC6IlmRIhAl8sbHPQ/uA6dCB0JeoDv3+jF0c=",
+   "linesSha256": "sha256-6WATe3tMT4T7MUMKIqnKdjCA7g9LWzzMmXmmja0k6yw=",
    "clean": false
   }
  },
@@ -60039,7 +60061,7 @@
   "input": "{\"name\":\"seeded tree 345\",\"cell\":{\"width\":120,\"height\":80},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":70,\"height\":8,\"gap\":30,\"pad\":4,\"justifyContent\":\"space_between\"},{\"ui\":\"row\",\"args\":[{\"height\":20,\"gap\":14,\"pad\":4,\"alignItems\":\"end\"},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":70}]},{\"ui\":\"text\",\"args\":[\"漢字\",{\"height\":{\"fill\":2},\"maxLines\":2,\"align\":\"center\",\"key\":2}]},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx 漢字 30°\",{\"width\":\"fit\",\"height\":120,\"align\":\"center\"}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4}]},{\"ui\":\"grid\",\"args\":[{\"columns\":[40],\"gap\":4,\"pad\":[2,8],\"width\":20,\"height\":70},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":70,\"height\":{\"fill\":2}}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"30° ünï\",{\"width\":20,\"height\":\"fill\",\"wrap\":true}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"space\",\"args\":[{\"width\":8,\"height\":70}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"😀\",{\"height\":\"fit\",\"align\":\"end\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"button\",\"args\":[\"Ω\",{\"width\":70,\"height\":20,\"disabled\":true}]}]}]},{\"ui\":\"col\",\"args\":[{\"pad\":4,\"scroll\":true,\"alignItems\":\"center\"},{\"ui\":\"text\",\"args\":[\"😀 Ω xxxxxxxxxxxxxx\",{\"width\":20,\"height\":\"fit\",\"maxLines\":1,\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"30° north-glass-house xxxxxxxxxxxxxx mixer\",{\"width\":20,\"height\":70,\"maxLines\":3,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"level\",{\"width\":\"fill\",\"height\":70,\"align\":\"center\"}]}]}]},{\"ui\":\"button\",\"args\":[\"north-glass-house mixer 30° 30°\",{\"width\":\"fill\",\"height\":120,\"disabled\":true}]},{\"ui\":\"col\",\"args\":[{\"width\":40,\"height\":20,\"pad\":4,\"scroll\":true,\"justifyContent\":\"center\",\"alignItems\":\"center\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":70}]},{\"ui\":\"row\",\"args\":[{\"width\":\"fill\",\"height\":\"fit\",\"alignItems\":\"center\"},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"width\":120,\"height\":8}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":{\"fill\":2}}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":70,\"height\":{\"fill\":2}}]},{\"ui\":\"button\",\"args\":[\"30° level\",{\"width\":{\"fill\":2},\"height\":120,\"disabled\":true}]},{\"ui\":\"space\",\"args\":[{\"width\":40}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":\"fill\",\"height\":40}]},{\"ui\":\"text\",\"args\":[\"a 😀 north-glass-house\",{\"width\":40,\"align\":\"end\",\"key\":2}]}]},{\"ui\":\"col\",\"args\":[{\"width\":40,\"height\":120,\"gap\":30,\"pad\":4,\"scroll\":true},{\"ui\":\"text\",\"args\":[\"north-glass-house a ünï 😀\",{\"width\":{\"fill\":2},\"height\":40,\"wrap\":true,\"maxLines\":1}]}]},{\"ui\":\"button\",\"args\":[\"owner of this job level mixer\",{\"width\":\"fill\",\"height\":70,\"disabled\":true}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-b5yVj73/ksbygk1oFUs5dVC1fblunqPN128XGKMUT+M=",
+  "rootSha256": "sha256-2sH59n1clqMW7GlVjKRWdc/hMVdHR8Ipw15/h106RS8=",
   "cell": {
    "width": 120,
    "height": 80
@@ -60348,7 +60370,7 @@
     "paths": [
      "row/col[2]/row[1]/text[6]"
     ],
-    "detail": "\"a 😀 north-glass-house\" needs 152 px, has 40",
+    "detail": "\"a 😀 north-glass-house\" needs 153 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -60387,7 +60409,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-P5RL4EnLjTrRUhPEMRUs6LLAx2jmHQ3EDnZCaauSZms=",
+   "linesSha256": "sha256-mhAddUlMHwHlz6GJaI9te2SK4mVgXLFFyW1qLSzUMkk=",
    "clean": false
   }
  },
@@ -60396,7 +60418,7 @@
   "input": "{\"name\":\"seeded tree 346\",\"cell\":{\"width\":200,\"height\":100},\"tree\":{\"ui\":\"col\",\"args\":[{\"height\":\"fill\",\"gap\":14,\"alignItems\":\"end\"},{\"ui\":\"col\",\"args\":[{\"width\":{\"fill\":2},\"height\":8,\"gap\":14,\"alignItems\":\"end\"},{\"ui\":\"text\",\"args\":[\"mixer\",{\"width\":40,\"height\":\"fit\"}]},{\"ui\":\"text\",\"args\":[\"😀 mixer north-glass-house 漢字\",{\"height\":8,\"wrap\":true,\"align\":\"center\"}]},{\"ui\":\"text\",\"args\":[\"😀 😀 a\",{\"width\":\"fit\",\"height\":{\"fill\":2}}]},{\"ui\":\"space\",\"args\":[{\"width\":20}]},{\"ui\":\"text\",\"args\":[\"mixer 😀\",{\"width\":120,\"key\":2}]},{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"disabled\":true,\"height\":{\"fill\":2}}]},{\"ui\":\"button\",\"args\":[\"owner of this job\",{\"width\":20,\"height\":120,\"disabled\":true}]}]},{\"ui\":\"col\",\"args\":[{\"width\":\"fill\",\"height\":40,\"gap\":6,\"pad\":12,\"scroll\":true,\"justifyContent\":\"space_between\",\"alignItems\":\"end\"},{\"ui\":\"text\",\"args\":[\"mixer 😀\",{\"width\":40,\"align\":\"center\",\"key\":2}]}]},{\"ui\":\"tabs\",\"args\":[{\"labels\":[\"xxxxxxxxxxxx\"],\"width\":8,\"height\":\"fit\"},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx\",{\"width\":\"fit\",\"height\":120,\"wrap\":true,\"align\":\"center\"}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-Qtl7xaoLRFCug446dDAz1rSBD4SjAY8wPPN0A7DIPZs=",
+  "rootSha256": "sha256-J/buKBXy5O60PsrpGI5a8tV89C1MUAD9inNPaqY/Ii4=",
   "cell": {
    "width": 200,
    "height": 100
@@ -60457,7 +60479,7 @@
     "paths": [
      "col/col[0]/text[2]"
     ],
-    "detail": "51x0",
+    "detail": "54x0",
     "fix": "no one change tried here fixes this without a new problem: col/col[0]/text[2] has no room; take something out or give it more room",
     "unseen": false
    },
@@ -60512,8 +60534,8 @@
     "paths": [
      "col/col[1]/text[0]"
     ],
-    "detail": "\"mixer 😀\" needs 56 px, has 40",
-    "fix": "raise col/col[1]/text[0] width to 56; or maxLines: 1 on col/col[1]/text[0] if the cut is meant",
+    "detail": "\"mixer 😀\" needs 58 px, has 40",
+    "fix": "raise col/col[1]/text[0] width to 58; or maxLines: 1 on col/col[1]/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -60553,7 +60575,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-necxx2Xv+T5i+xbKHqxQEhU0CNcB1mPu554/NBBmX5E=",
+   "linesSha256": "sha256-6TvPjHgOBA7hVFWRyY+eb5BWqnVa8D0IIisSMSvkFOk=",
    "clean": false
   }
  },
@@ -60719,7 +60741,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-09j7m/YWaKNQEFskvCASoTSX/GkzXN7sRrS3j4bX8hE=",
+  "rootSha256": "sha256-BKalOTjXZ983wMGfG3vptT6KgwfSBy8/25cA0mS/qNo=",
   "cell": {
    "width": 200,
    "height": 100
@@ -60775,8 +60797,8 @@
     "paths": [
      "col/button[2]"
     ],
-    "detail": "\"😀 😀\" needs 53 px, has 50",
-    "fix": "widen col from 70 to 73",
+    "detail": "\"😀 😀\" needs 56 px, has 50",
+    "fix": "widen col from 70 to 76",
     "unseen": false
    },
    {
@@ -60798,8 +60820,8 @@
     "paths": [
      "col/text[3]"
     ],
-    "detail": "content needs 15.1 px wide, has 8",
-    "fix": "raise col/text[3] width to 16",
+    "detail": "content needs 16.5 px wide, has 8",
+    "fix": "raise col/text[3] width to 17",
     "unseen": false
    },
    {
@@ -60837,7 +60859,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-bf9qFwV0QsJIN0weHX94rj9KKPESr5zeFmgoV8HC7e0=",
+   "linesSha256": "sha256-oj5LxK21PUqzxwFnzl1H2n0KQ5dvFQA9+K45INa7nEE=",
    "clean": false
   }
  },
@@ -61221,8 +61243,8 @@
     "paths": [
      "grid/gridRow[2]/col[1]/button[3]"
     ],
-    "detail": "\"30° a 😀 mixer\" needs 113 px, has 40",
-    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[2]/col[1]/button[3] is 73 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"30° a 😀 mixer\" needs 115 px, has 40",
+    "fix": "no one change tried here fixes this without a new problem: grid/gridRow[2]/col[1]/button[3] is 75 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -61550,7 +61572,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-mxvTYM5jFFE4YAeuDNc+ZJDp9IpOrd3acPFuGyFZ6lY=",
+   "linesSha256": "sha256-d7C79Ob+2GHlEqO6tOYYO7FvmX4Hb4PF1twS5xCl1F0=",
    "clean": false
   }
  },
@@ -61739,8 +61761,8 @@
     "paths": [
      "col/col[3]/col[0]/text[0]"
     ],
-    "detail": "\"mixer level 😀 a\" needs 111 px, has 20",
-    "fix": "raise col/col[3]/col[0]/text[0] width to 111; or maxLines: 1 on col/col[3]/col[0]/text[0] if the cut is meant",
+    "detail": "\"mixer level 😀 a\" needs 112 px, has 20",
+    "fix": "raise col/col[3]/col[0]/text[0] width to 112; or maxLines: 1 on col/col[3]/col[0]/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -61990,7 +62012,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-cHuFTDUUuvzTzrijSsuCOq+KrOBie80/axW9G37svEk=",
+   "linesSha256": "sha256-cY+Noxl9Ki26HYDB5SwzhO8P9wJDksAwPmqIejAgtoI=",
    "clean": false
   }
  },
@@ -63584,7 +63606,7 @@
     "paths": [
      "tabs/text[2]"
     ],
-    "detail": "\" 😀\" needs 22 px, has 7.3",
+    "detail": "\" 😀\" needs 24 px, has 7.3",
     "fix": "set maxLines: 1 on tabs/text[2] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -63601,7 +63623,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-rQPQCwlDwp1dAY4Ky5vvxK1TzUXHwm9OHZ3RT2m/iTI=",
+   "linesSha256": "sha256-UIxqjPEY6O4EDVVFxfxd/9nJeLuJX273fruF5N5ypIg=",
    "clean": false
   }
  },
@@ -63644,7 +63666,7 @@
     "paths": [
      "text"
     ],
-    "detail": "\"level-ไทย-ไทย-😀\" needs 136 px, has 1",
+    "detail": "\"level-ไทย-ไทย-😀\" needs 138 px, has 1",
     "fix": "set maxLines: 1 on text if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -63661,7 +63683,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-OF0I73yHef1u4zB64guI14Z7o3NCjs7iafrjoJ3n4ng=",
+   "linesSha256": "sha256-JEHEAeu4bhppUTHT/lNS5m1PZWg8AW4TKan65LWmcVI=",
    "clean": false
   }
  },
@@ -63772,7 +63794,7 @@
   "input": "{\"name\":\"rich tree 8\",\"cell\":{\"width\":1000,\"height\":20},\"tree\":{\"ui\":\"button\",\"args\":[\"aaaa bbbb cccc dddd eeee ffff-😀-xxxxxxxxxxxxxx-mixer\",{\"width\":{\"fill\":0.5},\"height\":\"fit\",\"disabled\":true,\"tone\":\"x\"}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-y4Ck1HxrfgcilOcgU3QC56qgB7bQ94zDm3zkSNgvcQc=",
+  "rootSha256": "sha256-S6vXHu/UU2UupIRL6X8YENcn4IP3QKEaPjswfBfJKl4=",
   "cell": {
    "width": 1000,
    "height": 20
@@ -64548,7 +64570,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-HFvwl7LpFuhMpRUUkX3YHmnD3JDBnSSh3u2qPAvKB9A=",
+  "rootSha256": "sha256-BjaMvJy+wXu76C3Pksr0QI8Bc/rVGye6yX6wjcy8KS4=",
   "cell": {
    "width": 260,
    "height": 60
@@ -64841,7 +64863,7 @@
     "paths": [
      "grid/gridRow[1]/col[0]/tabs[0]/text[1]"
     ],
-    "detail": "\"owner of this job-👨‍👩‍👧-ไทย-30°\" needs 205 px, has 200",
+    "detail": "\"owner of this job-👨‍👩‍👧-ไทย-30°\" needs 207 px, has 200",
     "fix": "set maxLines: 1 on grid/gridRow[1]/col[0]/tabs[0]/text[1] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -64978,7 +65000,7 @@
     "paths": [
      "grid/gridRow[1]/col[0]/row[3]/text[1]"
     ],
-    "detail": "\"👨‍👩‍👧 😀 שלום\" needs 88 px, has 1",
+    "detail": "\"👨‍👩‍👧 😀 שלום\" needs 91 px, has 1",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -65052,7 +65074,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-fsnS1zoBUJUKIv89ZVfuFkMHLyLWukM83MLK8Xer+bg=",
+   "linesSha256": "sha256-+FB42PGY5oj3jA1tKbDfxJ7f3yfnkFPULWAnMYV4WHY=",
    "clean": false
   }
  },
@@ -65311,7 +65333,7 @@
     "paths": [
      "row/col[0]/col[1]/text[2]"
     ],
-    "detail": "\"-a-b--a  b-tab x-👨‍👩‍👧\" needs 132 px, has 70",
+    "detail": "\"-a-b--a  b-tab x-👨‍👩‍👧\" needs 133 px, has 70",
     "fix": "set maxLines: 1 on row/col[0]/col[1]/text[2] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -65352,7 +65374,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-SSKU+0Ao7Dka8Mycx/yLg/zg9pOet1k6nmApTEdBb/s=",
+   "linesSha256": "sha256-O+7/tgEhBkLYjsj/2OE48TIDSQUFvq8k7UF2zn2nTlQ=",
    "clean": false
   }
  },
@@ -65493,7 +65515,7 @@
   "input": "{\"name\":\"rich tree 20\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"text\",\"args\":[\"mixer-👨‍👩‍👧-👨‍👩‍👧\",{\"width\":7.3,\"height\":0.5,\"wrap\":true,\"maxLines\":1.5,\"align\":\"start\"}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-qSP/q01yQLSIoMT+snLCQW3Olp/S+ugbEg3d13410GY=",
+  "rootSha256": "sha256-0Iaq0t+rD70nlioA5UQKn/tZ98PYBwr34yPcQ3POJV0=",
   "cell": {
    "width": 320,
    "height": 200
@@ -65516,8 +65538,8 @@
     "paths": [
      "text"
     ],
-    "detail": "content needs 15.1 px wide, has 7.3",
-    "fix": "raise text width to 16",
+    "detail": "content needs 16.5 px wide, has 7.3",
+    "fix": "raise text width to 17",
     "unseen": false
    },
    {
@@ -65545,7 +65567,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-Y12mlOSBXc4X2FUPTXYedViEU25kf+7ZYVM64KGT1rQ=",
+   "linesSha256": "sha256-YJIgbalpjv1i25zBEKVrkQA1ofXM+j52tNkK/YyLZy8=",
    "clean": false
   }
  },
@@ -65737,7 +65759,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-uKa0jBI/HqtjHAdrJ0miDifJXPm8sWpxoiuoxwnzvns=",
+  "rootSha256": "sha256-ISZczmg0DNHisPQmhifBKY6gI/Q20bPf9wlxffBxChY=",
   "cell": {
    "width": 60,
    "height": 40
@@ -67083,7 +67105,7 @@
     "paths": [
      "row/grid[6]/gridRow[0]/button[0]"
     ],
-    "detail": "\"é 😀 é xxxxxxxxxxxxxx\" needs 161 px, has 8",
+    "detail": "\"é 😀 é xxxxxxxxxxxxxx\" needs 163 px, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -67198,7 +67220,7 @@
     "paths": [
      "row/grid[6]/gridRow[0]/grid[1]/gridRow[1]/text[1]"
     ],
-    "detail": "\"xxxxxxxxxxxxxx-😀-north-glass-house\" needs 241 px, has 70.5",
+    "detail": "\"xxxxxxxxxxxxxx-😀-north-glass-house\" needs 242 px, has 70.5",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -67417,7 +67439,7 @@
     "paths": [
      "row/grid[6]/gridRow[1]/col[0]/text[4]"
     ],
-    "detail": "\"👨‍👩‍👧owner of this job\" needs 132 px, has 40",
+    "detail": "\"👨‍👩‍👧owner of this job\" needs 133 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -67452,7 +67474,7 @@
     "paths": [
      "row/grid[6]/gridRow[1]/col[0]/text[5]"
     ],
-    "detail": "content needs 15.1 px wide, has 13.3",
+    "detail": "content needs 16.5 px wide, has 13.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -67674,7 +67696,7 @@
     "paths": [
      "row/grid[6]/gridRow[3]/col[2]/button[1]"
     ],
-    "detail": "\"👨‍👩‍👧xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxnorth-glass-house\" needs 693 px, has 200",
+    "detail": "\"👨‍👩‍👧xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxnorth-glass-house\" needs 695 px, has 200",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -67832,7 +67854,7 @@
     "paths": [
      "row/grid[6]/gridRow[3]/row[3]/button[5]"
     ],
-    "detail": "\"👨‍👩‍👧leveltab xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" needs 645 px, has 1",
+    "detail": "\"👨‍👩‍👧leveltab xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" needs 647 px, has 1",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -67854,7 +67876,7 @@
     "paths": [
      "row/grid[6]/gridRow[3]/row[3]/text[6]"
     ],
-    "detail": "\"👨‍👩‍👧xxxxxxxxxxxxxxmixeré\" needs 152 px, has 32",
+    "detail": "\"👨‍👩‍👧xxxxxxxxxxxxxxmixeré\" needs 153 px, has 32",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -68052,7 +68074,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-f5WMx7UHmD7svZuBepBN/WrTJQX8IvfKfmXTGaEZAGM=",
+   "linesSha256": "sha256-dUMVjoVt+1xdEKioc3Wk5riqjVY/VSKRyFpvbWEvyuA=",
    "clean": false
   }
  },
@@ -68229,7 +68251,7 @@
     "paths": [
      "text"
     ],
-    "detail": "\"aé👨‍👩‍👧\" needs 29 px, has 1",
+    "detail": "\"aé👨‍👩‍👧\" needs 31 px, has 1",
     "fix": "set maxLines: 1 on text if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -68258,7 +68280,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-e2ohdpJnc844MimDvmRt7VvQC5mwOpimFTlxhWfHDas=",
+   "linesSha256": "sha256-Hr4bAkibc3hWqvrvOHRQnJWTaSAT5do+V/59pKEZyIk=",
    "clean": false
   }
  },
@@ -68267,7 +68289,7 @@
   "input": "{\"name\":\"rich tree 25\",\"cell\":{\"width\":7.5,\"height\":300},\"tree\":{\"ui\":\"text\",\"args\":[\"😀-👨‍👩‍👧-👨‍👩‍👧\",{\"width\":33.3,\"height\":33.3,\"wrap\":true,\"align\":\"end\",\"bold\":true}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-w7YCU+FCjBSbiVf33NRFFm6Yl2dRAGfgLBvaFXUpz6g=",
+  "rootSha256": "sha256-zCsl2l2mCyjv5zseE8O36F0DBRC4HQAA1rzZFWACTuc=",
   "cell": {
    "width": 7.5,
    "height": 300
@@ -68398,7 +68420,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-sVBqAYmeUhQ8H6h/Y3jsrUdJoa2Y2lu8cMmWjdHi6wY=",
+  "rootSha256": "sha256-vIU+WszToPizUsSfOxtO7HqN+IJofHfQhAev6oFeeGI=",
   "cell": {
    "width": 200,
    "height": 100
@@ -68569,8 +68591,8 @@
     "paths": [
      "row/col[0]/text[0]"
     ],
-    "detail": "content needs 15.1 px wide, has 1",
-    "fix": "no one change tried here fixes this without a new problem: row/col[0]/text[0] is 14.1 px short in width; take something out or give it more room",
+    "detail": "content needs 16.5 px wide, has 1",
+    "fix": "no one change tried here fixes this without a new problem: row/col[0]/text[0] is 15.5 px short in width; take something out or give it more room",
     "unseen": false
    },
    {
@@ -68700,7 +68722,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-uLHErCnTNqeeYCes4bz7+Ue/joRlUxZsfKXbZ5fwGW4=",
+   "linesSha256": "sha256-7Ox6BHijqkDlxX34UAStHkmW/MDkmqxeyf/e4vcv9NE=",
    "clean": false
   }
  },
@@ -68796,7 +68818,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-oR2U9gb8ywPH0AIXnlChYwOwROCVXfTIHwcSTG/WG5s=",
+  "rootSha256": "sha256-5NcXztOdTt9l2ljA9EqGpZPD0aVvLQIs+FtNy51Flok=",
   "cell": {
    "width": 60,
    "height": 40
@@ -69067,8 +69089,8 @@
     "paths": [
      "col/col[3]/button[2]"
     ],
-    "detail": "\"north-glass-houseé👨‍👩‍👧xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" needs 700 px, has 50",
-    "fix": "no one change tried here fixes this without a new problem: col/col[3]/button[2] is 650 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"north-glass-houseé👨‍👩‍👧xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" needs 701 px, has 50",
+    "fix": "no one change tried here fixes this without a new problem: col/col[3]/button[2] is 651 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -69128,7 +69150,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-mYRyPamblrSJA2yn6daIZwknZvwE0taTySyqVZTloCQ=",
+   "linesSha256": "sha256-2S8klFEJ0i/QpCkuI4QCRyWfGrqO1+0i6q1cqWrYkow=",
    "clean": false
   }
  },
@@ -69341,7 +69363,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-sKsUjI2C2iaWhPfdEXBcvEEBpBKdLSIxrkPIxVsDZuQ=",
+  "rootSha256": "sha256-MonkfDSpg8Q8jCDhWksNcRs9hFvah033Kl22yAA61Lg=",
   "cell": {
    "width": 0,
    "height": 0
@@ -69966,8 +69988,8 @@
     "paths": [
      "row/grid[0]/gridRow[2]/text[1]"
     ],
-    "detail": "\"👨‍👩‍👧owner of this job\" needs 132 px, has 120",
-    "fix": "raise row/grid[0]/gridRow[2]/text[1] width to 132; or maxLines: 1 on row/grid[0]/gridRow[2]/text[1] if the cut is meant",
+    "detail": "\"👨‍👩‍👧owner of this job\" needs 133 px, has 120",
+    "fix": "raise row/grid[0]/gridRow[2]/text[1] width to 133 and widen columns[1] of row/grid[0] to 133; or maxLines: 1 on row/grid[0]/gridRow[2]/text[1] if the cut is meant",
     "unseen": false
    },
    {
@@ -70653,7 +70675,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-9pKyHU1lwBWyxZOdQ0+RAr+Q8RzEpYNRDDsD5K9U5Z0=",
+   "linesSha256": "sha256-5PxlZ5T+JpsM+GyRi9n+CYp9Y8QtDbyAjPJ16/ZUEs4=",
    "clean": false
   }
  },
@@ -70882,7 +70904,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-r+UAkJAWdGFpTpfXhfybp6+ljuLllI9p6sdxGa32A9I=",
+  "rootSha256": "sha256-ePKaCkQYGj9a6uPBAd0TI/RNQic4vJPXGAEubmaZvXw=",
   "cell": {
    "width": 200,
    "height": 100
@@ -71274,7 +71296,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-q5/fWa1ba07zD76bEYmR7jqntv5MRDPW2eMh+2+uknU=",
+  "rootSha256": "sha256-gfXg++8yqjcAd6BZA6mjrruTqI86C57FK8N2508MNmg=",
   "cell": {
    "width": 60,
    "height": 40
@@ -71719,8 +71741,8 @@
     "paths": [
      "row/col[1]/button[2]"
     ],
-    "detail": "\"   tab x level 👨‍👩‍👧\" needs 134 px, has 120",
-    "fix": "raise row/col[1]/button[2] width to 134",
+    "detail": "\"   tab x level 👨‍👩‍👧\" needs 135 px, has 120",
+    "fix": "raise row/col[1]/button[2] width to 135",
     "unseen": true
    },
    {
@@ -71867,7 +71889,7 @@
     "paths": [
      "row/tabs[5]/col[0]/button[1]"
     ],
-    "detail": "\"👨‍👩‍👧-Ω-north-glass-house\" needs 168 px, has 120",
+    "detail": "\"👨‍👩‍👧-Ω-north-glass-house\" needs 169 px, has 120",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -71884,7 +71906,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-6OrJWv7OKCEaAZPTvuzSWZvi4//E67mUVOKcS1GjhOI=",
+   "linesSha256": "sha256-va/GFSXBtu/5FbJf1z8TnV3vaFAZxfAOqgO0t0KC0vI=",
    "clean": false
   }
  },
@@ -72602,7 +72624,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-s5bZXkSW6X36sr1R8+6nyIgRhFcb3aJhxcPJVU8Xuug=",
+  "rootSha256": "sha256-ZOreSBoEsg+VojgqploTYUKk2uQnA5BIudGO9RHAg9w=",
   "cell": {
    "width": 120,
    "height": 80
@@ -73653,7 +73675,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-ouZP0PMks4PgLO0m+f6gs/qwHX/8Q0OAiqdrGSAWlMg=",
+  "rootSha256": "sha256-tJxf9IzgO2qLvrXMNEhrdTIaC9ZLq6J28gw1oRLEm6s=",
   "cell": {
    "width": 1,
    "height": 1
@@ -74063,8 +74085,8 @@
     "paths": [
      "col/tabs[0]/col[0]/button[6]"
     ],
-    "detail": "\"😀 -a-b-\" needs 72 px, has 20",
-    "fix": "raise col/tabs[0]/col[0]/button[6] width to 72",
+    "detail": "\"😀 -a-b-\" needs 74 px, has 20",
+    "fix": "raise col/tabs[0]/col[0]/button[6] width to 74",
     "unseen": true
    },
    {
@@ -74397,7 +74419,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-x4OHjYCwzpGcOMRb+/ZG+hUXhZ+F4dmv5JR3ob+QYTc=",
+   "linesSha256": "sha256-KLyJcprB0OcLkStVJphtfGU7inism+7PqVg8cPRJgvs=",
    "clean": false
   }
  },
@@ -74534,7 +74556,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-/uT0t8Uh3d6WsgJ1hQ0ufj4Q2Xn8iJ6WbPgIshOMHx8=",
+  "rootSha256": "sha256-rMzMcKwOhbFWKNFLpWYkJHj2UK6ugvrWGZl41RJPSKs=",
   "cell": {
    "width": 7.5,
    "height": 300
@@ -75019,8 +75041,8 @@
     "paths": [
      "grid"
     ],
-    "detail": "content needs 831 px wide, has 7.5",
-    "fix": "no one change tried here fixes this without a new problem: grid is 823.5 px short in width; take something out or give it more room",
+    "detail": "content needs 832 px wide, has 7.5",
+    "fix": "no one change tried here fixes this without a new problem: grid is 824.5 px short in width; take something out or give it more room",
     "unseen": false
    },
    {
@@ -75288,7 +75310,7 @@
      "grid/gridRow[2]/col[0]/grid[1]/gridRow[3]/button[0]",
      "grid/gridRow[2]/col[0]/grid[1]/gridRow[5]/button[0]"
     ],
-    "detail": "\"👨‍👩‍👧-Ω-owner of this job\" needs 168 px, has 1",
+    "detail": "\"👨‍👩‍👧-Ω-owner of this job\" needs 169 px, has 1",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -75402,7 +75424,7 @@
     "paths": [
      "grid/gridRow[4]/row[0]/col[0]/button[2]"
     ],
-    "detail": "\"aaaa bbbb cccc dddd eeee ffff 😀 aaaa bbbb cccc dddd eeee ffff\" needs 441 px, has 40",
+    "detail": "\"aaaa bbbb cccc dddd eeee ffff 😀 aaaa bbbb cccc dddd eeee ffff\" needs 442 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -75436,7 +75458,7 @@
     "paths": [
      "grid/gridRow[4]/row[0]/grid[1]/gridRow[0]/text[1]"
     ],
-    "detail": "\"ไทย-Ω-😀-é\" needs 83 px, has 34",
+    "detail": "\"ไทย-Ω-😀-é\" needs 84 px, has 33",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -75458,7 +75480,7 @@
     "paths": [
      "grid/gridRow[4]/row[0]/grid[1]/gridRow[1]"
     ],
-    "detail": "399x0",
+    "detail": "400x0",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -75623,7 +75645,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-rqkK0K7jajDS6dG8db6Q+ej2AMl65syFcL633U+4Lxo=",
+   "linesSha256": "sha256-r8e4Rh9EVSn2KY0IAZpHoTfLvFmSWD4QkO6RoEkHoXg=",
    "clean": false
   }
  },
@@ -75632,7 +75654,7 @@
   "input": "{\"name\":\"rich tree 53\",\"cell\":{\"width\":1000,\"height\":20},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[{\"fill\":0.3},\"fill\"],\"gap\":0,\"pad\":[1,2,3],\"width\":0.5,\"height\":40},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"ünï\",{\"width\":-3,\"height\":{\"fill\":1},\"wrap\":true,\"maxLines\":1.5,\"align\":\"start\",\"bold\":true,\"color\":\"ink\"}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":-1,\"value\":0,\"width\":7.3,\"height\":0,\"line\":\"top\",\"send\":5}]}]},{\"ui\":\"gridRow\",\"args\":[{\"background\":\"shade\"},{\"ui\":\"text\",\"args\":[\"a-漢字\",{\"width\":{\"fill\":1},\"height\":-3,\"line\":\"x\",\"wrap\":true,\"align\":\"x\"}]},{\"ui\":\"text\",\"args\":[\"aaaa bbbb cccc dddd eeee ffff-a-b-level  \",{\"width\":40,\"key\":1,\"align\":\"end\",\"bold\":true,\"color\":\"ink\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":-1,\"width\":120,\"height\":7.3,\"send\":{\"param\":\"p\"}}]},null,null,{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":4,\"width\":120,\"height\":70,\"background\":\"paper\",\"key\":2}]},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 漢字 aaaa bbbb cccc dddd eeee ffff\",{\"height\":7.3,\"wrap\":true,\"align\":\"center\",\"bold\":true}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"שלום xxxxxxxxxxxxxx 😀 xxxxxxxxxxxxxx\",{\"width\":20,\"height\":120,\"wrap\":true}]},{\"ui\":\"text\",\"args\":[\"owner of this job\",{\"width\":{\"fill\":0.5},\"height\":0.5,\"align\":\"start\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"space\",\"args\":[{\"width\":\"fill\",\"height\":0}]},null]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-CsdIH/BcIqLUHTYxzMmEefN+CudVhAMTLG6EkKhGJAs=",
+  "rootSha256": "sha256-/EgPr3+/S1TvL/aOs5FZ6bcwr7xaf3J/lexLzbOvLTc=",
   "cell": {
    "width": 1000,
    "height": 20
@@ -76377,8 +76399,8 @@
     "paths": [
      "tabs/col[0]/col[0]/row[0]/text[1]"
     ],
-    "detail": "\"😀-\" needs 22 px, has 1",
-    "fix": "raise tabs/col[0]/col[0]/row[0]/text[1] width to 22; or maxLines: 1 on tabs/col[0]/col[0]/row[0]/text[1] if the cut is meant",
+    "detail": "\"😀-\" needs 24 px, has 1",
+    "fix": "raise tabs/col[0]/col[0]/row[0]/text[1] width to 24; or maxLines: 1 on tabs/col[0]/col[0]/row[0]/text[1] if the cut is meant",
     "unseen": false
    },
    {
@@ -76884,7 +76906,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-uOuf0Fz8HPS/SDNzXs9RQVnMr/utleLCVenUF+goCHc=",
+   "linesSha256": "sha256-nfvMrCaQfUSRmtpcq5MKInUnUbM1iE2B60eBIorXP78=",
    "clean": false
   }
  },
@@ -77285,7 +77307,7 @@
     "paths": [
      "row/text[0]"
     ],
-    "detail": "\"👨‍👩‍👧\" needs 16 px, has 0.5",
+    "detail": "\"👨‍👩‍👧\" needs 17 px, has 0.5",
     "fix": "set maxLines: 1 on row/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -77400,7 +77422,7 @@
     "paths": [
      "row/col[3]/row[0]/row[2]/text[2]"
     ],
-    "detail": "\"ünï 👨‍👩‍👧 Ω\" needs 56 px, has 0.5",
+    "detail": "\"ünï 👨‍👩‍👧 Ω\" needs 58 px, has 0.5",
     "fix": "set maxLines: 1 on row/col[3]/row[0]/row[2]/text[2] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -77565,7 +77587,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-u+KoElVObZQwKGjbFsQPTO7otCaRf2ofw+ptdvetHUE=",
+   "linesSha256": "sha256-whZoSgPX/mpzTHiJa9PR6/HPAZO+Ua4NSzm98FpYiO0=",
    "clean": false
   }
  },
@@ -77983,8 +78005,8 @@
     "paths": [
      "col/col[3]/text[1]"
     ],
-    "detail": "\"tab x 😀 \" needs 63 px, has 33.3",
-    "fix": "widen col from 33.3 to 63; or maxLines: 1 on col/col[3]/text[1] if the cut is meant",
+    "detail": "\"tab x 😀 \" needs 65 px, has 33.3",
+    "fix": "widen col from 33.3 to 65; or maxLines: 1 on col/col[3]/text[1] if the cut is meant",
     "unseen": false
    },
    {
@@ -78068,7 +78090,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-AduZkiaWE/hktXLO7pPNKmhzzffLjlYJldE3cMbratc=",
+   "linesSha256": "sha256-VNer2eB1eee5gfscs6+mbay/Ajjmpp5KBXUJ7RJ3aHg=",
    "clean": false
   }
  },
@@ -78342,7 +78364,7 @@
   "input": "{\"name\":\"rich tree 63\",\"cell\":{\"width\":120,\"height\":80},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[0,5,{\"fill\":0.3}],\"width\":\"wide\",\"send\":5},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":10,\"value\":10,\"height\":{\"fill\":0.5}}]},{\"ui\":\"meter\",\"args\":[{\"min\":0,\"max\":-1,\"value\":10,\"width\":{\"fill\":0.5},\"height\":{\"fill\":2},\"background\":\"red\"}]},{\"ui\":\"text\",\"args\":[\"😀-xxxxxxxxxxxxxx-a  b-ไทย\",{\"width\":120,\"wrap\":true,\"maxLines\":3,\"align\":\"start\"}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-CylGtzkpsehAkMrqbhMLDKniEgW+hnOM+2ugJZLCQ40=",
+  "rootSha256": "sha256-0rHFaQltXejL/gx67VeKBAnxkL7ZwBNZ+HV4IUbPeEY=",
   "cell": {
    "width": 120,
    "height": 80
@@ -78603,7 +78625,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-1/b6e92RfmUNqqVHMLMJ03mEujLUe1CbXhRbJdEgOLI=",
+  "rootSha256": "sha256-B2jqCYDvQdNcIsADr7J40rcaM7IePfAvzHxyzVbWiKk=",
   "cell": {
    "width": 60,
    "height": 40
@@ -78959,7 +78981,7 @@
     "paths": [
      "tabs/col[0]/col[1]/tabs[0]/text[0]"
     ],
-    "detail": "\"😀-30°-north-glass-house-10 kΩ\" needs 207 px, has 54",
+    "detail": "\"😀-30°-north-glass-house-10 kΩ\" needs 208 px, has 54",
     "fix": "set maxLines: 1 on tabs/col[0]/col[1]/tabs[0]/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -79027,8 +79049,8 @@
     "paths": [
      "tabs/col[0]/col[1]/col[1]/button[1]"
     ],
-    "detail": "\"30°-👨‍👩‍👧-ไทย-30°\" needs 126 px, has 70",
-    "fix": "no one change tried here fixes this without a new problem: tabs/col[0]/col[1]/col[1]/button[1] is 56 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"30°-👨‍👩‍👧-ไทย-30°\" needs 127 px, has 70",
+    "fix": "no one change tried here fixes this without a new problem: tabs/col[0]/col[1]/col[1]/button[1] is 57 px short in width; shorten the label, take something out or give it more room",
     "unseen": true
    },
    {
@@ -79130,8 +79152,8 @@
     "paths": [
      "tabs/col[0]/col[1]/row[3]"
     ],
-    "detail": "content needs 102.6 px wide, has 54",
-    "fix": "no one change tried here fixes this without a new problem: tabs/col[0]/col[1]/row[3] is 48.6 px short in width; take something out or give it more room",
+    "detail": "content needs 103.6 px wide, has 54",
+    "fix": "no one change tried here fixes this without a new problem: tabs/col[0]/col[1]/row[3] is 49.6 px short in width; take something out or give it more room",
     "unseen": true
    },
    {
@@ -79252,7 +79274,7 @@
     "paths": [
      "tabs/col[0]/text[2]"
     ],
-    "detail": "\"  -漢字-👨‍👩‍👧\" needs 65 px, has 32",
+    "detail": "\"  -漢字-👨‍👩‍👧\" needs 66 px, has 32",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -79298,7 +79320,7 @@
     "paths": [
      "tabs/col[0]/col[3]/text[0]"
     ],
-    "detail": "\"👨‍👩‍👧 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" needs 568 px, has 7.3",
+    "detail": "\"👨‍👩‍👧 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" needs 569 px, has 7.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -79383,7 +79405,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-EzkvgRouU8Srbxy3AvFCGJTIEW5xoSwUt97Gkgl7IsI=",
+   "linesSha256": "sha256-gLBA9X3GyauKr/q3lTIxWR5C/TMkc2JSsFxR0tvyBP8=",
    "clean": false
   }
  },
@@ -79490,7 +79512,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-z94R5x4lZgusLcg2G+G1TpEDwUAYYr9KsmmgxrFcwKA=",
+  "rootSha256": "sha256-sHWSQUi4g5SSmoyQGXCQ4KTvurlI22anEnkWOtQjTyM=",
   "cell": {
    "width": 1,
    "height": 1
@@ -80578,7 +80600,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-+POnmtnlhkwSjDIOTd+NwfvLdedTb9WRYZJIlNy4R90=",
+  "rootSha256": "sha256-4HG3CYz116JrReQly6MLcZMRGdsOGlxhRH5teyitpJo=",
   "cell": {
    "width": 320,
    "height": 200
@@ -80891,7 +80913,7 @@
     "paths": [
      "row/col[2]/text[0]"
     ],
-    "detail": "\"  -owner of this job-30°-😀\" needs 186 px, has 40",
+    "detail": "\"  -owner of this job-30°-😀\" needs 187 px, has 40",
     "fix": "set maxLines: 1 on row/col[2]/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -80990,7 +81012,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-sp99gHaB2NcFUDXlLE0sBODXdjpTQqO5GOQW7lGjVM8=",
+   "linesSha256": "sha256-NYOhcuJizStCRnFLcTinHAUJ4o2E9GfohELj3wBToCQ=",
    "clean": false
   }
  },
@@ -81467,8 +81489,8 @@
     "paths": [
      "col/row[0]/button[3]"
     ],
-    "detail": "\"ไทย-👨‍👩‍👧\" needs 71 px, has 42",
-    "fix": "widen col from 70 to 99",
+    "detail": "\"ไทย-👨‍👩‍👧\" needs 73 px, has 42",
+    "fix": "widen col from 70 to 101",
     "unseen": false
    },
    {
@@ -81593,8 +81615,8 @@
     "paths": [
      "col/col[3]/button[2]"
     ],
-    "detail": "\"mixer tab x 😀 -a-b-\" needs 154 px, has 50",
-    "fix": "no one change tried here fixes this without a new problem: col/col[3]/button[2] is 104 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"mixer tab x 😀 -a-b-\" needs 156 px, has 50",
+    "fix": "no one change tried here fixes this without a new problem: col/col[3]/button[2] is 106 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -81665,7 +81687,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-QZ3JUL6btP43UrT/VY9FMstcaAd2j8kJ0oEJorClvXU=",
+   "linesSha256": "sha256-V6RnSyc6BYQzS/psZ1JLY6MV7EMt7gHLXgyJJg7TCzE=",
    "clean": false
   }
  },
@@ -83820,7 +83842,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-fe/1NXguUbhQQzysoZ8uMckHeij6zy8WXXmVpuyrFFk=",
+  "rootSha256": "sha256-3P0fY7fO63HfB7/rK6QE4n+6Y4RkTV6sjv/4PiMt2w4=",
   "cell": {
    "width": 200,
    "height": 100
@@ -84752,8 +84774,8 @@
     "paths": [
      "col/grid[1]/gridRow[0]/grid[0]/gridRow[0]/text[0]"
     ],
-    "detail": "\"10 kΩünï👨‍👩‍👧שלום\" needs 114 px, has 20",
-    "fix": "widen columns[0] of col/grid[1]/gridRow[0]/grid[0] to 114; or maxLines: 1 on col/grid[1]/gridRow[0]/grid[0]/gridRow[0]/text[0] if the cut is meant",
+    "detail": "\"10 kΩünï👨‍👩‍👧שלום\" needs 116 px, has 20",
+    "fix": "widen columns[0] of col/grid[1]/gridRow[0]/grid[0] to 116; or maxLines: 1 on col/grid[1]/gridRow[0]/grid[0]/gridRow[0]/text[0] if the cut is meant",
     "unseen": false
    },
    {
@@ -85276,7 +85298,7 @@
     "paths": [
      "col/col[4]/col[2]/col[1]/text[0]"
     ],
-    "detail": "content needs 15.1 px wide, has 7.3",
+    "detail": "content needs 16.5 px wide, has 7.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -85345,7 +85367,7 @@
     "paths": [
      "col/col[4]/col[2]/col[1]/button[6]"
     ],
-    "detail": "\"👨‍👩‍👧 -a-b-\" needs 72 px, has 7.3",
+    "detail": "\"👨‍👩‍👧 -a-b-\" needs 74 px, has 7.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -85708,7 +85730,7 @@
     "paths": [
      "col/row[5]/col[0]/row[1]/button[5]"
     ],
-    "detail": "\"👨‍👩‍👧north-glass-house👨‍👩‍👧  \" needs 176 px, has 33.3",
+    "detail": "\"👨‍👩‍👧north-glass-house👨‍👩‍👧  \" needs 179 px, has 33.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -85902,7 +85924,7 @@
     "paths": [
      "col/row[5]/col[2]/grid[3]/gridRow[2]/text[0]"
     ],
-    "detail": "\"👨‍👩‍👧-a-b-\" needs 50 px, has 40",
+    "detail": "\"👨‍👩‍👧-a-b-\" needs 51 px, has 40",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -85941,7 +85963,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-oZ4GDPoA4lVIKg/9/K53SoBWQsQj9I+aQVFKt7au6J8=",
+   "linesSha256": "sha256-fwkCTXf1mjRjAj2Yr3wSEajS9lsboGxAkMBfULsqdgM=",
    "clean": false
   }
  },
@@ -86947,7 +86969,7 @@
     "paths": [
      "grid/gridRow[2]/col[0]/button[2]"
     ],
-    "detail": "\"éowner of this jobowner of this job👨‍👩‍👧\" needs 270 px, has 20",
+    "detail": "\"éowner of this jobowner of this job👨‍👩‍👧\" needs 272 px, has 20",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -87005,7 +87027,7 @@
     "paths": [
      "grid/gridRow[2]/row[1]/button[1]"
     ],
-    "detail": "\"aaaa bbbb cccc dddd eeee ffff-👨‍👩‍👧-aaaa bbbb cccc dddd eeee ffff-10 kΩ\" needs 482 px, has 33.3",
+    "detail": "\"aaaa bbbb cccc dddd eeee ffff-👨‍👩‍👧-aaaa bbbb cccc dddd eeee ffff-10 kΩ\" needs 483 px, has 33.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -87049,7 +87071,7 @@
     "paths": [
      "grid/gridRow[2]/row[1]/col[2]/button[2]"
     ],
-    "detail": "\"  -Ω-30°-👨‍👩‍👧\" needs 93 px, has 7.3",
+    "detail": "\"  -Ω-30°-👨‍👩‍👧\" needs 94 px, has 7.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -87668,7 +87690,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-g66Aivf+dGlLlL50Qszy8JHjlFSbohtiO6s1+xH56EA=",
+   "linesSha256": "sha256-a/Dfe282l73F35iz1khe0aLHNzYCxiL7fLo+fBBv/Kg=",
    "clean": false
   }
  },
@@ -87938,7 +87960,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-YzMBh2iocqdtd6t0kI3MN63BpsN5oE+ZVwRjeq6Iu+4=",
+  "rootSha256": "sha256-94+pjQQbJCgFo3ND5XtEMgbjlFBUMq86jxO06eb6nZg=",
   "cell": {
    "width": 0,
    "height": 0
@@ -89448,8 +89470,8 @@
     "paths": [
      "row"
     ],
-    "detail": "content needs 291 px wide, has 70",
-    "fix": "no one change tried here fixes this without a new problem: row is 221 px short in width; take something out or give it more room",
+    "detail": "content needs 292 px wide, has 70",
+    "fix": "no one change tried here fixes this without a new problem: row is 222 px short in width; take something out or give it more room",
     "unseen": false
    },
    {
@@ -90144,7 +90166,7 @@
     "paths": [
      "row/col[3]/col[4]/row[0]/button[0]"
     ],
-    "detail": "\"-aaaa bbbb cccc dddd eeee ffff-aaaa bbbb cccc dddd eeee ffff-👨‍👩‍👧\" needs 448 px, has 46",
+    "detail": "\"-aaaa bbbb cccc dddd eeee ffff-aaaa bbbb cccc dddd eeee ffff-👨‍👩‍👧\" needs 449 px, has 46",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -90448,7 +90470,7 @@
     "paths": [
      "row/col[4]/tabs[0]/col[2]/button[1]"
     ],
-    "detail": "\"  xxxxxxxxxxxxxx😀שלום\" needs 185 px, has 0.5",
+    "detail": "\"  xxxxxxxxxxxxxx😀שלום\" needs 186 px, has 0.5",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -90494,7 +90516,7 @@
     "paths": [
      "row/col[4]/tabs[0]/col[2]/text[5]"
     ],
-    "detail": "content needs 15.1 px wide, has 8",
+    "detail": "content needs 16.5 px wide, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -90596,7 +90618,7 @@
     "paths": [
      "row/col[4]/row[1]/col[3]/text[2]"
     ],
-    "detail": "\"owner of this job-👨‍👩‍👧-north-glass-house\" needs 261 px, has 8",
+    "detail": "\"owner of this job-👨‍👩‍👧-north-glass-house\" needs 263 px, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -90665,7 +90687,7 @@
      "row/col[4]/row[1]/grid[4]/gridRow[0]/text[2]",
      "row/col[4]/row[1]/grid[4]/gridRow[3]/text[2]"
     ],
-    "detail": "\"😀aaaa bbbb cccc dddd eeee ffffé😀\" needs 235 px, has 20",
+    "detail": "\"😀aaaa bbbb cccc dddd eeee ffffé😀\" needs 238 px, has 20",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -90827,7 +90849,7 @@
     "paths": [
      "row/col[4]/row[1]/col[5]/button[0]"
     ],
-    "detail": "\"😀-tab x-ünï-ünï\" needs 127 px, has 1",
+    "detail": "\"😀-tab x-ünï-ünï\" needs 128 px, has 1",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -90928,7 +90950,7 @@
     "paths": [
      "row/col[4]/row[2]/col[3]/button[6]"
     ],
-    "detail": "\"😀 xxxxxxxxxxxxxx 漢字\" needs 163 px, has 32",
+    "detail": "\"😀 xxxxxxxxxxxxxx 漢字\" needs 164 px, has 32",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -91158,7 +91180,7 @@
     "paths": [
      "row/col[4]/button[3]"
     ],
-    "detail": "\"👨‍👩‍👧 aaaa bbbb cccc dddd eeee ffff a  b\" needs 270 px, has 200",
+    "detail": "\"👨‍👩‍👧 aaaa bbbb cccc dddd eeee ffff a  b\" needs 272 px, has 200",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -91340,7 +91362,7 @@
     "paths": [
      "row/col[4]/col[4]/col[3]/text[0]"
     ],
-    "detail": "\"Ω-😀\" needs 29 px, has 0.5",
+    "detail": "\"Ω-😀\" needs 31 px, has 0.5",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -91606,7 +91628,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-NM0ZEA4aX4DO3aT2F36xZUeG2DjtRm6Vrm8AHOxkAmg=",
+   "linesSha256": "sha256-VCI5ah1xbnpedJdaIVtppBRWT9xRHIa8VE5tYJfJ5Bk=",
    "clean": false
   }
  },
@@ -92297,7 +92319,7 @@
   "input": "{\"name\":\"rich tree 101\",\"cell\":{\"width\":320,\"height\":200},\"tree\":{\"ui\":\"button\",\"args\":[\"👨‍👩‍👧-tab\\tx\",{\"height\":1,\"disabled\":true}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-f0IOHWfg1HC+ynewJZbFM9rsxAUhhGbdOt9In6Yv90U=",
+  "rootSha256": "sha256-tMrWt1DtkAI01gxWfe9V68b4oy3lk7K8s1XRFdv9rZs=",
   "cell": {
    "width": 320,
    "height": 200
@@ -92329,7 +92351,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-KNN0vtDUxhA9Qugc6HAKwJTsV+j2pZivWBWQQpQKUiY=",
+   "linesSha256": "sha256-9Y9LeDPao8vJNOHgGYFWIB/ebSDl+dfF6IsW1iWsbFs=",
    "clean": false
   }
  },
@@ -92514,7 +92536,7 @@
   "input": "{\"name\":\"rich tree 107\",\"cell\":{\"width\":1000,\"height\":20},\"tree\":{\"ui\":\"grid\",\"args\":[{\"columns\":[{\"fill\":2},{\"fill\":0.3},20],\"width\":\"fit\"},{\"ui\":\"gridRow\",\"args\":[{\"header\":true},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx😀tab\\tx\",{\"width\":\"fill\",\"height\":{\"fill\":1},\"maxLines\":2,\"align\":\"end\"}]},{\"ui\":\"text\",\"args\":[\"mixer\",{\"width\":NaN,\"height\":33.3,\"bogus\":1,\"wrap\":true,\"align\":\"start\"}]},{\"ui\":\"text\",\"args\":[\"ünï-Ω\",{\"width\":{\"fill\":1},\"height\":\"fill\",\"key\":2,\"maxLines\":1.5,\"align\":\"x\",\"bold\":true,\"color\":\"dim\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},null,null,{\"ui\":\"slider\",\"args\":[{\"min\":0,\"max\":10,\"value\":12,\"step\":0.5,\"width\":-3,\"line\":\"x\"}]}]},{\"ui\":\"gridRow\",\"args\":[{},{\"ui\":\"text\",\"args\":[\"😀-😀-é-30°\",{\"width\":NaN,\"height\":NaN,\"line\":[\"top\",\"left\"],\"key\":2,\"maxLines\":2,\"align\":\"center\"}]},{\"ui\":\"space\",\"args\":[{\"width\":7.3,\"height\":\"fit\"}]},null]},{\"ui\":\"gridRow\",\"args\":[{\"background\":\"shade\"},{\"ui\":\"button\",\"args\":[\"Ω xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx level aaaa bbbb cccc dddd eeee ffff\",{\"width\":8,\"height\":NaN,\"key\":2}]},{\"ui\":\"space\",\"args\":[{\"width\":120,\"height\":-3}]},{\"ui\":\"text\",\"args\":[\"a  b\",{\"width\":\"fit\",\"height\":120,\"background\":\"paper\",\"align\":\"x\"}]}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-R36YBBX1mYCtTz9q3Z5vgcigXHyr38H2QTZz+Bykfjk=",
+  "rootSha256": "sha256-KBn1j0KSLXy0lmiCL32EpewoNb+dRi29YJ30e5WAaWY=",
   "cell": {
    "width": 1000,
    "height": 20
@@ -92694,7 +92716,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-BkoG92u4GjQlxqoTGUzNfop8q6HeRkvzGVJ4T/RYxC8=",
+   "linesSha256": "sha256-NhzhICu6vq5DfJ6Qp0OtaNA6zAatTBL4TdR5e2saNvQ=",
    "clean": false
   }
  },
@@ -94105,8 +94127,8 @@
     "paths": [
      "row/row[2]/button[1]"
     ],
-    "detail": "\"Ωlevel  😀\" needs 86 px, has 70",
-    "fix": "no one change tried here fixes this without a new problem: row/row[2]/button[1] is 16 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"Ωlevel  😀\" needs 88 px, has 70",
+    "fix": "no one change tried here fixes this without a new problem: row/row[2]/button[1] is 18 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -94167,7 +94189,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-GqISHOdd3ZY3Lx3Vz46iUlI/ftQ+K4j88GU/GiE52mU=",
+   "linesSha256": "sha256-eP5nLgXLKIXijXUIpIRDPFEuJilAoQZavCVBz0gMk94=",
    "clean": false
   }
  },
@@ -94380,7 +94402,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-IvNu/98CLYQctLSD3Xw4BPht9QDP8qIPa8/UZztQOgE=",
+  "rootSha256": "sha256-WMIeFPf/eyLvuxXWFZ5Yns6DBj2uv9ugifb9cZv6LFw=",
   "cell": {
    "width": 120,
    "height": 80
@@ -95365,8 +95387,8 @@
     "paths": [
      "row/button[0]"
     ],
-    "detail": "\"😀aaaa bbbb cccc dddd eeee fffftab x\" needs 263 px, has 40",
-    "fix": "raise row/button[0] width to 263",
+    "detail": "\"😀aaaa bbbb cccc dddd eeee fffftab x\" needs 265 px, has 40",
+    "fix": "raise row/button[0] width to 265",
     "unseen": false
    },
    {
@@ -95611,7 +95633,7 @@
     "paths": [
      "row/col[2]/button[0]"
     ],
-    "detail": "\"👨‍👩‍👧\" needs 32 px, has 25.3",
+    "detail": "\"👨‍👩‍👧\" needs 33 px, has 25.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -95982,7 +96004,7 @@
     "paths": [
      "row/row[4]/col[0]/grid[2]/gridRow[1]/button[3]"
     ],
-    "detail": "\"👨‍👩‍👧-a  b-30°-é\" needs 107 px, has 1",
+    "detail": "\"👨‍👩‍👧-a  b-30°-é\" needs 108 px, has 1",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -96414,7 +96436,7 @@
      "row/row[4]/col[2]/grid[4]/gridRow[1]/button[1]",
      "row/row[4]/col[2]/grid[4]/gridRow[4]/button[1]"
     ],
-    "detail": "\"漢字-owner of this job-😀\" needs 183 px, has 1",
+    "detail": "\"漢字-owner of this job-😀\" needs 185 px, has 1",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -96507,7 +96529,7 @@
     "paths": [
      "row/row[4]/col[2]/grid[4]/gridRow[4]/text[0]"
     ],
-    "detail": "\"-a-b-😀漢字\" needs 72 px, has 5",
+    "detail": "\"-a-b-😀漢字\" needs 73 px, has 5",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": false
    },
@@ -96845,7 +96867,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-TkO1SVti/Qy3P81H/NM7srLDyZiTPhpR+DAa5wb15gg=",
+   "linesSha256": "sha256-xz+pGeHJlusaokk7+yNu3V236hm+lQNXTFNrHxaobkw=",
    "clean": false
   }
  },
@@ -97580,7 +97602,7 @@
     "paths": [
      "grid/gridRow[0]/col[1]/text[4]"
     ],
-    "detail": "\"👨‍👩‍👧é  é\" needs 43 px, has 12",
+    "detail": "\"👨‍👩‍👧é  é\" needs 44 px, has 12",
     "fix": "set maxLines: 1 on grid/gridRow[0]/col[1]/text[4] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -97621,7 +97643,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-vvRPLmH1Vzt7O39hTAvxyvwubDE+86k9cgz3ZF0j63M=",
+   "linesSha256": "sha256-siajaEe/wTZzxEdCl/KdXpWRITvc7TbG58EfU4rTq0c=",
    "clean": false
   }
  },
@@ -97761,7 +97783,7 @@
   "input": "{\"name\":\"rich tree 129\",\"cell\":{\"width\":60,\"height\":40},\"tree\":{\"ui\":\"row\",\"args\":[{\"width\":\"wide\",\"height\":\"fill\",\"gap\":2,\"pad\":12,\"justifyContent\":\"start\",\"alignItems\":\"start\"},{\"ui\":\"text\",\"args\":[\"xxxxxxxxxxxxxx-owner of this job-é\",{\"width\":40,\"key\":1,\"align\":\"center\",\"bold\":true}]},{\"ui\":\"text\",\"args\":[\"   😀 👨‍👩‍👧 tab\\tx\",{\"width\":200,\"align\":\"start\",\"bold\":true}]},{\"ui\":\"button\",\"args\":[\"30°-30°\",{\"width\":{\"fill\":0.5},\"height\":70,\"line\":true,\"key\":1,\"disabled\":true}]},{\"ui\":\"button\",\"args\":[\"é\",{\"width\":-3,\"height\":\"fill\",\"disabled\":true,\"tone\":\"x\"}]},{\"ui\":\"text\",\"args\":[\"tab\\txaaaa bbbb cccc dddd eeee ffff30°\",{\"width\":\"wide\",\"height\":7.3,\"maxLines\":0,\"align\":\"x\"}]}]}}",
   "sends": [],
   "throws": false,
-  "rootSha256": "sha256-3tGOhn2qeUIw3EQI54r24RD/pDsUJDInBTGnS+tewZw=",
+  "rootSha256": "sha256-FPzcWL8DErbdkBQjWEEdc+J+Hya2ffb8X/XFLkns0nU=",
   "cell": {
    "width": 60,
    "height": 40
@@ -98000,7 +98022,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-tZ2kekvNFM9td9puu/MV1PVyy4e1nqd6cqadu8psbFk=",
+  "rootSha256": "sha256-e+HdZbAlf796aOZ4DClLODqtr1Ip709BqG/7gdna3bE=",
   "cell": {
    "width": 0,
    "height": 0
@@ -98212,7 +98234,7 @@
     "paths": [
      "row/col[3]/text[0]"
     ],
-    "detail": "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀é\" needs 568 px, has 7.3",
+    "detail": "\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀é\" needs 569 px, has 7.3",
     "fix": "set maxLines: 1 on row/col[3]/text[0] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -98262,7 +98284,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-dupRXnKSBL1Kg9GmeVzDtjW4lLoChDx6cEZpM3BBszA=",
+   "linesSha256": "sha256-zUBKxdUAUVQM8DodOX8J5ejsAfRxIODT06UIXYXXdyE=",
    "clean": false
   }
  },
@@ -98866,7 +98888,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-bCSa6CHleadEZ0yaLkBi8cOsIDo/ad91KfJnPvvLGLk=",
+  "rootSha256": "sha256-UoyzHKECaHUefkl1GJBh27gDAxrwclm7mOwFjhvx5uU=",
   "cell": {
    "width": 60,
    "height": 40
@@ -99034,8 +99056,8 @@
     "paths": [
      "col/grid[1]/gridRow[0]/button[0]"
     ],
-    "detail": "\"aaaa bbbb cccc dddd eeee ffff a 👨‍👩‍👧 a  b\" needs 284 px, has 7.3",
-    "fix": "no one change tried here fixes this without a new problem: col/grid[1]/gridRow[0]/button[0] is 276.7 px short in width; shorten the label, take something out or give it more room",
+    "detail": "\"aaaa bbbb cccc dddd eeee ffff a 👨‍👩‍👧 a  b\" needs 285 px, has 7.3",
+    "fix": "no one change tried here fixes this without a new problem: col/grid[1]/gridRow[0]/button[0] is 277.7 px short in width; shorten the label, take something out or give it more room",
     "unseen": false
    },
    {
@@ -99192,8 +99214,8 @@
     "paths": [
      "col/row[2]/text[1]"
     ],
-    "detail": "\"👨‍👩‍👧\" needs 16 px, has 7.3",
-    "fix": "raise col/row[2]/text[1] width to 16 and lower col/row[2]/button[0] width from 120 to 111; or maxLines: 1 on col/row[2]/text[1] if the cut is meant",
+    "detail": "\"👨‍👩‍👧\" needs 17 px, has 7.3",
+    "fix": "raise col/row[2]/text[1] width to 17 and lower col/row[2]/button[0] width from 120 to 110; or maxLines: 1 on col/row[2]/text[1] if the cut is meant",
     "unseen": true
    },
    {
@@ -99220,7 +99242,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-EJ6dsl3X0kZ+TLP59C2PsxgnucL2CD9nFcrdb0kY38o=",
+   "linesSha256": "sha256-P4z9PfHl1gknwCM2Dzd3aaVa1zGvfuALngJQbTJ5xhs=",
    "clean": false
   }
  },
@@ -99627,7 +99649,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-KyC+IKm6FEyb4bU7eRrW4OYJQ2htdtJIp7ogP2v2C6k=",
+  "rootSha256": "sha256-jAyOQCYg4iH+uepL6VERittWQqNqHql/fO8Ff5GDG/U=",
   "cell": {
    "width": 7.5,
    "height": 300
@@ -99821,8 +99843,8 @@
     "paths": [
      "grid/gridRow[1]/text[3]"
     ],
-    "detail": "content needs 15.1 px wide, has 1",
-    "fix": "raise grid/gridRow[1]/text[3] width to 16",
+    "detail": "content needs 16.5 px wide, has 1",
+    "fix": "raise grid/gridRow[1]/text[3] width to 17",
     "unseen": false
    },
    {
@@ -99872,7 +99894,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-4nEp3Y3UsOt0jqrHhJNMOP3OVuIye8fqHbz2W7GNDE4=",
+   "linesSha256": "sha256-SLegsnyfk1/e6RUPtTs++VARI48mfC08sTbqF5QHAe0=",
    "clean": false
   }
  },
@@ -100114,7 +100136,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-F6jpC6M7C6O7K66HDGPNrWnaUF0XtKtCIa2K2qeDIiI=",
+  "rootSha256": "sha256-fvDdLtTN/O24RWnk25hTQSIvur1VItMZsdzeO84YLDo=",
   "cell": {
    "width": 200,
    "height": 100
@@ -100915,8 +100937,8 @@
     "paths": [
      "col/row[0]/row[0]/text[2]"
     ],
-    "detail": "\"ünï-👨‍👩‍👧--a-b--mixer\" needs 125 px, has 33.3",
-    "fix": "raise col/row[0]/row[0]/text[2] width to 125; or maxLines: 1 on col/row[0]/row[0]/text[2] if the cut is meant",
+    "detail": "\"ünï-👨‍👩‍👧--a-b--mixer\" needs 126 px, has 33.3",
+    "fix": "raise col/row[0]/row[0]/text[2] width to 126; or maxLines: 1 on col/row[0]/row[0]/text[2] if the cut is meant",
     "unseen": true
    },
    {
@@ -101289,7 +101311,7 @@
     "paths": [
      "col/col[2]/text[1]"
     ],
-    "detail": "\"aaaa bbbb cccc dddd eeee ffff-a-b-😀level\" needs 282 px, has 8",
+    "detail": "\"aaaa bbbb cccc dddd eeee ffff-a-b-😀level\" needs 283 px, has 8",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -101966,7 +101988,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-9M+5Q5wsxHy6TMO8IgfGq4iYQ7aZxseJiEd7QaqNSM0=",
+   "linesSha256": "sha256-kOJZfdaNTwrWQ/hRr9R1zI3QBI4OgFPa6bBLleLQbrw=",
    "clean": false
   }
  },
@@ -102292,7 +102314,7 @@
     "paths": [
      "grid/gridRow[0]/col[0]/text[2]"
     ],
-    "detail": "\"owner of this job👨‍👩‍👧\" needs 132 px, has 33.3",
+    "detail": "\"owner of this job👨‍👩‍👧\" needs 133 px, has 33.3",
     "fix": "set maxLines: 1 on grid/gridRow[0]/col[0]/text[2] if the cut is meant; no other change tried here shows it whole without a new problem",
     "unseen": false
    },
@@ -102368,7 +102390,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-IZP7UvBSA9nlaylvAqcWQjdFbN8tKDET5Oeb6qll/cU=",
+   "linesSha256": "sha256-Pnam0y/+LHWbhky0SbyHe08Jtts3PW6V1gd4fNeCzkQ=",
    "clean": false
   }
  },
@@ -102519,7 +102541,7 @@
    }
   ],
   "throws": false,
-  "rootSha256": "sha256-GtLDzDdFiw1FaZbpU1p7S7xtkufwKB5YLll0jd+Lsjg=",
+  "rootSha256": "sha256-GDbdje16dm5qlvZ7ygLH6cSma+B/Di9RALefDUMAkp8=",
   "cell": {
    "width": 0,
    "height": 0
@@ -103304,7 +103326,7 @@
     "paths": [
      "col/col[2]/col[0]/row[4]/text[2]"
     ],
-    "detail": "\"ünï-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-👨‍👩‍👧-ไทย\" needs 635 px, has 33.3",
+    "detail": "\"ünï-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-👨‍👩‍👧-ไทย\" needs 637 px, has 33.3",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -103327,7 +103349,7 @@
     "paths": [
      "col/col[2]/col[0]/row[4]/text[3]"
     ],
-    "detail": "content needs 15.1 px wide, has 1",
+    "detail": "content needs 16.5 px wide, has 1",
     "fix": "not tried: only the first 20 problems get a fix; fix those, then preview again",
     "unseen": true
    },
@@ -103780,7 +103802,7 @@
    }
   ],
   "report": {
-   "linesSha256": "sha256-rMLK255IN6N3nGvoPuL/s40X8FAls07UfGj4cfyxJOU=",
+   "linesSha256": "sha256-8MVHlOto0mpydqRz8TG5rZrK5MF8qGAuJjDtp99IpS8=",
    "clean": false
   }
  }

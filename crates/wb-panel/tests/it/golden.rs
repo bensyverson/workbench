@@ -258,6 +258,62 @@ fn solves_and_inspects_as_kit_panel_does() {
     }
 }
 
+/// What `scripts/parity/rebless-panel-golden.mjs` reads: this crate's answer to every golden case, in the golden's
+/// own fields (the digest where the golden holds one), written to the file `WB_REBLESS_OUT` names. A tool, not a test:
+/// without the variable it does nothing.
+#[test]
+#[ignore = "tool: scripts/parity/rebless-panel-golden.mjs runs it"]
+fn writes_panel_answers_for_rebless() {
+    let Ok(out) = std::env::var("WB_REBLESS_OUT") else {
+        return;
+    };
+    let cases = golden("panel.json");
+    let mut answers = Vec::new();
+    for case in cases.as_array().unwrap() {
+        let name = field(case, "name").as_str().unwrap();
+        let input = parse(field(case, "input").as_str().unwrap()).unwrap();
+        let cell = field(&input, "cell");
+        let (w, h) = (
+            field(cell, "width").as_f64().unwrap(),
+            field(cell, "height").as_f64().unwrap(),
+        );
+        let node = build(field(&input, "tree"));
+        let Ok(inspected) = inspect(&node, w, h, &Monospace) else {
+            answers.push(Value::object([
+                ("name", Value::string(name)),
+                ("throws", Value::Bool(true)),
+            ]));
+            continue;
+        };
+        let Value::Object(mut ours) = inspected.to_value() else {
+            unreachable!()
+        };
+        let root = ours.remove("root").unwrap();
+        let (lines, clean) = report(&inspected);
+        let lines = Value::Array(lines.iter().map(|l| Value::string(l.clone())).collect());
+        let mut answer = vec![
+            ("name", Value::string(name)),
+            ("throws", Value::Bool(false)),
+            ("cell", ours.get("cell").unwrap().clone()),
+            ("diagnostics", ours.get("diagnostics").unwrap().clone()),
+            ("problems", ours.get("problems").unwrap().clone()),
+            ("clean", Value::Bool(clean)),
+        ];
+        if case.get("rootSha256").is_some() {
+            answer.push(("rootSha256", Value::string(sha256_sri(canonical(&root).as_bytes()))));
+        } else {
+            answer.push(("root", root));
+        }
+        if field(case, "report").get("linesSha256").is_some() {
+            answer.push(("linesSha256", Value::string(sha256_sri(canonical(&lines).as_bytes()))));
+        } else {
+            answer.push(("lines", lines));
+        }
+        answers.push(Value::object(answer));
+    }
+    std::fs::write(out, canonical(&Value::Array(answers))).unwrap();
+}
+
 #[test]
 fn measures_as_kit_panel_does() {
     use wb_panel::{Measure, graphemes, text_width, truncate, wrap};

@@ -17,6 +17,8 @@ The JavaScript kit (last commit holding it: `f17fc1ef`) was the oracle for the R
 
 `panel-tables.mjs` writes `crates/wb-panel/src/tables.rs` from V8's Unicode data (the covered ranges are copied into the script from the retired JS panel module); `node scripts/parity/panel-tables.mjs --check` compares. Rerun it after a Node upgrade (see wb-panel's README). `math-goldens.mjs` and `math-oracle/` below write `crates/bench-math`'s goldens.
 
+`rebless-panel-golden.mjs [--write]` is the one sanctioned way to move `panel.json` when the text bound (`crates/wb-panel/src/measure.rs`) changes on purpose: it runs the Rust panel over every case (the `writes_panel_answers_for_rebless` tool in `golden.rs`), keeps the file's formatting, and changes only cases whose answer moved, stopping if a changed case holds no emoji, pictograph, fallback glyph or loose mark. Without `--write` it only prints the table; the written reason goes in wb-panel's README. Last run 2026-12-12 (`fb4c6e6e`): 138 cases.
+
 ## bench-math: an exact oracle, with V8 as a cross-check
 
 `crates/bench-math`'s goldens do not come from a JS reference (V8's own bits depend on the CPU) but from [`math-oracle/`](math-oracle/README.md): V8 14.6.202.34's `ieee754.cc`, unchanged, compiled with `-ffp-contract=off`. `math-goldens.mjs` writes the seeded sample, replays the goldens through a wasm build, and cross-checks V8 itself.

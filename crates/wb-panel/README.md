@@ -37,9 +37,12 @@ Widths come through a trait the caller supplies: `Measure { width, unmeasured, b
 
 The retired JS parity job (deleted, goldens frozen) ran the JS panel over 717 cases and wrote `tests/golden/panel.json`: 207 written by hand (the trees that the retired JS panel module's `solve`, `problems`, `report`, `pieces`, `limits` and `hostile` tests solve, and a case for each G code and each send shape; its picture tests and the load check's are not here) and 510 trees from two seeded generators: 360 whose cells are too small, so every kind of fix gets tried, and 150 with every prop in play (odd sizes, lines, sends, bars out of range, grids with rows of the wrong length) in cells down to 0 by 0. Each case is a tree written as data (the calls a layout makes on `ui`), a cell, and the JS answer: the solved boxes (whole when there are 40 or fewer, otherwise their hash), the mistakes, the problems with their fix lines, the report lines and `clean`, and `sends_of`. `tests/it/golden.rs` rebuilds each tree here and compares. `measure.json` holds 64 strings with their graphemes, widths, unmeasured characters and wraps and cuts at nine widths.
 
+2026-12-12: 138 of the 717 cases were moved by hand when the text bound widened (emoji and pictographs 1.5 em, fallback glyphs 2 em, a cell per loose mark; `fb4c6e6e`). Only the widths and digests that bound decides changed, each in a case holding such a character; `scripts/parity/rebless-panel-golden.mjs` shows and writes it.
+
 ```sh
 cargo test -p wb-panel                  # golden.rs (the JS answers) and invariants.rs (the rules)
 node scripts/parity/panel-tables.mjs    # rewrite src/tables.rs from V8's Unicode data (--check to compare)
+node scripts/parity/rebless-panel-golden.mjs [--write]   # after a bound change: list (and write) the cases whose answer moved
 ```
 
 ## Invariants
