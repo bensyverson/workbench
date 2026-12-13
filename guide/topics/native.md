@@ -21,11 +21,11 @@ A person who asks for "a command-line tool" or "a native program" wants a progra
 - **The run lives in a buffer you own**, at least `<NAME>_MEMORY_MIN` bytes. That number counts the Program, its ports and its first step, not your data: the header's comment names what to add for each picture and each kept value. `malloc` a multiple of it. Too small is `WB_TOO_SMALL` at open, or a `memory` trap at a step.
 - **Every call answers a `wb_status`**: check it. `WB_IDLE` means a demand clock had nothing due. A give outside its port's type answers `WB_REFUSED`.
 - **A handle** in a State (a string, a list, a map) is read with the header's accessors, never by its member: `<name>_<Type>_count`, `_at`, `_text`. A `wb_text` has `utf8` and `len` and no trailing NUL: print it with `"%.*s"`.
-- **`<name>_step(run, now)` takes `now` only when the Program has a `WallTime` parameter** (else `<name>_step(run)`). Pass `wb_cli_now()`; for a fixed reading, `wb_cli_time("<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss>Z", &now)` (the text `wb run --now` takes) or `wb_cli_date("<yyyy>-<mm>-<dd>", &now)`.
+- **`<name>_step(run, now)` takes `now` only when the Program has a `WallTime` parameter** (else `<name>_step(run)`). Pass `wb_cli_now()`, or `wb_cli_time("<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss>Z", &now)` (the text `wb run --now` takes) or `wb_cli_date("<yyyy>-<mm>-<dd>", &now)`.
 
 ## Build
 
-The printed line, run from inside the folder with no `-I`: `cc -std=c11 -O1 -ffp-contract=off -o <name> main.c <sources> -lm`. Keep `-ffp-contract=off`: without it a float result and the state's hash change. `--build` only compiles the folder's files. `--budgets strip` drops the step and cell counting (a run goes on where `wb run` would stop).
+The printed line, run from inside the folder with no `-I`: `cc -std=c11 -O1 -ffp-contract=off -o <name> main.c <sources> -lm`. Keep `-ffp-contract=off`: without it a float result and the state's hash change. `--budgets strip` drops the step and cell counting (a run goes on where `wb run` would stop). **A tool that reads a file needs it:** a step has 10,000,000 cells and parsing a few MB spends them (a 3-column CSV passed at 4 MB and trapped `cells` at 5 MB without the flag).
 
 ## What the host calls become
 
@@ -36,6 +36,28 @@ The printed line, run from inside the folder with no `-I`: `cc -std=c11 -O1 -ffp
     File, Blob         `wb_cli_file(cli, <path>, &blob, &name)`, then give the blob to the port
     Save               a file in the saves folder; its outcome reaches the next step
     Decode, Encode     PNG and JPEG; their files are in the folder only when the Program asks
+
+## A tool that reads a file
+
+A Program that takes a file has a `File` input port and a `.demand` clock: a step runs only when something was given since the last, so a Program that reads in slices (`csv` `next`) needs a give before each step. The shape, with the names your header shows:
+
+```bench-shape
+wb_cli *cli = wb_cli_new(NULL, NULL);   wb_Blob blob;  const char *name;
+if (wb_cli_file(cli, argv[1], &blob, &name) != 0) return 1;
+size_t size = <NAME>_MEMORY_MIN + (size_t)blob.size * <rate> + <slack>;   void *buffer = malloc(size);
+<name>_run *run;  <name>_open(buffer, size, wb_cli_host(cli), NULL, &run);
+for (;;) {
+  <name>_give_<port>(run, name, "<media type>", &blob);   /* the same blob each time */
+  wb_status s = <name>_step(run);                         /* WB_TRAPPED: stop */
+  if (<name>_state(run).<done field>) break;
+}
+wb_text out;  <name>_text(run, &out);  printf("%.*s", (int)out.len, out.utf8);
+<name>_close(run);  free(buffer);  wb_cli_free(cli);
+```
+
+The Program says when it is done (a State field) and why it could not read the file (another). The report is the Program's `text`; `main.c` reads, loops, prints, and turns a trap or that text into stderr and a nonzero exit.
+
+The buffer holds the file's parse, several times the file (a 3-column numeric CSV trapped `memory` at 4 bytes per file byte and read at 8), and resident memory follows it. Take the rate from the header's comment, else start well over and double on `WB_TRAP_MEMORY`.
 
 ## A native run is recorded
 
@@ -48,6 +70,6 @@ Set `wb_options.record` to a sink (`int (*)(void *ctx, const char *text, size_t 
 - a Program that saves or decodes pictures cannot be recorded;
 - a Program named `hash`, `json`, `wb`, `main` or another file of the folder.
 
-The message names the cause. A Program that must run with a real-time clock or sound is not a command-line tool: build it as a page.
+The message names the cause. A Program that needs a real-time clock or sound is a page.
 
 Done when you built the folder with the printed line, ran the tool from the command you give the person, and a small input's output was checked by hand.

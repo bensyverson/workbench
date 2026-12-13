@@ -4,6 +4,6 @@
   "description": "A habit tracker: seven days of checks, current and longest streaks, kept between visits.",
   "modules": ["habits.bench"],
   "files": {
-    "habits.bench": "sha256-RhWgas6RQ7Eke3GQSLtKeSgwoA3PNYEUgt1kHeDIsRk="
+    "habits.bench": "sha256-FOHwh+v/lfq+DwNVJ30HlPGIDoZsYYT9i4eqsafcNf0="
   }
 }

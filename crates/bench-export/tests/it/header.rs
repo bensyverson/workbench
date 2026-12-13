@@ -382,3 +382,46 @@ pub let b = B()
     }
     compiles(&h);
 }
+
+/// A `.file` Control's accept list reaches the header, so a caller learns from it which files the give takes.
+#[test]
+fn a_file_port_names_what_it_accepts() {
+    let h = ok(&mut csv());
+    let at = h.text.find("csv_give_source").expect("the give");
+    let comment = &h.text[..at];
+    let comment = &comment[comment.rfind("/* source:").expect("the port's comment")..];
+    assert!(comment.contains("`.csv`, `text/csv`"), "{comment}");
+    assert!(comment.contains("WB_REFUSED"), "{comment}");
+    let habits = ok(&mut Fixture::example("habit-tracker", "habits.bench"));
+    assert!(
+        !habits.text.contains("takes only a file"),
+        "a Program with no file port says nothing of one"
+    );
+}
+
+/// The README says what the built program is called, and that it is the Program's name.
+#[test]
+fn the_readme_names_the_built_program() {
+    let mut fix = csv();
+    let folder = bench_export::export::export_c(
+        fix.ck,
+        &mut fix.eval,
+        bench_export::export::Target::Program("csv"),
+        bench_c::Budgets::Keep,
+    )
+    .expect("export");
+    let readme = String::from_utf8(
+        folder
+            .files
+            .iter()
+            .find(|(n, _)| n == "README")
+            .expect("README")
+            .1
+            .clone(),
+    )
+    .expect("utf-8");
+    assert!(
+        readme.contains("The `-o csv` below names the built program after the Program"),
+        "{readme}"
+    );
+}

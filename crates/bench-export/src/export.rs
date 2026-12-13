@@ -239,6 +239,10 @@ fn readme(
         s,
         "Give `{name}_open` a buffer of at least {upper}_MEMORY_MIN bytes (a number in `{name}.h`, with what to add for the data you\nfeed it), the table `wb_cli_host(wb_cli_new(store_or_NULL, out_dir_or_NULL))` (or NULL to offer nothing), then step\nand read. `wb.h` has the status codes, the host table and the rule for how long a read stays valid.\n"
     );
+    let _ = writeln!(
+        s,
+        "The `-o {name}` below names the built program after the Program (its `let`, or the one `--program` picked), not after any name in a request: change it to call the tool something else.\n"
+    );
     s.push_str("Build (from inside this folder; no `-I` is needed):\n\n  ");
     s.push_str(cc);
     s.push_str("\n\n");

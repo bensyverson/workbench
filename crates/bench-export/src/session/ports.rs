@@ -992,17 +992,27 @@ pub fn is_host(ck: &Checked, ty: TyId, name: &str) -> bool {
 /// empty after trimming is one entry that takes no file rather than the empty list, which takes any file.
 /// Empty for none, or a port no `.file` Control plays.
 pub fn file_accept(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, port: &str) -> String {
+    let mut s = String::new();
+    for t in file_accept_entries(ck, eval, program, port) {
+        let _ = write!(s, "{:08x}", t.len());
+        s.push_str(&t);
+    }
+    s
+}
+
+/// The entries of that `accept` list, each trimmed; empty for none, or a port no `.file` Control plays.
+pub fn file_accept_entries(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, port: &str) -> Vec<String> {
     let Ok(Some(decl)) = eval.control_decl_for(port, program) else {
-        return String::new();
+        return Vec::new();
     };
     let bench_rt::Val::Case(rec) = &decl.kind else {
-        return String::new();
+        return Vec::new();
     };
     let Some(bench_check::DeclInfo::Union { cases }) = ck.decl(rec.decl) else {
-        return String::new();
+        return Vec::new();
     };
     let Some(case) = cases.get(rec.index as usize).filter(|c| c.name == "file") else {
-        return String::new();
+        return Vec::new();
     };
     let accept = case
         .fields
@@ -1010,17 +1020,14 @@ pub fn file_accept(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, port
         .position(|f| f.name == "accept")
         .and_then(|i| rec.fields.get(i));
     match accept {
-        Some(bench_rt::Val::List(xs)) => {
-            let mut s = String::new();
-            for x in xs.iter() {
-                let bench_rt::Val::Str(t) = x else { continue };
-                let t = t.trim();
-                let _ = write!(s, "{:08x}", t.len());
-                s.push_str(t);
-            }
-            s
-        }
-        _ => String::new(),
+        Some(bench_rt::Val::List(xs)) => xs
+            .iter()
+            .filter_map(|x| match x {
+                bench_rt::Val::Str(t) => Some(t.trim().to_string()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
     }
 }
 

@@ -103,7 +103,7 @@ wb_status habits_give_draft(habits_run *run, const char *value);
 wb_status habits_give_add(habits_run *run);
 
 /* check: Check. An event input. Up to 8 a step; the rest wait for the steps after.
- * Toggles habit `id` for `day`: done becomes not done and back, so pressing twice undoes it and nothing sets a mark. Read the mark first (`rows[i].done[k]`; today is `done[6]`) and press only when it is not as wanted. A day after today, or an unknown id, does nothing.
+ * Toggles habit `id` for `day`: done becomes not done and back, so pressing twice undoes it and nothing sets a mark. Read the mark first (`rows[i].done[k]`; today is `done[6]`) and press only when it is not as wanted. The id of a habit named in a request is the `id` of the entry of State.habits (or State.rows) with that `name`; ids are never reused, so read it again after an add. A day after today, an unknown id, or a day more than about ten years behind the habit's newest checked month (the history kept) does nothing.
  * `id`: A habit's id, from State.habits or State.rows. `id` is 0 to 1000000, else WB_REFUSED.
  * `day`: A day number, as State.today counts: 0 is 1970-01-01, and rows[i].done[k] is day today - 6 + k. `day` is 0 to 1000000, else WB_REFUSED.
  */

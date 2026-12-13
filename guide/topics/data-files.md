@@ -117,7 +117,7 @@ pub fn sweep(secs: f64, rate: int) -> Bytes fails {
 ## The built-in packages: csv, json, png, date, wav
 
     csv   parse(text) -> [[String]] fails; parseTable(text) -> Table{header, rows} fails; write(rows);
-          past about 2 MB keep a Reader in state, one next a step (up to about 5 MB):
+          past about 2 MB keep a Reader in state, one next a step (up to about 5 MB: a step has a 10,000,000 cell budget, and `begin` holds the whole text):
           begin(text), next(&r, <rows>) fails, isDone(r), progress(r)
     json  parse(text) -> Json fails; field(v, key), at(v, i), asString, asNumber, asBool, asList (all optional);
           print(v), pretty(v, indent). Build: Json.null, .bool(b:), .number(n:), .string(s:), .array(items:),

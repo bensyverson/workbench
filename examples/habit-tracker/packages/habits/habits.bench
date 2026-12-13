@@ -44,7 +44,7 @@ record Draft {
 /// Adds the habit named by State.draft (the latest Draft, which may be from the same step), trimmed of spaces, with the next id; the draft is then emptied. It takes no name of its own. Nothing is added, and State.said says why, when the name is empty, is already tracked, or 20 habits are kept.
 record Add {}
 
-/// Toggles habit `id` for `day`: done becomes not done and back, so pressing twice undoes it and nothing sets a mark. Read the mark first (`rows[i].done[k]`; today is `done[6]`) and press only when it is not as wanted. A day after today, or an unknown id, does nothing.
+/// Toggles habit `id` for `day`: done becomes not done and back, so pressing twice undoes it and nothing sets a mark. Read the mark first (`rows[i].done[k]`; today is `done[6]`) and press only when it is not as wanted. The id of a habit named in a request is the `id` of the entry of State.habits (or State.rows) with that `name`; ids are never reused, so read it again after an add. A day after today, an unknown id, or a day more than about ten years behind the habit's newest checked month (the history kept) does nothing.
 record Check {
   /// A habit's id, from State.habits or State.rows.
   id: int in 0...1000000,

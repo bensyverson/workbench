@@ -167,7 +167,7 @@ pub fn clock(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, lang: &Lan
 /// Writes the whole header.
 pub fn build(
     g: &mut Gen<'_>,
-    _eval: &mut EvalProgram<'_>,
+    eval: &mut EvalProgram<'_>,
     program: &str,
     lang: &Language,
     memory: MemoryNeed,
@@ -287,7 +287,27 @@ pub fn build(
             }
             None => format!("{}: {what}.", port.name),
         };
-        let item_doc = record_doc(ck, port.item);
+        let mut item_doc = record_doc(ck, port.item);
+        if matches!(port.kind, PortKind::EventIn { .. } | PortKind::EventLast { .. })
+            && crate::session::is_host(ck, port.item, "File")
+        {
+            let entries = crate::session::file_accept_entries(ck, eval, program, &port.name);
+            if !entries.is_empty() {
+                // a C comment cannot hold `/*` or `*/`: a media family `type/*` reads `type/<any>`
+                let list = entries
+                    .iter()
+                    .map(|e| format!("`{}`", e.replace("/*", "/<any>").replace("*/", "* /")))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let note = format!(
+                    "This Program takes only a file matching one of {list} (a `.` entry: the name ends with it; another: the media type, or the type the name implies, equals it, `type/<any>` for a whole family; case ignored); any other file answers WB_REFUSED."
+                );
+                item_doc = Some(match item_doc {
+                    Some(d) => format!("{}\n{note}", d.trim()),
+                    None => note,
+                });
+            }
+        }
         let with_item = |s: String| match &item_doc {
             Some(d) => format!("{s}\n{}", d.trim()),
             None => s,

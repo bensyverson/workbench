@@ -18,6 +18,8 @@
 mod ports;
 mod readers;
 
+pub(crate) use ports::{file_accept_entries, is_host};
+
 use crate::host;
 
 use crate::desc::{describe, describe_builder};
