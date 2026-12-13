@@ -134,10 +134,38 @@ Needs a `wb` build (as `text/`: `WB_BIN`, else `target/release/wb` or `debug/wb`
 
 Not measured, and not claimed: **a passing tap is evidence about the worklet's and the scheduler's logic, not about speakers**; a headless browser may report a running context with no output device. Output latency and underruns under load (`scripts/page-cadence`), a recording of the sound card, the offline `wav` verb, `https:` or `blob:` origins (an artifact), Safari on iOS, Firefox, and the M1 Air are not covered. The page runs the core on the main thread, not in the run Worker (the boot leaf's).
 
+## boot/: does the bundled page start, and is its run `wb run`'s?
+
+The page starts the core in a blob Worker (`web/host.js`) and runs a second Worker for the live views. `boot/` bundles each fixture with `wb bundle` (the `wb` is `WB_BIN`, else `target/release/wb` here or in the main checkout; its embedded core is the one bundled, so a release `wb` and its page cannot disagree about the core), loads the page from `file://` in WebKit and Chrome, and holds:
+
+- **Boot:** the console has no error or warning; exactly two Workers started, both from `blob:` URLs, both answered, none errored; the page's status (`.wb-status-text`) reads `ok`.
+- **Same run, same answer:** for each pane named in `fixtures.js`, the page's DOM equals `wb run`'s `print pane=<name>` exactly. A panel's printed rows are its text boxes, compared text for text; a markup view (HTML and SVG, as the data workbench's charts are) prints its markup, compared element for element: the tag, every printed attribute (the page may add its own) and the text between. What the page shows is the core's own text, so a 64-bit integer, a float's shortest decimal or a chart's `points="..."` that differs is the wasm engine (or the frame's trip into the DOM) doing something `wb run`'s native engine did not.
+- **A damaged core:** the same page with its inlined core replaced (`corrupt.js`: not gzip; a gzip of bytes that are not wasm; a gzip of half the wasm) must show `The page could not start: <reason>`, not a blank page.
+
+The page is the driver's `{ html }` plus two scripts `probe.js` adds (the page's own files are not touched): a watch at the head that wraps `Worker`, and a probe after the page's script that waits until the status is set and the DOM has been quiet for 600 ms, reads each pane (clicking its tab when it is not the one shown), and writes JSON into `#result`. Both are real functions in `probe.js`, type-checked, sent as their source text.
+
+Fixtures (`fixtures.js`, each with its `why`): `numeric` (`fixtures/numeric.bench`, written for this test: u64 and i64 wrapping, saturating and checked arithmetic, shifts, f64 chains through Bench's own sin/exp/log/pow/atan2/hypot, f32 rounding at every step, NaN, infinity, signed zero, `f64RoundHalfEven`, the whole run in `init`), `roastery` (`examples/data-desk`, a table pipeline drawn as charts) and `epidemic` (`examples/epidemic`, 160 days of an outbreak stepped in f64, drawn as curves). A new fixture is a Bench file, its `--package` folders and the panes to compare; none of the three is a game.
+
+- **`known.js`:** damage the first run found the page does not answer as it promises. Printed (`known: ...`), not failed; a record goes stale the moment the page says the error, and the test then fails naming it, so it is removed with the fix. `WB_BOOT_STRICT=1` ignores the records (the finding red). `WB_BOOT_PLANT=1` changes one digit of what `wb run` is taken to have said, a planted difference to see the comparison go red.
+
+```
+cargo build --release --target wasm32-unknown-unknown -p wb-wasm      # the core first: a release wb refuses to embed a stale one
+cargo build --release -p wb-cli                                       # or set WB_BIN to a wb
+perl scripts/guide-trial/with-timeout.pl 400 node --test scripts/host-conformance/boot/prerelease/boot.prerelease.js    # sandbox off; about 45 s
+node --test "scripts/host-conformance/boot/test/*.js"                 # fast tests, no browser
+```
+
+### First run (2026-12-12, M5 Pro, sleepy 0.2.0 (WebKit), Brave 159.1.101.63 (Chromium 159), `wb` is the main checkout's `target/release/wb` built after crates commit 3349dd8d)
+
+**Green everywhere for the run; one real finding in the damaged-core half.** Every fixture's panes equal `wb run`'s in both browsers: `numeric` 13 text rows (41 DOM tokens), `roastery` charts 315 markup tokens, `epidemic` curves 77 markup tokens and summary 6 text rows; status `ok`, clean console, two blob Workers that answered, settled in 1.0 to 1.5 s in both. So the wasm engines of WebKit and Chrome agree with the native engine on the 64-bit, f32/f64 and NaN corners the `numeric` fixture holds; this is the guard for the next wasm-engine change. Each comparison goes red under `WB_BOOT_PLANT=1` (checked, both browsers).
+
+Damaged core (`known.js`, leaf `ykJ6F5`): a core that is not gzip shows the page's error in both (WebKit `The page could not start: Failed to Decode Data.`, Chrome `... Failed to fetch`: the message is the browser's own). A core that inflates to bytes the engine refuses (`bad-magic`, `truncated`) shows **a blank page, no message and nothing on the console, in both browsers**, while the page keeps starting Workers (8 in the 6 to 8 s the test waits): the editor core's worker answers its boot call with a trap that `startCore` (`web/host.js`) does not read. No product change was made; the records stand until the leaf is fixed.
+
 ## Traps
 
 - **A conformance page that inlines a 14 MB wasm takes WebKit 47 s to load (it loads the page twice) and Brave fine** → gzip it and `DecompressionStream` it in the page: the same page loads in under a second. (confirmed 2026-12-12)
 - **Chrome's `AudioContext` stays `suspended` and the tap captures nothing** → pass `--autoplay-policy=no-user-gesture-required`; without it no gesture stand-in starts it. (confirmed 2026-12-12)
+- **A Chromium page shows only the Editor tab, or the test finds no pane tab** → the headless window is narrow by default and the dock folds; pass `size: "1280x800"` (the boot test bakes it into `run`). (confirmed 2026-12-12)
 - **`sleepy` fails with "operation not permitted" or the binary is unreadable** → run the call with the Bash sandbox off; the same for headless Brave (it launches through macOS services and binds a port). (confirmed 2026-12-12)
 - **`sleepy eval` is refused in a worktree-isolated agent** → the driver never uses it: the page writes `#result`, the driver reads it with `sleepy query --selector`. (confirmed 2026-12-07)
 - **Headless Brave with `--dump-dom` never exits** → the driver goes over DevTools; do not shell out to `--dump-dom`. (confirmed 2026-12-11)

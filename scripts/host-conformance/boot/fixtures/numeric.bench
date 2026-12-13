@@ -1,0 +1,116 @@
+bench 1
+
+use view { Box, View, col, label }
+
+// Numeric corners, computed when the core builds the state: 64-bit wrapping and checked arithmetic, shifts of
+// u64, i64 extremes, f64 chains through Bench's own math, f32 rounding at every step, NaN and infinity, signed zero and the
+// float-to-int edges. The page shows each as text; the host-conformance boot test compares the page's text with `wb run`'s.
+
+pub builder Numeric {
+  title: String = "numeric",
+}
+
+record State {
+  lines: [String] = [],
+}
+
+union Problem {
+  none(at: Site),
+}
+
+fn lcg(n: int) -> u64 {
+  var x: u64 = 88172645463325252
+  for i in 0 ..< n {
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    x = x *% 6364136223846793005 +% 1442695040888963407
+  }
+  return x
+}
+
+fn mix(n: int) -> i64 {
+  var h: i64 = -3750763034362895579
+  for i in 0 ..< n {
+    h = (h ^ i64(i)) *% 1099511628211
+    h = h -% (h >> 29)
+  }
+  return h
+}
+
+fn chain(n: int) -> f64 {
+  var x = 0.1
+  var acc = 0.0
+  for i in 0 ..< n {
+    x = x * 3.9 * (1.0 - x)
+    acc = acc + sin(x * f64(i + 1)) / (1.0 + exp(x)) + sqrt(x) - log(x + 1.0)
+  }
+  return acc + pow(1.0000001, 100000.0) + atan2(acc, 3.0) + hypot(acc, x)
+}
+
+fn single(n: int) -> f32 {
+  var x: f32 = 0.1
+  var acc: f32 = 0.0
+  for i in 0 ..< n {
+    x = x * 3.7 * (1.0 - x)
+    acc = acc + x / f32(i + 1) - x * x
+  }
+  return acc
+}
+
+pub language Numeric {
+  fn check(p: Numeric) -> [Problem] {
+    return []
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .none(at) => Report(message: "none", tip: "none", at: at)
+    }
+  }
+
+  fn clock(p: Numeric) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Numeric) -> State {
+    let big: i64 = 9223372036854775807
+    let small: u64 = 0xffffffffffffffff
+    let nan = 0.0 / 0.0
+    let neg = -0.0
+    let third = 1.0 / 3.0
+    return State(lines: [
+      "xorshift-lcg {lcg(5000)} {lcg(1)}",
+      "fnv-ish {mix(5000)} {mix(1)}",
+      "i64 {big} {big +% 1} {-big -% 2} {big / 7} {big % 1000003}",
+      "sat {(-big) -| 100} {big +| 5}",
+      "u64 {small} {small +% 2} {small >> 63} {small * 0}",
+      "f64 {chain(2000)}",
+      "f64 {third} {third * 3.0} {0.1 + 0.2} {1e300 * 1e10} {5e-324 / 2.0}",
+      "round {f64RoundHalfEven(big)} {f64RoundHalfEven(small)}",
+      "f32 {single(2000)} {f32(third)} {f32(16777217.0)}",
+      "f32 {f32(1e30) * f32(1e30)} {f32(0.1) + f32(0.2)}",
+      "nan {nan} {nan == nan} {0.0 / 0.0 < 1.0} {inf - inf} {-inf} {sqrt(-1.0)}",
+      "zero {neg} {1.0 / neg} {sign(neg)} {ceil(-0.2)} {max(-0.0, 0.0)} {min(nan, 1.0)}",
+      "int {floor(-2.5)} {trunc(-2.5)}",
+    ])
+  }
+
+  fn step(st: inout State, p: Numeric) {
+  }
+
+  fn text(st: State, p: Numeric) -> String {
+    return st.lines.join("\n")
+  }
+}
+
+pub ui Numeric {
+  page = .pane(view: board)
+
+  /// Board
+  fn board(st: State, p: Numeric, v: View) -> Box {
+    return col(.(gap: 0.0, pad: 0.0), st.lines.map((s) => label(s, .())))
+  }
+}
+
+pub let numeric = Numeric()
