@@ -174,6 +174,13 @@ impl<'a> Run<'a> {
         self.pacing == Pacing::Display && self.cur.clock == super::Clock::Frame
     }
 
+    /// Steps a frame clock at the nominal grid's points instead of at logged display frames. A composed run
+    /// with sound is paced by the device's pulls, which log no frame (`[wb.audio]`), so a frame-clocked part
+    /// would otherwise wait for frame inputs that never come.
+    pub(crate) fn pace_frames_nominal(&mut self) {
+        self.pacing = Pacing::Nominal;
+    }
+
     /// A count that grows when `run_until`, `step` or `rewind` moves where the run stands, and never
     /// at an input or a call that leaves the place where it was: what the driver reads to tell its own
     /// moves from a host's.

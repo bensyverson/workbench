@@ -267,6 +267,16 @@ impl<'a> WorkbenchRun<'a> {
             run.set_checkpoint_budget(share);
             parts.push(run);
         }
+        // [wb.audio]: a run with sound is paced by the device's pulls, and no display frame is logged for a
+        // pull, so a frame-clocked part steps at the nominal grid's points as T passes instead of waiting
+        // for frame inputs a paced run never sends.
+        if parts.iter().any(|p| p.audio_format().is_some()) {
+            for part in &mut parts {
+                if part.clock() == Clock::Frame {
+                    part.pace_frames_nominal();
+                }
+            }
+        }
         let plan = Rc::new(Plan::build(composed, None, &names, None)?);
         for (p, part) in parts.iter_mut().enumerate() {
             let wired = plan.wires.iter().filter(|w| w.to == p);

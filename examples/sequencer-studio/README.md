@@ -26,5 +26,4 @@ The wires: each room's `note` events go to its own lane of the roll (`piano.in.h
 
 ## Traps
 
-- **A `.frame` part in a run with an audio part never steps** (the roll stays at 0, with no error) → the roll is `.tick(seconds: 1 / 60)`; a `.tick` part steps beside audio. (confirmed 2026-12-12)
 - **A preview that builds a `Param<f64>` field is refused (A036)** → these packages have no `preview` entry; the views are checked by `wb run --layouts` and shots. (confirmed 2026-12-12)

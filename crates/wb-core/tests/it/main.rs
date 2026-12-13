@@ -33,6 +33,7 @@ mod grotesk;
 mod grotesk_curvature;
 mod headless_audio;
 mod headless_audio_bounds;
+mod headless_audio_frames;
 mod headless_audio_review;
 mod headless_book_verbs;
 mod headless_click_point;

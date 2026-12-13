@@ -168,7 +168,7 @@ pub(super) fn open_doc(p: &str, up: &str, kept: &[String]) -> String {
     );
     if !kept.is_empty() {
         s.push_str(&format!(
-            "\nKept values: {} are kept between runs through the host's store, under the name \"{p}\" (wb_host store_read and store_write); open puts them back. A store that cannot be read means nothing is kept this run; open still answers WB_OK.",
+            "\nKept values: {} are kept between runs through the host's store, under the name \"{p}\" (wb_host store_read and store_write); open puts them back. A store that exists but cannot be read means nothing is kept this run and nothing is written to it (the file is left as it was); open still answers WB_OK, so pass `options.note` to hear why (wb_cli prints the reason to stderr as well).",
             kept.join(", ")
         ));
     }

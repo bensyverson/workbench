@@ -66,7 +66,7 @@ typedef struct habits_State {
 } habits_State;
 
 /* Opens a run in `buffer` (`size` bytes, any alignment; at most 4 GiB of it is used) and runs init. `host` may be NULL (the Program is then offered no files, store or saves), `options` may be NULL. Sets *run, also when init traps, so habits_trap and habits_close work (and to NULL on WB_TOO_SMALL). Answers WB_OK, WB_TRAPPED or WB_TOO_SMALL; size the buffer from HABITS_MEMORY_MIN up.
- * Kept values: habits, next are kept between runs through the host's store, under the name "habits" (wb_host store_read and store_write); open puts them back. A store that cannot be read means nothing is kept this run; open still answers WB_OK.
+ * Kept values: habits, next are kept between runs through the host's store, under the name "habits" (wb_host store_read and store_write); open puts them back. A store that exists but cannot be read means nothing is kept this run and nothing is written to it (the file is left as it was); open still answers WB_OK, so pass `options.note` to hear why (wb_cli prints the reason to stderr as well).
  */
 wb_status habits_open(void *buffer, size_t size, const wb_host *host, const wb_options *options,
                       habits_run **run);
