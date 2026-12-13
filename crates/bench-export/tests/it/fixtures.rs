@@ -129,6 +129,14 @@ impl Fixture {
             }
             let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
             m = m.with_package_files(&pname, &refs);
+            // a package's `data/` files, which its `file` declarations read
+            if let Ok(rd) = std::fs::read_dir(pd.join("data")) {
+                for f in rd {
+                    let fp = f.expect("entry").path();
+                    let fname = fp.file_name().and_then(|n| n.to_str()).expect("name").to_string();
+                    m = m.with_package_data_file(&pname, &format!("data/{fname}"), &std::fs::read(&fp).expect("read"));
+                }
+            }
         }
         let ck = check(entry, &read(&root.join(entry)), &m);
         assert!(

@@ -215,16 +215,16 @@ fn exported() -> Vec<(String, Session)> {
         ("csv-explorer", "program.bench"),
         ("fm-synth", "fm-synth.bench"),
         ("lens-bench", "lens-bench.bench"),
-        ("data-desk", "data-desk.bench"),
+        ("data-desk", "roastery.bench"),
         ("grotesk", "grotesk.bench"),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples")
             .join(dir)
             .join(entry);
-        if path.exists() {
-            fixtures.push(Fixture::example(dir, entry));
-        }
+        // A silent skip lets a renamed example vanish from the sweep: the path must exist.
+        assert!(path.exists(), "the sweep names {} but it is not there", path.display());
+        fixtures.push(Fixture::example(dir, entry));
     }
     fixtures.push(Fixture::source("slice", crate::ports::SLICE));
     let mut v = Vec::new();

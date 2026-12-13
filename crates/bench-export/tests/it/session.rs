@@ -965,17 +965,17 @@ fn the_corpus_exports_or_is_refused_by_name_and_runs_clean_under_the_sanitizers(
         ("habit-tracker", "habits.bench"),
         ("fm-synth", "fm-synth.bench"),
         ("lens-bench", "lens-bench.bench"),
-        ("data-desk", "data-desk.bench"),
+        ("data-desk", "roastery.bench"),
         ("grotesk", "grotesk.bench"),
-        ("reaction-diffusion", "reaction-diffusion.bench"),
+        ("reaction-diffusion", "reaction.bench"),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples")
             .join(dir)
             .join(entry);
-        if path.exists() {
-            fixtures.push(Fixture::example(dir, entry));
-        }
+        // A silent skip lets a renamed example vanish from the sweep: the path must exist.
+        assert!(path.exists(), "the sweep names {} but it is not there", path.display());
+        fixtures.push(Fixture::example(dir, entry));
     }
     let (mut exported, mut refused) = (Vec::new(), Vec::new());
     for mut fix in fixtures {
@@ -1074,6 +1074,14 @@ fn the_corpus_exports_or_is_refused_by_name_and_runs_clean_under_the_sanitizers(
             "{label} exports (its builder's function-valued field is left out of the C record): {exported:?}"
         );
     }
+    // data-desk's roastery is refused, not skipped: its `act` port holds `Col?`, which has no C form
+    // (parity.rs's REFUSED lists the same reason).
+    assert!(
+        refused
+            .iter()
+            .any(|r| r.contains("data-desk:roastery") && r.contains("port `act` holds `Col?`")),
+        "data-desk:roastery is refused for its `act` port: {refused:?}"
+    );
     for r in &refused {
         assert!(
             r.contains("ports leaf")
@@ -1088,7 +1096,8 @@ fn the_corpus_exports_or_is_refused_by_name_and_runs_clean_under_the_sanitizers(
                 || r.contains("Param")
                 || r.contains("does not lower")
                 || r.contains("composition")
-                || r.contains("audio"),
+                || r.contains("audio")
+                || r.contains("cannot give as plain arguments"),
             "refused for a reason that is not a named one: {r}"
         );
     }
