@@ -1,0 +1,32 @@
+bench 1
+use view { Node, View, el, text, send }
+
+record Pick { id: int in 0...99 }
+record State { out last: int, out n: int }
+pub builder Hits { gain: int in 1...5 = 1 }
+pub language Hits {
+  fn init(p: Hits) -> State { return State(last: -1, n: 0) }
+  fn step(st: inout State, p: Hits, pick: [Pick max 8]) {
+    for x in pick {
+      st.last = x.id
+      st.n += 1
+    }
+  }
+  fn text(st: State, p: Hits) -> String { return "n={st.n} last={st.last}" }
+}
+
+pub let hits = Hits()
+
+pub ui Hits {
+  control pick = .record
+  /// Readout
+  fn readout(st: State, p: Hits, w: View) -> Node {
+    return el(.div, .(), [text("n={st.n} last={st.last}")])
+  }
+  /// Board
+  fn board(st: State, p: Hits, w: View) -> Node {
+    return el(.svg, .(width: 600.0, height: 300.0), [
+{{BODY}}
+    ])
+  }
+}

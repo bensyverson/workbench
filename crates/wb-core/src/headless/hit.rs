@@ -28,7 +28,9 @@ fn shape(n: &DomNode, unsaid: Option<f64>) -> Option<Bounds> {
 
 fn round(n: &DomNode, unsaid: Option<f64>) -> Option<Bounds> {
     let at = |k: &str| num(n, k).or(unsaid);
-    let (cx, cy) = (at("cx")?, at("cy")?);
+    // SVG defaults a circle's or ellipse's center to the origin, and VIEWS.md gives an ellipse rx and ry only,
+    // placed by a translate ([attr.table]): a missing center is 0, not a shape with no place.
+    let (cx, cy) = (at("cx").unwrap_or(0.0), at("cy").unwrap_or(0.0));
     let (rx, ry) = match (num(n, "r"), num(n, "rx"), num(n, "ry")) {
         (Some(r), ..) => (r, r),
         (None, Some(rx), Some(ry)) => (rx, ry),
@@ -41,7 +43,7 @@ fn round(n: &DomNode, unsaid: Option<f64>) -> Option<Bounds> {
 #[derive(Clone, Copy)]
 pub(super) struct Cover {
     /// An ellipse in `local`'s box, not the box.
-    round: bool,
+    pub(super) round: bool,
     local: Bounds,
     /// The view's units to the shape's own.
     inverse: Affine,

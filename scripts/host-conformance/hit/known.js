@@ -9,9 +9,6 @@ export const KNOWN = new Map([
   [
     "round",
     new Map([
-      ["circle control -> none", "the core presses a circle by its square box: a point in the box's corners (outside the circle) presses it; the page's pointer finds nothing there (leaf ZQsRhN)"],
-      ["circle over rect -> rect under the circle", "the same, over another control: the box's corners take the circle's press where the page's pointer reaches the control below (leaf ZQsRhN)"],
-      ["none -> ellipse control", "the core cannot aim at an ellipse: crates/wb-core/src/headless/hit.rs reads cx and cy, which VIEWS.md [attr.table] gives a circle only (an ellipse is placed by a translate and has rx and ry), so its box is never found and a press inside it reaches nothing (leaf ZQsRhN)"],
       ["under an outline -> none", "the core models no stroke: a stroke-only circle drawn over a control covers nothing there, while the page's pointer hits its line, so the control is pressed under a ring where nothing is (the outline has no gesture; leaf ZQsRhN)"],
     ]),
   ],

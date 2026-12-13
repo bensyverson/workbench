@@ -45,6 +45,7 @@ mod headless_gestures_review;
 mod headless_hit_cover;
 mod headless_hit_layers;
 mod headless_hit_order;
+mod headless_hit_round;
 mod headless_hit_svgs;
 mod headless_layouts;
 mod headless_names_run;

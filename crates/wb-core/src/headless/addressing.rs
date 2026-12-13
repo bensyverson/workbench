@@ -47,7 +47,8 @@ pub(super) struct Entry {
     pub(super) fallback: Option<String>,
     /// The box its shapes draw, in the view's units, every transform above and on it applied.
     pub(super) bounds: Option<Bounds>,
-    /// Each shape it and what is inside it draws, in the same units: a pointer is on it only in one of these.
+    /// Each shape it and what is inside it draws, in the same units: the boxes a pointer is weighed against (a round
+    /// shape's box is not: its disc is), and the aim of `names`.
     pub(super) regions: Vec<Bounds>,
     /// The transform on it or above it that the hit test cannot honor: it is refused rather than hit in the wrong place.
     pub(super) refusal: Option<String>,
@@ -129,9 +130,16 @@ impl Entry {
         cover.is_some() || (self.takes != Takes::Nothing && self.holds(p))
     }
 
-    /// Whether a pointer at `p` is on a shape of it.
+    /// Whether a pointer at `p` is on a shape of it: a circle or an ellipse takes the pointer by the disc it paints,
+    /// not by its box (the page's SVG hit-testing); every other shape (a rect, a group's shapes, one the hit test does
+    /// not model) by the boxes of its shapes.
     pub(super) fn holds(&self, p: [f64; 2]) -> bool {
-        self.regions.iter().any(|b| hit::contains(b, p))
+        match self.cover {
+            // a rect's box is the same through the cover's inverse or its own world box; the world box is what it was
+            // weighed by, and the inverse's rounding would move a point on an edge
+            Some(c) if c.round => c.holds(p),
+            _ => self.regions.iter().any(|b| hit::contains(b, p)),
+        }
     }
 }
 
