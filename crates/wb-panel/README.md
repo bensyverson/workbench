@@ -13,7 +13,7 @@ let (lines, clean) = report(&inspected);                      // the text a prev
 let plain = inspected.to_value();                             // plain data, as the retired JS panel module's `inspect` returns it
 ```
 
-Widths come through a trait the caller supplies: `Measure { width, unmeasured, breaks_around }`. `Monospace` is the CLI's bound (0.62 em of 11 px, 15 px lines, 1 em for wide and unknown characters, 1.37 em for emoji, so a measured face is never wider than it says). The page's measured widths are a second implementation, later (panel-page).
+Widths come through a trait the caller supplies: `Measure { width, unmeasured, breaks_around }`. `Monospace` is the CLI's bound (0.62 em of 11 px, 15 px lines, 1 em for wide and unknown characters, 1.5 em for emoji and pictographs, 2 em for the glyphs the face has no shape for, a cell for the marks a font does not compose, so a measured face is never wider than it says; the classes are held to what browsers draw by `tests/it/measure.rs` and `scripts/host-conformance/text`). The page's measured widths are a second implementation, later (panel-page).
 
 ## API
 

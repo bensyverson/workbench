@@ -1,6 +1,10 @@
 //! Text width and line breaks. The caller supplies widths through `Measure`; `Monospace` is the CLI's bound: one
-//! monospace size, 11 px with 15 px lines, an advance of 0.62 em for Latin, Greek, Cyrillic and common punctuation,
-//! 1 em for wide and unknown characters and 1.37 em for emoji, so a measured face is never wider than the solver says.
+//! monospace size, 11 px with 15 px lines, an advance of 0.62 em for Latin, Greek, Cyrillic and common
+//! punctuation, 1 em for wide and unknown characters, 1.5 em for emoji and pictographs, 2 em for the glyphs
+//! the face has no shape for, and a cell for the marks a font does not compose into a base — so a measured
+//! face is never wider than the solver says. The numbers above the nominal advance come from what real
+//! browsers draw (scripts/host-conformance/text, measured 2026-12-12); the safe error is over-estimating:
+//! the bound may claim more room than a face takes, never less.
 
 use crate::tables::{
     COVERED, EMOJI_PRESENTATION, NFD_INTO_COVERED, NFD_OUT_OF_COVERED, PICTOGRAPHIC, SPACING_MARK, UNSUPPORTED, ZERO,
@@ -10,7 +14,42 @@ pub const SIZE: f64 = 11.0;
 pub const LINE: f64 = 15.0;
 const NARROW: f64 = 0.62;
 const UNKNOWN: f64 = 1.0;
-const EMOJI: f64 = 1.37;
+/// WebKit draws a color emoji 16 px at 11 px (1.455 em, measured 2026-12-12); a half-cell of margin.
+const EMOJI: f64 = 1.5;
+/// The glyph a browser draws from a fallback face when the monospace face has no shape for it: measured
+/// up to 1.72 em (the Roman numeral forms in Brave). Two cells cover every measurement with room.
+const FALLBACK_EM: f64 = 2.0;
+/// A mark a font does not compose onto a base, drawn as a glyph of its own: measured 0.16 to 0.8 em.
+const MARK: f64 = 1.0;
+
+/// Code points the monospace faces in the page's stack have no shape for, so a browser draws them from a
+/// fallback face at whatever width that face picks (measured 2026-12-12, `scripts/host-conformance/text`):
+/// the Latin digraphs and a few Extended letters, Ͷ Ỻ ẞ, some Cyrillic, the tail of the currency block,
+/// ℃ ⅏ the Roman numeral forms, ∰, and the two symbol blocks whose stragglers Chromium draws wide. Ranges,
+/// not characters: each is the block the glyph sits in, rounded to a natural edge; the isolated ones are
+/// single-code-point ranges because the glyph is isolated.
+const FALLBACK_GLYPHS: &[(u32, u32)] = &[
+    (0x01c4, 0x01cc),
+    (0x01f1, 0x01f3),
+    (0x0243, 0x024e),
+    (0x0376, 0x0377),
+    (0x049c, 0x049c),
+    (0x04b6, 0x04b8),
+    (0x04fc, 0x04fe),
+    (0x1e9e, 0x1e9e),
+    (0x1efa, 0x1eff),
+    (0x20b6, 0x20bf),
+    (0x2103, 0x2103),
+    (0x214f, 0x214f),
+    (0x2150, 0x218f),
+    (0x2230, 0x2230),
+    (0x2300, 0x23ff),
+    (0x2600, 0x26ff),
+];
+
+/// The combining enclosing marks (circle, dot square, keycap, centralization square): a font composes none
+/// of them into a base, so a browser draws each as a glyph of its own.
+const ENCLOSED: &[(u32, u32)] = &[(0x20dd, 0x20e4)];
 
 /// East Asian Wide and Fullwidth blocks, coarsely.
 const WIDE: &[(u32, u32)] = &[
@@ -42,7 +81,9 @@ pub trait Measure {
     }
 }
 
-/// The CLI's bound on a monospace face of up to 0.62 em advance.
+/// The CLI's bound on a monospace face of up to 0.62 em advance. The 0.62 is thin against WebKit's SF Mono,
+/// which draws ASCII at 0.618 em (ratio 0.997, measured 2026-12-12): do not lower it without re-running
+/// `scripts/host-conformance/text`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Monospace;
 
@@ -64,12 +105,15 @@ fn cp(c: char) -> u32 {
     c as u32
 }
 
+/// A Fitzpatrick skin-tone modifier.
+fn skin_tone(n: u32) -> bool {
+    (0x1f3fb..=0x1f3ff).contains(&n)
+}
+
 /// Whether `c` stays in the grapheme before it: a mark, a joiner, an emoji modifier or a tag.
 fn extends(c: char) -> bool {
     let n = cp(c);
-    within(ZERO, n) && (n == 0x200c || n == 0x200d || !is_format_only(n))
-        || within(SPACING_MARK, n)
-        || (0x1f3fb..=0x1f3ff).contains(&n)
+    within(ZERO, n) && (n == 0x200c || n == 0x200d || !is_format_only(n)) || within(SPACING_MARK, n) || skin_tone(n)
 }
 
 /// Format characters other than the joiners are breaks, as the segmenter treats controls.
@@ -143,7 +187,12 @@ pub enum Class {
 
 /// What one grapheme is, by its code points.
 pub fn class_of(g: &str) -> Class {
-    if g.chars().any(|c| within(EMOJI_PRESENTATION, cp(c))) || g.contains('\u{fe0f}') {
+    // A pictograph draws at the emoji advance even when it presents as text (WebKit draws 🌤 16 px at
+    // 11 px, measured), so the whole Extended_Pictographic class takes the emoji width.
+    if g.chars()
+        .any(|c| within(EMOJI_PRESENTATION, cp(c)) || within(PICTOGRAPHIC, cp(c)))
+        || g.contains('\u{fe0f}')
+    {
         return Class::Emoji;
     }
     if g.chars().next().is_some_and(|c| within(WIDE, cp(c))) {
@@ -169,19 +218,49 @@ fn covered(base: u32) -> bool {
 
 /// One grapheme's advance in em, and whether it is a guess.
 fn advance(g: &str) -> (f64, bool) {
-    match class_of(g) {
+    let base = g.chars().next().map_or(0, cp);
+    let (mut em, mut guess) = match class_of(g) {
         Class::Zero => (0.0, false),
         Class::Emoji => (EMOJI, true),
         // A grapheme of several code points counts its base.
-        kind => {
-            let base = g.chars().next().map_or(0, cp);
-            if kind == Class::Narrow && covered(base) {
-                (NARROW, false)
-            } else {
-                (UNKNOWN, true)
-            }
-        }
+        Class::Wide => (UNKNOWN, true),
+        Class::Narrow if within(FALLBACK_GLYPHS, base) => (FALLBACK_EM, true),
+        Class::Narrow if covered(base) => (NARROW, false),
+        Class::Narrow => (UNKNOWN, true),
+    };
+    let loose = loose_em(g);
+    if loose > 0.0 {
+        em += loose;
+        guess = true;
     }
+    (em, guess)
+}
+
+/// The width of the parts of a cluster a font does not compose into its base, drawn as glyphs of their own:
+/// marks beyond the first (and every enclosing mark, which compose into nothing), and skin-tone modifiers
+/// standing on no pictograph. Measured 2026-12-12: stacked marks add 0.16 to 0.8 em each, a lone modifier
+/// draws 14 to 16 px; the bound takes a whole cell, or a whole emoji, for each — over-estimating is safe.
+fn loose_em(g: &str) -> f64 {
+    let mut em = 0.0;
+    let mut marks = 0;
+    let mut prev = g.chars().next();
+    for c in g.chars().skip(1) {
+        let n = cp(c);
+        if skin_tone(n) {
+            // A modifier rides on a pictograph (👍🏽 is one glyph); on its own it draws one.
+            if !prev.is_some_and(|p| within(PICTOGRAPHIC, cp(p))) {
+                em += EMOJI;
+            }
+        } else if within(ZERO, n) && !is_format_only(n) && n != 0x200c && n != 0x200d {
+            // A font composes at most one mark onto a base; the rest draw, as the enclosing marks do.
+            if marks > 0 || within(ENCLOSED, n) {
+                em += MARK;
+            }
+            marks += 1;
+        }
+        prev = Some(c);
+    }
+    em
 }
 
 impl Measure for Monospace {

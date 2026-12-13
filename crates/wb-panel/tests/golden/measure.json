@@ -1317,7 +1317,7 @@
   "graphemes": [
    "😀"
   ],
-  "width": 16,
+  "width": 17,
   "unmeasured": [
    "😀"
   ],
@@ -1397,7 +1397,7 @@
    "漢",
    "😀"
   ],
-  "width": 44,
+  "width": 46,
   "unmeasured": [
    "漢",
    "😀"
@@ -1919,7 +1919,7 @@
   "graphemes": [
    "👍🏽"
   ],
-  "width": 16,
+  "width": 17,
   "unmeasured": [
    "👍🏽"
   ],
@@ -1996,7 +1996,7 @@
   "graphemes": [
    "👨‍👩‍👧"
   ],
-  "width": 16,
+  "width": 17,
   "unmeasured": [
    "👨‍👩‍👧"
   ],
@@ -2073,7 +2073,7 @@
   "graphemes": [
    "🇨🇦"
   ],
-  "width": 16,
+  "width": 17,
   "unmeasured": [
    "🇨🇦"
   ],
@@ -2151,7 +2151,7 @@
    "🇨🇦",
    "🇺🇸"
   ],
-  "width": 31,
+  "width": 33,
   "unmeasured": [
    "🇨🇦",
    "🇺🇸"
@@ -2209,7 +2209,7 @@
     "clipped": true
    },
    {
-    "text": "🇨🇦…",
+    "text": "…",
     "clipped": true
    },
    {
@@ -2235,7 +2235,7 @@
   "graphemes": [
    "x️"
   ],
-  "width": 16,
+  "width": 17,
   "unmeasured": [
    "x️"
   ],
@@ -2947,8 +2947,10 @@
    "à́",
    "b"
   ],
-  "width": 14,
-  "unmeasured": [],
+  "width": 25,
+  "unmeasured": [
+   "à́"
+  ],
   "wraps": [
    [
     "à́",
@@ -2963,10 +2965,12 @@
     "b"
    ],
    [
-    "à́b"
+    "à́",
+    "b"
    ],
    [
-    "à́b"
+    "à́",
+    "b"
    ],
    [
     "à́b"
@@ -2995,12 +2999,12 @@
     "clipped": true
    },
    {
-    "text": "à́b",
-    "clipped": false
+    "text": "…",
+    "clipped": true
    },
    {
-    "text": "à́b",
-    "clipped": false
+    "text": "…",
+    "clipped": true
    },
    {
     "text": "à́b",
@@ -3550,7 +3554,7 @@
    "o",
    "k"
   ],
-  "width": 43,
+  "width": 44,
   "unmeasured": [
    "😀"
   ],
@@ -3583,8 +3587,8 @@
    ],
    [
     "ok",
-    "😀o",
-    "k"
+    "😀",
+    "ok"
    ],
    [
     "ok",
@@ -3733,7 +3737,7 @@
    "😀",
    "😀"
   ],
-  "width": 91,
+  "width": 99,
   "unmeasured": [
    "😀"
   ],
@@ -3815,7 +3819,7 @@
     "clipped": true
    },
    {
-    "text": "😀…",
+    "text": "…",
     "clipped": true
    },
    {
@@ -7022,7 +7026,7 @@
    "🇦‍",
    "🇨"
   ],
-  "width": 31,
+  "width": 33,
   "unmeasured": [
    "🇦‍",
    "🇨"
@@ -7080,7 +7084,7 @@
     "clipped": true
    },
    {
-    "text": "🇦‍…",
+    "text": "…",
     "clipped": true
    },
    {
@@ -7107,7 +7111,7 @@
    "🇨⃣",
    "🇺🇦"
   ],
-  "width": 31,
+  "width": 44,
   "unmeasured": [
    "🇨⃣",
    "🇺🇦"
@@ -7165,11 +7169,11 @@
     "clipped": true
    },
    {
-    "text": "🇨⃣…",
+    "text": "…",
     "clipped": true
    },
    {
-    "text": "🇨⃣…",
+    "text": "…",
     "clipped": true
    },
    {
@@ -7192,7 +7196,7 @@
    "🇸️🏽",
    "🇺"
   ],
-  "width": 31,
+  "width": 50,
   "unmeasured": [
    "🇸️🏽",
    "🇺"
@@ -7250,11 +7254,11 @@
     "clipped": true
    },
    {
-    "text": "🇸️🏽…",
+    "text": "…",
     "clipped": true
    },
    {
-    "text": "🇸️🏽…",
+    "text": "…",
     "clipped": true
    },
    {
@@ -7279,7 +7283,7 @@
    "o",
    "k"
   ],
-  "width": 36,
+  "width": 37,
   "unmeasured": [
    "👨‍👩‍👧‍👦"
   ],
@@ -7343,7 +7347,7 @@
     "clipped": true
    },
    {
-    "text": "👨‍👩‍👧‍👦…",
+    "text": "…",
     "clipped": true
    },
    {

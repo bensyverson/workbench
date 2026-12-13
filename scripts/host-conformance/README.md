@@ -54,7 +54,7 @@ perl scripts/guide-trial/with-timeout.pl 200 node <script that calls runChromium
 - **The page asks the way the core does:** `page.js` builds one `MEASURE` request (face from `PANEL_FACE` in `crates/wb-ui/src/measure.rs`, read, not copied; size held to `wb_panel::SIZE`), gives it to `createMeasure` over a real 2D canvas and reads the Float32 answer. It also records which family the stack resolved to (the first one whose width differs from both sentinel faces') and the advances of M, W, i, l, 0, 日 and 😀.
 - **A failure** names the string, its class and code points, the browser, the resolved family, both widths and the excess (`describe`).
 - **Printed always:** per class, the number of strings, how many failed, the worst and median slack (bound minus browser, px) and the largest browser/bound ratio, per browser.
-- **`known.js`:** the class families the first run found too narrow here. Their failures are printed (`known: N <class> ...`) and do not fail the test, so the prerelease suite stays green and any new class that fails still fails it. `WB_TEXT_STRICT=1` fails on them too (the whole finding, red). Remove a family when the bound is widened. `WB_TEXT_BOUND_SHRINK=0.9` multiplies every bound, a planted too-narrow bound to see the test go red (it changes only what the test reads).
+- **`known.js`:** class families whose finding waits for its leaf: a failure in one of them is printed (`known: N <class> ...`) and does not fail the test, so the prerelease suite stays green and any new class that fails still fails it. `WB_TEXT_STRICT=1` fails on them too (the whole finding, red). Remove a family when the bound is widened — the list is the finding, not the cure, so the suite is red by default for anything the bound gets wrong. Empty since the widening below. `WB_TEXT_BOUND_SHRINK=0.9` multiplies every bound, a planted too-narrow bound to see the test go red (it changes only what the test reads).
 
 ```
 perl scripts/guide-trial/with-timeout.pl 400 node --test scripts/host-conformance/text/prerelease/text.prerelease.js    # sandbox off; about 3 s
@@ -107,6 +107,10 @@ What the first run says about the promise:
 - **The ASCII margin in WebKit is thin:** SF Mono's 0.618 em against the bound's 0.62 is a ratio of 0.997, so a 300-character line has about 6 px of room. A face wider than 0.62 em (a user's font override) would break it; the faces the stack names are narrower or equal.
 
 Not measured: Chrome on Windows (Consolas) or Linux, Safari on iOS, the M1 Air, fonts a user has overridden. The widths hold for this machine's fonts; the test records the resolved family and does not pin one. The bound's rounding (whole px) hides a string that is less than 1 px over.
+
+### Second run and the widening (2026-12-12, same machine and browsers, leaf sl2aDk)
+
+The first run's findings are cured in `crates/wb-panel/src/measure.rs`, by class, and the suite is green in both browsers in strict mode over all 4,033 strings (`known.js` is now empty, so the test is red by default for any class the bound gets wrong): emoji and pictographs take 1.5 em (WebKit draws both at 16 px, 1.455 em), the glyphs the monospace face has no shape for — the Latin digraphs, Ͷ Ỻ ẞ, some Cyrillic, the tail of the currency block, ℃ ⅏, the Roman numeral forms (1.72 em in Brave), ∰ and the two symbol blocks — take 2 em, marks a font does not compose onto a base (stacked, enclosing) and a skin-tone modifier standing on no pictograph take a glyph each, and a lone modifier run counts one modifier per glyph. CJK stays at 1 em on its zero slack (a margin test pins it; the unit tests in `crates/wb-panel/tests/it/measure.rs` hold every class to the width the browsers drew). The thin ASCII margin (0.618 vs 0.62 in WebKit) is noted in measure.rs, not changed.
 
 ## audio/: does the browser play what the core made, and does the page's sound equal `wb run`'s?
 

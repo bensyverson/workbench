@@ -6,5 +6,6 @@ mod declared;
 mod edges;
 mod golden;
 mod invariants;
+mod measure;
 mod picture;
 mod png_rgba;

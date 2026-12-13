@@ -1,5 +1,6 @@
 // The strings the bound is held to, in the classes the bound distinguishes (crates/wb-panel/src/measure.rs: 0.62 em for the
-// covered Latin, Greek, Cyrillic and common punctuation, 1 em for wide and unknown, 1.37 em for emoji, 0 for marks). A class
+// covered Latin, Greek, Cyrillic and common punctuation, 1 em for wide and unknown, 1.5 em for emoji and pictographs, 2 em for
+// the glyphs the face has no shape for, a cell for the marks a font does not compose, 0 for a lone composed mark). A class
 // that was found wrong stays in: the corpus is never trimmed to pass.
 
 /** @typedef {{ cls: string, text: string }} Sample */
