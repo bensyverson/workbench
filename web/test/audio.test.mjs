@@ -122,6 +122,37 @@ test("when both module forms are refused the blocks play as scheduled buffers", 
   assert.ok(p.b.log.some((l) => l[0] === "start"), "a buffer was scheduled");
 });
 
+test("the fallback counts no underrun for the first buffers, and still counts sound that runs out", async () => {
+  const p = page({ forms: { blob: false, data: false } });
+  p.audio.format(48000, 1, 256);
+  p.audio.gesture();
+  await settle();
+  const ctx = p.b.ctx();
+  // the harness's shape: the first tick runs before any block exists, and the pull it starts fills the queue after it
+  p.pulls.hook = (n) => p.audio.blocks(1, 256, new Float32Array(256 * n).fill(0.25));
+  ctx.currentTime = 0.025;
+  p.b.timers.at(-1)?.[0]();
+  await settle();
+  assert.deepEqual(Array.from(p.pulls), [23], "the first tick asked for the blocks that fill the ring");
+  ctx.currentTime = 0.05;
+  p.b.timers.at(-1)?.[0]();
+  assert.deepEqual(p.under, [], "the first buffer was not late: no sample was lost, so no underrun");
+  assert.ok(p.b.log.some((l) => l[0] === "start"), "the first blocks were scheduled");
+  // the queue runs dry and the pull brings nothing: the run is idle, its silence is expected
+  p.pulls.hook = undefined;
+  ctx.currentTime = 0.075;
+  p.b.timers.at(-1)?.[0]();
+  await settle();
+  ctx.currentTime = 0.2;
+  p.b.timers.at(-1)?.[0]();
+  assert.deepEqual(p.under, [], "an idle run's scheduled sound running out is silence, not an underrun");
+  // blocks arrive again: the sound that ran out is counted once, when it resumes
+  p.audio.blocks(1, 256, new Float32Array(256 * 4).fill(0.25));
+  ctx.currentTime = 0.225;
+  p.b.timers.at(-1)?.[0]();
+  assert.deepEqual(p.under, [1], "sound that ran out while the run was not idle counts when it resumes");
+});
+
 test("a ring below its depth pulls the blocks that fill it, one pull at a time, and a full ring pulls none", async () => {
   const p = page();
   p.audio.format(48000, 1, 256);

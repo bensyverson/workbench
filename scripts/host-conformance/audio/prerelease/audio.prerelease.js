@@ -82,9 +82,9 @@ for (const variant of /** @type {(keyof typeof VARIANTS)[]} */ (Object.keys(VARI
         }
         if (variant !== "scheduler" && !a.modules.some((/** @type {{ ok: boolean }} */ m) => m.ok)) failures.push(`no worklet module loaded (${JSON.stringify(a.modules)}): the scheduled-buffer fallback played, not the worklet`);
         if (variant === "scheduler" && a.modules.length > 0) failures.push(`a module was loaded in the scheduler variant: ${JSON.stringify(a.modules)}`);
-        // the scheduler counts a late tick as an underrun, and the tap's ScriptProcessor shares the main thread with its timer: for
-        // that variant the count is printed above, not held (the samples are what the browser played); the worklet counts in the audio thread
-        if (a.underruns !== 0 && variant !== "scheduler") failures.push(`${a.underruns} underruns`);
+        // held for every variant: the worklet counts dry quanta in the audio thread; the scheduler counts scheduled sound
+        // that ran out (its startup phantom, leaf Eh7QCi, is fixed in web/audio.js), so it holds 0 too
+        if (a.underruns !== 0) failures.push(`${a.underruns} underruns`);
         if (a.said.length > 0) failures.push(`the page said: ${a.said.join(" / ")}`);
       }
       judge(t, `fidelity/${variant}/${engine.name}`, failures);

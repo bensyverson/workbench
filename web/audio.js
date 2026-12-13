@@ -143,6 +143,10 @@ function scheduler(env, sink, report) {
   const queue = [];
   let idle = true;
   let until = 0;
+  /** The context time the last scheduled buffer ends, 0 until the first one is scheduled. The underrun check reads this,
+   * not `until`: `until` is a watermark that moves even when nothing was scheduled, so reading it would count the
+   * first buffers' lead-in as an underrun. Sound that was scheduled and ran out is an underrun; the first sound is not. */
+  let fed = 0;
   let under = 0;
   let queued = 0;
   /** @type {unknown} */
@@ -152,7 +156,7 @@ function scheduler(env, sink, report) {
     timer = null;
     if (sink.closed) return;
     const now = sink.ctx.currentTime;
-    if (until < now + 0.05 && until !== 0 && !idle) under++;
+    if (fed !== 0 && fed < now + 0.05 && !idle) under++;
     until = Math.max(until, now + 0.05);
     while (until < now + LEAD_SECONDS && queue.length) {
       let len = 0;
@@ -173,6 +177,7 @@ function scheduler(env, sink, report) {
       src.connect(sink.ctx.destination);
       src.start(until);
       until += len / sink.rate;
+      fed = until;
       queued -= len;
     }
     report(queued + Math.max(0, until - sink.ctx.currentTime) * sink.rate, under);
