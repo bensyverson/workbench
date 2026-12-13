@@ -37,14 +37,14 @@ record Row {
 
 /// The name being typed.
 record Draft {
-  /// At most 40 characters. Sets State.draft and clears State.said; nothing is added by it.
+  /// The page's input field stops at 40 characters; the Program keeps any text it is given. Sets State.draft and clears State.said; nothing is added by it.
   value: String = "",
 }
 
 /// Adds the habit named by State.draft (the latest Draft, which may be from the same step), trimmed of spaces, with the next id; the draft is then emptied. It takes no name of its own. Nothing is added, and State.said says why, when the name is empty, is already tracked, or 20 habits are kept.
 record Add {}
 
-/// Toggles habit `id` for `day`: done becomes not done and back. A day after today, or an unknown id, does nothing.
+/// Toggles habit `id` for `day`: done becomes not done and back, so pressing twice undoes it and nothing sets a mark. Read the mark first (`rows[i].done[k]`; today is `done[6]`) and press only when it is not as wanted. A day after today, or an unknown id, does nothing.
 record Check {
   /// A habit's id, from State.habits or State.rows.
   id: int in 0...1000000,
@@ -245,6 +245,8 @@ pub language Habits {
     }
   }
 
+  /// One line: `day <today>, <n> habits`, then for each habit `; <name> <7 marks> current <n> longest <n>`
+  /// (the marks oldest first, today last: `x` done, `.` not). No newline at the end.
   fn text(st: State, p: Habits) -> String {
     var out = "day {st.today}, {st.rows.count} habits"
     for r in st.rows {

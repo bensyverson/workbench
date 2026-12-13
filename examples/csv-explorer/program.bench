@@ -1,5 +1,8 @@
 bench 1
 use explorer { Explorer }
 
+/// Memory: a file's rows are held in the run's buffer, so add to CSV_MEMORY_MIN about 80 bytes a cell, 160 a
+/// row and 3 a byte of the file (cells are rows times columns, the header row counted). Measured on files of
+/// 1 to 100 columns and 1 to 300 characters a cell: each needed at most three quarters of that.
 pub let csv = Explorer()
   .perPage(25)

@@ -122,13 +122,44 @@ pub(super) fn banner(
     comment("", &s)
 }
 
+/// The `///` lines above the Program's `pub let`, in the program's own files (a package's file may name a
+/// builder of the same name).
 pub(super) fn program_doc(ck: &Checked, g: &Gen<'_>, program: &str) -> Option<String> {
     let _ = g;
-    let d = ck.file(ck.languages.first()?.decl.file);
-    d.parsed.file.decls.iter().find_map(|x| match x {
-        Decl::Const { head, .. } if head.name == program => head.doc.clone(),
-        _ => None,
+    ck.files.iter().filter(|f| !f.package).find_map(|f| {
+        f.parsed.file.decls.iter().find_map(|x| match x {
+            Decl::Const { head, .. } if head.name == program => head.doc.clone(),
+            _ => None,
+        })
     })
+}
+
+/// The `///` lines above the Program's `text` hook, if it has them.
+pub(super) fn text_hook_doc(ck: &Checked, lang: &Language) -> Option<String> {
+    let hook = lang.info.hooks.iter().find(|h| h.name == "text")?;
+    match ck
+        .file(lang.info.decl.file)
+        .parsed
+        .file
+        .decls
+        .get(lang.info.decl.index as usize)?
+    {
+        Decl::Language { hooks, .. } => hooks.get(hook.index as usize)?.head.doc.clone(),
+        _ => None,
+    }
+}
+
+/// The comment on `<P>_text`: what the call does, and what its text is (a summary the Program writes, which
+/// holds less than the state), with the Program's own account of it when it has one.
+pub(super) fn text_doc(own: Option<&str>) -> String {
+    let mut s = String::from(
+        "Runs the Program's text and sets *text to it (not ending in a NUL, and with no newline of its own at the end; see wb.h for how long it stays valid). Answers WB_OK or WB_TRAPPED. The text is the Program's own summary, the `text` that `wb run` prints: it can hold less than the state (the first rows of a long page, say) and say things the state does not, so read the state for the data.",
+    );
+    if let Some(own) = own {
+        s.push('\n');
+        s.push_str(own.trim());
+    }
+    s
 }
 
 pub(super) fn open_doc(p: &str, up: &str, kept: &[String]) -> String {
@@ -192,7 +223,7 @@ pub(super) fn state_doc(step: bool) -> String {
 /// values). Measured by `tests/it/memory.rs` and `tests/it/picwire.rs`.
 pub fn memory_doc(open: &str, min: &str, m: &MemoryNeed, pictures: bool, kept: bool) -> String {
     let mut s = format!(
-        "The least buffer {open} takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is {init} for the Program once its init has run (bench-lir's footprint is {footprint}), {run} for the run object, {queues} for the ports' queues and held values and {step} for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.",
+        "The least buffer {open} takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is {init} for the Program once its init has run (bench-lir's footprint is {footprint}), {run} for the run object, {queues} for the ports' queues and held values and {step} for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.\nData the Program is given (a file, text) and what it builds from it come out of the same buffer, at a size only the Program knows: its own comment, above, gives a measured rate when it has one. Without one, size by trying: open in a buffer well past {min}, give the data, step until it settles, and on WB_TRAP_MEMORY close and reopen in a larger one (a trapped run cannot go on).",
         init = m.init,
         footprint = m.footprint,
         run = m.run_object,

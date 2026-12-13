@@ -9,6 +9,7 @@
 #include "wb.h"
 
 /* The least buffer habits_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8752 for the Program once its init has run (bench-lir's footprint is 8752), 736 for the run object, 8224 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.
+ * Data the Program is given (a file, text) and what it builds from it come out of the same buffer, at a size only the Program knows: its own comment, above, gives a measured rate when it has one. Without one, size by trying: open in a buffer well past HABITS_MEMORY_MIN, give the data, step until it settles, and on WB_TRAP_MEMORY close and reopen in a larger one (a trapped run cannot go on).
  * Kept values come out of it as well: add up to 16 times the size of the stored document to HABITS_MEMORY_MIN (14 times measured: the document's tree is built in the run's memory when the store is read and again when it is written, beside the values restored from it; the document is at most 64 KiB, so at most 1 MiB).
  */
 #define HABITS_MEMORY_MIN 34096u
@@ -73,7 +74,10 @@ wb_status habits_open(void *buffer, size_t size, const wb_host *host, const wb_o
 /* Runs the next instant: the Program's clock is a tick of 1/4 s, so each call is the next tick. The Program reads the wall clock (`now`): pass the reading. wb_cli_now gives the system's, wb_cli_date a chosen day. The step sees what was given and set since the last one. Answers WB_OK, WB_NOT_KEPT (the step ran; the store refused the kept values or they pass 64 KiB; the next change tries again) or WB_TRAPPED (never WB_IDLE: this clock always runs). */
 wb_status habits_step(habits_run *run, wb_WallTime now);
 
-/* Runs the Program's text and sets *text to it (not ending in a NUL; see wb.h for how long it stays valid). Answers WB_OK or WB_TRAPPED. */
+/* Runs the Program's text and sets *text to it (not ending in a NUL, and with no newline of its own at the end; see wb.h for how long it stays valid). Answers WB_OK or WB_TRAPPED. The text is the Program's own summary, the `text` that `wb run` prints: it can hold less than the state (the first rows of a long page, say) and say things the state does not, so read the state for the data.
+ * One line: `day <today>, <n> habits`, then for each habit `; <name> <7 marks> current <n> longest <n>`
+ * (the marks oldest first, today last: `x` done, `.` not). No newline at the end.
+ */
 wb_status habits_text(habits_run *run, wb_text *text);
 
 /* The state, as the last step left it: every field of the Program's State in declaration order (the Program's own working storage is among them; only the Program's `///` comments, above, say which). Handles in it are the run's: see wb.h. */
@@ -89,7 +93,7 @@ wb_status habits_close(habits_run *run);
 
 /* draft: New habit. An event input. The step sees the latest 1 given.
  * The name being typed.
- * `value`: At most 40 characters. Sets State.draft and clears State.said; nothing is added by it.
+ * `value`: The page's input field stops at 40 characters; the Program keeps any text it is given. Sets State.draft and clears State.said; nothing is added by it.
  */
 wb_status habits_give_draft(habits_run *run, const char *value);
 
@@ -99,7 +103,7 @@ wb_status habits_give_draft(habits_run *run, const char *value);
 wb_status habits_give_add(habits_run *run);
 
 /* check: Check. An event input. Up to 8 a step; the rest wait for the steps after.
- * Toggles habit `id` for `day`: done becomes not done and back. A day after today, or an unknown id, does nothing.
+ * Toggles habit `id` for `day`: done becomes not done and back, so pressing twice undoes it and nothing sets a mark. Read the mark first (`rows[i].done[k]`; today is `done[6]`) and press only when it is not as wanted. A day after today, or an unknown id, does nothing.
  * `id`: A habit's id, from State.habits or State.rows. `id` is 0 to 1000000, else WB_REFUSED.
  * `day`: A day number, as State.today counts: 0 is 1970-01-01, and rows[i].done[k] is day today - 6 + k. `day` is 0 to 1000000, else WB_REFUSED.
  */

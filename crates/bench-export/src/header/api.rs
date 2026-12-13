@@ -3,7 +3,7 @@
 
 use super::ctypes::{CTy, Gen, Param, Proto, Res, comment};
 use super::ports::{port_label, record_doc, union_cases};
-use super::text::{banner, memory_doc, open_doc, render, state_doc, step_doc};
+use super::text::{banner, memory_doc, open_doc, render, state_doc, step_doc, text_doc, text_hook_doc};
 use super::{EVENT_QUEUE_CAP, Header, HeaderError, MemoryNeed, RUN_OBJECT_BASE, RUN_OBJECT_PER_PORT, STEP_ALLOWANCE};
 use bench_check::{Checked, DeclInfo, TyKind};
 use bench_eval::{Outcome, Program as EvalProgram};
@@ -224,7 +224,7 @@ pub fn build(
             "wb_status",
             &fixed_names["text"],
             &[(run_ptr.as_str(), "run"), ("wb_text *", "text")],
-            "Runs the Program's text and sets *text to it (not ending in a NUL; see wb.h for how long it stays valid). Answers WB_OK or WB_TRAPPED.".to_string(),
+            text_doc(text_hook_doc(ck, lang).as_deref()),
         )?)
     } else {
         None

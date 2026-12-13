@@ -8,7 +8,9 @@
 
 #include "wb.h"
 
-/* The least buffer b_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8576 for the Program once its init has run (bench-lir's footprint is 8576), 640 for the run object, 0 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less. */
+/* The least buffer b_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8576 for the Program once its init has run (bench-lir's footprint is 8576), 640 for the run object, 0 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.
+ * Data the Program is given (a file, text) and what it builds from it come out of the same buffer, at a size only the Program knows: its own comment, above, gives a measured rate when it has one. Without one, size by trying: open in a buffer well past B_MEMORY_MIN, give the data, step until it settles, and on WB_TRAP_MEMORY close and reopen in a larger one (a trapped run cannot go on).
+ */
 #define B_MEMORY_MIN 25600u
 
 /* A run of the Program. Lives inside the buffer given to open. */
@@ -124,7 +126,7 @@ wb_status b_open(void *buffer, size_t size, const wb_host *host, const wb_option
 /* Runs the next instant: the Program's clock is a tick of 1/4 s, so each call is the next tick. The step sees what was given and set since the last one. Answers WB_OK or WB_TRAPPED (never WB_IDLE: this clock always runs). */
 wb_status b_step(b_run *run);
 
-/* Runs the Program's text and sets *text to it (not ending in a NUL; see wb.h for how long it stays valid). Answers WB_OK or WB_TRAPPED. */
+/* Runs the Program's text and sets *text to it (not ending in a NUL, and with no newline of its own at the end; see wb.h for how long it stays valid). Answers WB_OK or WB_TRAPPED. The text is the Program's own summary, the `text` that `wb run` prints: it can hold less than the state (the first rows of a long page, say) and say things the state does not, so read the state for the data. */
 wb_status b_text(b_run *run, wb_text *text);
 
 /* The state, as the last step left it: every field of the Program's State in declaration order (the Program's own working storage is among them; only the Program's `///` comments, above, say which). Handles in it are the run's: see wb.h. */

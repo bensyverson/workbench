@@ -22,7 +22,9 @@ const wb_host *wb_cli_host(wb_cli *cli);
 
 /* Reads the file at `path` into the host, so a run can be given it: sets *blob, and *name to the file's
  * name without its folder (a pointer into `path`). Answers 0, or nonzero when the file cannot be read or
- * passes 128 MiB. */
+ * passes 128 MiB, and then has printed its own one-line reason to stderr (`cannot read '<path>': <why>`,
+ * or `N028 ...` past 128 MiB): print nothing more unless you add to it. A file refused here never reaches
+ * the Program, so a size limit of the Program's own (its `problem` sentence) is only met by a smaller one. */
 int wb_cli_file(wb_cli *cli, const char *path, wb_Blob *blob, const char **name);
 
 /* The system's wall clock and zone now. */

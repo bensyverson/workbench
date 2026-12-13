@@ -9,6 +9,16 @@
  * <p>_builder, <p>_trap and the accessors. A <p>_State you copied is plain C and stays yours, but the
  * handles inside it are the run's, so they follow the same rule.
  *
+ * THE ORDER RULE. Gives to one input are queued in the order made, and a step applies them in that order,
+ * each seeing what the ones before it did (an act pressed twice in one step acts twice). An input
+ * marked "Up to N a step" takes its first N; the rest wait, still in order, for the steps after. A
+ * give is WB_REFUSED when the input's queue is full (256 waiting), and loses nothing.
+ *
+ * THE BUDGETS. Each call of <p>_step runs under 10,000,000 steps, 10,000,000 cells and a call depth of 372,
+ * counted afresh every step. A step that passes one traps (WB_TRAP_STEPS, _CELLS, _DEPTH) and the run is over,
+ * however small the Program's own limits on its data are: a Program that works over a big value does it in
+ * slices across steps, and its own comment says where one step's work can pass a budget.
+ *
  * Shipped as C source beside every export (crates/bench-export/c/wb.h): the declarations are fixed, the
  * functions behind them are the export's. Proven by the paper dogfood (project/2026-12-12-stage-4-paper-dogfood-findings.md). */
 #ifndef WB_H

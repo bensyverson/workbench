@@ -244,7 +244,7 @@ fn readme(
     s.push_str("\n\n");
     s.push_str("`-ffp-contract=off` is required: a compiler that fuses a multiply and an add changes a float result, and with it the state's hash.\n");
     s.push_str(
-        "`-O1` is as fast as `-O2` on this code and builds sooner. Any C11 compiler works (tested: clang and gcc).\n\n",
+        "`-O1` is as fast as `-O2` on this code and builds sooner. Compilers run: Apple clang 21 (arm64, and x86-64 under Rosetta), warning-free under `-Wall -Wextra -Werror`. A GNU gcc has not been run (`gcc` on macOS is Apple clang); other C11 compilers are untried.\n\n",
     );
     if matches!(budgets, Budgets::Strip) {
         s.push_str("Built with `--budgets strip`: the step and cell budgets are not counted, so a run goes on past where `wb run` would stop it with a `steps` or `cells` trap (traps for a bad index, a division by zero or memory stay).\n\n");

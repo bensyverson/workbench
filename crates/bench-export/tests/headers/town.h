@@ -8,7 +8,9 @@
 
 #include "wb.h"
 
-/* The least buffer town_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 29024 for the Program once its init has run (bench-lir's footprint is 8544), 640 for the run object, 0 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less. */
+/* The least buffer town_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 29024 for the Program once its init has run (bench-lir's footprint is 8544), 640 for the run object, 0 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.
+ * Data the Program is given (a file, text) and what it builds from it come out of the same buffer, at a size only the Program knows: its own comment, above, gives a measured rate when it has one. Without one, size by trying: open in a buffer well past TOWN_MEMORY_MIN, give the data, step until it settles, and on WB_TRAP_MEMORY close and reopen in a larger one (a trapped run cannot go on).
+ */
 #define TOWN_MEMORY_MIN 46048u
 
 /* A run of the Program. Lives inside the buffer given to open. */
@@ -64,7 +66,7 @@ typedef struct town_Outbreak {
 wb_status town_open(void *buffer, size_t size, const wb_host *host, const wb_options *options,
                     town_run **run);
 
-/* Runs the Program's text and sets *text to it (not ending in a NUL; see wb.h for how long it stays valid). Answers WB_OK or WB_TRAPPED. */
+/* Runs the Program's text and sets *text to it (not ending in a NUL, and with no newline of its own at the end; see wb.h for how long it stays valid). Answers WB_OK or WB_TRAPPED. The text is the Program's own summary, the `text` that `wb run` prints: it can hold less than the state (the first rows of a long page, say) and say things the state does not, so read the state for the data. */
 wb_status town_text(town_run *run, wb_text *text);
 
 /* The state, as init made it: every field of the Program's State in declaration order (the Program's own working storage is among them; only the Program's `///` comments, above, say which). Handles in it are the run's: see wb.h. */
