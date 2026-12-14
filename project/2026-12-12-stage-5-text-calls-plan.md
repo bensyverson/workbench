@@ -2,7 +2,11 @@
 
 Leaf `P869tz`, written by sonnet-stage5 for the main thread. It details converge stage 5 ("5. Text calls": the results table, page providers, the native and headless probe; dogfood: a log-file analyzer) from [the converge](2026-12-08-chapter-2-converge.md) (its open risk, "Ruling 4 versus headless testing"), stages 2 to 4 as landed ([HOST.md](../bench/HOST.md), [the stage 4 dogfood](2026-12-12-stage-4-dogfood-findings.md), [bench-export](../crates/bench-export/README.md)) and [the stage 2 paper dogfood's finding 7](2026-12-09-host-paper-dogfood-findings.md) (case-insensitive search). Nothing here was built; the probe's numbers were measured and each names its command.
 
-> Not imported yet (2026-12-12): `job import --dry-run` passes; the real import waits for Ben's decision D1 below, because the leaves assume the answer I recommend. If D1 goes the other way, discard the block and write the host-calls plan sketched in "If D1 goes the other way".
+> **Ruled by Ben (2026-12-14): B, kit-owned text, and keep it small** ("Unicode alone is many times larger than our entire project"). The kit does **not** implement Unicode. It carries simple case mapping and a small regex engine, and nothing else. This overrides D2 and D3 below where they differ, and section 3 has been rewritten to it (the nine-leaf plan is in this file's history, `git log -p`).
+>
+> - **In:** simple (one code point to one) lower, upper and fold tables; caseless search; a regex subset over code points with `.`, classes, `\d \w \s \b`, anchors, groups, alternation, quantifiers, flags `i m s`.
+> - **Cut:** normalization, grapheme clusters, display width, the accent-aware sort key, full and locale case mapping (`ß` to `SS`, final sigma, `İ`), `\p{…}`, and with them the recommendation's "promote to C by measurement" as a leaf of its own. Parked in [the backlog](backlog.md).
+> - **Targets (not hard limits):** generated data under 40 KB of source, the two packages' code under about 600 lines of Bench together.
 
 **Naming.** The tracker's container `3suVrF` is called "Stage 5: target profiles, and ESP32" (the converge numbering drifted when target profiles were added after stage 4); this document's "stage 5" is the converge's, whose tracker home is `2LFMpF` ("Stages 5 to 8", parent of this leaf). The leaves import under `2LFMpF`.
 
@@ -70,155 +74,64 @@ Word segmentation (dictionary based), full collation (DUCET and locales), locale
 
 ## 3. Plan
 
-Leaves are grouped by surface and blocked as the order is real. Each names the non-game Program it must serve (the CSV explorer's filter and sort, the habit tracker's names, a notes and search tool, a log-file analyzer); none writes a founding example's set as a floor.
+> Imported 2026-12-14 under `2LFMpF`. The tracker is now the plan: change a leaf with `job edit`, not this block.
 
-If D1 goes the other way: the leaves `tables` and `regex-diff` still stand (the page provider needs the same oracle comparison), `text-package` and `regex` become "a page provider over `Intl` and `RegExp`", "a Rust provider", "a vendored C provider" and the results table of converge row 9; the export refuses a text Program unless a provider is linked (stage 4's refusal path). I would re-detail those with Ben.
+Three leaves, in order. Each serves the CSV explorer's filter, a notes search and a log-file analyzer; none is a game.
 
 ```yaml
 tasks:
-  - title: "Decide: reopen ruling 4 for kit-owned text, and the regex subset"
-    ref: dec-text
-    labels: [decision]
-    desc: |
-      Why: ruling 4 (the Chapter 2 brief) sends regex and Unicode to the host. The stage 5 probe (project/2026-12-12-stage-5-text-calls-plan.md, section 1) found the host cannot give the C export or `wb run` the browser's bits, and that the operations are pure, so a kit-owned table needs no log. Every other leaf of this stage waits on the answer.
-
-      What: Ben's answer to D1 (A host calls as ruled, B kit-owned package in Bench, C kit-owned core functions), D2 (the regex subset as listed) and D3 (word segmentation, full collation, locale case and formats are not offered), recorded in the plan doc and in project/2026-12-08-chapter-2-converge.md (a marked block quote under open risk and under row 10). Recommendation: B, with C by measurement; D2 and D3 as written.
-
-      If the answer is A, the other leaves here are discarded and a host-calls plan is written (results table, three providers); say so in the doc.
-
-      Out of scope: any code. Tier: the main thread with Ben.
-    criteria:
-      - "D1, D2 and D3 are each answered, with the answer written into the stage 5 plan doc and a marked correction in the converge doc's open risk, read back"
-
-  - title: "A generator for the Unicode 18.0 text tables, checked against V8 and Rust"
-    ref: tables
-    blockedBy: [dec-text]
-    labels: [tier-sonnet]
-    desc: |
-      Why: every text operation is a function of Unicode data, and the page, `wb` and a C build must agree to the bit. The data is generated once from an oracle and then lives in the kit (the way crates/wb-panel/src/tables.rs is generated from V8 by scripts/parity/panel-tables.mjs), so nothing depends on a browser's or a system's ICU at run time. Case mapping, normalization, grapheme clusters, display width and the regex's `\p` classes all read these tables, so this leaf is what the next three wait on.
-
-      What: a tool under scripts/text-tables/ (plain ES modules, with its README) that reads V8's Unicode 18.0 (node's `String.prototype.toLowerCase/toUpperCase/normalize`, `RegExp` `\p{…}`, `Intl.Segmenter`) and cross-checks Rust's `core::char` case mapping (a small Rust test that walks every code point and compares the generated table, so both agree on 18.0), and writes the tables as Bench data in bench/packages/text/ : simple lower and upper as runs of constant delta (696 and 707 measured), the multi-character upper-case special cases, the final-sigma context set, canonical and compatibility decompositions with combining classes and composition pairs (Hangul by algorithm, not by table), grapheme-break property ranges, East Asian width and zero-width ranges (the panel's tables, generated once and shared, not copied), and `\p{L} \p{Lu} \p{Ll} \p{N}`. `--check` compares the files with a fresh run (as panel-tables.mjs does); the Unicode version is written in each file's header and in the package manifest.
-
-      Already decided: the data is Unicode 18.0 as V8 and rustc 1.100 both report; a Node or Rust upgrade that changes it is a deliberate regeneration with a read diff, never silent. Out of scope: the functions that use the tables (next leaves); locale-specific mappings.
-
-      Seams: scripts/text-tables/, bench/packages/text/ data files, crates/wb-panel (reads, does not change in this leaf; a later leaf may make the panel read the shared tables). Serves: the CSV explorer's filter and sort and a notes tool's preview, through the leaves after. Risks: a table in Bench source is a list literal; check how it lowers to C and wasm (static data or built at each run) and what it costs an ESP32 profile's flash and state bytes (stage 5 of the tracker); if lowering builds it per run, say so here and file the fix, because every program that imports the package pays it. Tier: Sonnet.
-    criteria:
-      - "`node scripts/text-tables/<tool> --check` passes on a clean tree, and fails (red) when a table file is edited by one byte, shown by running both"
-      - "A Rust test walks every code point and finds the generated simple and special case tables equal to `char::to_uppercase` and `to_lowercase`, run in `cargo test`"
-      - "The total size of the generated files, and the size each import adds to a Program's C export and wasm module and its state bytes, are measured and recorded in the package README with the commands"
-
-  - title: "text package: case folding, caseless search, upper and lower"
+  - title: "text package: simple case tables and caseless search"
     ref: text-case
-    blockedBy: [tables]
     labels: [tier-sonnet]
     desc: |
-      Why: the stage 2 paper dogfood left the CSV explorer's filter case-sensitive because `lower` was a logged host call (findings, item 7); a habit tracker matches names the person types in any case; a notes tool searches without caring about case. Bench has no case conversion at all (`[str.not-included]`).
+      Why: Bench has no case conversion at all (`[str.not-included]`), so the CSV explorer's filter is case-sensitive, a habit tracker cannot match a name typed in another case, and a notes tool cannot search. A C export cannot ask the system (libc is locale-dependent), so the kit owns the data.
 
-      What: a built-in Bench package `text` (built into the checker as `csv` and `png` are: crates/bench-check/src/builtin.rs; `use text { … }`) with `lower`, `upper`, `fold` (simple case folding), and caseless `equals`, `contains`, `startsWith`, `endsWith`, `indexOf`, each over code points, on top of the generated tables. Full mapping as JavaScript's `toUpperCase` and `toLowerCase` do it (`ß` to `SS`, final sigma, `İ`), no locale argument. A package README states the Unicode version and what is absent.
+      What: a built-in Bench package `text` with `lower`, `upper`, `fold`, and caseless `equals`, `contains`, `startsWith`, `endsWith`, `indexOf`, over code points, from generated tables of **simple** (one to one) case mappings. A small generator under scripts/text-tables/ writes the tables from node's V8 and has a `--check`; it records the Unicode version. A package README says what is absent.
 
-      Already decided: kit-owned, per D1 (decision leaf). Same bits on tree, IR, LIR, wasm and C engines (corpus parity); steps charged like any Bench code (12.9 a character measured for the simple lower table).
+      Already decided (Ben, 2026-12-14, project/2026-12-12-stage-5-text-calls-plan.md): kit-owned, and small. Simple mappings only: `ß` and `İ` are not expanded, final sigma is not contextual, no locales. No normalization, graphemes, width or sort key. Do not add them.
 
-      Seams: bench/packages/text/, crates/bench-check/src/builtin.rs, bench/LANGUAGE.md `[str.not-included]` (a leaf later edits it), crates/wb-cli/tests/it (how csv_package.rs runs each check on every engine). Serves: the CSV explorer's filter box, the habit tracker's name match, a notes search. Out of scope: normalization (next leaf), locale cases, regex. Risk: `fold` and `lower` differ (`ß`, `ſ`, Cherokee); the package says which one each caseless function uses (simple fold, as RegExp `i` does).
+      Seams: bench/packages/text/, crates/bench-check/src/builtin.rs (as `csv` and `png`), bench/LANGUAGE.md (`[str.not-included]` and the JavaScript-port table), crates/wb-cli/tests/it (csv_package.rs runs a package on every engine), guide/ (one short text topic).
+
+      Open (builder's call): how `fold` is derived (V8 has no fold function; `RegExp` with `iu` is the oracle). Risk: a table written as a list literal may be built again on every run; check how it lowers to C and wasm, and record what an import costs in export size and state bytes. Lowercasing measured 12.9 steps a character (plan doc, point 5).
     criteria:
-      - "`lower` and `upper` equal V8's `toLowerCase` and `toUpperCase` on every code point, and on 2,000 seeded strings mixing ASCII, accents, `ß`, Greek with final sigma, `İ`, ligatures and astral letters, a node script run against `wb bench run`, run in `npm test` (the sample) and prerelease (all code points)"
-      - "A test runs each function on tree, IR, LIR, wasm and C and gets one answer, as csv_package.rs does"
-      - "The explorer's filter, rewritten with `contains` and run with `wb run`, keeps the row `Straße` for the filter `STRASSE`'s `contains` as the README says full mapping does (and says whether `fold` does), and the rows `É` and `é` for `é`, shown by the run's `expect` output"
+      - "`lower`, `upper` and `fold` agree with V8's simple mappings on every code point, the differences from `toLowerCase`/`toUpperCase` are listed in the README, and a test shows it"
+      - "Every function gives one answer on tree, IR, LIR, wasm and C, tested"
+      - "`scripts/text-tables` `--check` passes on a clean tree and fails when a table is edited by one byte, shown by running both"
+      - "The data size, and what an import adds to a C export and a wasm module, are recorded in the README with the commands"
 
-  - title: "text package: normalization, graphemes, width and the sort key"
-    ref: text-unicode
-    blockedBy: [tables]
-    labels: [tier-sonnet]
-    desc: |
-      Why: text a person types or a file holds arrives in different forms (a Mac's NFD file names, a composed `é` against `e` and a combining accent), and a Program that truncates, aligns or sorts it must not split a cluster or put `ä` after `z`. Bench has code-point order only (`[str.order]`).
-
-      What: in the `text` package: `normalize(s, form)` for NFC, NFD, NFKC and NFKD (Hangul by algorithm); `graphemes(s)` as `[String]` by UAX 29 extended grapheme clusters (replacing the panel's approximation where the panel is its own caller: say in the README how they differ); `width(s)` as the panel's display width over the shared tables; `sortKey(s)` (NFD, drop combining marks, fold case, then code points) and `compare(a, b)` built on it, documented as **not** UCA and not locale-aware.
-
-      Already decided: no word segmentation, no full collation (D3 of the plan doc, if Ben agrees); `width` is the panel's measure, stated as approximate beyond the covered ranges. Out of scope: regex, case (previous leaf), a text input control.
-
-      Seams: bench/packages/text/, crates/wb-panel (its `graphemes` and `text_width`: reconcile or document, do not fork the tables), the guide's text recipes. Serves: the CSV explorer (a column sorted `a, ä, e, é, z, Z`; a cell cut at a cluster), a notes tool's preview cut, the habit tracker's list order. Risk: NFC composition exclusions and the UAX 29 rules are where a hand port goes wrong; the tests below are the guard.
-    criteria:
-      - "`normalize` equals V8's on every code point for all four forms and on the 18.0 conformance corpus if node ships one, else on 5,000 seeded strings of combining sequences, Hangul and compatibility characters"
-      - "`graphemes` equals `Intl.Segmenter` (grapheme) on 5,000 seeded strings of ZWJ emoji sequences, flags, Hangul and combining marks, run in prerelease with a seeded 500 in `npm test`; every disagreement is fixed or listed in the README"
-      - "A column of mixed-accent names sorted by `sortKey` gives `a, ä, e, é, z, Z` and a stable result for keys that tie, shown by `wb bench run`"
-      - "All functions give one answer on tree, IR, LIR, wasm and C, tested"
-
-  - title: "regex package: parser, compiler and a Pike VM over the checked subset"
+  - title: "regex package: a small Pike VM over a checked subset, differential-tested against V8"
     ref: regex
-    blockedBy: [tables]
+    blockedBy: [text-case]
     labels: [tier-sonnet]
     desc: |
-      Why: a notes or search tool and a log-file analyzer need patterns, and the browser's RegExp is not available to `wb run` or a C export. The probe (plan doc, point 6) found a regex-shaped loop runs at 3.04 steps a character on every engine, so a kit engine in Bench is affordable. Converge row 10 ruled that a pattern means the same on every host with no translation.
+      Why: a notes search and a log-file analyzer need patterns, and the browser's RegExp is not available to `wb run` or a C export.
 
-      What: a built-in Bench package `regex` (`use regex { compile, find, findAll, replace, … }`): `compile(pattern, flags)` returns a compiled program or a failure value that names the feature outside the subset; `find`, `matches`, `findAll` and `replace` give the match and its captures as code-point indices and strings. The subset, semantics and exclusions are the plan doc's D2: ECMAScript `u` semantics, leftmost-first, a Pike VM (linear time, so no catastrophic pattern), flags `i m s`, `\p{L} \p{Lu} \p{Ll} \p{N}` from the generated tables. A pattern written as a top-level `let` is checked when the Program is built (`wb bench build`), so a refused pattern is never a run-time surprise.
+      What: a built-in Bench package `regex`: `compile(pattern, flags)` gives a compiled program or a failure value naming the unsupported feature; `find`, `matches`, `findAll`, `replace` give matches and captures as code-point indices and strings. A pattern in a top-level `let` that is refused fails `wb bench build`.
 
-      Already decided: kit-owned, per D1; the exact subset is D2 and the decision leaf may narrow it. Out of scope: backreferences, lookaround, named groups, global and sticky flags; the differential harness (next leaf, which also drives this leaf's corpus).
+      The subset means what ECMAScript `RegExp` with the `u` flag means: literals, `.`, classes and ranges, `\d \D \w \W \s \S \b \B`, `^ $`, groups and non-capturing groups, alternation, `* + ? {n} {n,} {n,m}` greedy and lazy, flags `i m s`. Leftmost-first, linear time. Refused by name: backreferences, lookaround, named groups, `\p{…}`, other flags. `i` folds with the `text` package's table; do not generate more Unicode data.
 
-      Seams: bench/packages/regex/ (README states subset, semantics and the step cost per character it measured), crates/bench-check/src/builtin.rs, bench/LANGUAGE.md. Serves: a notes search with highlighted spans, a log-file analyzer (timestamps, levels, fields) and the CSV explorer's "matches" filter. Risks: ECMAScript's case-insensitive `\w` and `\b` quirks under `u` and `i` (U+017F and U+212A); the engine mirrors them or the README lists them as differences, decided by the differential run.
+      Already decided (Ben, 2026-12-14): kit-owned and small. When in doubt leave a feature out and refuse it. Target: under about 500 lines of Bench.
+
+      Proof: scripts/regex-diff/ generates seeded patterns and inputs (ASCII, accents, astral characters, the Kelvin sign and long s) and compares match, index and captures with V8, converting UTF-16 indices to code points. A small seeded sample runs in `npm test` (`WB_SEED` replays), a large run is a prerelease file. A divergence is fixed or listed in the package README.
     criteria:
-      - "A hand corpus of 150 pattern and input cases, one group per feature of the subset, gives the V8 `RegExp` answers on tree, IR, LIR, wasm and C, run in `npm test`"
-      - "Each excluded feature is refused with a failure value that names it, and the same pattern as a top-level `let` makes `wb bench build` fail with that text, tested"
-      - "`find` of an alternation, nested quantifiers and an adversarial `(a*)*b` on 10,000 characters finishes inside the default step budget, with the steps recorded in the README and the command that measured them"
+      - "A hand corpus, a group per feature, gives V8's answers on tree, IR, LIR, wasm and C"
+      - "Each refused feature is named in the failure value, and as a top-level `let` it makes `wb bench build` fail with that text"
+      - "A large seeded run shows no unlisted divergence (seed and command in the README), and a deliberately broken engine is caught by the `npm test` sample"
+      - "An adversarial `(a*)*b` on 10,000 characters finishes inside the default step budget, with the steps recorded"
 
-  - title: "regex differential: a seeded harness against V8's RegExp"
-    ref: regex-diff
-    blockedBy: [regex]
-    labels: [tier-sonnet]
-    desc: |
-      Why: "means the same as the browser" is the whole point of a subset (converge row 10), and only a differential run against V8 proves it. The engine's hand corpus cannot cover the interactions.
-
-      What: scripts/regex-diff/ (plain ES modules and README): a seeded generator of patterns drawn from the subset's grammar and of inputs from a Unicode-heavy alphabet (ASCII, accents, combining marks, ligatures, the Kelvin sign and `ſ`, astral emoji, CR and LF), runs each on V8's `RegExp` (the `u` flag) and on `wb bench run` over the `regex` package (batched into one process per few hundred cases, not one per case), converts V8's UTF-16 indices to code points, and compares the match, its index and every capture. Failing cases are written as a minimal pattern and input. `WB_SEED=<n>` replays; 100,000 cases in the prerelease suite as one `*.prerelease.js`, a seeded 2,000 in `npm test`. Divergences are fixed in the package, or listed in its README as known differences with the pattern, and the case is kept as a test.
-
-      Seams: scripts/regex-diff/, bench/packages/regex/ (reads and reports; the fixes are the regex leaf's code), the prerelease runner (scripts/prerelease/). Serves: the notes and log-analyzer patterns above. Out of scope: lookaround and backreferences (not in the subset). Tier: Sonnet.
-    criteria:
-      - "A 100,000-case run with a recorded seed shows zero unlisted divergences, and the number of listed known differences, in the README with the command"
-      - "A deliberately broken engine (a greedy quantifier made lazy) is caught by the seeded 2,000 within `npm test`'s budget, shown red then restored"
-      - "The sample in `npm test` takes under 5 s on the M5 Pro, measured and recorded, and the full run is a prerelease file"
-
-  - title: "Measure the engines' cost, and promote a hot function only if a Program needs it"
-    ref: engine-measure
-    blockedBy: [text-case, text-unicode, regex]
-    labels: [tier-sonnet, spike]
-    desc: |
-      Why: the recommendation is a Bench package first (steps cost something) and core functions only by measurement, as bench-math was. The M1 Air is the test machine (treat more than half a budget on the M5 Pro as failing).
-
-      What: an answer, not code: the steps, cells and wall of `lower`, `contains` caseless, `normalize`, `graphemes`, `find` and `findAll` on 1 MB of text (a CSV file, a log, a note) on tree, wasm and C (`wb bench run … --stats`), recorded in a short dated doc project/2026-12-xx-text-package-measurement.md with the commands; which of them cannot run a legitimate task inside the 10,000,000-step and cell budgets with the `next`-per-step pattern csv uses; and, for each that cannot, the cheapest fix (chunking in the Program, a larger documented budget, or promotion to a core function with a C port, naming what that costs on five engines).
-
-      What each answer changes: if all fit, the package stays as it is and the stage closes; if one does not, a promotion leaf is filed for it only, with the measured gain. Effort: one session. Out of scope: building any promotion.
-    criteria:
-      - "The measurement doc lists every function of the three packages with steps, cells and wall on three engines and the command for each, and says for each whether it fits the budgets"
-      - "Any promotion is filed as its own leaf with the measured gain, or the doc says none is needed, read back"
-
-  - title: "Text docs: the language spec, the guide, `wb help` and the recipes"
-    ref: text-docs
-    blockedBy: [text-case, text-unicode, regex]
-    labels: [tier-sonnet]
-    desc: |
-      Why: a blind agent building a notes tool must find the text packages and not hand-write ASCII case conversion (probe, section 1, point 1). The spec still says "No regular expressions, case conversion or locale comparison" (`[str.not-included]`) and the kit's agent docs (guide/SETUP.md) say nothing of text.
-
-      What: edit `[str.not-included]` and the JavaScript-port table of bench/LANGUAGE.md (`regular expressions` row, `toLowerCase`, `localeCompare`, `normalize`, `Intl.Segmenter`) to point at the packages and name what each does not do; a guide topic and recipe for text (find, caseless filter, sort a column, truncate at a cluster, a regex search) following the guide's rules (placeholders, not worked examples); the packages' signatures in `wb help`; the packages' READMEs list the Unicode version, the absent features (word segmentation, UCA, locale) and the regex subset. Docs only: the packages and tests are earlier leaves.
-
-      Seams: bench/LANGUAGE.md, guide/, bench/packages/*/README.md, crates/wb-cli help pages. Serves: the dogfood below. Tier: Sonnet.
-    criteria:
-      - "`wb help` shows the three packages' signatures, and the LANGUAGE.md port table rows are right, checked by `wb bench check` of every fenced example the edit adds"
-      - "A fresh agent given only guide/SETUP.md and the task 'filter a CSV column caselessly and sort it' finds the package without hand-writing case conversion, recorded in the dogfood leaf's findings"
-
-  - title: "Stage 5 dogfood: a log-file analyzer, a notes search and the explorer's filter, on three hosts"
+  - title: "Text dogfood: a log analyzer and a notes search, the same on the page, wb run and a C export"
     ref: dogfood-text
-    blockedBy: [text-case, text-unicode, regex, regex-diff, engine-measure, text-docs]
+    blockedBy: [text-case, regex]
     labels: [tier-sonnet]
     desc: |
-      Why: the stage closes on a blind dogfood with a non-game leg (project/dogfooding.md; the converge stage table names a log-file analyzer), and the plan's claim, that one text answer is the same on the page, in `wb run` and in a C export, is proved only by running it on all three.
+      Why: the point of kit-owned text is one answer on every host; only running all three proves it, and only a blind leg shows whether an agent finds the packages.
 
-      What: blind legs (Sonnet plus a Haiku; guide-trial arms add DeepSeek via OpenCode and Qwen via pi; prompts as earlier arms: START.md, API.md, the task, rules, check.sh) each build one of: (1) a log-file analyzer (a pasted or picked log file; regex for levels, timestamps and fields; counts by level; a caseless filter; a grouped sort), (2) a notes search (a list of notes; a caseless regex search with highlighted spans; preview cut at a grapheme cluster; sort by title with accents), (3) the CSV explorer's caseless filter and accent-aware sort over a file with mixed-case and NFD names. Each runs with `wb run` (script, `expect`), in the page or an artifact (a Chrome or Brave check) and, for (1) and (3), as a C export built with `cc -std=c11 -Wall -Wextra`, with its record replayed in the page. Each leg's trial metrics (tokens in and out, `wb` calls errored and ok, wall) and its difficulty are recorded; the plan doc's gaps (a missing function, a refused pattern's message) are read as design research, not leg errors (dogfooding.md).
+      What: blind legs (Sonnet plus a Haiku, prompts as earlier arms) build a log-file analyzer and a caseless CSV filter or notes search. Each runs with `wb run`, in the bundled page in Chrome or Brave, and as a C export built with `cc -std=c11 -Wall -Wextra`. Record each leg's metrics, guesses and what it missed. Also record the steps of `find` and caseless `contains` on 1 MB and whether they fit the default budgets on the M1 (more than half a budget on the M5 Pro is failing); if not, file a leaf with the measured gain of a core function.
 
-      What the stage proves, as criteria: the same file and the same pattern give the same bytes on the three hosts, and a stranger's native build needs no library.
-
-      Seams: examples/ (the legs' Programs, the best of each kept as an example that showcases), project/ (findings doc), guide/ (changes from the findings). Out of scope: fixing what a leg finds beyond a one-line doc or message fix: file leaves. Serves: all three programs above, none of them a game.
+      Missing Unicode features that a leg asks for are findings for Ben, not work to do: the scope is ruled (plan doc).
     criteria:
-      - "The same log, notes list and CSV file run through `wb run`, the page core's `wb bundle` page in Chrome or Brave, and a C export give equal text outputs and equal state hashes at every checkpoint, shown by one comparison per program with the commands"
-      - "The C export builds with `cc -std=c11 -Wall -Wextra` with no library beyond libc and the vendored platform files the export already carries, shown by the build line and its link output"
-      - "A findings doc project/2026-12-xx-stage-5-dogfood-findings.md has every leg's metrics, difficulty and GUESS lines, the gaps as filed leaves or doc fixes, and the decisions the legs force"
-      - "The stage's open items (D3's absent features, any promotion) are in project/backlog.md or filed leaves, read back"
+      - "The same inputs give equal outputs on wb run, the page and the C export, shown by one comparison per program"
+      - "A findings doc in project/ has every leg's metrics and difficulty, and the step measurements with their commands"
 ```
 
 ## 4. What this stage does not do

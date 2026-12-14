@@ -563,3 +563,7 @@ What: running the host conformance suite (`tPzlDR`, [the survey](2026-12-12-host
 ## 2026-12-12: audio device layer (latency, underruns under load, the real sound card)
 
 What: a conformance check of how the page's audio ring behaves under machine load and against a physical output (latency, underrun counts, glitches). **Why parked:** it does not help an agent check correctness: `scripts/page-cadence` already measures the pull cadence and underruns on demand, and a headless browser has no sound card to hold the result against, so a pass would be a claim about nothing. The audio conformance leaf covers what is checkable: the samples the worklet plays equal the blocks the core made. **Un-park when** a person reports crackle that the cadence probe does not reproduce, or a headless capture of a real output device becomes possible.
+
+## 2026-12-14: the rest of Unicode, and locale-honest formats
+
+Normalization, grapheme clusters, display width, accent-aware sort, full and locale case mapping, `\p{…}` classes, word segmentation, locale number and date formats. Parked: Ben ruled text stays small (2026-12-14, [the stage 5 plan](2026-12-12-stage-5-text-calls-plan.md)); Unicode alone is many times the size of the project. Un-park, one feature at a time, when a real Program cannot be written without it; for a locale's answer, the shape to try first is a host call.

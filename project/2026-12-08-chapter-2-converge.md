@@ -58,6 +58,8 @@ Stages 0 to 2 and the spike are detailed enough to plan now; 3 and 4 after the s
 
 **Ruling 4 versus headless testing.** Regex and Unicode go to the host, but Rust `wb` has neither without a crate or FFI, macOS's ICU headers are not public (unverified), and Linux has ICU or PCRE2 only if installed. Headless `wb run` and the native export may be unable to run a text Program at all, and `wb run` is how an agent tests. Stage 5's probe measures it; if the gap is large, the case is a kit regex engine for the checked subset. Not needed now: text is stage 5.
 
+> **Superseded (Ben, 2026-12-14):** regex and case mapping are kit-owned Bench packages, not host calls, and deliberately small; no other Unicode. Ruling 4 and rows 2, 9 and 10 no longer apply to text ([the stage 5 plan](2026-12-12-stage-5-text-calls-plan.md)).
+
 ## Ben's rulings (2026-12-08)
 
 - **1, by use.** "In other languages, you don't declare 'I'm going to use host capabilities now'." The paper dogfood still sees the `host` block draft, as friction data, not as a contender.
