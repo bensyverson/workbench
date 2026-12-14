@@ -567,3 +567,7 @@ What: a conformance check of how the page's audio ring behaves under machine loa
 ## 2026-12-14: the rest of Unicode, and locale-honest formats
 
 Normalization, grapheme clusters, display width, accent-aware sort, full and locale case mapping, `\p{…}` classes, word segmentation, locale number and date formats. Parked: Ben ruled text stays small (2026-12-14, [the stage 5 plan](2026-12-12-stage-5-text-calls-plan.md)); Unicode alone is many times the size of the project. Un-park, one feature at a time, when a real Program cannot be written without it; for a locale's answer, the shape to try first is a host call.
+
+## 2026-12-14: what the first ESP32 platform leaves out
+
+A store for `persist` fields (NVS), files given to a Program, `Decode`/`Encode`, a composed workbench, a wall clock of the device's own, sensors beyond one temperature reading, Wi-Fi. Parked: none of them helps an agent debug the runtime or check correctness, the test of [the ESP32 platform plan](2026-12-14-esp32-platform-plan.md); the screen and touch are a decision leaf there, not this entry. Un-park, one at a time, when a real workbench cannot run on a device without it.
