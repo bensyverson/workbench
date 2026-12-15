@@ -17,6 +17,7 @@ mod core_stamp;
 mod csv_package;
 mod data;
 mod date_package;
+mod dmg;
 mod export;
 mod export_esp32;
 mod fix;

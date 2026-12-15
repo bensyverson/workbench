@@ -1,0 +1,12 @@
+# a whack on an empty hole is a miss
+@0.1 control name=pad press=a
+wait for=0.1
+expect text=game has="misses=1\n"
+expect text=game has="score=0\n"
+# the bot plays
+control name=auto value=true
+wait for=3
+expect text=game lacks="score=0\n"
+expect text=game has="SCORE "
+print pane=screen
+diagnostics

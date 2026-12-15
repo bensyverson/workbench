@@ -1,0 +1,136 @@
+bench 1
+
+// The dmg package's API: the names a Program declares, the world its rules change and the functions
+// a rule may call (the builder's steps are at the top of dmg.bench). The screen is 160 by 144 pixels, or 20 by 18 tiles of 8 by 8.
+
+// A Program's names are visible only in its `Dmg()...` chain: a top-level `fn` takes one as a
+// parameter of its kind (`Art`, `Var`, `Event`).
+
+/// A picture a Program draws as rows of text (`.art`).
+export name Art
+
+/// A number (`.var`) or a list of numbers (`.list`) the world keeps.
+export name Var
+
+/// Something that happened. `.on` declares it; `emit` sends it.
+export name Event shared
+
+export enum Button { up, down, left, right, a, b, start }
+
+/// The four shades the screen shows, lightest to darkest: a handheld's greens, a gray, an amber.
+export enum Palette { green, gray, amber }
+
+/// The buttons held: what the person (or the bot) is holding now.
+export record Pad {
+  up: bool = false,
+  down: bool = false,
+  left: bool = false,
+  right: bool = false,
+  a: bool = false,
+  b: bool = false,
+  start: bool = false,
+}
+
+/// A picture placed on the screen. `x`, `y` is its top left pixel.
+///
+/// Sprites are drawn in list order, later over earlier. A scan line (a pixel row) draws at most 10 sprites:
+/// the 10 lowest indexes that cover it, and each higher one is dropped on that line. A run holds at most 40.
+export record Sprite {
+  art: Art,
+  x: int = 0,
+  y: int = 0,
+  /// A sprite that is not shown is not drawn.
+  shown: bool = true,
+  /// When above 0, counts down one a frame; at 0 the sprite is hidden and the `expire` rules run.
+  ttl: int = 0,
+  /// Numbers this one sprite keeps, by the names declared with `.var`.
+  data: [Var: int] = [Var: int](),
+}
+
+/// An event sent and not yet handled. `at` is what it is about, often a sprite's index.
+export record Signal { event: Event, at: int = -1 }
+
+/// Everything a run changes. Rules take a World and return the next one.
+export record World {
+  /// Frames run before this one: 0 in the first.
+  frame: int = 0,
+  /// The numbers: write one as `vars[v] = n`.
+  vars: [Var: int] = [Var: int](),
+  lists: [Var: [int]] = [Var: [int]](),
+  sprites: [Sprite max 40] = [],
+  /// The background: an art at cell `col + row * 20`; a cell with none is blank.
+  tiles: [int: Art] = [int: Art](),
+  held: Pad = Pad(),
+  events: [Signal max 64] = [],
+  seed: u32 = 1,
+  /// Set it to start over from the Program's first world (the seed moves on; the buttons held
+  /// stay held).
+  restart: bool = false,
+}
+
+/// A rectangle of background tiles the Program starts with.
+export record Patch {
+  art: Art,
+  col: int in 0...19,
+  row: int in 0...17,
+  cols: int in 1...20 = 1,
+  rows: int in 1...18 = 1,
+}
+
+export union Rule {
+  /// Once, before the first frame and again after a restart: set up lists and tiles.
+  begin(run: (World) -> World),
+  /// Once every frame (60 a second).
+  frame(run: (World) -> World),
+  /// Once every `frames` frames, first after that many (60 a second).
+  every(frames: int in 1...3600, run: (World) -> World),
+  /// When `button` goes down.
+  press(button: Button, run: (World) -> World),
+  /// Once for each `event` sent, given what it is about.
+  on(event: new Event, run: (World, int) -> World),
+  /// When a sprite's `ttl` reaches 0, given its index.
+  expire(run: (World, int) -> World),
+}
+
+export union Caption {
+  /// Text on the screen, at a tile cell; recomputed every frame.
+  text(col: int in 0...19, row: int in 0...17, say: (World) -> String),
+}
+
+/// The number `v` holds, 0 when nothing set it.
+export fn value(w: World, v: Var) -> int {
+  return w.vars[v] ?? 0
+}
+
+/// A whole number from 0 up to, not including, `below`; the run's seed moves on.
+export fn random(w: inout World, below: int) -> int {
+  var s = w.seed
+  s = s ^ (s << 13)
+  s = s ^ (s >> 17)
+  s = s ^ (s << 5)
+  w.seed = s
+  if below <= 1 { return 0 }
+  return int(s % u32(below))
+}
+
+/// Send an event: the `.on` rules for it run later in this frame.
+export fn emit(w: inout World, event: Event, at: int = -1) {
+  if w.events.count < 64 { w.events.push(Signal(event: event, at: at)) }
+}
+
+fn cell(col: int, row: int) -> int? {
+  if col < 0 || col >= 20 || row < 0 || row >= 18 { return none }
+  return row * 20 + col
+}
+
+/// The background art at a cell; none when the cell is blank or off the screen.
+export fn tileAt(w: World, col: int, row: int) -> Art? {
+  return w.tiles[cell(col, row) ?? -1]
+}
+
+/// Put an art in a background cell, or `none` to blank it. Off the screen does nothing.
+export fn setTile(w: inout World, col: int, row: int, art: Art?) {
+  let i = cell(col, row) ?? -1
+  if i < 0 { return }
+  if art != none { w.tiles[i] = art } else { w.tiles.remove(i) }
+}

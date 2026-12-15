@@ -1,0 +1,95 @@
+bench 1
+
+use "types.bench" { World, Caption, Art, Palette }
+use "font.bench" { FONT }
+
+// Draws a world as 160 by 144 pixels of RGBA: the background tiles, then the sprites in list order (later
+// over earlier), then the text. Like the hardware, a scan line draws at most 10 sprites: the lowest indexes
+// that cover it, the rest dropped on that line.
+
+let PER_LINE: int = 10
+
+/// The four shades of a palette, lightest first, as 0xAABBGGRR.
+fn shades(p: Palette) -> [u32] {
+  return match p {
+    .green => [0xFFD0F8E0, 0xFF70C088, 0xFF566834, 0xFF201808]
+    .gray => [0xFFE8E8E8, 0xFFA8A8A8, 0xFF585858, 0xFF181818]
+    .amber => [0xFFC8F0FF, 0xFF58B0F0, 0xFF1068B8, 0xFF081840]
+  }
+}
+
+/// What a frame is: the picture and what the sprite limit did to it.
+export record Frame {
+  pixels: Bytes,
+  /// The most sprites that cover one scan line.
+  busiest: int,
+  /// Sprite rows not drawn because their line was full.
+  dropped: int,
+}
+
+fn shadeOf(c: Char) -> int? {
+  let i = c.code - 48
+  return if i >= 0 && i <= 3 { i } else { none }
+}
+
+fn dot(px: inout Bytes, ink: [u32], x: int, y: int, shade: int) {
+  if x >= 0 && x < 160 && y >= 0 && y < 144 { px.setU32le((y * 160 + x) * 4, ink[shade]) }
+}
+
+fn blitRow(px: inout Bytes, ink: [u32], row: String, x: int, y: int) {
+  for (dx, c) in row.chars.indexed() {
+    let s = shadeOf(c) ?? -1
+    if s >= 0 { dot(&px, ink, x + dx, y, s) }
+  }
+}
+
+fn blit(px: inout Bytes, ink: [u32], rows: [String], x: int, y: int) {
+  for (dy, row) in rows.indexed() { blitRow(&px, ink, row, x, y + dy) }
+}
+
+/// One character in the 8 by 8 cell at `col`, `row`: paper, then the glyph in the darkest shade.
+fn glyph(px: inout Bytes, ink: [u32], c: Char, col: int, row: int) {
+  var code = c.code
+  if code >= 97 && code <= 122 { code -= 32 }
+  if code < 32 || code > 90 { code = 63 }
+  for dy in 0 ..< 8 {
+    for dx in 0 ..< 8 { dot(&px, ink, col * 8 + dx, row * 8 + dy, 0) }
+  }
+  for dx in 0 ..< 5 {
+    let bits = FONT[(code - 32) * 5 + dx]
+    for dy in 0 ..< 7 {
+      if (bits >> dy) & 1 == 1 { dot(&px, ink, col * 8 + dx + 1, row * 8 + dy, 3) }
+    }
+  }
+}
+
+pub fn paint(arts: [Art: [String]], captions: [Caption], w: World, palette: Palette) -> Frame {
+  let ink = shades(palette)
+  var px = Bytes(count: 160 * 144 * 4)
+  for i in 0 ..< 160 * 144 { px.setU32le(i * 4, ink[0]) }
+  for (cell, art) in w.tiles { blit(&px, ink, arts[art] ?? [], (cell % 20) * 8, (cell / 20) * 8) }
+  var used: [int] = []
+  for _ in 0 ..< 144 { used.push(0) }
+  var dropped = 0
+  for s in w.sprites {
+    if !s.shown { continue }
+    for (dy, row) in (arts[s.art] ?? []).indexed() {
+      let y = s.y + dy
+      if y < 0 || y >= 144 { continue }
+      used[y] += 1
+      if used[y] <= PER_LINE { blitRow(&px, ink, row, s.x, y) } else { dropped += 1 }
+    }
+  }
+  var busiest = 0
+  for n in used { busiest = max(busiest, n) }
+  for c in captions {
+    match c {
+      .text(col, row, say) => {
+        for (i, ch) in say(w).chars.indexed() {
+          if col + i < 20 { glyph(&px, ink, ch, col + i, row) }
+        }
+      }
+    }
+  }
+  return Frame(pixels: px, busiest: busiest, dropped: dropped)
+}

@@ -1,0 +1,188 @@
+bench 1
+
+use dmg { Dmg, Event, Pad, Sprite, Var, World, emit, random, value }
+
+// Whack-a-mole on the dmg screen. Nine holes; the arrows move the cursor, X (or the A button) whacks.
+// A mole that is hit scores. One that hides by itself, or a whack on an empty hole, is a miss; five
+// misses end the game, and Enter plays again. The bot toggle plays for the person.
+//
+// Sprites: 0 to 8 are the holes, 9 to 17 the moles over them (hidden until one rises), 18 the cursor.
+
+/// Move the cursor `dcol` columns and `drow` rows, if the hole is there.
+fn nudge(w: World, at: Var, dcol: int, drow: int) -> World {
+  var next = w
+  let col = value(w, at) % 3 + dcol
+  let row = value(w, at) / 3 + drow
+  if col >= 0 && col < 3 && row >= 0 && row < 3 { next.vars[at] = row * 3 + col }
+  return next
+}
+
+/// A whack at the cursor's hole: a mole there is a hit, an empty hole a miss.
+fn whack(w: World, at: Var, over: Var, hit: Event, miss: Event) -> World {
+  if value(w, over) == 1 { return w }
+  var next = w
+  let i = 9 + value(w, at)
+  if next.sprites[i].shown {
+    next.sprites[i].shown = false
+    next.sprites[i].ttl = 0
+    emit(&next, hit, i)
+  } else {
+    emit(&next, miss)
+  }
+  return next
+}
+
+pub let game = Dmg()
+  .seed(7)
+  .art(
+    grass,
+    ["11111111", "11211111", "11111121", "11111111", "12111111", "11111211", "11111111", "11121111"],
+  )
+  .art(
+    edge,
+    ["33333333", "22222222", "12111111", "11111121", "11111111", "11211111", "11111112", "11111111"],
+  )
+  .art(
+    hole,
+    [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "....11111111....",
+      "..111222222111..",
+      ".11223333332211.",
+      ".12233333333221.",
+      ".12233333333221.",
+      ".11223333332211.",
+      "..111222222111..",
+    ],
+  )
+  .art(
+    mole,
+    [
+      "................",
+      "................",
+      "..33........33..",
+      ".3223......3223.",
+      ".32233333333223.",
+      "..332222222233..",
+      "..322222222223..",
+      ".32222222222223.",
+      ".32203222230223.",
+      ".32222222222223.",
+      ".32222111122223.",
+      ".32211333311223.",
+      "..322111111223..",
+      "..332222222233..",
+      "................",
+      "................",
+    ],
+  )
+  .art(
+    cursor,
+    [
+      "3333........3333",
+      "3333........3333",
+      "33............33",
+      "33............33",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "33............33",
+      "33............33",
+      "3333........3333",
+      "3333........3333",
+    ],
+  )
+  .var(score, 0)
+  .var(misses, 0)
+  .var(at, 4)
+  .var(over, 0)
+  .tile(art: edge, col: 0, row: 2, cols: 20)
+  .tile(art: grass, col: 0, row: 3, cols: 20, rows: 15)
+  .begin((w) => {
+    var next = w
+    for i in 0 ..< 9 {
+      next.sprites.push(Sprite(art: hole, x: 32 + 40 * (i % 3), y: 24 + 40 * (i / 3)))
+    }
+    for i in 0 ..< 9 {
+      next.sprites.push(Sprite(art: mole, x: 32 + 40 * (i % 3), y: 24 + 40 * (i / 3), shown: false))
+    }
+    next.sprites.push(Sprite(art: cursor, x: 72, y: 64))
+    return next
+  })
+  .every(frames: 45, run: (w) => {
+    if value(w, over) == 1 { return w }
+    var next = w
+    let i = 9 + random(&next, 9)
+    next.sprites[i].shown = true
+    next.sprites[i].ttl = 60
+    return next
+  })
+  .press(button: .left, run: (w) => nudge(w, at, -1, 0))
+  .press(button: .right, run: (w) => nudge(w, at, 1, 0))
+  .press(button: .up, run: (w) => nudge(w, at, 0, -1))
+  .press(button: .down, run: (w) => nudge(w, at, 0, 1))
+  .press(button: .a, run: (w) => whack(w, at, over, hit, miss))
+  .press(button: .start, run: (w) => {
+    var next = w
+    next.restart = value(w, over) == 1
+    return next
+  })
+  .frame((w) => {
+    var next = w
+    next.sprites[18].x = 32 + 40 * (value(w, at) % 3)
+    next.sprites[18].y = 24 + 40 * (value(w, at) / 3)
+    return next
+  })
+  .expire((w, i) => {
+    var next = w
+    emit(&next, miss, i)
+    return next
+  })
+  .on(hit, run: (w, i) => {
+    var next = w
+    next.vars[score, default: 0] += 1
+    return next
+  })
+  .on(miss, run: (w, i) => {
+    var next = w
+    next.vars[misses, default: 0] += 1
+    if value(next, misses) >= 5 {
+      next.vars[over] = 1
+      for j in 9 ..< 18 {
+        next.sprites[j].shown = false
+        next.sprites[j].ttl = 0
+      }
+    }
+    return next
+  })
+  .text(col: 1, row: 0, say: (w) => "SCORE {value(w, score)}  MISS {value(w, misses)}")
+  .text(col: 5, row: 1, say: (w) => if value(w, over) == 1 { "GAME OVER" } else { "" })
+  .text(col: 4, row: 16, say: (w) => if value(w, over) == 1 { "PRESS ENTER" } else { "" })
+  .bot((w) => {
+    var goal = value(w, at)
+    for i in 0 ..< 9 {
+      if w.sprites[9 + i].shown {
+        goal = i
+        break
+      }
+    }
+    let col = value(w, at) % 3
+    let row = value(w, at) / 3
+    let tick = w.frame % 4 < 2
+    if goal % 3 != col { return Pad(left: tick && goal % 3 < col, right: tick && goal % 3 > col) }
+    if goal / 3 != row { return Pad(up: tick && goal / 3 < row, down: tick && goal / 3 > row) }
+    return Pad(a: tick && w.sprites[9 + goal].shown)
+  })
