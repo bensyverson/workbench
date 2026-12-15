@@ -1,0 +1,1486 @@
+bench 1
+use host { File, asText }
+use csv { parse, write }
+use view { Node, el, text, hex, grip, View, Extent, Color, Gives, send, pick, drop }
+
+// A data desk. A Program names the columns of the CSV files it reads, builds tables from them step by step
+// (clean, derive, join, group, sort), and says what to draw from them. The run keeps only what a person
+// chose; every picture is computed from the files and the Program when it is drawn. The package is
+// split by responsibility: the shapes (types), the readings (reading), the steps (steps), the build
+// (pipeline), the checks (checks), the spread (spread) and the views (views); this file keeps the
+// language, the run and the text, and is the only file that names the root builder.
+
+
+
+// The cut of the one spread, as a number the atLeast step compares to (none spread: no cut).
+pub fn cutOf(p: Analysis) -> f64 {
+  return if p.spread.count == 0 { 0.0 } else { p.spread[0].cut }
+}
+
+// ---- text ----
+
+pub fn shown(row: Row, c: Col) -> String {
+  let v = row[c]
+  if v == none { return "–" }
+  return "{v}"
+}
+
+pub fn amount(x: f64) -> String {
+  if x == floor(x) && abs(x) < 1000000000.0 {
+    let whole = int(x)
+    let n = abs(whole)
+    let sign = if whole < 0 { "-" } else { "" }
+    if n >= 1000000 { return "{sign}{f64(n) / 1000000.0:.2}M" }
+    if n >= 10000 { return "{sign}{f64(n) / 1000.0:.1}k" }
+    if n >= 1000 { return "{sign}{n / 1000},{(n % 1000) / 100}{(n % 100) / 10}{n % 10}" }
+    return "{whole}"
+  }
+  if abs(x) >= 100.0 { return amount(floor(x + 0.5)) }
+  return "{x:.2}"
+}
+
+pub fn total(f: Frame, c: Col<f64>) -> f64 {
+  var out = 0.0
+  for r in f.rows {
+    let v = r[c]
+    if v != none { out += v }
+  }
+  return out
+}
+
+// ---- the run ----
+
+pub enum Do { choose, look, order, previous, next, reset }
+
+pub record Act {
+  what: Do,
+  col: Col? = none,
+  table: Tab? = none,
+  value: String = "",
+  step: int in 0...999 = 0,
+}
+
+pub record State {
+  shipped: [Src: Raw] = [],
+  keep dropped: [Src: Raw] = [],
+  keep chosen: [Choice max 1] = [],
+  // The table and step the grid shows; `none` is the first chart's table, all the way through.
+  keep at: Tab? = none,
+  keep step: int = 999,
+  keep sortCol: Col? = none,
+  keep descending: bool = false,
+  keep page: int = 0,
+  notice: String = "",
+}
+
+pub fn raws(st: State) -> [Src: Raw] {
+  var out = st.shipped
+  for (s, r) in st.dropped { out[s] = r }
+  return out
+}
+
+pub fn looking(st: State, p: Analysis) -> Tab? {
+  if st.at != none && p.table.keys.contains(st.at) { return st.at }
+  if p.chart.count > 0 { return p.chart.values[0].table }
+  return p.table.keys.get(0)
+}
+
+// The root builder a Program writes: its sources, tables, tiles, charts and spread, and the rows a
+// table shows at once. It lives beside the language below: the language names this builder, here.
+pub builder Analysis {
+  source: [Src: Source],
+  table: [Tab: Table],
+  tile: [Tile: TileSpec max 4],
+  chart: [Chart: ChartSpec max 4],
+  spread: [Spread max 1],
+  /// Rows of a table shown at once.
+  rows: int in 5...50 = 12,
+}
+
+pub language Analysis {
+  fn check(p: Analysis) -> [Problem] {
+    var found: [Problem] = []
+    for s in p.source.keys {
+      let sb = p.source[s]
+      let raw = readRaw(String(sb.input), sb.input.entry)
+      if raw == none {
+        found.push(.unreadable(file: String(sb.input), at: site(p.source[s].input)))
+        continue
+      }
+      for (i, c) in sb.number.indexed() {
+        if !raw.header.contains(String(c)) { found.push(.noSuchColumn(column: c, header: raw.header, at: site(p.source[s].number[i]))) }
+      }
+      for (i, c) in sb.text.indexed() {
+        if !raw.header.contains(String(c)) { found.push(.noSuchColumn(column: c, header: raw.header, at: site(p.source[s].text[i]))) }
+      }
+    }
+    for t in p.table.keys {
+      if inCycle(p.table, t) {
+        found.push(.tableCycle(table: t, at: site(p.table[t].from)))
+        continue
+      }
+      var cols = originColumns(p.table, p.source, p.table[t].from, 2 * p.table.count + 2)
+      for (i, s) in p.table[t].step.indexed() {
+        match s {
+          .join(with, on) => {
+            let theirs = originColumns(p.table, p.source, with, 2 * p.table.count + 2)
+            if !theirs.contains(on) {
+              found.push(.noSharedKey(column: on, other: originName(with), available: theirs, at: site(p.table[t].step[i])))
+            }
+          }
+          .trim, .recode, .require, .once, .derive, .keep, .atLeast, .group, .sort, .top => {}
+        }
+        for c in stepReads(s) {
+          if !cols.contains(c) {
+            found.push(.unavailableColumn(column: c, available: cols, at: site(p.table[t].step[i])))
+          }
+        }
+        cols = after(p.table, p.source, cols, s, 2 * p.table.count + 2)
+      }
+      if !used(p.table, p.chart, p.tile, p.spread, t) {
+        found.push(.unusedTable(table: t, at: site(p.table[t].from)))
+      }
+    }
+    for n in p.chart.keys {
+      let ch = p.chart[n]
+      if inCycle(p.table, ch.table) { continue }
+      let cols = columnsOf(p.table, p.source, ch.table)
+      if !cols.contains(ch.x) { found.push(.chartColumn(column: ch.x, available: cols, at: site(p.chart[n].x))) }
+      if !cols.contains(ch.y) { found.push(.chartColumn(column: ch.y, available: cols, at: site(p.chart[n].y))) }
+      if ch.color != none && !cols.contains(ch.color) {
+        found.push(.chartColumn(column: ch.color, available: cols, at: site(p.chart[n].color)))
+      }
+    }
+    for n in p.tile.keys {
+      let tl = p.tile[n]
+      if inCycle(p.table, tl.table) { continue }
+      let cols = columnsOf(p.table, p.source, tl.table)
+      if !cols.contains(tl.of) { found.push(.chartColumn(column: tl.of, available: cols, at: site(p.tile[n].of))) }
+    }
+    for (i, sp) in p.spread.indexed() {
+      if inCycle(p.table, sp.table) { continue }
+      let cols = columnsOf(p.table, p.source, sp.table)
+      if !cols.contains(sp.of) { found.push(.chartColumn(column: sp.of, available: cols, at: site(p.spread[i].of))) }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .noSuchColumn(column, header, at) => Report(
+        message: "the file has no column {column}",
+        tip: "its header row has: {header.join(", ")}",
+        at: at,
+      )
+      .unavailableColumn(column, available, at) => Report(
+        message: "this step reads {column}, which the table does not have at this point",
+        tip: "the table has: {available.map((c) => "{c}").join(", ")}",
+        at: at,
+      )
+      .chartColumn(column, available, at) => Report(
+        message: "this reads {column}, which its table does not have",
+        tip: "the table has: {available.map((c) => "{c}").join(", ")}",
+        at: at,
+      )
+      .noSharedKey(column, other, available, at) => Report(
+        message: "{other} has no column {column} to join on",
+        tip: "{other} has: {available.map((c) => "{c}").join(", ")}",
+        at: at,
+      )
+      .tableCycle(table, at) => Report(message: "table {table} is built from itself", at: at)
+      .unreadable(file, at) => Report(message: "{file}.csv cannot be read as a table with a header row", at: at)
+      .unusedTable(table, at) => Report(level: .warning, message: "nothing draws table {table} and no table is built from it", at: at)
+    }
+  }
+
+  fn clock(p: Analysis) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Analysis) -> State {
+    var st = State()
+    for s in p.source.keys {
+      let sb = p.source[s]
+      st.shipped[s] = readRaw(String(sb.input), sb.input.entry) ?? Raw()
+    }
+    return st
+  }
+
+  fn step(st: inout State, p: Analysis, open: [File last 1], act: [Act max 8]) {
+    for f in open {
+      st.notice = ""
+      if f.blob.size > i64(200000) {
+        st.notice = "{f.name} is over 200 kB, more than this desk reads"
+        continue
+      }
+      let content = f.blob.asText()
+      if content == none {
+        st.notice = "{f.name} is not UTF-8 text"
+        continue
+      }
+      let raw = readRaw(f.name, content)
+      if raw == none {
+        st.notice = "{f.name} cannot be read as a CSV with a header row"
+        continue
+      }
+      let fits = p.source.keys.filter((s) => covers(raw.header, p.source[s]))
+      if fits.count == 0 {
+        let wants = p.source.keys.map((s) => declared(p.source[s]).map((c) => "{c}").join(", ")).join(" | ")
+        st.notice = "{f.name} fits no source: its header is {raw.header.join(", ")}, and a source needs {wants}"
+        continue
+      }
+      st.dropped[fits[0]] = raw
+      st.chosen = []
+      st.page = 0
+      st.notice = "{fits[0]} now reads {f.name}"
+    }
+    for a in act {
+      match a.what {
+        .choose => {
+          if a.col != none {
+            let c: Col = a.col
+            if st.chosen.count > 0 && st.chosen[0].col == c && st.chosen[0].value == a.value {
+              st.chosen = []
+            } else {
+              st.chosen = [Choice(col: c, value: a.value)]
+            }
+            st.page = 0
+          }
+        }
+        .look => {
+          st.at = a.table
+          st.step = a.step
+          st.sortCol = none
+          st.page = 0
+        }
+        .order => {
+          if st.sortCol == a.col && st.descending {
+            st.sortCol = none
+          } else {
+            st.descending = st.sortCol == a.col
+            st.sortCol = a.col
+          }
+          st.page = 0
+        }
+        .previous => st.page = max(0, st.page - 1)
+        .next => st.page += 1
+        .reset => {
+          st.chosen = []
+          st.dropped = []
+          st.notice = ""
+          st.page = 0
+        }
+      }
+    }
+  }
+
+  fn text(st: State, p: Analysis) -> String {
+    let built = compute(p.source, p.table, cutOf(p), raws(st), st.chosen.get(0), p.table.keys)
+    var lines: [String] = []
+    if st.chosen.count > 0 { lines.push("only {st.chosen[0].col} = {st.chosen[0].value}") }
+    if st.notice != "" { lines.push(st.notice) }
+    for n in p.tile.keys {
+      let tl = p.tile[n]
+      lines.push("{tl.title}: {amount(total(built.frames[tl.table] ?? Frame(), tl.of))}")
+    }
+    for t in p.table.keys {
+      let f = built.frames[t] ?? Frame()
+      let counts = built.counts[t] ?? []
+      lines.push("{t}: {f.rows.count} rows, step by step {counts.map((n) => "{n}").join(" > ")}")
+      for row in f.rows.slice(0, min(3, f.rows.count)) {
+        lines.push("  " + f.columns.map((c) => shown(row, c)).join(" | "))
+      }
+    }
+    return lines.join("\n")
+  }
+}
+
+// The desk's vocabulary: the name kinds a Program declares and the CSV files they come from, the
+// shapes a table holds and the steps it takes, and the builders a Program writes. Everything the
+// rest of the package reads lives here (datadesk.bench holds the language and the run).
+
+pub name Col<T in f64, String> shared
+pub name Src
+pub name Tab
+pub name Chart
+pub name Tile
+
+file csvFiles: [String: String] = "data/*.csv"
+name CsvFile from csvFiles
+
+// ---- data shapes ----
+
+pub type Row = [Col<T>: T]
+
+pub record Frame {
+  columns: [Col] = [],
+  rows: [Row] = [],
+}
+
+pub record Group { rows: [Row] }
+
+pub union Origin {
+  fromSource(s: Src),
+  fromTable(t: Tab),
+}
+
+pub union Step {
+  trim(Col<String>),
+  recode(col: Col<String>, from: String, to: String),
+  require(Col),
+  once(by: [Col]),
+  derive(col: new Col<T>, make: (Row) -> T?),
+  keep((Row) -> bool),
+  atLeast(Col<f64>),
+  join(with: Origin, on: Col),
+  group(by: [Col], made: [Col<T>: (Group) -> T?]),
+  sort(by: Col, descending: bool = false),
+  top(int),
+}
+
+pub builder Source {
+  input: CsvFile,
+  number: [new Col<f64>],
+  text: [new Col<String>],
+}
+
+pub builder Table {
+  from: Origin,
+  step: [Step],
+}
+
+pub enum Mark { line, bar }
+
+pub record ChartSpec {
+  title: String,
+  table: Tab,
+  mark: Mark = .bar,
+  x: Col,
+  y: Col<f64>,
+  color: Col<String>? = none,
+}
+
+pub record TileSpec {
+  title: String,
+  table: Tab,
+  of: Col<f64>,
+}
+
+pub builder Spread {
+  title: String = "Distribution",
+  table: Tab,
+  of: Col<f64>,
+  /// Rows below this are left out by an `atLeast` step. Drag its handle to change it.
+  cut: f64 in 0...1000000,
+  bins: int in 4...40 = 20,
+}
+
+// What a group offers: the numbers a Program's lambdas call on the group of rows a `group` step
+// collected. A Program writes them as g.sum(revenue), g.size(), g.mean(bags), …
+
+
+fn numbers(g: Group, c: Col<f64>) -> [f64] {
+  var xs: [f64] = []
+  for r in g.rows {
+    let v = r[c]
+    if v != none { xs.push(v) }
+  }
+  return xs
+}
+
+/// The number of rows, as a number a column can hold.
+pub fn size(g: Group) -> f64 {
+  return f64(g.rows.count)
+}
+
+pub fn sum(g: Group, c: Col<f64>) -> f64 {
+  var total = 0.0
+  for x in numbers(g, c) { total += x }
+  return total
+}
+
+pub fn mean(g: Group, c: Col<f64>) -> f64? {
+  let xs = numbers(g, c)
+  if xs.count == 0 { return none }
+  var total = 0.0
+  for x in xs { total += x }
+  return total / f64(xs.count)
+}
+
+pub fn least(g: Group, c: Col<f64>) -> f64? {
+  var best: f64? = none
+  for x in numbers(g, c) {
+    if best == none || x < best { best = x }
+  }
+  return best
+}
+
+pub fn greatest(g: Group, c: Col<f64>) -> f64? {
+  var best: f64? = none
+  for x in numbers(g, c) {
+    if best == none || x > best { best = x }
+  }
+  return best
+}
+
+/// How many different values a column holds.
+pub fn distinct(g: Group, c: Col) -> f64 {
+  var seen = [String: bool]()
+  for r in g.rows {
+    let v = r[c]
+    if v != none { seen["{v}"] = true }
+  }
+  return f64(seen.keys.count)
+}
+
+// Reading the files: a CSV's text as rows of strings, and a source's declared columns read as
+// their types (an empty cell is no value). The run reads dropped files with readRaw, too.
+
+
+pub record Raw {
+  file: String = "",
+  header: [String] = [],
+  rows: [[String]] = [],
+}
+
+pub fn readRaw(name: String, content: String) -> Raw? {
+  match parse(content) {
+    .failed => { return none }
+    .ok(found) => {
+      if found.count == 0 { return none }
+      let header: [String] = found[0].map((h) => h.trim())
+      return Raw(file: name, header: header, rows: found.slice(1))
+    }
+  }
+}
+
+pub fn declared(sb: Source) -> [Col] {
+  var cols: [Col] = []
+  for c in sb.number { cols.push(c) }
+  for c in sb.text { cols.push(c) }
+  return cols
+}
+
+pub fn covers(header: [String], sb: Source) -> bool {
+  return declared(sb).filter((c) => !header.contains(String(c))).count == 0
+}
+
+pub fn put<T>(row: inout Row, col: Col<T>, v: T?) {
+  if v != none { row[col] = v }
+}
+
+fn cell(header: [String], cells: [String], c: Col) -> String {
+  let i = header.indexOf(String(c))
+  if i == none { return "" }
+  return cells.get(i) ?? ""
+}
+
+/// The rows of a source, with each declared column read as its type; an empty cell is no value.
+pub fn typed(raw: Raw, sb: Source) -> Frame {
+  var columns: [Col] = []
+  for h in raw.header {
+    for c in declared(sb) {
+      if String(c) == h { columns.push(c) }
+    }
+  }
+  var out: [Row] = []
+  for cells in raw.rows {
+    var row: Row = []
+    for c in sb.number { put(&row, c, cell(raw.header, cells, c).trim().toF64()) }
+    for c in sb.text {
+      let s = cell(raw.header, cells, c)
+      if s != "" { put(&row, c, s) }
+    }
+    out.push(row)
+  }
+  return Frame(columns: columns, rows: out)
+}
+
+// The steps a table takes, each one function over a frame: trim, recode, require, once, derive,
+// keep, atLeast, join, group, sort and top are calls of these (pipeline.bench applies them in
+// order), plus the small pieces they share: adding a column, a row's key, none-last ordering.
+
+
+pub fn withColumn(columns: [Col], c: Col) -> [Col] {
+  var out = columns
+  if !out.contains(c) { out.push(c) }
+  return out
+}
+
+fn valueKey(row: Row, by: [Col]) -> [Col.Value?] {
+  var key: [Col.Value?] = []
+  for c in by { key.push(row[c]) }
+  return key
+}
+
+pub fn deriveCol<T>(f: Frame, col: Col<T>, make: (Row) -> T?) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    next.remove(col)
+    put(&next, col, make(row))
+    rows.push(next)
+  }
+  return Frame(columns: withColumn(f.columns, col), rows: rows)
+}
+
+pub fn tidy(f: Frame, col: Col<String>, from: String, to: String) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    let v = row[col]
+    if v != none && v == from { next[col] = to }
+    rows.push(next)
+  }
+  return f.with(rows: rows)
+}
+
+pub fn trimmed(f: Frame, col: Col<String>) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    let v = row[col]
+    if v != none { next[col] = v.trim() }
+    rows.push(next)
+  }
+  return f.with(rows: rows)
+}
+
+pub fn unique(f: Frame, by: [Col]) -> Frame {
+  var seen = [[Col.Value?]: bool]()
+  var rows: [Row] = []
+  for row in f.rows {
+    let key = valueKey(row, by)
+    if seen[key] == none {
+      seen[key] = true
+      rows.push(row)
+    }
+  }
+  return f.with(rows: rows)
+}
+
+pub fn joined(f: Frame, other: Frame, on: Col) -> Frame {
+  var index = [[Col.Value?]: [Row]]()
+  for row in other.rows { index[valueKey(row, [on]), default: []].push(row) }
+  var columns = f.columns
+  for c in other.columns { columns = withColumn(columns, c) }
+  var rows: [Row] = []
+  for row in f.rows {
+    if row[on] != none {
+      for match_ in index[valueKey(row, [on])] ?? [] {
+        var next = match_
+        for c in f.columns {
+          let v = row[c]
+          if v != none { next[c] = v }
+        }
+        rows.push(next)
+      }
+    }
+  }
+  return Frame(columns: columns, rows: rows)
+}
+
+pub fn grouped(f: Frame, by: [Col], made: [Col<T>: (Group) -> T?]) -> Frame {
+  var members = [[Col.Value?]: [Row]]()
+  for row in f.rows { members[valueKey(row, by), default: []].push(row) }
+  var rows: [Row] = []
+  for (key, found) in members {
+    var out: Row = []
+    for (i, c) in by.indexed() {
+      let v = key[i]
+      if v != none { out[c] = v }
+    }
+    let g = Group(rows: found)
+    for (c, calc) in made { put(&out, c, calc(g)) }
+    rows.push(out)
+  }
+  return Frame(columns: by + made.keys, rows: rows)
+}
+
+/// Rows with no value go last either way.
+pub fn before(a: Row, b: Row, c: Col, descending: bool) -> bool {
+  let x = a[c]
+  let y = b[c]
+  if x == none { return false }
+  if y == none { return true }
+  return if descending { y < x } else { x < y }
+}
+
+pub fn atLeast(f: Frame, col: Col<f64>, cut: f64) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    let v = row[col]
+    if v != none && v >= cut { rows.push(row) }
+  }
+  return f.with(rows: rows)
+}
+
+pub fn originName(o: Origin) -> String {
+  return match o {
+    .fromSource(s) => "{s}"
+    .fromTable(t) => "{t}"
+  }
+}
+
+// The whole pipeline: a table's frame built from its origin and its steps in order, the tables a
+// Program asks for and whatever they are built from. The functions take the pieces of the Program
+// they read (tables, sources, the cut), never the Program itself, so the language file can be the
+// only file that names it.
+
+
+// ---- the whole pipeline ----
+
+/// A choice a person made: the rows whose `col` shows as `value`.
+pub record Choice { col: Col, value: String }
+
+fn narrowed(f: Frame, chosen: Choice?) -> Frame {
+  if chosen == none || !f.columns.contains(chosen.col) { return f }
+  var rows: [Row] = []
+  for row in f.rows {
+    let v = row[chosen.col]
+    if v != none && "{v}" == chosen.value { rows.push(row) }
+  }
+  return f.with(rows: rows)
+}
+
+pub record Built {
+  frames: [Tab: Frame] = [],
+  sources: [Src: Frame] = [],
+  // Rows after the start and after each step.
+  counts: [Tab: [int]] = [],
+}
+
+fn originFrame(tables: [Tab: Table], cut: f64, o: Origin, done: inout Built, chosen: Choice?, budget: int) -> Frame {
+  return match o {
+    .fromSource(s) => done.sources[s] ?? Frame()
+    .fromTable(t) => tableFrame(tables, cut, t, &done, chosen, budget)
+  }
+}
+
+fn tableFrame(tables: [Tab: Table], cut: f64, t: Tab, done: inout Built, chosen: Choice?, budget: int) -> Frame {
+  build(tables, cut, t, &done, chosen, budget - 1)
+  return done.frames[t] ?? Frame()
+}
+
+fn build(tables: [Tab: Table], cut: f64, t: Tab, done: inout Built, chosen: Choice?, budget: int) {
+  if done.frames[t] != none || budget <= 0 { return }
+  let tb = tables[t]
+  // A table a Program names is in its tables map (the .table(name, ...) call declares the key),
+  // so this guard is for the checker's plain-read rule, never taken.
+  if tb == none { return }
+  var frame = originFrame(tables, cut, tb.from, &done, chosen, budget)
+  var counts: [int] = [frame.rows.count]
+  for s in tb.step {
+    // A step that folds rows away takes the chosen rows only. Filtering no sooner lets the
+    // steps before it clean a value (a "SEA" read as "Seattle") before the choice is matched.
+    match s {
+      .group, .top => { frame = narrowed(frame, chosen) }
+      .trim, .recode, .require, .once, .derive, .keep, .atLeast, .join, .sort => {}
+    }
+    frame = match s {
+      .trim(col) => trimmed(frame, col)
+      .recode(col, from, to) => tidy(frame, col, from, to)
+      .require(col) => frame.with(rows: frame.rows.filter((r) => r[col] != none))
+      .once(by) => unique(frame, by)
+      .derive(col, make) => deriveCol(frame, col, make)
+      .keep(test) => frame.with(rows: frame.rows.filter(test))
+      .atLeast(col) => atLeast(frame, col, cut)
+      .join(with, on) => joined(frame, originFrame(tables, cut, with, &done, chosen, budget), on)
+      .group(by, made) => grouped(frame, by, made)
+      .sort(by, descending) => frame.with(rows: frame.rows.sorted((a, b) => before(a, b, by, descending)))
+      .top(n) => frame.with(rows: frame.rows.slice(0, max(0, min(n, frame.rows.count))))
+    }
+    counts.push(frame.rows.count)
+  }
+  frame = narrowed(frame, chosen)
+  counts[counts.count - 1] = frame.rows.count
+  done.frames[t] = frame
+  done.counts[t] = counts
+}
+
+/// Builds the tables asked for, and whatever they are built from.
+pub fn compute(sources: [Src: Source], tables: [Tab: Table], cut: f64, raws: [Src: Raw], chosen: Choice?, wanted: [Tab]) -> Built {
+  var done = Built()
+  for (s, sb) in sources {
+    done.sources[s] = typed(raws[s] ?? Raw(), sb)
+  }
+  for t in wanted { build(tables, cut, t, &done, chosen, tables.count + 1) }
+  return done
+}
+
+// The checks, at build time: the problems a Program can hold and the walks that find them —
+// a step reading a column its table does not have, a join with no shared key, a table built
+// from itself, a column a chart reads. The walks take the pieces of the Program they read,
+// never the Program itself, so the language file can be the only file that names it.
+
+
+// ---- checks (build time) ----
+
+pub union Problem {
+  noSuchColumn(column: Col, header: [String], at: Site),
+  unavailableColumn(column: Col, available: [Col], at: Site),
+  chartColumn(column: Col, available: [Col], at: Site),
+  noSharedKey(column: Col, other: String, available: [Col], at: Site),
+  tableCycle(table: Tab, at: Site),
+  unreadable(file: String, at: Site),
+  unusedTable(table: Tab, at: Site),
+}
+
+fn withAll(cols: [Col], more: [Col]) -> [Col] {
+  var out = cols
+  for c in more { out = withColumn(out, c) }
+  return out
+}
+
+pub fn after(tables: [Tab: Table], sources: [Src: Source], cols: [Col], s: Step, budget: int) -> [Col] {
+  return match s {
+    .derive(col) => withColumn(cols, col)
+    .group(by, made) => by + made.keys
+    .join(with) => withAll(cols, originColumns(tables, sources, with, budget - 1))
+    .trim, .recode, .require, .once, .keep, .atLeast, .sort, .top => cols
+  }
+}
+
+pub fn originColumns(tables: [Tab: Table], sources: [Src: Source], o: Origin, budget: int) -> [Col] {
+  if budget <= 0 { return [] }
+  return match o {
+    .fromSource(s) => declaredOf(sources, s)
+    .fromTable(t) => tableColumns(tables, sources, t, budget - 1)
+  }
+}
+
+/// The columns a source declares. A source a Program names is in its sources map (the
+/// .source(name, ...) call declares the key), so the none case is for the checker's
+/// plain-read rule, never taken.
+fn declaredOf(sources: [Src: Source], s: Src) -> [Col] {
+  let sb = sources[s]
+  if sb == none { return [] }
+  return declared(sb)
+}
+
+fn tableColumns(tables: [Tab: Table], sources: [Src: Source], t: Tab, budget: int) -> [Col] {
+  if budget <= 0 { return [] }
+  let tb = tables[t]
+  if tb == none { return [] }
+  var cols = originColumns(tables, sources, tb.from, budget - 1)
+  for s in tb.step { cols = after(tables, sources, cols, s, budget - 1) }
+  return cols
+}
+
+pub fn columnsOf(tables: [Tab: Table], sources: [Src: Source], t: Tab) -> [Col] {
+  return tableColumns(tables, sources, t, 2 * tables.count + 2)
+}
+
+pub fn stepReads(s: Step) -> [Col] {
+  return match s {
+    .trim(col) => [col]
+    .recode(col) => [col]
+    .require(col) => [col]
+    .once(by) => by
+    .derive(make) => reads(make, Col)
+    .keep(test) => reads(test, Col)
+    .atLeast(col) => [col]
+    .join(on) => [on]
+    .group(by, made) => by + made.values.flatMap((f) => reads(f, Col))
+    .sort(by) => [by]
+    .top => []
+  }
+}
+
+fn others(s: Step) -> [Tab] {
+  return match s {
+    .join(with) => match with {
+      .fromTable(t) => [t]
+      .fromSource => []
+    }
+    .trim, .recode, .require, .once, .derive, .keep, .atLeast, .group, .sort, .top => []
+  }
+}
+
+fn needs(tables: [Tab: Table], t: Tab) -> [Tab] {
+  var out: [Tab] = []
+  let tb = tables[t]
+  if tb == none { return out }
+  match tb.from {
+    .fromTable(u) => { out.push(u) }
+    .fromSource => {}
+  }
+  for s in tb.step { out = out + others(s) }
+  return out
+}
+
+pub fn inCycle(tables: [Tab: Table], t: Tab) -> bool {
+  var queue = needs(tables, t)
+  var seen: [Tab] = []
+  while queue.count > 0 {
+    let u = queue.removeLast()
+    if u == t { return true }
+    if !seen.contains(u) {
+      seen.push(u)
+      queue = queue + needs(tables, u)
+    }
+  }
+  return false
+}
+
+pub fn used(tables: [Tab: Table], charts: [Chart: ChartSpec max 4], tiles: [Tile: TileSpec max 4], spreads: [Spread max 1], t: Tab) -> bool {
+  for u in tables.keys {
+    if needs(tables, u).contains(t) { return true }
+  }
+  if charts.values.any((c) => c.table == t) || tiles.values.any((c) => c.table == t) { return true }
+  return spreads.any((s) => s.table == t)
+}
+
+// The spread: the distribution of one column with its cut — the bins, the histogram that draws
+// them and the CSV the save action writes. Binning is computation; the histogram is the one
+// piece of drawing here, kept beside what it draws.
+
+
+pub record Bins {
+  low: f64 = 0.0,
+  width: f64 = 1.0,
+  counts: [int] = [],
+  tallest: int = 1,
+}
+
+pub fn binned(f: Frame, c: Col<f64>, bins: int) -> Bins {
+  var most = 0.0
+  for r in f.rows { most = max(most, r[c] ?? 0.0) }
+  let width = max(1.0, ceil((most + 1.0) / f64(bins)))
+  var counts: [int] = []
+  for _ in 0 ..< bins { counts.push(0) }
+  for r in f.rows {
+    let v = r[c]
+    if v != none && v >= 0.0 {
+      let i = max(0, min(bins - 1, int(floor(v / width))))
+      counts[i] += 1
+    }
+  }
+  var tallest = 1
+  for n in counts { tallest = max(tallest, n) }
+  return Bins(width: width, counts: counts, tallest: tallest)
+}
+
+pub fn spreadBins(st: State, p: Analysis) -> Bins {
+  if p.spread.count == 0 { return Bins() }
+  let sp = p.spread[0]
+  let f = compute(p.source, p.table, cutOf(p), raws(st), st.chosen.get(0), [sp.table]).frames[sp.table] ?? Frame()
+  return binned(f, sp.of, sp.bins)
+}
+
+
+pub fn histogram(st: State, p: Analysis) -> Node {
+  if p.spread.count == 0 { return el(.svg, .(), []) }
+  let sp = p.spread[0]
+  let b = spreadBins(st, p)
+  let cut = sp.cut
+  var marks: [Node] = []
+  for (i, n) in b.counts.indexed() {
+    let x = b.width * f64(i)
+    let kept = x + b.width / 2.0 >= cut
+    marks.push(el(.rect, .(x: x + 0.08 * b.width, y: 0.0, width: 0.84 * b.width, height: f64(n), fill: if kept { hex(0x2a6fbb) } else { hex(0xc3c8d0) }), []))
+  }
+  let across = b.width * f64(b.counts.count)
+  let tall = f64(b.tallest)
+  for k in 0 ..< 5 {
+    let x = across * f64(k) / 4.0
+    marks.push(el(.text, .(at: vec2(x, 0.0), dx: -6.0, dy: 14.0, fontSize: 11.0, fill: .ink(of: .dim)), [text(amount(floor(x)))]))
+  }
+  marks.push(el(.line, .(x1: cut, y1: 0.0, x2: cut, y2: tall * 1.08, stroke: hex(0xc23b4a), strokeWidth: 2.0), []))
+  marks.push(el(.text, .(at: vec2(cut, tall * 1.08), dx: 8.0, dy: 4.0, fontSize: 12.0, fill: hex(0xc23b4a)), [text("{sp.of} ≥ {sp.cut:.0}, drag")]))
+  marks.push(el(.circle, .(at: vec2(cut, tall * 1.08), r: 7.0, fill: hex(0xc23b4a), on: grip(.length(to: p.spread[0].cut, axis: vec2(1.0, 0.0), step: 1.0))), []))
+  return el(.svg, .(), marks)
+}
+
+pub fn csvOf(f: Frame) -> String {
+  var rows: [[String]] = [f.columns.map((c) => "{c}")]
+  for r in f.rows {
+    rows.push(f.columns.map((c) => if r[c] == none { "" } else { shown(r, c) }))
+  }
+  return write(rows)
+}
+
+// The desk's views: the page — a "pub ui" block in its own file, the way lens-bench keeps its
+// ui.bench — and the functions that draw it: the tiles, the step-by-step flow, the grid, the
+// charts, and the drawing helpers they share. The language file stays the only file that names
+// the root builder; this file imports it, as lens-bench's ui.bench imports lens.bench.
+
+
+
+fn dashboard(st: State, p: Analysis) -> Node {
+  let chosen = st.chosen.get(0)
+  let inputs = raws(st)
+  let wanted = p.chart.values.map((c) => c.table) + p.tile.values.map((c) => c.table)
+  let narrow = compute(p.source, p.table, cutOf(p), inputs, chosen, wanted)
+  // A chart that holds the chosen column shows all of it, with the choice bright.
+  let whole = if chosen == none { narrow } else { compute(p.source, p.table, cutOf(p), inputs, none, wanted) }
+  var head: [Node] = []
+  for n in p.tile.keys {
+    let tl = p.tile[n]
+    let now = total(narrow.frames[tl.table] ?? Frame(), tl.of)
+    let all = total(whole.frames[tl.table] ?? Frame(), tl.of)
+    let share = if chosen == none || all == 0.0 { "" } else { "{100.0 * now / all:.0}% of {amount(all)}" }
+    head.push(el(.div, .(key: "{n}", style: "border:1px solid #ddd;border-radius:8px;padding:2px 12px;display:flex;gap:8px;align-items:baseline"), [
+      el(.span, .(style: "color:#666;font-size:12px"), [text(tl.title)]),
+      el(.span, .(style: "font-size:19px;font-weight:700"), [text(amount(now))]),
+      el(.span, .(style: "color:#666;font-size:12px;display:inline-block;width:96px"), [text(share)]),
+    ]))
+  }
+  var cards: [Node] = []
+  for n in p.chart.keys {
+    let ch = p.chart[n]
+    let owns = chosen != none && (chosen.col == ch.x || (ch.color != none && chosen.col == ch.color))
+    let f = (if owns { whole.frames[ch.table] } else { narrow.frames[ch.table] }) ?? Frame()
+    let body = match ch.mark {
+      .line => lines(f, ch, chosen)
+      .bar => bars(f, ch, chosen, (whole.frames[ch.table] ?? Frame()).rows.count)
+    }
+    cards.push(chartCard("{n}", ch.title, body))
+  }
+  var bar: [Node] = [el(.button, .(on: pick(open)), [text("Open a CSV…")])]
+  if chosen == none {
+    bar.push(el(.span, .(key: "hint", color: .ink(of: .dim), style: "font-size:12px"), [text("or drop one here · click to filter")]))
+  } else {
+    bar.push(el(.button, .(key: "chosen", on: send(act, choose(chosen.col, chosen.value)), style: "background:#dbe8ff;border:1px solid #9db8e8;border-radius:12px;padding:2px 10px;cursor:pointer"), [text("{chosen.col} = {chosen.value}  ✕")]))
+  }
+  if st.dropped.keys.count > 0 {
+    bar.push(el(.button, .(key: "reset", on: send(act, Act(what: .reset))), [text("Back to the sample data")]))
+  }
+  var kids: [Node] = [
+    el(.div, .(key: "tiles", style: "display:flex;gap:10px;margin-bottom:6px;flex-wrap:wrap;align-items:center"), head),
+    el(.div, .(key: "bar", style: "display:flex;gap:10px;margin-bottom:6px;align-items:center;height:30px;white-space:nowrap;overflow:hidden"), bar),
+  ]
+  if st.notice != "" { kids.push(el(.p, .(key: "notice", style: "color:#a40;margin:4px 0"), [text(st.notice)])) }
+  kids.push(el(.div, .(key: "cards", style: "display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start"), cards))
+  return el(.div, .(drop: drop(open), style: "padding:10px;font-family:sans-serif;min-height:100%;box-sizing:border-box"), kids)
+}
+
+// ---- the table, step by step ----
+
+fn describeStep(s: Step) -> String {
+  return match s {
+    .trim(col) => "trim {col}"
+    .recode(col, from, to) => "{col}: {from} → {to}"
+    .require(col) => "need {col}"
+    .once(by) => "once per {by.map((c) => "{c}").join("+")}"
+    .derive(col) => "add {col}"
+    .keep => "keep rows"
+    .atLeast(col) => "{col} ≥ the cut"
+    .join(with, on) => "join {originName(with)} on {on}"
+    .group(by) => "group by {by.map((c) => "{c}").join(", ")}"
+    .sort(by, descending) => "sort by {by}{if descending { " ↓" } else { " ↑" }}"
+    .top(n) => "top {n}"
+  }
+}
+
+fn chip(label_: String, a: Act, on_: bool) -> Node {
+  let look = if on_ { "background:#2a6fbb;color:white;border:1px solid #2a6fbb" } else { "background:#f3f4f6;border:1px solid #d7dae0" }
+  return el(.button, .(on: send(act, a), style: look + ";border-radius:6px;padding:2px 8px;cursor:pointer;margin:2px"), [text(label_)])
+}
+
+fn flow(st: State, p: Analysis) -> Node {
+  let built = compute(p.source, p.table, cutOf(p), raws(st), st.chosen.get(0), p.table.keys)
+  let here = looking(st, p)
+  var kids: [Node] = []
+  for t in p.table.keys {
+    let tb = p.table[t]
+    let counts = built.counts[t] ?? []
+    let last = tb.step.count
+    let at = if here == t { min(st.step, last) } else { -1 }
+    var chips: [Node] = [chip("from {originName(tb.from)} · {counts.get(0) ?? 0}", Act(what: .look, table: t, step: 0), at == 0)]
+    for (i, s) in tb.step.indexed() {
+      let n = counts.get(i + 1) ?? 0
+      chips.push(chip("{describeStep(s)} · {n}", Act(what: .look, table: t, step: (i + 1).clamped()), at == i + 1))
+    }
+    kids.push(el(.div, .(key: "{t}", style: "margin:2px 0 6px"), [
+      el(.b, .(style: "margin-right:6px"), [text("{t}")]),
+      el(.span, .(), chips),
+    ]))
+  }
+  return el(.div, .(style: "padding:8px;font-family:sans-serif;font-size:12px"), kids)
+}
+
+/// The frame the grid shows: a table as it stood after its chosen step, sorted as the person asked.
+fn inspected(st: State, p: Analysis) -> (String, Frame) {
+  let here = looking(st, p)
+  if here == none { return ("", Frame()) }
+  let tb = p.table[here]
+  let n = max(0, min(st.step, tb.step.count))
+  let cut = p.with(table: p.table.keys.reduce(p.table, (m, t) => {
+    var out = m
+    if t == here { out[t] = tb.with(step: tb.step.slice(0, n)) }
+    return out
+  }))
+  var f = compute(cut.source, cut.table, cutOf(cut), raws(st), st.chosen.get(0), [here]).frames[here] ?? Frame()
+  if st.sortCol != none && f.columns.contains(st.sortCol) {
+    let by: Col = st.sortCol
+    let down = st.descending
+    f = f.with(rows: f.rows.sorted((a, b) => before(a, b, by, down)))
+  }
+  let name = if n == tb.step.count { "{here}" } else { "{here} after step {n} of {tb.step.count}" }
+  return (name, f)
+}
+
+fn grid(st: State, p: Analysis) -> Node {
+  let (name, f) = inspected(st, p)
+  let pages = max(1, (f.rows.count + p.rows - 1) / p.rows)
+  let page = min(st.page, pages - 1)
+  let td = "border-bottom:1px solid #eee;padding:2px 8px;white-space:nowrap"
+  var head: [Node] = []
+  for c in f.columns {
+    let arrow = if st.sortCol != c { "" } else if st.descending { " ▼" } else { " ▲" }
+    head.push(el(.th, .(style: td + ";text-align:left;cursor:pointer", on: send(act, Act(what: .order, col: c))), [text("{c}{arrow}")]))
+  }
+  var body: [Node] = []
+  for row in f.rows.slice(page * p.rows, min(f.rows.count, (page + 1) * p.rows)) {
+    var cells: [Node] = []
+    for c in f.columns {
+      let words = shown(row, c)
+      cells.push(el(.td, .(style: td + ";cursor:pointer", on: send(act, choose(c, words))), [text(words)]))
+    }
+    body.push(el(.tr, .(), cells))
+  }
+  return el(.div, .(style: "padding:8px;font-family:sans-serif;font-size:12px"), [
+    el(.div, .(style: "display:flex;gap:8px;align-items:center;margin-bottom:4px"), [
+      el(.b, .(), [text(name)]),
+      el(.span, .(color: .ink(of: .dim)), [text("{f.rows.count} rows · click a value to filter everything")]),
+      el(.button, .(on: send(act, Act(what: .previous)), disabled: page == 0), [text("◀")]),
+      el(.span, .(), [text("{page + 1}/{pages}")]),
+      el(.button, .(on: send(act, Act(what: .next)), disabled: page >= pages - 1), [text("▶")]),
+    ]),
+    el(.div, .(style: "overflow:auto"), [el(.table, .(style: "border-collapse:collapse"), [el(.thead, .(), [el(.tr, .(), head)]), el(.tbody, .(), body)])]),
+  ])
+}
+
+frame hist: 2
+pub ui Analysis {
+  page = .column(items: [
+    (0.62, .row(items: [(0.3, .editor), (0.7, .pane(view: charts))])),
+    (0.38, .row(items: [(0.3, .pane(view: steps)), (0.4, .pane(view: rowsView)), (0.3, .pane(view: spread))])),
+  ])
+
+  /// Open a CSV
+  control open = .file(accept: [".csv", "text/csv"])
+  /// Click
+  control act = .record()
+
+  frame hist(st: State, p: Analysis) -> Extent {
+    let b = spreadBins(st, p)
+    let across = max(1.0, b.width * f64(b.counts.count))
+    let tall = f64(b.tallest)
+    return Extent(min: vec2(-0.03 * across, -0.18 * tall), max: vec2(1.03 * across, 1.28 * tall), y: .up)
+  }
+
+  /// Charts
+  fn charts(st: State, p: Analysis, v: View) -> Node {
+    return dashboard(st, p)
+  }
+
+  /// Steps
+  /// Rows after each step: click one to see the table there.
+  fn steps(st: State, p: Analysis, v: View) -> Node {
+    return flow(st, p)
+  }
+
+  /// Rows
+  fn rowsView(st: State, p: Analysis, v: View) -> Node {
+    return grid(st, p)
+  }
+
+  /// Distribution
+  /// Drag the red handle to move the cut in the Program.
+  fn spread(st: State, p: Analysis, v: View) -> Node @ hist {
+    return histogram(st, p)
+  }
+
+  /// Save the table as CSV
+  action save(st: State, p: Analysis) -> Gives {
+    let (name, f) = inspected(st, p)
+    if f.rows.count == 0 { return .nothing(why: "the table has no rows") }
+    return .text(name: "{looking(st, p) ?? p.table.keys[0]}.csv", type: "text/csv", text: csvOf(f))
+  }
+
+  preview start() -> (State, Analysis) {
+    return (State(), Analysis())
+  }
+}
+
+// ---- drawing ----
+
+fn tint(i: int) -> Color {
+  let colors: [Color] = [hex(0x2a6fbb), hex(0xd9822b), hex(0x2e8b57), hex(0x9b4d96), hex(0xc23b4a), hex(0x6b7280)]
+  return colors[i % colors.count]
+}
+
+let CHART_W: f64 = 420.0
+let CHART_H: f64 = 170.0
+
+fn label(x: f64, y: f64, words: String, ink: Color) -> Node {
+  return el(.text, .(x: x, y: y, fontSize: 11.0, fill: ink), [text(words)])
+}
+
+fn box(x: f64, y: f64, w: f64, h: f64, color: Color, o: f64) -> Node {
+  return el(.rect, .(x: x, y: y, width: w, height: h, fill: color, opacity: o.clamped()), [])
+}
+
+fn choose(c: Col, value: String) -> Act {
+  return Act(what: .choose, col: c, value: value)
+}
+
+/// 1 where nothing is chosen on this column, else bright for the chosen value only.
+fn bright(chosen: Choice?, c: Col, value: String) -> f64 {
+  if chosen == none || chosen.col != c { return 1.0 }
+  return if chosen.value == value { 1.0 } else { 0.25 }
+}
+
+fn niceTop(x: f64) -> f64 {
+  if x <= 0.0 { return 1.0 }
+  var unit = 1.0
+  while unit * 10.0 < x { unit *= 10.0 }
+  while unit >= x { unit /= 10.0 }
+  for m in [1.0, 2.0, 2.5, 5.0, 10.0] {
+    if unit * m >= x { return unit * m }
+  }
+  return unit * 10.0
+}
+
+/// A line chart: one point per distinct `x` in the table's order, one line per color value.
+fn lines(f: Frame, ch: ChartSpec, chosen: Choice?) -> Node {
+  var xs: [String] = []
+  var series: [String] = []
+  var places = [String: int]()
+  var points = [String: [(int, f64)]]()
+  var most = 0.0
+  for row in f.rows {
+    let xv = shown(row, ch.x)
+    let y = row[ch.y] ?? 0.0
+    let key = if ch.color != none { shown(row, ch.color) } else { "{ch.y}" }
+    if places[xv] == none {
+      places[xv] = xs.count
+      xs.push(xv)
+    }
+    if !series.contains(key) { series.push(key) }
+    points[key, default: []].push((places[xv] ?? 0, y))
+    most = max(most, y)
+  }
+  let top = niceTop(most)
+  let left = 44.0
+  let right = CHART_W - 8.0
+  let base = CHART_H - 20.0
+  let step = (right - left) / max(1.0, f64(xs.count - 1))
+  var marks: [Node] = []
+  for k in 0 ..< 5 {
+    let v = top * f64(k) / 4.0
+    let y = base - (base - 8.0) * f64(k) / 4.0
+    marks.push(el(.line, .(x1: left, y1: y, x2: right, y2: y, stroke: .ink(of: .hair), strokeWidth: 1.0), []))
+    marks.push(label(2.0, y + 4.0, amount(floor(v)), .ink(of: .dim)))
+  }
+  let every = max(1, xs.count / 6)
+  for (i, x) in xs.indexed() {
+    let at = left + step * f64(i)
+    if i % every == 0 { marks.push(label(at - 18.0, CHART_H - 5.0, x, .ink(of: .dim))) }
+    // A click anywhere in a column of the chart chooses that x.
+    marks.push(el(.rect, .(x: at - step / 2.0, y: 8.0, width: max(2.0, step), height: base - 8.0, fill: .rgb(r: 0, g: 0, b: 0, a: if bright(chosen, ch.x, x) == 1.0 && chosen != none && chosen.col == ch.x { 0.1 } else { 0.0 }), on: send(act, choose(ch.x, x))), []))
+  }
+  for (n, key) in series.indexed() {
+    let all = (points[key] ?? []).sorted((a, b) => a.0 < b.0)
+    var path: [vec2] = []
+    for (i, y) in all { path.push(vec2(left + step * f64(i), base - (base - 8.0) * y / top)) }
+    let o = if ch.color != none { bright(chosen, ch.color, key) } else { 1.0 }
+    marks.push(el(.polyline, .(points: path, stroke: tint(n), strokeWidth: 2.0, fill: .noPaint, opacity: o.clamped()), []))
+    for pt in path {
+      marks.push(el(.circle, .(cx: pt.x, cy: pt.y, r: 2.5, fill: tint(n), opacity: o.clamped()), []))
+    }
+  }
+  var kids: [Node] = [el(.svg, .(width: CHART_W, height: CHART_H), marks)]
+  if ch.color != none {
+    var keys: [Node] = []
+    for (n, key) in series.indexed() {
+      keys.push(el(.button, .(key: key, on: send(act, choose(ch.color, key)), style: "border:0;background:none;cursor:pointer;padding:0 8px", color: tint(n)), [text("● {key}")]))
+    }
+    kids.push(el(.div, .(), keys))
+  }
+  return el(.div, .(), kids)
+}
+
+/// Horizontal bars, one per row in the table's order.
+fn bars(f: Frame, ch: ChartSpec, chosen: Choice?, room: int) -> Node {
+  let rows = f.rows.slice(0, min(14, f.rows.count))
+  var most = 0.0
+  for row in rows { most = max(most, row[ch.y] ?? 0.0) }
+  let most_rows = max(rows.count, min(14, room))
+  let tall = if most_rows > 9 { 14.0 } else { 18.0 }
+  let left = 118.0
+  var marks: [Node] = []
+  var seen: [String] = []
+  for (i, row) in rows.indexed() {
+    let x = shown(row, ch.x)
+    let y = row[ch.y] ?? 0.0
+    let w = if most <= 0.0 { 0.0 } else { (CHART_W - left - 52.0) * max(0.0, y) / most }
+    let top = f64(i) * tall
+    let key = if ch.color != none { shown(row, ch.color) } else { "" }
+    if !seen.contains(key) { seen.push(key) }
+    let o = bright(chosen, ch.x, x) * (if ch.color != none { bright(chosen, ch.color, key) } else { 1.0 })
+    marks.push(label(2.0, top + tall - 5.0, if x.units.count > 18 { x.slice(0, 17) + "…" } else { x }, .ink(of: .ink)))
+    marks.push(box(left, top + 2.0, w, tall - 4.0, tint(seen.indexOf(key) ?? 0), o))
+    marks.push(label(left + w + 5.0, top + tall - 5.0, amount(y), .ink(of: .dim)))
+    marks.push(el(.rect, .(x: 0.0, y: top, width: CHART_W, height: tall, fill: .rgb(r: 0, g: 0, b: 0, a: 0), on: send(act, choose(ch.x, x))), []))
+  }
+  var kids: [Node] = [el(.svg, .(width: CHART_W, height: max(tall, tall * f64(most_rows))), marks)]
+  if ch.color != none {
+    var keys: [Node] = []
+    for (n, key) in seen.indexed() {
+      keys.push(el(.button, .(key: key, on: send(act, choose(ch.color, key)), style: "border:0;background:none;cursor:pointer;padding:0 8px", color: tint(n)), [text("■ {key}")]))
+    }
+    kids.push(el(.div, .(), keys))
+  }
+  return el(.div, .(), kids)
+}
+
+fn chartCard(key: String, title: String, body: Node) -> Node {
+  return el(.div, .(key: key, style: "border:1px solid #ddd;border-radius:8px;padding:6px 10px"), [
+    el(.div, .(style: "font-weight:600;margin-bottom:4px"), [text(title)]),
+    body,
+  ])
+}
+
+
+// Two years of a coffee roaster's wholesale orders, as exported: stray spaces, "PDX" for Portland,
+// some missing bag counts and some lines entered twice. "Wholesale" is an order at or above the
+// cut on the order-size chart: drag its red handle, and the number below follows.
+pub let roastery = Analysis()
+  .source(orderFile, Source()
+    .input(orders)
+    .text(date)
+    .text(shop)
+    .text(coffee)
+    .number(bags)
+    .number(price))
+  .source(shopFile, Source()
+    .input(shops)
+    .text(shop)
+    .text(city)
+    .text(kind))
+  .table(clean, Table()
+    .from(orderFile)
+    .trim(shop)
+    .require(bags)
+    .once([date, shop, coffee])
+    .derive(revenue, make: (r) => unwrap(r[bags], r[price], (n, each) => n * each))
+    .derive(month, make: (r) => unwrap(r[date], (d) => d.slice(0, 7))))
+  .table(places, Table()
+    .from(shopFile)
+    .recode(col: city, from: "PDX", to: "Portland")
+    .recode(col: city, from: "SEA", to: "Seattle"))
+  .table(sales, Table()
+    .from(clean)
+    .join(with: places, on: shop))
+  .table(wholesale, Table()
+    .from(sales)
+    .atLeast(bags))
+  .table(monthly, Table()
+    .from(wholesale)
+    .group(by: [month, kind], made: [takings: (g) => g.sum(revenue)])
+    .sort(by: month))
+  .table(byShop, Table()
+    .from(wholesale)
+    .group(by: [shop, kind], made: [spent: (g) => g.sum(revenue), orders: (g) => g.size()])
+    .sort(by: spent, descending: true))
+  .table(byCity, Table()
+    .from(wholesale)
+    .group(by: [city], made: [earned: (g) => g.sum(revenue), buyers: (g) => g.distinct(shop)])
+    .sort(by: earned, descending: true))
+  .table(byCoffee, Table()
+    .from(wholesale)
+    .group(by: [coffee], made: [sold: (g) => g.sum(bags), typical: (g) => g.mean(bags)])
+    .sort(by: sold, descending: true))
+  .tile(money, title: "Wholesale takings", table: wholesale, of: revenue)
+  .tile(volume, title: "Bags", table: wholesale, of: bags)
+  .chart(trend, title: "Takings by month, by kind of shop", table: monthly, mark: .line, x: month, y: takings, color: kind)
+  .chart(top, title: "Best customers", table: byShop, mark: .bar, x: shop, y: spent, color: kind)
+  .chart(cities, title: "Takings by city", table: byCity, mark: .bar, x: city, y: earned)
+  .chart(coffees, title: "Bags by coffee", table: byCoffee, mark: .bar, x: coffee, y: sold)
+  .spread(Spread()
+    .title("Order size")
+    .table(sales)
+    .of(bags)
+    .cut(8.0)
+    .bins(24))
+
+// ---- measurement fixtures (added by scripts/view-timing/gen.mjs; not part of the example) ----
+
+/// A function that does nothing, so a row can subtract the file's fixed cost (start, parse,
+/// check, and this file's let initializations, which run on every call).
+fn noop() -> int { return 0 }
+
+let ORDERS_CSV: String = "date,shop,coffee,bags,price\n2025-01-06,Fern & Kettle,Night Shift,6,13\n2025-01-26,Night Owl,Ethiopia Guji,13,19\n2025-01-16,Alder Market,Colombia Huila,13,16\n2025-01-13,Blue Ladder,Ethiopia Guji,5,19\n2025-01-22,Tidepool,Cascade Blend,10,14.5\n2025-01-11,Pike Provisions,Ethiopia Guji,32,19\n2025-01-11,Pike Provisions,Ethiopia Guji,32,19\n2025-01-03,Cedar Offices,Ethiopia Guji,6,19\n2025-01-09,Cedar Offices,Decaf Fog,3,15\n2025-01-02,Juniper,Colombia Huila,9,16\n2025-01-11,Basin Foods,Cascade Blend,15,14.5\n2025-01-05,Basin Foods,Ethiopia Guji,12,19\n2025-01-27,Foundry Desks,Cascade Blend,4,14.5\n2025-01-17,Foundry Desks,Colombia Huila,4,16\n2025-01-04,Willamette Co-op,Ethiopia Guji,12,19\n2025-01-01,Lantern,Ethiopia Guji,6,19\n2025-01-13,Harbor Hall,Night Shift,,13\n2025-02-02,Fern & Kettle,Night Shift,6,13\n2025-02-12,Night Owl,Decaf Fog,7,15\n2025-02-09,Night Owl,Night Shift,9,13\n2025-02-05,Alder Market,Cascade Blend,20,14.5\n2025-02-03,Alder Market,Night Shift,,13\n2025-02-13,Blue Ladder,Colombia Huila,14,16\n2025-02-27,Tidepool,Ethiopia Guji,6,19\n2025-02-24,Pike Provisions,Cascade Blend,13,14.5\n2025-02-27,Cedar Offices,Cascade Blend,6,14.5\n2025-02-27,Cedar Offices,Ethiopia Guji,6,19\n2025-02-06,Juniper,Night Shift,9,13\n2025-02-04,Basin Foods,Cascade Blend,16,14.5\n2025-02-27,Foundry Desks,Decaf Fog,5,15\n2025-02-21,Willamette Co-op,Night Shift,13,13\n2025-02-05,Lantern,Decaf Fog,4,15\n2025-02-19,Harbor Hall,Ethiopia Guji,,19\n2025-02-08,Harbor Hall,Colombia Huila,6,16\n2025-03-02,Fern & Kettle,Cascade Blend,6,14.5\n2025-03-09,Night Owl,Decaf Fog,11,15\n2025-03-01,Alder Market,Colombia Huila,7,16\n2025-03-17,Blue Ladder,Decaf Fog,15,15\n2025-03-13,Tidepool,Ethiopia Guji,3,19\n2025-03-22,Pike Provisions,Night Shift,23,13\n2025-03-18,Cedar Offices,Colombia Huila,5,16\n2025-03-24,Cedar Offices,Ethiopia Guji,5,19\n2025-03-11,Juniper,Night Shift,6,13\n2025-03-08,Juniper,Decaf Fog,9,15\n2025-03-08,Juniper,Decaf Fog,9,15\n2025-03-24,Basin Foods,Decaf Fog,13,15\n2025-03-15,Foundry Desks,Ethiopia Guji,4,19\n2025-03-10,Foundry Desks,Decaf Fog,7,15\n2025-03-26,Willamette Co-op,Cascade Blend,8,14.5\n2025-03-10,Lantern,Ethiopia Guji,4,19\n2025-03-20,Harbor Hall,Night Shift,7,13\n2025-04-17,Fern & Kettle,Night Shift,7,13\n2025-04-14,Night Owl,Night Shift,4,13\n2025-04-04,Alder Market,Ethiopia Guji,22,19\n2025-04-07,Alder Market,Night Shift,14,13\n2025-04-02,Blue Ladder,Cascade Blend,7,14.5\n2025-04-05,Tidepool ,Colombia Huila,3,16\n2025-04-07,Tidepool,Decaf Fog,4,15\n2025-04-11,Pike Provisions,Colombia Huila,20,16\n2025-04-25,Cedar Offices,Ethiopia Guji,4,19\n2025-04-22,Juniper,Colombia Huila,3,16\n2025-04-05,Juniper,Cascade Blend,7,14.5\n2025-04-02,Basin Foods,Ethiopia Guji,7,19\n2025-04-23,Foundry Desks,Night Shift,5,13\n2025-04-16,Willamette Co-op,Night Shift,6,13\n2025-04-10,Lantern,Cascade Blend,4,14.5\n2025-04-04,Harbor Hall,Decaf Fog,5,15\n2025-04-14,Harbor Hall,Ethiopia Guji,7,19\n2025-05-16,Fern & Kettle,Ethiopia Guji,5,19\n2025-05-23,Night Owl,Night Shift,7,13\n2025-05-17,Alder Market,Cascade Blend,17,14.5\n2025-05-03,Blue Ladder,Cascade Blend,15,14.5\n2025-05-26,Tidepool,Ethiopia Guji,3,19\n2025-05-10,Pike Provisions,Decaf Fog,10,15\n2025-05-11,Pike Provisions,Ethiopia Guji,12,19\n2025-05-14,Cedar Offices ,Decaf Fog,5,15\n2025-05-04,Juniper,Ethiopia Guji,7,19\n2025-05-08,Basin Foods,Night Shift,9,13\n2025-05-04,Foundry Desks,Decaf Fog,2,15\n2025-05-18,Foundry Desks,Colombia Huila,4,16\n2025-05-01,Willamette Co-op,Colombia Huila,19,16\n2025-05-10,Willamette Co-op,Night Shift,8,13\n2025-05-10,Willamette Co-op,Night Shift,8,13\n2025-05-27,Lantern,Decaf Fog,6,15\n2025-05-12,Harbor Hall,Cascade Blend,8,14.5\n2025-05-17,Harbor Hall,Colombia Huila,6,16\n2025-06-10,Fern & Kettle,Cascade Blend,16,14.5\n2025-06-20,Night Owl,Night Shift,6,13\n2025-06-26,Night Owl,Colombia Huila,4,16\n2025-06-25,Alder Market,Decaf Fog,16,15\n2025-06-02,Alder Market ,Night Shift,16,13\n2025-06-04,Blue Ladder,Colombia Huila,14,16\n2025-06-21,Blue Ladder,Cascade Blend,9,14.5\n2025-06-05,Tidepool,Decaf Fog,10,15\n2025-06-05,Pike Provisions,Colombia Huila,16,16\n2025-06-18,Cedar Offices,Night Shift,7,13\n2025-06-15,Cedar Offices ,Colombia Huila,2,16\n2025-06-03,Juniper,Decaf Fog,6,15\n2025-06-22,Basin Foods,Cascade Blend,13,14.5\n2025-06-02,Foundry Desks,Colombia Huila,3,16\n2025-06-03,Foundry Desks,Cascade Blend,6,14.5\n2025-06-09,Salt Spring,Decaf Fog,5,15\n2025-06-07,Willamette Co-op,Colombia Huila,5,16\n2025-06-17,Willamette Co-op,Ethiopia Guji,10,19\n2025-06-10,Lantern,Colombia Huila,4,16\n2025-06-08,Lantern,Cascade Blend,3,14.5\n2025-06-13,Harbor Hall,Ethiopia Guji,5,19\n2025-07-10,Fern & Kettle,Night Shift,5,13\n2025-07-04,Night Owl,Cascade Blend,5,14.5\n2025-07-10,Night Owl,Night Shift,8,13\n2025-07-13,Alder Market,Colombia Huila,11,16\n2025-07-04,Blue Ladder,Colombia Huila,14,16\n2025-07-02,Blue Ladder,Ethiopia Guji,7,19\n2025-07-16,Tidepool,Cascade Blend,10,14.5\n2025-07-26,Tidepool,Ethiopia Guji,7,19\n2025-07-10,Pike Provisions,Night Shift,9,13\n2025-07-09,Cedar Offices,Cascade Blend,5,14.5\n2025-07-04,Juniper,Decaf Fog,6,15\n2025-07-18,Basin Foods,Cascade Blend,8,14.5\n2025-07-05,Foundry Desks,Cascade Blend,5,14.5\n2025-07-05,Foundry Desks,Cascade Blend,5,14.5\n2025-07-17,Salt Spring,Decaf Fog,7,15\n2025-07-05,Willamette Co-op,Colombia Huila,20,16\n2025-07-05,Lantern,Colombia Huila,2,16\n2025-07-27,Harbor Hall,Cascade Blend,3,14.5\n2025-08-21,Fern & Kettle,Decaf Fog,19,15\n2025-08-21,Night Owl,Decaf Fog,7,15\n2025-08-12,Alder Market,Night Shift,20,13\n2025-08-12,Blue Ladder,Cascade Blend,17,14.5\n2025-08-19,Blue Ladder,Colombia Huila,5,16\n2025-08-05,Tidepool,Night Shift,4,13\n2025-08-15,Pike Provisions,Colombia Huila,27,16\n2025-08-05,Cedar Offices,Night Shift,7,13\n2025-08-01,Juniper,Cascade Blend,6,14.5\n2025-08-13,Basin Foods,Cascade Blend,18,14.5\n2025-08-07,Foundry Desks,Ethiopia Guji,7,19\n2025-08-20,Salt Spring,Cascade Blend,,14.5\n2025-08-15,Willamette Co-op,Decaf Fog,17,15\n2025-08-02,Lantern,Night Shift,6,13\n2025-08-14,Lantern,Ethiopia Guji,5,19\n2025-08-03,Harbor Hall,Decaf Fog,6,15\n2025-09-13,Fern & Kettle,Ethiopia Guji,10,19\n2025-09-17,Fern & Kettle,Night Shift,12,13\n2025-09-18,Night Owl,Cascade Blend,8,14.5\n2025-09-17,Alder Market,Night Shift,18,13\n2025-09-11,Blue Ladder,Night Shift,15,13\n2025-09-08,Tidepool,Ethiopia Guji,10,19\n2025-09-14,Pike Provisions,Colombia Huila,11,16\n2025-09-02,Cedar Offices,Ethiopia Guji,3,19\n2025-09-23,Juniper,Night Shift,6,13\n2025-09-27,Basin Foods,Decaf Fog,22,15\n2025-09-20,Foundry Desks,Ethiopia Guji,4,19\n2025-09-13,Salt Spring,Cascade Blend,10,14.5\n2025-09-03,Willamette Co-op,Ethiopia Guji,10,19\n2025-09-05,Lantern,Colombia Huila,6,16\n2025-09-26,Harbor Hall,Ethiopia Guji,6,19\n2025-10-11,Fern & Kettle,Night Shift,13,13\n2025-10-09,Night Owl,Ethiopia Guji,8,19\n2025-10-09,Night Owl,Ethiopia Guji,8,19\n2025-10-03,Alder Market,Ethiopia Guji,27,19\n2025-10-08,Alder Market,Night Shift,35,13\n2025-10-07,Blue Ladder,Ethiopia Guji,22,19\n2025-10-12,Tidepool,Cascade Blend,8,14.5\n2025-10-02,Pike Provisions,Cascade Blend,37,14.5\n2025-10-13,Pike Provisions,Decaf Fog,26,15\n2025-10-01,Cedar Offices ,Night Shift,7,13\n2025-10-08,Juniper,Cascade Blend,7,14.5\n2025-10-07,Basin Foods,Ethiopia Guji,24,19\n2025-10-09,Basin Foods,Night Shift,7,13\n2025-10-20,Foundry Desks,Colombia Huila,3,16\n2025-10-26,Foundry Desks,Decaf Fog,8,15\n2025-10-12,Salt Spring,Night Shift,12,13\n2025-10-07,Willamette Co-op,Colombia Huila,24,16\n2025-10-02,Lantern,Cascade Blend,3,14.5\n2025-10-23,Harbor Hall,Colombia Huila,6,16\n2025-11-18,Fern & Kettle,Decaf Fog,20,15\n2025-11-08,Night Owl,Night Shift,21,13\n2025-11-05,Night Owl,Decaf Fog,12,15\n2025-11-05,Alder Market,Cascade Blend,39,14.5\n2025-11-17,Alder Market,Colombia Huila,30,16\n2025-11-18,Blue Ladder,Cascade Blend,26,14.5\n2025-11-26,Tidepool,Colombia Huila,5,16\n2025-11-06,Pike Provisions,Colombia Huila,28,16\n2025-11-08,Cedar Offices ,Cascade Blend,5,14.5\n2025-11-09,Juniper,Ethiopia Guji,5,19\n2025-11-03,Juniper,Decaf Fog,16,15\n2025-11-11,Basin Foods,Ethiopia Guji,17,19\n2025-11-25,Basin Foods,Colombia Huila,8,16\n2025-11-20,Foundry Desks,Cascade Blend,6,14.5\n2025-11-19,Foundry Desks,Colombia Huila,8,16\n2025-11-09,Salt Spring,Cascade Blend,4,14.5\n2025-11-11,Willamette Co-op,Cascade Blend,12,14.5\n2025-11-10,Lantern,Cascade Blend,7,14.5\n2025-11-12,Lantern,Night Shift,7,13\n2025-11-12,Harbor Hall,Cascade Blend,5,14.5\n2025-11-16,Harbor Hall,Night Shift,5,13\n2025-11-16,Harbor Hall,Night Shift,5,13\n2025-12-07,Fern & Kettle,Decaf Fog,29,15\n2025-12-07,Night Owl,Night Shift,12,13\n2025-12-14,Night Owl,Decaf Fog,16,15\n2025-12-10,Alder Market,Night Shift,42,13\n2025-12-11,Blue Ladder,Cascade Blend,27,14.5\n2025-12-06,Tidepool,Night Shift,6,13\n2025-12-03,Tidepool,Colombia Huila,11,16\n2025-12-25,Pike Provisions,Night Shift,37,13\n2025-12-03,Cedar Offices,Cascade Blend,,14.5\n2025-12-25,Juniper,Decaf Fog,8,15\n2025-12-09,Juniper,Night Shift,7,13\n2025-12-14,Basin Foods,Colombia Huila,9,16\n2025-12-12,Foundry Desks,Ethiopia Guji,4,19\n2025-12-26,Salt Spring,Cascade Blend,12,14.5\n2025-12-25,Salt Spring,Colombia Huila,12,16\n2025-12-12,Willamette Co-op,Decaf Fog,22,15\n2025-12-18,Lantern,Decaf Fog,11,15\n2025-12-12,Harbor Hall,Cascade Blend,9,14.5\n2026-01-14,Fern & Kettle,Night Shift,21,13\n2026-01-09,Night Owl,Ethiopia Guji,13,19\n2026-01-23,Alder Market,Night Shift,27,13\n2026-01-09,Blue Ladder,Cascade Blend,9,14.5\n2026-01-26,Blue Ladder ,Ethiopia Guji,20,19\n2026-01-15,Tidepool,Ethiopia Guji,5,19\n2026-01-08,Tidepool,Colombia Huila,5,16\n2026-01-24,Pike Provisions,Night Shift,39,13\n2026-01-10,Cedar Offices,Cascade Blend,6,14.5\n2026-01-10,Juniper,Ethiopia Guji,10,19\n2026-01-10,Basin Foods,Colombia Huila,10,16\n2026-01-03,Foundry Desks,Ethiopia Guji,9,19\n2026-01-10,Salt Spring,Night Shift,10,13\n2026-01-14,Willamette Co-op,Decaf Fog,12,15\n2026-01-27,Lantern,Cascade Blend,9,14.5\n2026-01-20,Lantern,Colombia Huila,4,16\n2026-01-12,Harbor Hall,Decaf Fog,14,15\n2026-02-23,Fern & Kettle,Night Shift,22,13\n2026-02-11,Night Owl,Cascade Blend,17,14.5\n2026-02-11,Night Owl,Cascade Blend,17,14.5\n2026-02-06,Alder Market,Night Shift,19,13\n2026-02-17,Blue Ladder,Cascade Blend,15,14.5\n2026-02-08,Tidepool,Night Shift,12,13\n2026-02-07,Pike Provisions,Night Shift,28,13\n2026-02-17,Cedar Offices,Decaf Fog,7,15\n2026-02-07,Cedar Offices,Ethiopia Guji,9,19\n2026-02-13,Juniper,Decaf Fog,10,15\n2026-02-13,Basin Foods,Colombia Huila,19,16\n2026-02-03,Foundry Desks,Night Shift,5,13\n2026-02-23,Foundry Desks,Colombia Huila,6,16\n2026-02-13,Salt Spring,Colombia Huila,3,16\n2026-02-07,Willamette Co-op,Decaf Fog,29,15\n2026-02-11,Willamette Co-op,Ethiopia Guji,25,19\n2026-02-21,Lantern,Ethiopia Guji,3,19\n2026-02-07,Lantern,Decaf Fog,5,15\n2026-02-01,Harbor Hall,Cascade Blend,9,14.5\n2026-03-22,Fern & Kettle,Colombia Huila,21,16\n2026-03-19,Night Owl,Cascade Blend,13,14.5\n2026-03-09,Night Owl,Ethiopia Guji,5,19\n2026-03-04,Alder Market,Decaf Fog,21,15\n2026-03-04,Blue Ladder,Colombia Huila,16,16\n2026-03-26,Tidepool,Colombia Huila,5,16\n2026-03-22,Pike Provisions,Night Shift,16,13\n2026-03-20,Cedar Offices,Ethiopia Guji,11,19\n2026-03-02,Juniper,Decaf Fog,,15\n2026-03-07,Juniper,Cascade Blend,,14.5\n2026-03-21,Basin Foods,Night Shift,7,13\n2026-03-13,Foundry Desks,Colombia Huila,9,16\n2026-03-23,Salt Spring,Cascade Blend,7,14.5\n2026-03-05,Salt Spring,Decaf Fog,6,15\n2026-03-07,Willamette Co-op,Colombia Huila,16,16\n2026-03-02,Lantern,Colombia Huila,7,16\n2026-03-19,Harbor Hall,Cascade Blend,13,14.5\n2026-04-03,Fern & Kettle,Cascade Blend,6,14.5\n2026-04-02,Night Owl,Colombia Huila,7,16\n2026-04-17,Alder Market,Colombia Huila,11,16\n2026-04-25,Blue Ladder,Decaf Fog,18,15\n2026-04-25,Blue Ladder,Decaf Fog,18,15\n2026-04-19,Blue Ladder,Cascade Blend,8,14.5\n2026-04-15,Tidepool,Night Shift,10,13\n2026-04-07,Pike Provisions,Decaf Fog,19,15\n2026-04-04,Cedar Offices,Decaf Fog,9,15\n2026-04-18,Juniper ,Colombia Huila,7,16\n2026-04-15,Basin Foods,Decaf Fog,13,15\n2026-04-20,Foundry Desks,Night Shift,5,13\n2026-04-06,Foundry Desks,Decaf Fog,5,15\n2026-04-03,Salt Spring,Decaf Fog,5,15\n2026-04-20,Willamette Co-op,Decaf Fog,22,15\n2026-04-23,Lantern,Ethiopia Guji,8,19\n2026-04-24,Harbor Hall,Cascade Blend,6,14.5\n2026-04-05,Harbor Hall,Night Shift,7,13\n2026-05-21,Fern & Kettle,Colombia Huila,7,16\n2026-05-13,Night Owl,Cascade Blend,13,14.5\n2026-05-21,Alder Market,Night Shift,30,13\n2026-05-06,Alder Market,Ethiopia Guji,15,19\n2026-05-27,Blue Ladder,Colombia Huila,11,16\n2026-05-06,Tidepool,Decaf Fog,11,15\n2026-05-25,Pike Provisions,Ethiopia Guji,28,19\n2026-05-07,Pike Provisions,Colombia Huila,30,16\n2026-05-01,Cedar Offices,Night Shift,7,13\n2026-05-03,Juniper,Decaf Fog,5,15\n2026-05-01,Basin Foods,Decaf Fog,6,15\n2026-05-15,Foundry Desks,Ethiopia Guji,4,19\n2026-05-08,Salt Spring,Decaf Fog,9,15\n2026-05-26,Willamette Co-op,Cascade Blend,20,14.5\n2026-05-19,Lantern,Night Shift,6,13\n2026-05-12,Harbor Hall,Ethiopia Guji,6,19\n2026-05-09,Harbor Hall,Decaf Fog,11,15\n2026-06-01,Fern & Kettle,Night Shift,18,13\n2026-06-04,Fern & Kettle,Decaf Fog,6,15\n2026-06-04,Night Owl,Decaf Fog,15,15\n2026-06-03,Alder Market,Night Shift,10,13\n2026-06-15,Blue Ladder,Night Shift,6,13\n2026-06-24,Tidepool,Colombia Huila,5,16\n2026-06-26,Pike Provisions,Colombia Huila,23,16\n2026-06-26,Pike Provisions,Colombia Huila,23,16\n2026-06-25,Cedar Offices,Cascade Blend,8,14.5\n2026-06-21,Juniper,Night Shift,11,13\n2026-06-20,Basin Foods,Decaf Fog,17,15\n2026-06-27,Foundry Desks,Night Shift,3,13\n2026-06-09,Foundry Desks,Decaf Fog,8,15\n2026-06-02,Salt Spring,Ethiopia Guji,5,19\n2026-06-22,Willamette Co-op,Decaf Fog,13,15\n2026-06-16,Lantern,Night Shift,5,13\n2026-06-17,Harbor Hall,Decaf Fog,7,15\n2026-07-17,Fern & Kettle,Colombia Huila,21,16\n2026-07-21,Night Owl,Night Shift,13,13\n2026-07-26,Alder Market,Decaf Fog,26,15\n2026-07-06,Blue Ladder,Night Shift,19,13\n2026-07-09,Blue Ladder,Decaf Fog,15,15\n2026-07-06,Tidepool,Ethiopia Guji,9,19\n2026-07-17,Pike Provisions,Colombia Huila,29,16\n2026-07-19,Cedar Offices,Night Shift,7,13\n2026-07-03,Cedar Offices,Ethiopia Guji,4,19\n2026-07-18,Juniper,Night Shift,4,13\n2026-07-21,Basin Foods,Decaf Fog,21,15\n2026-07-12,Basin Foods,Colombia Huila,17,16\n2026-07-25,Foundry Desks,Ethiopia Guji,8,19\n2026-07-05,Foundry Desks,Night Shift,6,13\n2026-07-22,Salt Spring,Cascade Blend,5,14.5\n2026-07-01,Willamette Co-op,Cascade Blend,17,14.5\n2026-07-13,Willamette Co-op,Ethiopia Guji,14,19\n2026-07-03,Lantern,Decaf Fog,6,15\n2026-07-17,Lantern,Colombia Huila,6,16\n2026-07-17,Harbor Hall,Colombia Huila,6,16\n2026-07-09,Harbor Hall,Night Shift,,13\n2026-08-16,Fern & Kettle,Night Shift,19,13\n2026-08-25,Night Owl,Night Shift,8,13\n2026-08-05,Night Owl,Colombia Huila,15,16\n2026-08-14,Alder Market,Night Shift,16,13\n2026-08-14,Blue Ladder,Decaf Fog,6,15\n2026-08-24,Blue Ladder,Colombia Huila,10,16\n2026-08-04,Tidepool,Cascade Blend,12,14.5\n2026-08-04,Tidepool,Cascade Blend,12,14.5\n2026-08-10,Tidepool,Colombia Huila,9,16\n2026-08-24,Pike Provisions,Colombia Huila,20,16\n2026-08-06,Cedar Offices,Cascade Blend,8,14.5\n2026-08-19,Juniper,Night Shift,4,13\n2026-08-17,Juniper,Cascade Blend,6,14.5\n2026-08-24,Basin Foods,Colombia Huila,14,16\n2026-08-23,Basin Foods,Night Shift,18,13\n2026-08-18,Foundry Desks,Ethiopia Guji,7,19\n2026-08-23,Foundry Desks,Decaf Fog,6,15\n2026-08-26,Salt Spring,Colombia Huila,9,16\n2026-08-21,Willamette Co-op,Night Shift,14,13\n2026-08-11,Lantern,Decaf Fog,2,15\n2026-08-26,Lantern,Cascade Blend,9,14.5\n2026-08-19,Harbor Hall,Colombia Huila,10,16\n2026-09-14,Fern & Kettle,Decaf Fog,21,15\n2026-09-02,Night Owl,Colombia Huila,6,16\n2026-09-02,Alder Market,Colombia Huila,29,16\n2026-09-27,Blue Ladder,Colombia Huila,20,16\n2026-09-19,Tidepool,Decaf Fog,5,15\n2026-09-08,Pike Provisions,Ethiopia Guji,21,19\n2026-09-13,Cedar Offices,Decaf Fog,7,15\n2026-09-04,Juniper,Decaf Fog,15,15\n2026-09-21,Basin Foods,Night Shift,9,13\n2026-09-13,Foundry Desks,Colombia Huila,9,16\n2026-09-20,Foundry Desks,Decaf Fog,3,15\n2026-09-24,Salt Spring,Ethiopia Guji,11,19\n2026-09-10,Willamette Co-op,Colombia Huila,17,16\n2026-09-15,Lantern,Colombia Huila,8,16\n2026-10-16,Fern & Kettle,Cascade Blend,33,14.5\n2026-10-04,Night Owl,Colombia Huila,22,16\n2026-10-14,Alder Market,Night Shift,17,13\n2026-10-03,Blue Ladder,Ethiopia Guji,12,19\n2026-10-17,Tidepool,Cascade Blend,10,14.5\n2026-10-26,Pike Provisions,Colombia Huila,24,16\n2026-10-11,Cedar Offices,Ethiopia Guji,10,19\n2026-10-01,Cedar Offices,Colombia Huila,4,16\n2026-10-23,Juniper,Colombia Huila,16,16\n2026-10-23,Juniper,Colombia Huila,16,16\n2026-10-14,Basin Foods,Night Shift,,13\n2026-10-20,Foundry Desks,Cascade Blend,7,14.5\n2026-10-23,Salt Spring,Night Shift,7,13\n2026-10-19,Willamette Co-op,Decaf Fog,35,15\n2026-10-23,Lantern,Ethiopia Guji,8,19\n2026-11-07,Fern & Kettle,Ethiopia Guji,12,19\n2026-11-14,Night Owl,Cascade Blend,20,14.5\n2026-11-07,Alder Market,Cascade Blend,21,14.5\n2026-11-16,Blue Ladder,Ethiopia Guji,11,19\n2026-11-10,Tidepool,Ethiopia Guji,16,19\n2026-11-06,Tidepool,Cascade Blend,8,14.5\n2026-11-20,Pike Provisions,Cascade Blend,24,14.5\n2026-11-15,Cedar Offices,Decaf Fog,,15\n2026-11-17,Cedar Offices,Ethiopia Guji,12,19\n2026-11-13,Juniper,Ethiopia Guji,14,19\n2026-11-10,Basin Foods,Night Shift,14,13\n2026-11-24,Foundry Desks,Cascade Blend,7,14.5\n2026-11-15,Salt Spring,Decaf Fog,14,15\n2026-11-27,Willamette Co-op,Night Shift,36,13\n2026-11-26,Lantern,Night Shift,11,13\n2026-12-09,Fern & Kettle,Night Shift,22,13\n2026-12-27,Night Owl,Colombia Huila,18,16\n2026-12-14,Night Owl ,Night Shift,16,13\n2026-12-24,Alder Market,Cascade Blend,29,14.5\n2026-12-18,Blue Ladder,Colombia Huila,27,16\n2026-12-11,Blue Ladder,Night Shift,33,13\n2026-12-05,Tidepool,Ethiopia Guji,6,19\n2026-12-16,Pike Provisions,Night Shift,17,13\n2026-12-14,Cedar Offices ,Decaf Fog,12,15\n2026-12-24,Juniper,Cascade Blend,18,14.5\n2026-12-09,Basin Foods,Cascade Blend,19,14.5\n2026-12-02,Basin Foods,Decaf Fog,27,15\n2026-12-06,Foundry Desks,Ethiopia Guji,11,19\n2026-12-03,Foundry Desks,Colombia Huila,,16\n2026-12-15,Salt Spring,Night Shift,16,13\n2026-12-02,Willamette Co-op,Decaf Fog,30,15\n2026-12-10,Lantern,Cascade Blend,15,14.5\n2026-12-10,Lantern,Cascade Blend,15,14.5\n"
+let SHOPS_CSV: String = "shop,city,kind\nFern & Kettle,Portland,cafe\nNight Owl,Portland,cafe\nAlder Market,Portland,grocer\nBlue Ladder,Seattle,cafe\nTidepool,SEA,cafe\nPike Provisions,Seattle,grocer\nCedar Offices,SEA,office\nJuniper,Boise,cafe\nBasin Foods,Boise,grocer\nFoundry Desks,Boise,office\nSalt Spring,Eugene,cafe\nWillamette Co-op,Eugene,grocer\nLantern,Spokane,cafe\nHarbor Hall,Spokane,office\n"
+
+/// The state `init` leaves with the sample data: each source's file read as the Program names it.
+fn fixtureState() -> State {
+  var st = State()
+  for s in roastery.source.keys {
+    let sb = roastery.source[s]
+    let content = if String(sb.input) == "orders" { ORDERS_CSV } else { SHOPS_CSV }
+    st.shipped[s] = readRaw(String(sb.input), content) ?? Raw()
+  }
+  return st
+}
+
+fn fixtureView() -> View { return View(time: 0, paused: false, live: true, extent: none) }
+
+/// The dashboard's data pipeline alone, as one function: the same two `compute` calls
+/// `dashboard` makes, over the same state, kept as a number instead of nodes.
+fn deskCompute() -> String {
+  let st = fixtureState()
+  let chosen = st.chosen.get(0)
+  let inputs = raws(st)
+  let wanted = roastery.chart.values.map((c) => c.table) + roastery.tile.values.map((c) => c.table)
+  let narrow = compute(roastery.source, roastery.table, cutOf(roastery), inputs, chosen, wanted)
+  let whole = if chosen == none { narrow } else { compute(roastery.source, roastery.table, cutOf(roastery), inputs, none, wanted) }
+  var out = 0.0
+  for n in roastery.tile.keys {
+    let tl = roastery.tile[n]
+    out += total(narrow.frames[tl.table] ?? Frame(), tl.of) + total(whole.frames[tl.table] ?? Frame(), tl.of)
+  }
+  return "{out}"
+}
+
+/// The same over only the first `n` order rows, for calibration.
+fn deskComputeN(n: int) -> String {
+  var st = State()
+  let head: [String] = ORDERS_CSV.split("\n").slice(0, n + 1)
+  st.shipped[orderFile0()] = readRaw("orders.csv", head.join("\n")) ?? Raw()
+  st.shipped[shopFile0()] = readRaw("shops.csv", SHOPS_CSV) ?? Raw()
+  let inputs = raws(st)
+  let wanted = roastery.chart.values.map((c) => c.table) + roastery.tile.values.map((c) => c.table)
+  let narrow = compute(roastery.source, roastery.table, cutOf(roastery), inputs, st.chosen.get(0), wanted)
+  let whole = compute(roastery.source, roastery.table, cutOf(roastery), inputs, none, wanted)
+  var out = 0.0
+  for n2 in roastery.tile.keys {
+    let tl = roastery.tile[n2]
+    out += total(narrow.frames[tl.table] ?? Frame(), tl.of) + total(whole.frames[tl.table] ?? Frame(), tl.of)
+  }
+  return "{out}"
+}
+
+fn orderFile0() -> Src { return roastery.source.keys[0] }
+fn shopFile0() -> Src { return roastery.source.keys[1] }
+
+/// The dashboard's node tree with every gesture attribute (`pick`, `send`, `drop` and the
+/// `lines`/`bars` helpers' click rectangles and key buttons) left out: the closest stand-in
+/// for the DOM-building that could lower, if Control references ever did.
+fn deskNodes() -> Node {
+  let st = fixtureState()
+  let chosen = st.chosen.get(0)
+  let inputs = raws(st)
+  let wanted = roastery.chart.values.map((c) => c.table) + roastery.tile.values.map((c) => c.table)
+  let narrow = compute(roastery.source, roastery.table, cutOf(roastery), inputs, chosen, wanted)
+  let whole = if chosen == none { narrow } else { compute(roastery.source, roastery.table, cutOf(roastery), inputs, none, wanted) }
+  var head: [Node] = []
+  for n in roastery.tile.keys {
+    let tl = roastery.tile[n]
+    let now = total(narrow.frames[tl.table] ?? Frame(), tl.of)
+    let all = total(whole.frames[tl.table] ?? Frame(), tl.of)
+    let share = if chosen == none || all == 0.0 { "" } else { "{100.0 * now / all:.0}% of {amount(all)}" }
+    head.push(el(.div, .(key: "{n}", style: "border:1px solid #ddd;border-radius:8px;padding:2px 12px;display:flex;gap:8px;align-items:baseline"), [
+      el(.span, .(style: "color:#666;font-size:12px"), [text(tl.title)]),
+      el(.span, .(style: "font-size:19px;font-weight:700"), [text(amount(now))]),
+      el(.span, .(style: "color:#666;font-size:12px;display:inline-block;width:96px"), [text(share)]),
+    ]))
+  }
+  var cards: [Node] = []
+  for n in roastery.chart.keys {
+    let ch = roastery.chart[n]
+    let owns = chosen != none && (chosen.col == ch.x || (ch.color != none && chosen.col == ch.color))
+    let f = (if owns { whole.frames[ch.table] } else { narrow.frames[ch.table] }) ?? Frame()
+    let body = match ch.mark {
+      .line => linesPlain(f, ch, chosen)
+      .bar => barsPlain(f, ch, chosen, (whole.frames[ch.table] ?? Frame()).rows.count)
+    }
+    cards.push(chartCard("{n}", ch.title, body))
+  }
+  var bar: [Node] = []
+  bar.push(el(.span, .(key: "hint", color: .ink(of: .dim), style: "font-size:12px"), [text("or drop one here · click to filter")]))
+  if st.notice != "" { bar.push(el(.p, .(key: "notice", style: "color:#a40;margin:4px 0"), [text(st.notice)])) }
+  var kids: [Node] = [
+    el(.div, .(key: "tiles", style: "display:flex;gap:10px;margin-bottom:6px;flex-wrap:wrap;align-items:center"), head),
+    el(.div, .(key: "bar", style: "display:flex;gap:10px;margin-bottom:6px;align-items:center;height:30px;white-space:nowrap;overflow:hidden"), bar),
+  ]
+  kids.push(el(.div, .(key: "cards", style: "display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start"), cards))
+  return el(.div, .(style: "padding:10px;font-family:sans-serif;min-height:100%;box-sizing:border-box"), kids)
+}
+
+/// `lines` without its click rectangles and key buttons.
+fn linesPlain(f: Frame, ch: ChartSpec, chosen: Choice?) -> Node {
+  var xs: [String] = []
+  var series: [String] = []
+  var places = [String: int]()
+  var points = [String: [(int, f64)]]()
+  var most = 0.0
+  for row in f.rows {
+    let xv = shown(row, ch.x)
+    let y = row[ch.y] ?? 0.0
+    let key = if ch.color != none { shown(row, ch.color) } else { "{ch.y}" }
+    if places[xv] == none {
+      places[xv] = xs.count
+      xs.push(xv)
+    }
+    if !series.contains(key) { series.push(key) }
+    points[key, default: []].push((places[xv] ?? 0, y))
+    most = max(most, y)
+  }
+  let top = niceTop(most)
+  let left = 44.0
+  let right = CHART_W - 8.0
+  let base = CHART_H - 20.0
+  let step = (right - left) / max(1.0, f64(xs.count - 1))
+  var marks: [Node] = []
+  for k in 0 ..< 5 {
+    let v = top * f64(k) / 4.0
+    let y = base - (base - 8.0) * f64(k) / 4.0
+    marks.push(el(.line, .(x1: left, y1: y, x2: right, y2: y, stroke: .ink(of: .hair), strokeWidth: 1.0), []))
+    marks.push(label(2.0, y + 4.0, amount(floor(v)), .ink(of: .dim)))
+  }
+  let every = max(1, xs.count / 6)
+  for (i, x) in xs.indexed() {
+    let at = left + step * f64(i)
+    if i % every == 0 { marks.push(label(at - 18.0, CHART_H - 5.0, x, .ink(of: .dim))) }
+  }
+  for (n, key) in series.indexed() {
+    let all = (points[key] ?? []).sorted((a, b) => a.0 < b.0)
+    var path: [vec2] = []
+    for (i, y) in all { path.push(vec2(left + step * f64(i), base - (base - 8.0) * y / top)) }
+    let o = if ch.color != none { bright(chosen, ch.color, key) } else { 1.0 }
+    marks.push(el(.polyline, .(points: path, stroke: tint(n), strokeWidth: 2.0, fill: .noPaint, opacity: o.clamped()), []))
+    for pt in path {
+      marks.push(el(.circle, .(cx: pt.x, cy: pt.y, r: 2.5, fill: tint(n), opacity: o.clamped()), []))
+    }
+  }
+  return el(.div, .(), [el(.svg, .(width: CHART_W, height: CHART_H), marks)])
+}
+
+/// `bars` without its click rectangles and key buttons.
+fn barsPlain(f: Frame, ch: ChartSpec, chosen: Choice?, room: int) -> Node {
+  let rows = f.rows.slice(0, min(14, f.rows.count))
+  var most = 0.0
+  for row in rows { most = max(most, row[ch.y] ?? 0.0) }
+  let most_rows = max(rows.count, min(14, room))
+  let tall = if most_rows > 9 { 14.0 } else { 18.0 }
+  let left = 118.0
+  var marks: [Node] = []
+  var seen: [String] = []
+  for (i, row) in rows.indexed() {
+    let x = shown(row, ch.x)
+    let y = row[ch.y] ?? 0.0
+    let w = if most <= 0.0 { 0.0 } else { (CHART_W - left - 52.0) * max(0.0, y) / most }
+    let top = f64(i) * tall
+    let key = if ch.color != none { shown(row, ch.color) } else { "" }
+    if !seen.contains(key) { seen.push(key) }
+    let o = bright(chosen, ch.x, x) * (if ch.color != none { bright(chosen, ch.color, key) } else { 1.0 })
+    marks.push(label(2.0, top + tall - 5.0, if x.units.count > 18 { x.slice(0, 17) + "…" } else { x }, .ink(of: .ink)))
+    marks.push(box(left, top + 2.0, w, tall - 4.0, tint(seen.indexOf(key) ?? 0), o))
+    marks.push(label(left + w + 5.0, top + tall - 5.0, amount(y), .ink(of: .dim)))
+  }
+  return el(.div, .(), [el(.svg, .(width: CHART_W, height: max(tall, tall * f64(most_rows))), marks)])
+}

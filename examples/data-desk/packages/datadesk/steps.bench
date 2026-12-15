@@ -1,0 +1,129 @@
+bench 1
+
+// The steps a table takes, each one function over a frame: trim, recode, require, once, derive,
+// keep, atLeast, join, group, sort and top are calls of these (pipeline.bench applies them in
+// order), plus the small pieces they share: adding a column, a row's key, none-last ordering.
+
+use "reading.bench" { put }
+use "types.bench" { Col, Frame, Group, Origin, Row }
+
+pub fn withColumn(columns: [Col], c: Col) -> [Col] {
+  var out = columns
+  if !out.contains(c) { out.push(c) }
+  return out
+}
+
+fn valueKey(row: Row, by: [Col]) -> [Col.Value?] {
+  var key: [Col.Value?] = []
+  for c in by { key.push(row[c]) }
+  return key
+}
+
+pub fn deriveCol<T>(f: Frame, col: Col<T>, make: (Row) -> T?) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    next.remove(col)
+    put(&next, col, make(row))
+    rows.push(next)
+  }
+  return Frame(columns: withColumn(f.columns, col), rows: rows)
+}
+
+pub fn tidy(f: Frame, col: Col<String>, from: String, to: String) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    let v = row[col]
+    if v != none && v == from { next[col] = to }
+    rows.push(next)
+  }
+  return f.with(rows: rows)
+}
+
+pub fn trimmed(f: Frame, col: Col<String>) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    var next = row
+    let v = row[col]
+    if v != none { next[col] = v.trim() }
+    rows.push(next)
+  }
+  return f.with(rows: rows)
+}
+
+pub fn unique(f: Frame, by: [Col]) -> Frame {
+  var seen = [[Col.Value?]: bool]()
+  var rows: [Row] = []
+  for row in f.rows {
+    let key = valueKey(row, by)
+    if seen[key] == none {
+      seen[key] = true
+      rows.push(row)
+    }
+  }
+  return f.with(rows: rows)
+}
+
+pub fn joined(f: Frame, other: Frame, on: Col) -> Frame {
+  var index = [[Col.Value?]: [Row]]()
+  for row in other.rows { index[valueKey(row, [on]), default: []].push(row) }
+  var columns = f.columns
+  for c in other.columns { columns = withColumn(columns, c) }
+  var rows: [Row] = []
+  for row in f.rows {
+    if row[on] != none {
+      for match_ in index[valueKey(row, [on])] ?? [] {
+        var next = match_
+        for c in f.columns {
+          let v = row[c]
+          if v != none { next[c] = v }
+        }
+        rows.push(next)
+      }
+    }
+  }
+  return Frame(columns: columns, rows: rows)
+}
+
+pub fn grouped(f: Frame, by: [Col], made: [Col<T>: (Group) -> T?]) -> Frame {
+  var members = [[Col.Value?]: [Row]]()
+  for row in f.rows { members[valueKey(row, by), default: []].push(row) }
+  var rows: [Row] = []
+  for (key, found) in members {
+    var out: Row = []
+    for (i, c) in by.indexed() {
+      let v = key[i]
+      if v != none { out[c] = v }
+    }
+    let g = Group(rows: found)
+    for (c, calc) in made { put(&out, c, calc(g)) }
+    rows.push(out)
+  }
+  return Frame(columns: by + made.keys, rows: rows)
+}
+
+/// Rows with no value go last either way.
+pub fn before(a: Row, b: Row, c: Col, descending: bool) -> bool {
+  let x = a[c]
+  let y = b[c]
+  if x == none { return false }
+  if y == none { return true }
+  return if descending { y < x } else { x < y }
+}
+
+pub fn atLeast(f: Frame, col: Col<f64>, cut: f64) -> Frame {
+  var rows: [Row] = []
+  for row in f.rows {
+    let v = row[col]
+    if v != none && v >= cut { rows.push(row) }
+  }
+  return f.with(rows: rows)
+}
+
+pub fn originName(o: Origin) -> String {
+  return match o {
+    .fromSource(s) => "{s}"
+    .fromTable(t) => "{t}"
+  }
+}

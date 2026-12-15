@@ -1,0 +1,301 @@
+bench 1
+
+use view { Node, View, Extent, Gives, Edit, DragPhase, el, text, send, drag, edit, image }
+
+/// A square of chemical V the run starts from: its center in cells and its half width.
+export record Seed {
+  x: int in 0...255,
+  y: int in 0...255,
+  r: int in 1...40 = 6,
+}
+
+export builder Reaction {
+  /// How fast U is fed in.
+  feed: f64 in 0...0.1 = 0.0545,
+  /// How fast V is removed.
+  kill: f64 in 0.03...0.075 = 0.062,
+  /// Simulation iterations per screen frame.
+  speed: int in 1...30 = 8,
+  /// Half width of the mouse brush, in cells.
+  brush: int in 1...20 = 5,
+  /// Change this number to start the dish over from its seeds.
+  sowing: int in 0...1000000 = 0,
+  seed: [Seed max 32],
+}
+
+/// One cell, a unit with no origin of its own, so the dish stays square in any pane.
+frame cell: unit
+/// Grid cells from the top left corner: x toward the right, y downward.
+frame grid: 2 in cell
+
+let SIDE: int = 256
+let CELLS: int = 65536
+
+/// 256 colors from bare dish (dark blue) through teal to pale yellow, as `0xAABBGGRR`.
+let PALETTE: [u32] = List(256, (i) => shadeColor(i))
+
+/// A click or a drag on the dish.
+record Paint {
+  at: point2 @ grid = vec2(0.0, 0.0),
+  phase: DragPhase = .preview,
+}
+record Restart { }
+record Clear { }
+record Pause { }
+
+record State {
+  u: [f32] = [],
+  v: [f32] = [],
+  /// The picture of `v`, made in `step` so that it runs compiled.
+  px: Bytes = Bytes(count: 0),
+  sown: int = 0,
+  paused: bool = false,
+  /// Where the stroke being drawn was last, or -1 when none is.
+  penX: int = -1,
+  penY: int = -1,
+  out iterations: int = 0,
+  out cover: f64 = 0.0,
+}
+
+fn mix(a: f64, b: f64, t: f64) -> u32 {
+  return u32(int(floor(a + (b - a) * t)))
+}
+
+fn shadeColor(i: int) -> u32 {
+  let rs = [9.0, 22.0, 33.0, 240.0, 255.0]
+  let gs = [12.0, 66.0, 150.0, 214.0, 250.0]
+  let bs = [32.0, 120.0, 145.0, 92.0, 224.0]
+  let s = f64(i) / 255.0 * 4.0
+  let k = min(3, int(floor(s)))
+  let t = s - f64(k)
+  return mix(rs[k], rs[k + 1], t) + mix(gs[k], gs[k + 1], t) * 256 + mix(bs[k], bs[k + 1], t) * 65536 + 4278190080
+}
+
+/// A square of V (with half of U) centered on (cx, cy), wrapping at the edges.
+/// The speckle breaks the square's symmetry; it is a fixed hash, so runs repeat.
+fn stamp(st: inout State, cx: int, cy: int, r: int) {
+  for dy in -r ..< r + 1 {
+    let y = (cy + dy + SIDE) % SIDE
+    for dx in -r ..< r + 1 {
+      let x = (cx + dx + SIDE) % SIDE
+      let i = y * SIDE + x
+      let speck = f32((x * 73 + y * 151 + x * y) % 17) * 0.005
+      st.u[i] = 0.5 + speck
+      st.v[i] = 0.25 + speck
+    }
+  }
+}
+
+fn empty(st: inout State) {
+  var u: [f32] = []
+  var v: [f32] = []
+  for i in 0 ..< CELLS {
+    u.push(1.0)
+    v.push(0.0)
+  }
+  st.u = u
+  st.v = v
+  st.iterations = 0
+}
+
+fn sow(st: inout State, p: Reaction) {
+  empty(&st)
+  for s in p.seed {
+    stamp(&st, s.x, s.y, s.r)
+  }
+  st.sown = p.sowing
+}
+
+/// The cell a coordinate falls in, held to the grid.
+fn cellOf(c: f64) -> int {
+  return max(0, min(SIDE - 1, int(floor(c))))
+}
+
+/// Stamps from where the stroke was to where it is, so a fast drag leaves no gaps.
+fn stroke(st: inout State, a: Paint, brush: int) {
+  if a.phase == .cancel || a.phase == .outside {
+    st.penX = -1
+    return
+  }
+  let x = cellOf(a.at.x)
+  let y = cellOf(a.at.y)
+  let fromX = if st.penX < 0 { x } else { st.penX }
+  let fromY = if st.penX < 0 { y } else { st.penY }
+  let hops = max(abs(x - fromX), abs(y - fromY)) / max(1, brush) + 1
+  for k in 0 ..< hops + 1 {
+    stamp(&st, fromX + (x - fromX) * k / hops, fromY + (y - fromY) * k / hops, brush)
+  }
+  st.penX = if a.phase == .commit { -1 } else { x }
+  st.penY = y
+}
+
+/// `n` iterations of Gray-Scott with a time step of 1 and a five point Laplacian.
+fn react(st: inout State, p: Reaction, n: int) {
+  let f = f32(p.feed)
+  let loss = f32(p.feed + p.kill)
+  let du: f32 = 0.2097
+  let dv: f32 = 0.105
+  var u = st.u
+  var v = st.v
+  var nu = st.u
+  var nv = st.v
+  for it in 0 ..< n {
+    for y in 0 ..< SIDE {
+      let row = y * SIDE
+      let above = ((y + SIDE - 1) % SIDE) * SIDE
+      let below = ((y + 1) % SIDE) * SIDE
+      for x in 0 ..< SIDE {
+        let left = if x == 0 { SIDE - 1 } else { x - 1 }
+        let right = if x == SIDE - 1 { 0 } else { x + 1 }
+        let i = row + x
+        let a = u[i]
+        let b = v[i]
+        let abb = a * b * b
+        let lu = u[row + left] + u[row + right] + u[above + x] + u[below + x] - 4.0 * a
+        let lv = v[row + left] + v[row + right] + v[above + x] + v[below + x] - 4.0 * b
+        nu[i] = a + du * lu - abb + f * (1.0 - a)
+        let next = b + dv * lv + abb - loss * b
+        // Tiny leftovers become exactly 0: subnormal numbers are slow on some machines.
+        nv[i] = if next < 0.000000000001 { 0.0 } else { next }
+      }
+    }
+    let tu = u
+    u = nu
+    nu = tu
+    let tv = v
+    v = nv
+    nv = tv
+  }
+  st.u = u
+  st.v = v
+  st.iterations += n
+}
+
+/// The picture of V and how much of the dish it covers.
+fn picture(st: inout State) {
+  var px = Bytes(count: CELLS * 4)
+  var covered = 0
+  for i in 0 ..< CELLS {
+    let b = st.v[i]
+    if b > 0.1 {
+      covered += 1
+    }
+    px.setU32le(i * 4, PALETTE[max(0, min(255, int(floor(b * 650.0))))])
+  }
+  st.px = px
+  st.cover = f64(covered) / f64(CELLS)
+}
+
+pub language Reaction {
+  fn clock(p: Reaction) -> Clock {
+    return .frame
+  }
+
+  fn init(p: Reaction) -> State {
+    var st = State()
+    sow(&st, p)
+    picture(&st)
+    return st
+  }
+
+  fn step(st: inout State, p: Reaction, paints: [Paint max 16], restart: [Restart max 2], clear: [Clear max 2], pause: [Pause max 4]) {
+    for r in pause {
+      st.paused = !st.paused
+    }
+    if st.sown != p.sowing || restart.count > 0 {
+      sow(&st, p)
+    }
+    for c in clear {
+      empty(&st)
+    }
+    for a in paints {
+      stroke(&st, a, p.brush)
+    }
+    if !st.paused {
+      react(&st, p, p.speed)
+    }
+    picture(&st)
+  }
+
+  fn text(st: State, p: Reaction) -> String {
+    let doing = if st.paused { "paused" } else { "running" }
+    return "feed {p.feed:.4}, kill {p.kill:.4}: {doing}, iteration {st.iterations}, V covers {st.cover * 100.0:.1}%"
+  }
+}
+
+fn preset(p: Reaction, feed: f64 in 0...0.1, kill: f64 in 0.03...0.075) -> Gives {
+  let next: int in 0...1000000 = ((p.sowing + 1) % 1000000).clamped()
+  return .edits(changes: [edit(p.feed, feed), edit(p.kill, kill), edit(p.sowing, next)])
+}
+
+pub ui Reaction {
+  page = .row(items: [(2, .editor), (5, .pane(view: culture)), (2, .column(items: [(2, .pane(view: tools)), (3, .controls)]))])
+
+  /// Paint
+  control paints = .record()
+  /// Restart
+  control restart = .record()
+  /// Clear
+  control clear = .record()
+  /// Pause
+  control pause = .record()
+
+  /// Feed
+  control feed = .number(to: (p) => p.feed, step: 0.0001)
+  /// Kill
+  control kill = .number(to: (p) => p.kill, step: 0.0001)
+  /// Iterations per frame
+  control speed = .number(to: (p) => p.speed)
+  /// Brush size
+  control brush = .number(to: (p) => p.brush)
+
+  frame grid(st: State, p: Reaction) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(256.0, 256.0))
+  }
+
+  /// Dish
+  /// Click or drag to paint seeds.
+  fn culture(st: State, p: Reaction, v: View) -> Node @ grid {
+    // The rect on top of the picture takes the pointer: an image takes no gesture of its own.
+    return el(.svg, .(), [
+      image(SIDE, SIDE, st.px),
+      el(.rect, .(key: "dish", x: 0.0, y: 0.0, width: 256.0, height: 256.0, fill: .rgb(r: 0.0, g: 0.0, b: 0.0, a: 0.0), on: send(paints, Paint(phase: .commit)), drag: drag(paints, Paint())), []),
+    ])
+  }
+
+  /// Run
+  fn tools(st: State, p: Reaction, v: View) -> Node {
+    return el(.div, .(), [
+      el(.button, .(on: send(pause, Pause())), [text(if st.paused { "Play" } else { "Pause" })]),
+      el(.button, .(on: send(restart, Restart())), [text("Restart")]),
+      el(.button, .(on: send(clear, Clear())), [text("Clear")]),
+      el(.p, .(), [text("Iteration {st.iterations}, V covers {st.cover * 100.0:.1}%")]),
+      el(.p, .(), [text("Click or drag on the dish to paint seeds. Named settings (Coral, Mitosis, Maze, Holes, Waves) are buttons in the Run tab, next to the editor.")]),
+    ])
+  }
+
+  /// Coral
+  action coral(st: State, p: Reaction) -> Gives {
+    return preset(p, 0.0545, 0.062)
+  }
+  /// Mitosis (dividing spots)
+  action mitosis(st: State, p: Reaction) -> Gives {
+    return preset(p, 0.0367, 0.0649)
+  }
+  /// Maze
+  action maze(st: State, p: Reaction) -> Gives {
+    return preset(p, 0.029, 0.057)
+  }
+  /// Holes
+  action holes(st: State, p: Reaction) -> Gives {
+    return preset(p, 0.039, 0.058)
+  }
+  /// Waves
+  action waves(st: State, p: Reaction) -> Gives {
+    return preset(p, 0.018, 0.051)
+  }
+
+  preview blank() -> (State, Reaction) {
+    return (State(px: Bytes(count: CELLS * 4)), Reaction())
+  }
+}

@@ -1,0 +1,127 @@
+bench 1
+
+// The checks, at build time: the problems a Program can hold and the walks that find them —
+// a step reading a column its table does not have, a join with no shared key, a table built
+// from itself, a column a chart reads. The walks take the pieces of the Program they read,
+// never the Program itself, so the language file can be the only file that names it.
+
+use "reading.bench" { declared }
+use "steps.bench" { withColumn }
+use "types.bench" { Chart, ChartSpec, Col, Origin, Source, Spread, Src, Step, Tab, Table, Tile, TileSpec }
+
+// ---- checks (build time) ----
+
+pub union Problem {
+  noSuchColumn(column: Col, header: [String], at: Site),
+  unavailableColumn(column: Col, available: [Col], at: Site),
+  chartColumn(column: Col, available: [Col], at: Site),
+  noSharedKey(column: Col, other: String, available: [Col], at: Site),
+  tableCycle(table: Tab, at: Site),
+  unreadable(file: String, at: Site),
+  unusedTable(table: Tab, at: Site),
+}
+
+fn withAll(cols: [Col], more: [Col]) -> [Col] {
+  var out = cols
+  for c in more { out = withColumn(out, c) }
+  return out
+}
+
+pub fn after(tables: [Tab: Table], sources: [Src: Source], cols: [Col], s: Step, budget: int) -> [Col] {
+  return match s {
+    .derive(col) => withColumn(cols, col)
+    .group(by, made) => by + made.keys
+    .join(with) => withAll(cols, originColumns(tables, sources, with, budget - 1))
+    .trim, .recode, .require, .once, .keep, .atLeast, .sort, .top => cols
+  }
+}
+
+pub fn originColumns(tables: [Tab: Table], sources: [Src: Source], o: Origin, budget: int) -> [Col] {
+  if budget <= 0 { return [] }
+  return match o {
+    .fromSource(s) => declaredOf(sources, s)
+    .fromTable(t) => tableColumns(tables, sources, t, budget - 1)
+  }
+}
+
+/// The columns a source declares. A source a Program names is in its sources map (the
+/// .source(name, ...) call declares the key), so the none case is for the checker's
+/// plain-read rule, never taken.
+fn declaredOf(sources: [Src: Source], s: Src) -> [Col] {
+  let sb = sources[s]
+  if sb == none { return [] }
+  return declared(sb)
+}
+
+fn tableColumns(tables: [Tab: Table], sources: [Src: Source], t: Tab, budget: int) -> [Col] {
+  if budget <= 0 { return [] }
+  let tb = tables[t]
+  if tb == none { return [] }
+  var cols = originColumns(tables, sources, tb.from, budget - 1)
+  for s in tb.step { cols = after(tables, sources, cols, s, budget - 1) }
+  return cols
+}
+
+pub fn columnsOf(tables: [Tab: Table], sources: [Src: Source], t: Tab) -> [Col] {
+  return tableColumns(tables, sources, t, 2 * tables.count + 2)
+}
+
+pub fn stepReads(s: Step) -> [Col] {
+  return match s {
+    .trim(col) => [col]
+    .recode(col) => [col]
+    .require(col) => [col]
+    .once(by) => by
+    .derive(make) => reads(make, Col)
+    .keep(test) => reads(test, Col)
+    .atLeast(col) => [col]
+    .join(on) => [on]
+    .group(by, made) => by + made.values.flatMap((f) => reads(f, Col))
+    .sort(by) => [by]
+    .top => []
+  }
+}
+
+fn others(s: Step) -> [Tab] {
+  return match s {
+    .join(with) => match with {
+      .fromTable(t) => [t]
+      .fromSource => []
+    }
+    .trim, .recode, .require, .once, .derive, .keep, .atLeast, .group, .sort, .top => []
+  }
+}
+
+fn needs(tables: [Tab: Table], t: Tab) -> [Tab] {
+  var out: [Tab] = []
+  let tb = tables[t]
+  if tb == none { return out }
+  match tb.from {
+    .fromTable(u) => { out.push(u) }
+    .fromSource => {}
+  }
+  for s in tb.step { out = out + others(s) }
+  return out
+}
+
+pub fn inCycle(tables: [Tab: Table], t: Tab) -> bool {
+  var queue = needs(tables, t)
+  var seen: [Tab] = []
+  while queue.count > 0 {
+    let u = queue.removeLast()
+    if u == t { return true }
+    if !seen.contains(u) {
+      seen.push(u)
+      queue = queue + needs(tables, u)
+    }
+  }
+  return false
+}
+
+pub fn used(tables: [Tab: Table], charts: [Chart: ChartSpec max 4], tiles: [Tile: TileSpec max 4], spreads: [Spread max 1], t: Tab) -> bool {
+  for u in tables.keys {
+    if needs(tables, u).contains(t) { return true }
+  }
+  if charts.values.any((c) => c.table == t) || tiles.values.any((c) => c.table == t) { return true }
+  return spreads.any((s) => s.table == t)
+}

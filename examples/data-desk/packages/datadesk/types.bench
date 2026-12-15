@@ -1,0 +1,81 @@
+bench 1
+
+// The desk's vocabulary: the name kinds a Program declares and the CSV files they come from, the
+// shapes a table holds and the steps it takes, and the builders a Program writes. Everything the
+// rest of the package reads lives here (datadesk.bench holds the language and the run).
+
+export name Col<T in f64, String> shared
+pub name Src
+pub name Tab
+pub name Chart
+pub name Tile
+
+file csvFiles: [String: String] = "data/*.csv"
+name CsvFile from csvFiles
+
+// ---- data shapes ----
+
+export type Row = [Col<T>: T]
+
+pub record Frame {
+  columns: [Col] = [],
+  rows: [Row] = [],
+}
+
+export record Group { rows: [Row] }
+
+pub union Origin {
+  fromSource(s: Src),
+  fromTable(t: Tab),
+}
+
+pub union Step {
+  trim(Col<String>),
+  recode(col: Col<String>, from: String, to: String),
+  require(Col),
+  once(by: [Col]),
+  derive(col: new Col<T>, make: (Row) -> T?),
+  keep((Row) -> bool),
+  atLeast(Col<f64>),
+  join(with: Origin, on: Col),
+  group(by: [Col], made: [Col<T>: (Group) -> T?]),
+  sort(by: Col, descending: bool = false),
+  top(int),
+}
+
+export builder Source {
+  input: CsvFile,
+  number: [new Col<f64>],
+  text: [new Col<String>],
+}
+
+export builder Table {
+  from: Origin,
+  step: [Step],
+}
+
+export enum Mark { line, bar }
+
+pub record ChartSpec {
+  title: String,
+  table: Tab,
+  mark: Mark = .bar,
+  x: Col,
+  y: Col<f64>,
+  color: Col<String>? = none,
+}
+
+pub record TileSpec {
+  title: String,
+  table: Tab,
+  of: Col<f64>,
+}
+
+export builder Spread {
+  title: String = "Distribution",
+  table: Tab,
+  of: Col<f64>,
+  /// Rows below this are left out by an `atLeast` step. Drag its handle to change it.
+  cut: f64 in 0...1000000,
+  bins: int in 4...40 = 20,
+}

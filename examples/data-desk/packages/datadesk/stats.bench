@@ -1,0 +1,60 @@
+bench 1
+
+// What a group offers: the numbers a Program's lambdas call on the group of rows a `group` step
+// collected. A Program writes them as g.sum(revenue), g.size(), g.mean(bags), …
+
+use "types.bench" { Col, Group }
+
+fn numbers(g: Group, c: Col<f64>) -> [f64] {
+  var xs: [f64] = []
+  for r in g.rows {
+    let v = r[c]
+    if v != none { xs.push(v) }
+  }
+  return xs
+}
+
+/// The number of rows, as a number a column can hold.
+export fn size(g: Group) -> f64 {
+  return f64(g.rows.count)
+}
+
+export fn sum(g: Group, c: Col<f64>) -> f64 {
+  var total = 0.0
+  for x in numbers(g, c) { total += x }
+  return total
+}
+
+export fn mean(g: Group, c: Col<f64>) -> f64? {
+  let xs = numbers(g, c)
+  if xs.count == 0 { return none }
+  var total = 0.0
+  for x in xs { total += x }
+  return total / f64(xs.count)
+}
+
+export fn least(g: Group, c: Col<f64>) -> f64? {
+  var best: f64? = none
+  for x in numbers(g, c) {
+    if best == none || x < best { best = x }
+  }
+  return best
+}
+
+export fn greatest(g: Group, c: Col<f64>) -> f64? {
+  var best: f64? = none
+  for x in numbers(g, c) {
+    if best == none || x > best { best = x }
+  }
+  return best
+}
+
+/// How many different values a column holds.
+export fn distinct(g: Group, c: Col) -> f64 {
+  var seen = [String: bool]()
+  for r in g.rows {
+    let v = r[c]
+    if v != none { seen["{v}"] = true }
+  }
+  return f64(seen.keys.count)
+}

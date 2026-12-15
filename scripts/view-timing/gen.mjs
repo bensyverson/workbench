@@ -3,7 +3,8 @@
 //
 // The examples are products; this script never writes to them. Each measurement file is a
 // single-file Program: the example's package module copied with `export ` dropped (a file that
-// is not part of a package refuses it, A054), plus zero-argument fixture functions so
+// is not part of a package refuses it, A054) — data-desk's package is several files, so all of
+// them inline, in the manifest's order — plus zero-argument fixture functions so
 // `wb bench run <file> ui:<entry> fixtureState <program> fixtureView` can call the real view
 // the way the page calls it. The fixtures add state and View values; no view code changes.
 
@@ -114,6 +115,7 @@ fn cultureCtl(st: State, p: Reaction) -> Node {
     "\n" +
     program.replace(/^use reaction .*$/m, "").replace(/^bench 1\n/, "") +
     fixtures;
+  mkdirSync(wt("scripts/view-timing/reaction"), { recursive: true });
   writeFileSync(wt("scripts/view-timing/reaction/measure.bench"), text);
   rmSync(wt("scripts/view-timing/reaction/packages"), { recursive: true, force: true });
   cpSync(wt("examples/reaction-diffusion/packages/reaction"), wt("scripts/view-timing/reaction/packages/reaction"), { recursive: true });
@@ -121,18 +123,32 @@ fn cultureCtl(st: State, p: Reaction) -> Node {
 
 // ---- data desk ----
 {
-  const module = readFileSync(wt("examples/data-desk/packages/datadesk/datadesk.bench"), "utf8");
+  // The package is several files and measure.bench is one file, so every module inlines, in the
+  // manifest's order: each file's `bench 1` and its `use "..."` go, and the external uses (csv,
+  // view, host) merge into one line per package at the top, as E016 wants. Every name the package
+  // declares is in scope, so the program's `use datadesk` goes too. `o.clamped()` in `box` stays:
+  // it is the example's code, and whether it lowers is part of what this measures.
+  const pkg = wt("examples/data-desk/packages/datadesk");
+  const modules = JSON.parse(readFileSync(pkg + "/wb-package.json", "utf8")).modules.filter((m) => m.endsWith(".bench"));
   const program = readFileSync(wt("examples/data-desk/roastery.bench"), "utf8");
-  const orders = readFileSync(wt("examples/data-desk/packages/datadesk/data/orders.csv"), "utf8");
-  const shops = readFileSync(wt("examples/data-desk/packages/datadesk/data/shops.csv"), "utf8");
+  const orders = readFileSync(pkg + "/data/orders.csv", "utf8");
+  const shops = readFileSync(pkg + "/data/shops.csv", "utf8");
   const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/\n/g, "\\n");
-  // The module inlines: every name it declares is in scope, so the program's `use datadesk` goes,
-  // and the module's own `bench 1` header goes with it. `o.clamped()` in `box` stays: it is the
-  // example's code, and whether it lowers is part of what this measures.
-  const inlined = module
-    .replace(/^export /gm, "pub ")
-    .replace(/^use datadesk .*$/m, "")
-    .replace(/^bench 1\n/, "");
+  const external = new Map();
+  const bodies = [];
+  for (const m of modules) {
+    let text = readFileSync(pkg + "/" + m, "utf8").replace(/^export /gm, "pub ").replace(/^bench 1\n/, "");
+    text = text.replace(/^use "[^"]+" \{[^}]*\}\n/gm, "");
+    text = text.replace(/^use ([A-Za-z][A-Za-z0-9]*) \{([^}]*)\}\n/gm, (_, name, list) => {
+      const names = external.get(name) ?? new Set();
+      for (const n of list.split(",").map((s) => s.trim()).filter(Boolean)) names.add(n);
+      external.set(name, names);
+      return "";
+    });
+    bodies.push(text.trim());
+  }
+  const uses = [...external].map(([name, names]) => `use ${name} { ${[...names].join(", ")} }`).join("\n");
+  const inlined = uses + "\n\n" + bodies.join("\n\n");
   const roastery = program.replace(/^use datadesk .*$/m, "").replace(/^bench 1\n/, "");
   const fixtures = `
 // ---- measurement fixtures (added by scripts/view-timing/gen.mjs; not part of the example) ----
@@ -164,8 +180,8 @@ fn deskCompute() -> String {
   let chosen = st.chosen.get(0)
   let inputs = raws(st)
   let wanted = roastery.chart.values.map((c) => c.table) + roastery.tile.values.map((c) => c.table)
-  let narrow = compute(roastery, inputs, chosen, wanted)
-  let whole = if chosen == none { narrow } else { compute(roastery, inputs, none, wanted) }
+  let narrow = compute(roastery.source, roastery.table, cutOf(roastery), inputs, chosen, wanted)
+  let whole = if chosen == none { narrow } else { compute(roastery.source, roastery.table, cutOf(roastery), inputs, none, wanted) }
   var out = 0.0
   for n in roastery.tile.keys {
     let tl = roastery.tile[n]
@@ -182,8 +198,8 @@ fn deskComputeN(n: int) -> String {
   st.shipped[shopFile0()] = readRaw("shops.csv", SHOPS_CSV) ?? Raw()
   let inputs = raws(st)
   let wanted = roastery.chart.values.map((c) => c.table) + roastery.tile.values.map((c) => c.table)
-  let narrow = compute(roastery, inputs, st.chosen.get(0), wanted)
-  let whole = compute(roastery, inputs, none, wanted)
+  let narrow = compute(roastery.source, roastery.table, cutOf(roastery), inputs, st.chosen.get(0), wanted)
+  let whole = compute(roastery.source, roastery.table, cutOf(roastery), inputs, none, wanted)
   var out = 0.0
   for n2 in roastery.tile.keys {
     let tl = roastery.tile[n2]
@@ -203,8 +219,8 @@ fn deskNodes() -> Node {
   let chosen = st.chosen.get(0)
   let inputs = raws(st)
   let wanted = roastery.chart.values.map((c) => c.table) + roastery.tile.values.map((c) => c.table)
-  let narrow = compute(roastery, inputs, chosen, wanted)
-  let whole = if chosen == none { narrow } else { compute(roastery, inputs, none, wanted) }
+  let narrow = compute(roastery.source, roastery.table, cutOf(roastery), inputs, chosen, wanted)
+  let whole = if chosen == none { narrow } else { compute(roastery.source, roastery.table, cutOf(roastery), inputs, none, wanted) }
   var head: [Node] = []
   for n in roastery.tile.keys {
     let tl = roastery.tile[n]
@@ -314,6 +330,7 @@ fn barsPlain(f: Frame, ch: ChartSpec, chosen: Choice?, room: int) -> Node {
 }
 `;
   const text = "bench 1\n" + inlined + "\n" + roastery + fixtures;
+  mkdirSync(wt("scripts/view-timing/datadesk"), { recursive: true });
   writeFileSync(wt("scripts/view-timing/datadesk/measure.bench"), text);
   // The module declares `file csvFiles = "data/*.csv"`, and starting the Program lists that glob,
   // so the sample data sits beside the measurement file too.

@@ -1,0 +1,90 @@
+bench 1
+
+// The whole pipeline: a table's frame built from its origin and its steps in order, the tables a
+// Program asks for and whatever they are built from. The functions take the pieces of the Program
+// they read (tables, sources, the cut), never the Program itself, so the language file can be the
+// only file that names it.
+
+use "reading.bench" { Raw, typed }
+use "steps.bench" { atLeast, before, deriveCol, grouped, joined, tidy, trimmed, unique }
+use "types.bench" { Col, Frame, Origin, Row, Src, Source, Tab, Table }
+
+// ---- the whole pipeline ----
+
+/// A choice a person made: the rows whose `col` shows as `value`.
+pub record Choice { col: Col, value: String }
+
+fn narrowed(f: Frame, chosen: Choice?) -> Frame {
+  if chosen == none || !f.columns.contains(chosen.col) { return f }
+  var rows: [Row] = []
+  for row in f.rows {
+    let v = row[chosen.col]
+    if v != none && "{v}" == chosen.value { rows.push(row) }
+  }
+  return f.with(rows: rows)
+}
+
+pub record Built {
+  frames: [Tab: Frame] = [],
+  sources: [Src: Frame] = [],
+  // Rows after the start and after each step.
+  counts: [Tab: [int]] = [],
+}
+
+fn originFrame(tables: [Tab: Table], cut: f64, o: Origin, done: inout Built, chosen: Choice?, budget: int) -> Frame {
+  return match o {
+    .fromSource(s) => done.sources[s] ?? Frame()
+    .fromTable(t) => tableFrame(tables, cut, t, &done, chosen, budget)
+  }
+}
+
+fn tableFrame(tables: [Tab: Table], cut: f64, t: Tab, done: inout Built, chosen: Choice?, budget: int) -> Frame {
+  build(tables, cut, t, &done, chosen, budget - 1)
+  return done.frames[t] ?? Frame()
+}
+
+fn build(tables: [Tab: Table], cut: f64, t: Tab, done: inout Built, chosen: Choice?, budget: int) {
+  if done.frames[t] != none || budget <= 0 { return }
+  let tb = tables[t]
+  // A table a Program names is in its tables map (the .table(name, ...) call declares the key),
+  // so this guard is for the checker's plain-read rule, never taken.
+  if tb == none { return }
+  var frame = originFrame(tables, cut, tb.from, &done, chosen, budget)
+  var counts: [int] = [frame.rows.count]
+  for s in tb.step {
+    // A step that folds rows away takes the chosen rows only. Filtering no sooner lets the
+    // steps before it clean a value (a "SEA" read as "Seattle") before the choice is matched.
+    match s {
+      .group, .top => { frame = narrowed(frame, chosen) }
+      .trim, .recode, .require, .once, .derive, .keep, .atLeast, .join, .sort => {}
+    }
+    frame = match s {
+      .trim(col) => trimmed(frame, col)
+      .recode(col, from, to) => tidy(frame, col, from, to)
+      .require(col) => frame.with(rows: frame.rows.filter((r) => r[col] != none))
+      .once(by) => unique(frame, by)
+      .derive(col, make) => deriveCol(frame, col, make)
+      .keep(test) => frame.with(rows: frame.rows.filter(test))
+      .atLeast(col) => atLeast(frame, col, cut)
+      .join(with, on) => joined(frame, originFrame(tables, cut, with, &done, chosen, budget), on)
+      .group(by, made) => grouped(frame, by, made)
+      .sort(by, descending) => frame.with(rows: frame.rows.sorted((a, b) => before(a, b, by, descending)))
+      .top(n) => frame.with(rows: frame.rows.slice(0, max(0, min(n, frame.rows.count))))
+    }
+    counts.push(frame.rows.count)
+  }
+  frame = narrowed(frame, chosen)
+  counts[counts.count - 1] = frame.rows.count
+  done.frames[t] = frame
+  done.counts[t] = counts
+}
+
+/// Builds the tables asked for, and whatever they are built from.
+pub fn compute(sources: [Src: Source], tables: [Tab: Table], cut: f64, raws: [Src: Raw], chosen: Choice?, wanted: [Tab]) -> Built {
+  var done = Built()
+  for (s, sb) in sources {
+    done.sources[s] = typed(raws[s] ?? Raw(), sb)
+  }
+  for t in wanted { build(tables, cut, t, &done, chosen, tables.count + 1) }
+  return done
+}

@@ -1,0 +1,75 @@
+bench 1
+
+// The spread: the distribution of one column with its cut — the bins, the histogram that draws
+// them and the CSV the save action writes. Binning is computation; the histogram is the one
+// piece of drawing here, kept beside what it draws.
+
+use csv { write }
+use view { Node, el, text, hex, grip }
+use "datadesk.bench" { Analysis, State, amount, raws, cutOf, shown }
+use "pipeline.bench" { compute }
+use "types.bench" { Col, Frame }
+
+pub record Bins {
+  low: f64 = 0.0,
+  width: f64 = 1.0,
+  counts: [int] = [],
+  tallest: int = 1,
+}
+
+pub fn binned(f: Frame, c: Col<f64>, bins: int) -> Bins {
+  var most = 0.0
+  for r in f.rows { most = max(most, r[c] ?? 0.0) }
+  let width = max(1.0, ceil((most + 1.0) / f64(bins)))
+  var counts: [int] = []
+  for _ in 0 ..< bins { counts.push(0) }
+  for r in f.rows {
+    let v = r[c]
+    if v != none && v >= 0.0 {
+      let i = max(0, min(bins - 1, int(floor(v / width))))
+      counts[i] += 1
+    }
+  }
+  var tallest = 1
+  for n in counts { tallest = max(tallest, n) }
+  return Bins(width: width, counts: counts, tallest: tallest)
+}
+
+pub fn spreadBins(st: State, p: Analysis) -> Bins {
+  if p.spread.count == 0 { return Bins() }
+  let sp = p.spread[0]
+  let f = compute(p.source, p.table, cutOf(p), raws(st), st.chosen.get(0), [sp.table]).frames[sp.table] ?? Frame()
+  return binned(f, sp.of, sp.bins)
+}
+
+
+pub fn histogram(st: State, p: Analysis) -> Node {
+  if p.spread.count == 0 { return el(.svg, .(), []) }
+  let sp = p.spread[0]
+  let b = spreadBins(st, p)
+  let cut = sp.cut
+  var marks: [Node] = []
+  for (i, n) in b.counts.indexed() {
+    let x = b.width * f64(i)
+    let kept = x + b.width / 2.0 >= cut
+    marks.push(el(.rect, .(x: x + 0.08 * b.width, y: 0.0, width: 0.84 * b.width, height: f64(n), fill: if kept { hex(0x2a6fbb) } else { hex(0xc3c8d0) }), []))
+  }
+  let across = b.width * f64(b.counts.count)
+  let tall = f64(b.tallest)
+  for k in 0 ..< 5 {
+    let x = across * f64(k) / 4.0
+    marks.push(el(.text, .(at: vec2(x, 0.0), dx: -6.0, dy: 14.0, fontSize: 11.0, fill: .ink(of: .dim)), [text(amount(floor(x)))]))
+  }
+  marks.push(el(.line, .(x1: cut, y1: 0.0, x2: cut, y2: tall * 1.08, stroke: hex(0xc23b4a), strokeWidth: 2.0), []))
+  marks.push(el(.text, .(at: vec2(cut, tall * 1.08), dx: 8.0, dy: 4.0, fontSize: 12.0, fill: hex(0xc23b4a)), [text("{sp.of} ≥ {sp.cut:.0}, drag")]))
+  marks.push(el(.circle, .(at: vec2(cut, tall * 1.08), r: 7.0, fill: hex(0xc23b4a), on: grip(.length(to: p.spread[0].cut, axis: vec2(1.0, 0.0), step: 1.0))), []))
+  return el(.svg, .(), marks)
+}
+
+pub fn csvOf(f: Frame) -> String {
+  var rows: [[String]] = [f.columns.map((c) => "{c}")]
+  for r in f.rows {
+    rows.push(f.columns.map((c) => if r[c] == none { "" } else { shown(r, c) }))
+  }
+  return write(rows)
+}

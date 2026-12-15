@@ -1,0 +1,9 @@
+{
+  "name": "reaction",
+  "version": "0.1.0",
+  "description": "A Gray-Scott reaction-diffusion dish: set the rates, paint seeds, watch patterns grow.",
+  "modules": ["reaction.bench"],
+  "files": {
+    "reaction.bench": "sha256-iSFJ1IRsqe1qnl9vi/nvszwYi/RH28xWTU+sbuB75ts="
+  }
+}

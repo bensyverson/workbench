@@ -1,0 +1,66 @@
+bench 1
+
+// Reading the files: a CSV's text as rows of strings, and a source's declared columns read as
+// their types (an empty cell is no value). The run reads dropped files with readRaw, too.
+
+use csv { parse }
+use "types.bench" { Col, Frame, Row, Source }
+
+pub record Raw {
+  file: String = "",
+  header: [String] = [],
+  rows: [[String]] = [],
+}
+
+pub fn readRaw(name: String, content: String) -> Raw? {
+  match parse(content) {
+    .failed => { return none }
+    .ok(found) => {
+      if found.count == 0 { return none }
+      let header: [String] = found[0].map((h) => h.trim())
+      return Raw(file: name, header: header, rows: found.slice(1))
+    }
+  }
+}
+
+pub fn declared(sb: Source) -> [Col] {
+  var cols: [Col] = []
+  for c in sb.number { cols.push(c) }
+  for c in sb.text { cols.push(c) }
+  return cols
+}
+
+pub fn covers(header: [String], sb: Source) -> bool {
+  return declared(sb).filter((c) => !header.contains(String(c))).count == 0
+}
+
+pub fn put<T>(row: inout Row, col: Col<T>, v: T?) {
+  if v != none { row[col] = v }
+}
+
+fn cell(header: [String], cells: [String], c: Col) -> String {
+  let i = header.indexOf(String(c))
+  if i == none { return "" }
+  return cells.get(i) ?? ""
+}
+
+/// The rows of a source, with each declared column read as its type; an empty cell is no value.
+pub fn typed(raw: Raw, sb: Source) -> Frame {
+  var columns: [Col] = []
+  for h in raw.header {
+    for c in declared(sb) {
+      if String(c) == h { columns.push(c) }
+    }
+  }
+  var out: [Row] = []
+  for cells in raw.rows {
+    var row: Row = []
+    for c in sb.number { put(&row, c, cell(raw.header, cells, c).trim().toF64()) }
+    for c in sb.text {
+      let s = cell(raw.header, cells, c)
+      if s != "" { put(&row, c, s) }
+    }
+    out.push(row)
+  }
+  return Frame(columns: columns, rows: out)
+}
