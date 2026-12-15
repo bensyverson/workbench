@@ -27,6 +27,7 @@ mod help;
 mod help_codes;
 mod help_package;
 mod help_pages;
+mod lowering_check;
 mod package_hash;
 mod packages;
 mod play_args;

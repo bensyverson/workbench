@@ -47,7 +47,8 @@ fn holds(script: &str) -> String {
 
 #[test]
 fn the_studio_checks_clean_with_its_book() {
-    // the check warns about nothing: the wires' overflow, the book and every name
+    // the check warns about nothing: the wires' overflow, the book, every name and the lowering of
+    // its parts (the Workbench composition value is no Program that runs: its parts are)
     let o = Command::new(WB)
         .arg("bench")
         .arg("check")

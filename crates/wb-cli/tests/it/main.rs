@@ -29,6 +29,7 @@ mod help;
 mod host_uses;
 mod json_package;
 mod kit_packages;
+mod lowering_all;
 mod package_hash;
 mod packages;
 mod page_only_errors;

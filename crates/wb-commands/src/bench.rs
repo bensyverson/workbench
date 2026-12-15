@@ -245,6 +245,13 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         c.diagnostics.extend(gpu);
         c.diagnostics.sort_by_key(|d| (d.file.0, d.diagnostic.range.start));
     }
+    // The lowering warning: a Program the checker accepts and the compiler refuses says so here,
+    // instead of falling silent onto the tree walker at run time.
+    let lowering = crate::lowering_check::lowering_warnings(&c);
+    if !lowering.is_empty() {
+        c.diagnostics.extend(lowering);
+        c.diagnostics.sort_by_key(|d| (d.file.0, d.diagnostic.range.start));
+    }
     // The book beside the file: its findings count with the checker's.
     // A missing Quick Start is `wb check`'s warning, not this verb's: a file that is no workbench has no book to write.
     let book = if c.ok() {
