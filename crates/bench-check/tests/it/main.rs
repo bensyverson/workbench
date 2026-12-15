@@ -27,6 +27,7 @@ mod fix;
 mod fix_review;
 mod fixits;
 mod flow;
+mod function_holders;
 mod fuzz;
 mod gpu_ranges;
 mod gpu_type;
