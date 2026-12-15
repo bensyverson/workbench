@@ -575,3 +575,11 @@ A store for `persist` fields (NVS), files given to a Program, `Decode`/`Encode`,
 ## 2026-12-14: a C record does not say it was cut short by the run's buffer
 
 A `memory` trap now writes no `stopped`, because a replay has no buffer to fill and would diverge (leaf `YafZPz`). The caller gets `WB_TRAPPED`, but the record alone looks like a run that ended there, and the format has no field for the reason. Un-park if a record from a device is read without its console log and the missing reason misleads.
+
+## 2026-12-15: chapter 2 stage 7, devices and streams
+
+MIDI out, the microphone as a stream (`max` is the credit, `last <n>` for a source that cannot pause) and location, on a native platform. Stage 7 of the converge table; its dogfood is a sequencer driving an external synth (examples/sequencer-studio is the natural first user). Parked: the page already plays audio and stage 0 probed Web MIDI and `getUserMedia`; a native device platform needs stage 6's window platform first, and no workbench asks for it yet. Un-park when sequencer-studio (or a workbench like it) must drive a real synth, or stage 6 ships and wants a microphone.
+
+## 2026-12-15: chapter 2 stage 8, network and others
+
+`fetch` where the host allows it, `room`, a shared `db`, `sample`, `mcp`. Stage 8 of the converge table; its dogfood is a shared whiteboard in an artifact. Parked: network inside an artifact is limited by the host, not the kit, nothing in the examples needs it, and it wants its own design pass (the capability set from stage 2 is the base). Un-park when a workbench needs to talk to another person's page or a service.

@@ -42,6 +42,15 @@ fn example(path: &str) -> String {
         .into_owned()
 }
 
+/// A file of the test fixtures (`crates/fixtures`), which the gallery's stand-ins used to live under `examples/`.
+fn fixture(path: &str) -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/fixtures")
+        .join(path)
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// A fresh folder of this test's own.
 fn scratch(tag: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wb-export-{tag}"));
@@ -505,7 +514,7 @@ fn an_audio_clock_is_refused_naming_the_port() {
 fn a_composition_with_a_tick_part_is_refused_naming_the_part() {
     let (dir, o) = export(
         "tick",
-        &[&example("workbench-page/survey/survey.bench"), "--workbench", "survey"],
+        &[&fixture("workbench-page/survey/survey.bench"), "--workbench", "survey"],
     );
     assert_eq!(code(&o), 1, "{}", all(&o));
     assert!(

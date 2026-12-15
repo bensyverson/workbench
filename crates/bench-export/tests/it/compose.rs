@@ -256,7 +256,7 @@ fn pipeline() -> (Fixture, Composed) {
 }
 
 fn camera() -> (Fixture, Composed) {
-    let mut fix = Fixture::example("workbench-page/camera", "camera.bench");
+    let mut fix = Fixture::fixture_program("workbench-page/camera", "camera.bench", None);
     let c = composed(&mut fix, "camera");
     (fix, c)
 }
@@ -1410,7 +1410,7 @@ fn a_tick_part_is_refused_with_its_name() {
 
 #[test]
 fn the_survey_is_refused_for_its_tick_parts_by_name() {
-    let mut fix = Fixture::example("workbench-page/survey", "survey.bench");
+    let mut fix = Fixture::fixture_program("workbench-page/survey", "survey.bench", None);
     let c = composed(&mut fix, "survey");
     let e = refusal(&mut fix, &c);
     assert!(e.contains("part `ground`") && e.contains(".tick"), "{e}");

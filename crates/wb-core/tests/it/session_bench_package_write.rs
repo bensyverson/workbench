@@ -11,10 +11,11 @@ use wb_core::live::Commit;
 use wb_core::session_run::{SessionRun, Taken};
 use wb_core::texts::{Doc, Open, PackageDoc};
 
-pub(super) const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
+pub(super) const CAMERA: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/camera.bench");
 pub(super) const LENSBENCH: &str =
-    include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
-pub(super) const SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
+    include_str!("../../../../crates/fixtures/workbench-page/camera/packages/lensbench/lensbench.bench");
+pub(super) const SCENE: &str =
+    include_str!("../../../../crates/fixtures/workbench-page/camera/packages/scene/scene.bench");
 pub(super) const LENS_PATH: &str = "lensbench/lensbench.bench";
 
 const RADIUS: &str = "  /// Front radius\n  control rfront = .number(to: (p) => p.surface[0].radius, step: 1.0)\n";

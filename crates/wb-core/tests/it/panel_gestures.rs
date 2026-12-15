@@ -216,9 +216,10 @@ fn the_panels_slider_shows_the_runs_value_after_the_best_focus_button_set_it() {
 
 // ---- another workbench: the camera ---------------------------------------------------------------------------------
 
-const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
-const LENSBENCH: &str = include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
-const SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
+const CAMERA: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/camera.bench");
+const LENSBENCH: &str =
+    include_str!("../../../../crates/fixtures/workbench-page/camera/packages/lensbench/lensbench.bench");
+const SCENE: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/packages/scene/scene.bench");
 
 /// The scene's package with a panel on its `look` Control: a slider and a button that sends a record.
 const LOOK_PANEL: &str = r#"  /// Look panel

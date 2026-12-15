@@ -1,7 +1,7 @@
 //! Three gaps of Controls on the workbench page that Lens Bench hit (leaf cpyrDm): a view's bound input or `set` over a
 //! String or an enum place writes the text (VIEWS.md `[gesture.bind]`, `[gesture.set]`), a text edit keeps the Controls'
 //! picks, and a choice Control draws one radio group with readable labels. Each is held over Lens Bench and over the
-//! designed camera (`examples/workbench-page/camera`, with a few lines added to its lens package), which is no
+//! designed camera (the `workbench-page/camera` fixture, `crates/fixtures/`, with a few lines added to its lens package), which is no
 //! founding example; the single Program's page has its own test of the same writes.
 
 use super::lens_bench_fixture::{WORKBENCH, run_files};
@@ -10,9 +10,10 @@ use wb_abi::{Event, Patch, RunFile};
 use wb_core::live::{Commit, Live};
 use wb_core::live_bench::LiveBench;
 
-const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
-const LENSBENCH: &str = include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
-const SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
+const CAMERA: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/camera.bench");
+const LENSBENCH: &str =
+    include_str!("../../../../crates/fixtures/workbench-page/camera/packages/lensbench/lensbench.bench");
+const SCENE: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/packages/scene/scene.bench");
 
 fn ev(kind: u32, node: u32, value: &str) -> Event {
     Event {

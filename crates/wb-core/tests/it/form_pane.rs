@@ -9,9 +9,10 @@ use wb_abi::schema::event;
 use wb_abi::{Event, Patch};
 use wb_core::live_bench::LiveBench;
 
-const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
-const CAM_LENS: &str = include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
-const CAM_SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
+const CAMERA: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/camera.bench");
+const CAM_LENS: &str =
+    include_str!("../../../../crates/fixtures/workbench-page/camera/packages/lensbench/lensbench.bench");
+const CAM_SCENE: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/packages/scene/scene.bench");
 
 /// The pane's DOM as the patches build it.
 #[derive(Default)]

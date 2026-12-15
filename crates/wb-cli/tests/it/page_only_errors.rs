@@ -36,14 +36,14 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// The survey workbench (`examples/workbench-page/survey`) in a temp folder, its `tally` package's text edited by `edit` and
+/// The survey workbench (the `workbench-page/survey` fixture, `crates/fixtures/`) in a temp folder, its `tally` package's text edited by `edit` and
 /// rehashed. Returns the workbench file's path.
 fn survey(test: &str, edit: impl Fn(&str) -> String) -> String {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("wb-page-only-errors")
         .join(test);
     let _ = std::fs::remove_dir_all(&dir);
-    copy_dir(&here("../../examples/workbench-page/survey"), &dir);
+    copy_dir(&here("../../crates/fixtures/workbench-page/survey"), &dir);
     let pkg = dir.join("packages/tally");
     let text = std::fs::read_to_string(pkg.join("tally.bench")).expect("read");
     let edited = edit(&text);

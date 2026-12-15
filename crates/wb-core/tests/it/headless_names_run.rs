@@ -2,7 +2,7 @@
 //! on a fresh page is never refused for its address (`WB022`, `WB030`). It may fail on state or on a value it leaves for
 //! the author (`<number>`); it may not name something that is not there or that nothing listens to.
 
-use super::headless_page::{example, open_dir};
+use super::headless_page::{example, fixture, open_dir};
 use std::path::Path;
 use wb_core::headless::{Page, Row, Status, batch_text};
 use wb_core::texts::Open;
@@ -82,7 +82,7 @@ fn walk(entries: &[(&str, &str)]) {
 /// The survey stacks panes (a field with a track over it): a line `names` prints for an element of a stacked pane runs.
 #[test]
 fn the_surveys_stacked_panes_names_run_as_printed() {
-    let open = example("workbench-page/survey", "survey.bench");
+    let open = fixture("workbench-page/survey", "survey.bench");
     let (n, bad) = refused(&open);
     assert!(n >= 1, "the survey names an element that acts: {n}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));

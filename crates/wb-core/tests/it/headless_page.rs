@@ -11,9 +11,19 @@ fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
 }
 
+/// The test fixtures (`crates/fixtures`), which the gallery's stand-ins used to live under `examples/`.
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/fixtures")
+}
+
 /// An example's entry and every file of each package beside it, as a bundled page carries them.
 pub(super) fn example(dir: &str, entry: &str) -> Open {
     open_dir(&examples().join(dir), entry)
+}
+
+/// The same for a folder of the test fixtures.
+pub(super) fn fixture(dir: &str, entry: &str) -> Open {
+    open_dir(&fixtures().join(dir), entry)
 }
 
 /// The same for any folder with an entry and a `packages/` folder.

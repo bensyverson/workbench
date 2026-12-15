@@ -1,19 +1,20 @@
 //! A workbench file's views and Controls in the page (leaf 4jWnye, stage 3): a `<part>.view.<view>` cell is a pane that
 //! draws the part's view from its run, a stack is one pane of layers placed by the frame path, and the parts' Controls
-//! are one form in the `.controls` pane, played into the run. The packages are `examples/workbench-page/`: a lens and a
+//! are one form in the `.controls` pane, played into the run. The packages are `crates/fixtures/workbench-page/`: a lens and a
 //! scene (the designed camera), a site, a rover and a tally (the survey), each with a `ui` block.
 
 use wb_abi::schema::{event, job_kind};
 use wb_abi::{Event, Patch, RunFile, RunJob};
 use wb_core::session_run::SessionRun;
 
-const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
-const LENSBENCH: &str = include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
-const SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
-const SURVEY: &str = include_str!("../../../../examples/workbench-page/survey/survey.bench");
-const SITE: &str = include_str!("../../../../examples/workbench-page/survey/packages/site/site.bench");
-const ROVER: &str = include_str!("../../../../examples/workbench-page/survey/packages/rover/rover.bench");
-const TALLY: &str = include_str!("../../../../examples/workbench-page/survey/packages/tally/tally.bench");
+const CAMERA: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/camera.bench");
+const LENSBENCH: &str =
+    include_str!("../../../../crates/fixtures/workbench-page/camera/packages/lensbench/lensbench.bench");
+const SCENE: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/packages/scene/scene.bench");
+const SURVEY: &str = include_str!("../../../../crates/fixtures/workbench-page/survey/survey.bench");
+const SITE: &str = include_str!("../../../../crates/fixtures/workbench-page/survey/packages/site/site.bench");
+const ROVER: &str = include_str!("../../../../crates/fixtures/workbench-page/survey/packages/rover/rover.bench");
+const TALLY: &str = include_str!("../../../../crates/fixtures/workbench-page/survey/packages/tally/tally.bench");
 
 fn file(path: &str, text: &str) -> RunFile {
     RunFile {

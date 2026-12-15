@@ -284,7 +284,7 @@ fn a_bundled_package_with_a_file_tampered_after_bundling_is_a_k006_error_when_de
 #[test]
 fn bundle_finds_the_packages_of_the_repos_own_workbench_files() {
     let wasm = scratch("core-repo.wasm", &[0, 97, 115, 109]);
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/workbench-page");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/fixtures/workbench-page");
     for (file, package) in [("camera/camera.bench", "scene"), ("survey/survey.bench", "tally")] {
         let page = Path::new(&scratch(&format!("repo-{package}.html"), b"")).to_path_buf();
         let o = bundle(&repo.join(file), &wasm, &page);

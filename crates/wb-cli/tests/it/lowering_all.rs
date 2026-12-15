@@ -5,7 +5,7 @@
 //! fails the test, so the list cannot rot.
 //!
 //! The walk: `examples/<name>/*.bench` (entry files; a `packages/` folder holds parts, not
-//! entries), `examples/workbench-page/<name>/*.bench`, the top-level `*.bench` of every
+//! entries), `crates/fixtures/workbench-page/<name>/*.bench` (the test fixtures), the top-level `*.bench` of every
 //! `scripts/*-dogfood/` folder, and `scripts/dmg-dogfood/reference/*.bench` (the reference
 //! games). The dogfood legs' files are not walked: they check only after their folder's
 //! `setup.sh` lays the packages beside them. A file that does not check has no lowering to warn
@@ -59,8 +59,8 @@ fn every_example_and_dogfood_program_lowers() {
     for d in &ex {
         bench_files_in(d, &mut files);
     }
-    bench_files_in(&repo.join("examples/workbench-page/camera"), &mut files);
-    bench_files_in(&repo.join("examples/workbench-page/survey"), &mut files);
+    bench_files_in(&repo.join("crates/fixtures/workbench-page/camera"), &mut files);
+    bench_files_in(&repo.join("crates/fixtures/workbench-page/survey"), &mut files);
     let mut dogs = Vec::new();
     subdirs(&repo.join("scripts"), &mut dogs);
     for d in dogs

@@ -343,9 +343,10 @@ fn a_sliders_preview_shows_what_the_committed_text_shows() {
     equals_the_commit("lens-bench.bench", WORKBENCH, &files, held, after, &commit);
 }
 
-const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
-const LENSBENCH: &str = include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
-const SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
+const CAMERA: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/camera.bench");
+const LENSBENCH: &str =
+    include_str!("../../../../crates/fixtures/workbench-page/camera/packages/lensbench/lensbench.bench");
+const SCENE: &str = include_str!("../../../../crates/fixtures/workbench-page/camera/packages/scene/scene.bench");
 
 /// The camera workbench's files, its lens package given a Control that plays its first surface's radius.
 fn camera_files() -> Vec<RunFile> {

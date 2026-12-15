@@ -37,10 +37,10 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A workbench folder of `examples/` (its entry file and the `packages/*/` beside it, with each package's `data/`),
+/// A workbench folder under `base` (its entry file and the `packages/*/` beside it, with each package's `data/`),
 /// built. The error says why a file does not build.
-fn example(dir: &str, entry: &str) -> Result<Source, String> {
-    let base = root().join("examples").join(dir);
+fn example_under(base: PathBuf, dir: &str, entry: &str) -> Result<Source, String> {
+    let base = base.join(dir);
     let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
     let mut m = MemorySources::new();
     if let Ok(entries) = std::fs::read_dir(base.join("packages")) {
@@ -90,6 +90,17 @@ fn example(dir: &str, entry: &str) -> Result<Source, String> {
     })
 }
 
+/// A workbench folder of `examples/`, built.
+fn example(dir: &str, entry: &str) -> Result<Source, String> {
+    example_under(root().join("examples"), dir, entry)
+}
+
+/// A workbench folder of the test fixtures (`crates/fixtures/`), built: the gallery's stand-ins used to live
+/// under `examples/workbench-page/`.
+fn fixture(dir: &str, entry: &str) -> Result<Source, String> {
+    example_under(root().join("crates/fixtures"), dir, entry)
+}
+
 /// A source given as text (a leg of the stage 2 dogfood, a fixture of this crate's tests).
 fn from_fixture(fix: Fixture) -> Source {
     Source { fix }
@@ -134,19 +145,29 @@ fn gallery() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Every source of the corpus, by label: the gallery's entries, the two workbenches of `workbench-page` (the camera
-/// and the survey), the stage 2 legs, the kinds source, and the four-part pipeline of `compose.rs`. Each builds when
+/// Every source of the corpus, by label: the gallery's entries, the two test fixtures of
+/// `crates/fixtures/workbench-page` (the camera and the survey, which the gallery's entries replaced), the stage 2
+/// legs, the kinds source, and the four-part pipeline of `compose.rs`. Each builds when
 /// it is called, on the thread that uses it (a built program is not `Send`); a file that does not build panics there.
 fn corpus_sources() -> Vec<(String, Box<dyn Fn() -> Source + Send + Sync>)> {
     let mut v: Vec<(String, Box<dyn Fn() -> Source + Send + Sync>)> = Vec::new();
-    let mut entries = gallery();
-    entries.push(("workbench-page/camera".into(), "camera.bench".into()));
-    entries.push(("workbench-page/survey".into(), "survey.bench".into()));
+    let entries = gallery();
     for (dir, entry) in entries {
         let label = dir.clone();
         v.push((
             label,
             Box::new(move || example(&dir, &entry).unwrap_or_else(|e| panic!("{e}"))),
+        ));
+    }
+    // The test fixtures, under the labels they carried as `examples/` entries.
+    for (dir, entry) in [
+        ("workbench-page/camera", "camera.bench"),
+        ("workbench-page/survey", "survey.bench"),
+    ] {
+        let label = dir.to_string();
+        v.push((
+            label,
+            Box::new(move || fixture(dir, entry).unwrap_or_else(|e| panic!("{e}"))),
         ));
     }
     for leg in ["langplay-sonnet", "langplay-haiku", "data-sonnet", "data-haiku"] {

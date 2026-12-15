@@ -7,7 +7,7 @@ use bench_check::{Checked, MemorySources, TyId, check};
 use bench_eval::{Budget, Program as EvalProgram};
 use bench_ir::lower_program_with;
 use bench_lir::LirSession;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// A state with a map, a set, a recursive union (boxes), a held `Param`, a derived field, vectors, an
@@ -113,7 +113,28 @@ impl Fixture {
 
     /// A workbench folder of `examples/`, and one of its Programs by name (the first when `None`).
     pub fn example_program(dir: &str, entry: &str, program: Option<&str>) -> Fixture {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(dir);
+        Fixture::program_under(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples"),
+            dir,
+            entry,
+            program,
+        )
+    }
+
+    /// A workbench folder of the test fixtures (`crates/fixtures/`): the gallery's stand-ins used to live
+    /// under `examples/workbench-page/`; one of its Programs by name (the first when `None`).
+    pub fn fixture_program(dir: &str, entry: &str, program: Option<&str>) -> Fixture {
+        Fixture::program_under(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/fixtures"),
+            dir,
+            entry,
+            program,
+        )
+    }
+
+    /// A workbench folder under `base`: its entry file and `packages/*/`, built.
+    fn program_under(base: PathBuf, dir: &str, entry: &str, program: Option<&str>) -> Fixture {
+        let root = base.join(dir);
         let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         let mut m = MemorySources::new();
         for e in std::fs::read_dir(root.join("packages")).expect("packages") {
