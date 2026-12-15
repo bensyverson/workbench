@@ -1,0 +1,79 @@
+bench 1
+use view { Node, View, el, text }
+
+pub enum Mode { low, mid, high }
+
+record Level { value: int in 0...10 = 3 }
+record Volts { value: f64 in 1.0...100.0 = 5.0 }
+record Flag { value: bool }
+record Pick { value: Mode = .low }
+record Press {}
+record Note { which: int in 0...9 = 1, loud: bool = false, mode: Mode = .mid, word: String = "hi" }
+record Held { left: bool, right: bool }
+record Pad { index: int in 0...3, on: bool, velocity: f64 in 0...1 }
+record State { level: int = 3, volts: f64 = 5.0, flag: bool = false, mode: Mode = .low, presses: int = 0, notes: int = 0, left: bool = false, right: bool = false, lit: int = 0, saw: String = "" }
+
+pub builder Rig {
+  /// A knob the app cannot show, for it writes the source.
+  depth: int in 1...9 = 3,
+}
+
+/// A rig of one of each Control.
+pub language Rig {
+  fn clock(p: Rig) -> Clock { return .tick(seconds: 0.02) }
+  fn init(p: Rig) -> State { return State() }
+  fn step(st: inout State, p: Rig, level: [Level last 1], volts: [Volts last 1], flag: [Flag last 1], mode: [Pick last 1], press: [Press max 4], note: [Note max 4], held: [Held last 1], pad: [Pad max 8]) {
+    for l in level { st.level = l.value }
+    for v in volts { st.volts = v.value }
+    for f in flag { st.flag = f.value }
+    for m in mode { st.mode = m.value }
+    for _ in press {
+      st.presses += 1
+      st.level = 3
+      st.volts = 5.0
+      st.flag = false
+      st.mode = .low
+    }
+    for n in note { st.notes += n.which }
+    for h in held {
+      st.left = h.left
+      st.right = h.right
+    }
+    for t in pad {
+      if t.on { st.lit += 1 } else { st.lit -= 1 }
+    }
+  }
+  fn text(st: State, p: Rig) -> String {
+    return "level {st.level} volts {st.volts} flag {st.flag} mode {st.mode} presses {st.presses} notes {st.notes} held {st.left} {st.right} lit {st.lit}"
+  }
+}
+
+pub ui Rig {
+  page = .pane(view: shell)
+
+  /// Level
+  /// A whole-number slider.
+  control level = .number(shows: (st) => st.level, keys: .(down: [.keyZ], up: [.keyX]))
+  /// Volts
+  control volts = .number(shows: (st) => st.volts, curve: .log, unit: "V")
+  /// Flag
+  control flag = .toggle(shows: (st) => st.flag, keys: [.keyF])
+  /// Mode
+  control mode = .choice(shows: (st) => st.mode, keys: .(prev: [.arrowLeft], next: [.arrowRight]))
+  /// Reset
+  control press = .record()
+  /// Note
+  control note = .record()
+  /// Sides
+  control held = .buttons(keys: [[.keyA], [.keyD]])
+  /// Pads
+  control pad = .triggers(count: 4, first: 0, keys: [.digit1, .digit2, .digit3, .digit4])
+  /// Depth
+  control depth = .number(to: (p) => p.depth)
+
+  fn shell(st: State, p: Rig, v: View) -> Node {
+    return el(.div, .(), [text("rig")])
+  }
+}
+
+pub let rig = Rig()

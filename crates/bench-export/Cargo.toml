@@ -15,6 +15,9 @@ bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }
 bench-eval = { path = "../bench-eval" }
 wb-run = { path = "../wb-run" }
+# The Controls of a Program as the page reads them (`wb_ui::controls`, `controls_read`, `keys`), which the macOS app's panel and key
+# table are generated from: one reader, not a second parser.
+wb-ui = { path = "../wb-ui" }
 
 [dev-dependencies]
 wb-sweep = { path = "../wb-sweep" }
@@ -24,7 +27,6 @@ wb-host = { path = "../wb-host" }
 png = "0.18.1"
 zune-jpeg = "0.5"
 jpeg-encoder = "0.7.1"
-wb-ui = { path = "../wb-ui" }
 # The composed record the compose tests export is made by the composition check.
 wb-workbench = { path = "../wb-workbench" }
 # The verbs the page core runs (`wb_commands::run_cli`): a native record is replayed through them (tests/it/record.rs).

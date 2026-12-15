@@ -1,6 +1,6 @@
 /* main.c of the CHIP-8 machine as a Mac app: its screen is a list of bools (64 by 32, or 128 by 64 in high
- * resolution), drawn as lit and dark pixels; the sixteen keys of the hex pad are the left of the keyboard (1234 qwer
- * asdf zxcv), through the key seam. */
+ * resolution), drawn as lit and dark pixels. The hex pad is the keyboard's left (1234 qwer asdf zxcv) from the
+ * Program's own `.triggers(keys:)`: this file has no input code. */
 #include "wb_macos.h"
 
 void wb_macos_setup(wb_macos_config *config) {
@@ -23,20 +23,4 @@ void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {
     p[2] = lit ? 0xE0 : 0x14;
     p[3] = 255;
   }
-}
-
-/* The pad key (0 to 15) a typed character is, or -1. */
-static int pad(uint32_t character) {
-  static const char keys[] = "1234qwerasdfzxcv";
-  static const int pad_key[] = {0x1, 0x2, 0x3, 0xC, 0x4, 0x5, 0x6, 0xD, 0x7, 0x8, 0x9, 0xE, 0xA, 0x0, 0xB, 0xF};
-  int i;
-  for (i = 0; i < 16; i++)
-    if (character == (uint32_t)keys[i]) return pad_key[i];
-  return -1;
-}
-
-wb_status wb_macos_key(wb_app_run *run, const wb_key *key) {
-  int index = pad(key->character);
-  if (index < 0 || key->repeat) return WB_OK;
-  return machine_give_keys(run, index, key->down, 1.0);
 }

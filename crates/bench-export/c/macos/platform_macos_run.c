@@ -15,6 +15,16 @@
  *   --saves <folder>    saves are written there, with no save panel
  *   --store <file>      the Program's kept values (persist fields), as `wb run --store` keeps them
  *   --open <path>       a file to give the Program's File input once the run is open (or a path alone)
+ *   --do <n>:<action>   an action of the Controls, made after n steps have run (before the next one): a window
+ *                       is not needed to play the app. The actions (a Control is named as its `control` is):
+ *                         <control>=<value>       a number, a toggle (true, false), a choice (a member) or a text;
+ *                                                 a record's fields in order, with commas (`choose=3`)
+ *                         <control>               a record with no field (a button: `reset`, `save`)
+ *                         <control>=<path>        a file Control: the file is given
+ *                         <control>.<button>=down|up, <control>[<index>]=down|up    holds a button or a trigger
+ *                         +<Key>, -<Key>          a key down, up (KeyboardEvent.code: KeyA, Digit1, ArrowUp, Space)
+ *                         release                 lets go of everything held, as a lost focus does
+ *   --shown             print what the Controls show when the run ends, one line: `<name>: shown focal=70 ...`
  *
  * EXIT: 0 the run ended (frames reached, or quit), 1 the Program trapped, 2 usage or a failure of the platform,
  * 3 no window server (without --headless). */
@@ -27,6 +37,7 @@
 #include <time.h>
 
 #include "platform_macos.h"
+#include "platform_macos_controls.h"
 #include "platform_pictures.h"
 #include "wb_cli.h"
 
@@ -57,14 +68,14 @@ __attribute__((weak)) wb_status wb_macos_pointer(wb_app_run *run, const wb_point
   (void)pointer;
   return WB_OK;
 }
-__attribute__((weak)) void wb_controls_after_step(wb_app_run *run) { (void)run; }
 
 /* ---- the command line ---- */
 
 static void usage(FILE *to) {
   fprintf(to,
           "usage: %s [--headless] [--frames <n>] [--fast] [--record <path>] [--shot <path>] [--report]\n"
-          "          [--memory <bytes>] [--seed <n>] [--saves <folder>] [--store <file>] [--open <path>] [<path>]\n",
+          "          [--memory <bytes>] [--seed <n>] [--saves <folder>] [--store <file>] [--open <path>] [<path>]\n"
+          "          [--do <step>:<action>]... [--shown]\n",
           WB_APP_NAME);
 }
 
@@ -108,6 +119,23 @@ bool wb_plat_parse(int argc, char **argv) {
       wb_plat_arg.fast = true;
     } else if (strcmp(w, "--report") == 0) {
       wb_plat_arg.report = true;
+    } else if (strcmp(w, "--shown") == 0) {
+      wb_plat_arg.shown = true;
+    } else if (strcmp(w, "--do") == 0) {
+      char *colon;
+      int64_t n;
+      struct wb_do *next;
+      char *copy = v ? strdup(v) : NULL;
+      if (!copy || !(colon = strchr(copy, ':')) || (*colon = 0, !number(copy, &n)) || colon[1] == 0) {
+        fprintf(stderr, "%s: `--do` takes <step>:<action>, as `--do 30:brightness=40`\n", WB_APP_NAME);
+        free(copy);
+        return false;
+      }
+      next = realloc(wb_plat_arg.todo, (size_t)(wb_plat_arg.n_todo + 1) * sizeof *next);
+      if (!next) return false;
+      wb_plat_arg.todo = next;
+      wb_plat_arg.todo[wb_plat_arg.n_todo++] = (struct wb_do){n, colon + 1};
+      i++;
     } else if (strcmp(w, "--frames") == 0 || strcmp(w, "--seed") == 0) {
       if (!v || !number(v, &n) || (w[2] == 'f' && n == 0) || (w[2] == 's' && n > 0xffffffffll)) {
         fprintf(stderr, "%s: `%s` takes a number%s\n", WB_APP_NAME, w, w[2] == 'f' ? " of 1 or more" : "");
@@ -302,7 +330,7 @@ static void close_run(void) {
 }
 
 /* The Program trapped: the run is closed so its record replays to the trap, and the last picture stays. */
-static void trapped(void) {
+void wb_plat_trapped(void) {
   say_trap();
   close_run();
   R.exit_code = 1;
@@ -397,7 +425,7 @@ static bool accepts(const wb_app_file *f, const char *name) {
   return false;
 }
 
-static void give_file(char *path, int index) {
+static void give_file(const char *path, int index) {
   wb_Blob blob;
   const char *name;
   int i, n = wb_app_file_count();
@@ -416,12 +444,19 @@ static void give_file(char *path, int index) {
     return;
   }
   s = f->give(R.run, name, media_of(name), &blob);
-  if (s == WB_TRAPPED) trapped();
+  if (s == WB_TRAPPED) wb_plat_trapped();
   else if (s == WB_REFUSED) fprintf(stderr, "%s: `%s` was refused by the input `%s`\n", WB_APP_NAME, name, f->port);
   else if (s != WB_OK) fprintf(stderr, "%s: `%s` was not taken (status %d)\n", WB_APP_NAME, name, (int)s);
 }
 
+void wb_plat_give_file(const char *path, int index) { give_file(path, index); }
+
 /* ---- events ---- */
+
+wb_status wb_plat_key(wb_app_run *run, const wb_key *key) {
+  if (wbc_key(run, key)) return WB_OK;
+  return wb_macos_key(run, key);
+}
 
 /* Hands the queued events to the seams and the gives, in order. False when there were none. */
 static bool drain(void) {
@@ -441,16 +476,16 @@ static bool drain(void) {
       continue; /* a closed run takes nothing; a quit takes nothing more */
     }
     switch (e->kind) {
-      case WB_EVENT_KEY: s = wb_macos_key(R.run, &e->key); break;
+      case WB_EVENT_KEY: s = wb_plat_key(R.run, &e->key); break;
       case WB_EVENT_POINTER: s = wb_macos_pointer(R.run, &e->pointer); break;
       case WB_EVENT_FILE:
         give_file(e->path, e->file);
         free(e->path);
         break;
-      case WB_EVENT_ACTION: e->action(R.run, e->arg); break;
+      case WB_EVENT_ACTION: s = e->action(R.run, e->arg); break;
       case WB_EVENT_QUIT: break;
     }
-    if (s == WB_TRAPPED) trapped();
+    if (s == WB_TRAPPED) wb_plat_trapped();
   }
   return n > 0;
 }
@@ -477,9 +512,13 @@ static void wait_for(uint64_t deadline_ns) {
 
 /* ---- the steps ---- */
 
+static void inject(void);
+
 /* One step of the Program. OK when an instant ran. */
 static wb_status step_once(void) {
 #if WB_APP_HAS_STEP
+  inject();
+  if (!R.run || R.quit) return WB_IDLE;
   uint64_t t0 = now_ns(), dt;
   wb_status s;
 #if WB_APP_WALL
@@ -490,7 +529,7 @@ static wb_status step_once(void) {
   dt = now_ns() - t0;
   if (s == WB_IDLE) return s;
   if (s == WB_TRAPPED) {
-    trapped();
+    wb_plat_trapped();
     return s;
   }
   if (s != WB_OK && s != WB_NOT_KEPT) {
@@ -560,7 +599,7 @@ static bool open_run(void) {
   }
   s = wb_app_open(R.buffer, R.size, &R.host, &opt, &R.run);
   if (s == WB_TRAPPED) {
-    trapped();
+    wb_plat_trapped();
     return true;
   }
   if (s != WB_OK) {
@@ -589,6 +628,25 @@ static void write_shot(void) {
   free(png);
 }
 
+/* The `--do` actions due after the steps that have run so far: each is made once, in the order given. */
+static int next_todo;
+
+static void inject(void) {
+  while (R.run && next_todo < wb_plat_arg.n_todo && wb_plat_arg.todo[next_todo].step <= (int64_t)R.steps) {
+    const struct wb_do *d = &wb_plat_arg.todo[next_todo++];
+    char err[256] = "";
+    wb_status s = WB_OK;
+    if (!wbc_do(R.run, d->action, &s, err, sizeof err)) {
+      fprintf(stderr, "%s: --do %" PRId64 ":%s: %s\n", WB_APP_NAME, d->step, d->action, err);
+      R.exit_code = 2;
+      R.quit = true;
+      return;
+    }
+    if (s == WB_TRAPPED) wb_plat_trapped();
+    else if (s == WB_REFUSED) fprintf(stderr, "%s: --do %" PRId64 ":%s was refused by the Program's input\n", WB_APP_NAME, d->step, d->action);
+  }
+}
+
 /* The loop: events, then the steps due, then a draw when any ran, then a wait. */
 static void loop(void) {
   uint64_t due = now_ns();
@@ -601,6 +659,9 @@ static void loop(void) {
   }
   while (!R.quit) {
     bool events = drain(), ran = false;
+    int todo_before = next_todo;
+    inject();
+    events = events || next_todo != todo_before;
     if (R.quit) break;
     if (R.run && WB_APP_HAS_STEP) {
       if (WB_APP_TICK) {
@@ -633,7 +694,7 @@ static void loop(void) {
     }
     if (ran && R.run) {
       draw();
-      wb_controls_after_step(R.run);
+      wbc_after_step(R.run);
     }
     if (wb_plat_arg.frames && (int64_t)R.steps >= wb_plat_arg.frames) break;
     if (R.quit) break;
@@ -655,10 +716,14 @@ static void *run_main(void *arg) {
   } else if (!open_run()) {
     R.exit_code = 2;
   } else {
-    if (R.run) draw();
+    if (R.run) {
+      wbc_after_step(R.run);
+      draw();
+    }
     R.started_ns = now_ns();
     loop();
   }
+  if (wb_plat_arg.shown) wbc_print_shown(WB_APP_NAME, stderr);
   close_run();
   write_shot();
   if (wb_plat_arg.report || wb_plat_arg.frames) report();

@@ -5,6 +5,8 @@
 //! Program) and a README. It holds **no `main.c`**: the person writes one, to draw and to give input, and the folder
 //! builds and opens a window without it.
 
+mod controls;
+
 use crate::export::{ExportError, Folder, Target, check_name, export_with_session};
 use crate::header::port_label;
 use crate::platform;
@@ -22,9 +24,19 @@ const PLATFORM_M: &str = include_str!("../c/macos/platform_macos.m");
 const PLATFORM_RUN_C: &str = include_str!("../c/macos/platform_macos_run.c");
 const PLATFORM_H: &str = include_str!("../c/macos/platform_macos.h");
 const SEAM_H: &str = include_str!("../c/macos/wb_macos.h");
+const CONTROLS_C: &str = include_str!("../c/macos/platform_macos_controls.c");
+const CONTROLS_H: &str = include_str!("../c/macos/platform_macos_controls.h");
+const PANEL_M: &str = include_str!("../c/macos/platform_macos_panel.m");
 
 /// What the folder's own file names are, beyond the CLI export's: a Program called one would overwrite it.
-const OWN: [&str; 4] = ["wb_app", "wb_macos", "platform_macos", "platform_macos_run"];
+const OWN: [&str; 6] = [
+    "wb_app",
+    "wb_macos",
+    "platform_macos",
+    "platform_macos_run",
+    "platform_macos_controls",
+    "platform_macos_panel",
+];
 
 /// Cocoa and QuartzCore are system frameworks: nothing is downloaded or vendored. UniformTypeIdentifiers types the
 /// open panel's filter.
@@ -63,6 +75,12 @@ pub fn export_macos(
     put(&mut folder, "platform_macos.h", PLATFORM_H.as_bytes());
     put(&mut folder, "platform_macos_run.c", PLATFORM_RUN_C.as_bytes());
     put(&mut folder, "platform_macos.m", PLATFORM_M.as_bytes());
+    put(&mut folder, "platform_macos_controls.h", CONTROLS_H.as_bytes());
+    put(&mut folder, "platform_macos_controls.c", CONTROLS_C.as_bytes());
+    put(&mut folder, "platform_macos_panel.m", PANEL_M.as_bytes());
+    let panel = controls::panel(ck, eval, program, &session, &files);
+    let controls_file = format!("controls_{program}.c");
+    put(&mut folder, &controls_file, panel.source.as_bytes());
     if !folder.pictures {
         // --shot writes a PNG: the encoder is the picture platform's, in the folder whatever the Program asks for
         put(&mut folder, "platform_pictures.h", platform::PICTURES_H.as_bytes());
@@ -80,11 +98,18 @@ pub fn export_macos(
     folder.files.retain(|(n, _)| n != "README");
     folder.sources.retain(|s| s != "platform_pictures_stb.c");
     folder.sources.push("platform_pictures_stb.c".to_string());
-    folder
-        .sources
-        .extend(["platform_macos_run.c", "platform_macos.m"].map(String::from));
+    folder.sources.extend(
+        [
+            "platform_macos_run.c",
+            "platform_macos_controls.c",
+            controls_file.as_str(),
+            "platform_macos.m",
+            "platform_macos_panel.m",
+        ]
+        .map(String::from),
+    );
     folder.cc = cc_line(program, &folder.sources);
-    let readme = readme(program, &session, &files, &folder);
+    let readme = readme(program, &session, &files, &folder, &panel);
     folder.files.push(("README".to_string(), readme.into_bytes()));
     Ok(folder)
 }
@@ -251,7 +276,7 @@ typedef struct wb_app_file {{
     h
 }
 
-fn readme(program: &str, s: &Session, files: &[FilePort], folder: &Folder) -> String {
+fn readme(program: &str, s: &Session, files: &[FilePort], folder: &Folder, panel: &controls::Panel) -> String {
     let mut r = String::new();
     let _ = writeln!(
         r,
@@ -336,6 +361,38 @@ otherwise.
         }
         r.push('\n');
     }
+    r.push_str("## The panel and the keys\n\n");
+    if panel.shown.is_empty() {
+        r.push_str("The Program's `ui` block declares no Control the panel draws, so the window has no panel.\n\n");
+    } else {
+        let _ = writeln!(
+            r,
+            "The panel beside the picture is drawn from the Program's own Controls ({}), each by its kind: a number a slider
+and a value field (a whole-number range steps in whole numbers, `curve: .log` travels a log curve), a toggle a checkbox,
+a choice a pop-up, a record a button (no field) or a small form with a button, buttons and triggers held buttons, a file
+an Open button. Each Control's `///` title is its label. What a widget shows follows the state: the Control's `shows:`
+is read after every step, so a Reset moves the sliders back; a widget in a person's hand is left alone. A Control with
+`keys:` is on the keyboard with the page's hold rules: a key down sends once, a repeat sends nothing, a place held by
+several keys is one hold, every down has exactly one up, and a key held when the window loses the keyboard is let up.
+The keys a Control binds never reach main.c's `wb_macos_key`.
+",
+            panel.shown.join(", ")
+        );
+        if !panel.keys.is_empty() {
+            r.push_str("Keys:\n\n");
+            for k in &panel.keys {
+                let _ = writeln!(r, "  {k}");
+            }
+            r.push('\n');
+        }
+    }
+    if !panel.omitted.is_empty() {
+        r.push_str("Controls the panel does not draw:\n\n");
+        for o in &panel.omitted {
+            let _ = writeln!(r, "  {}: {}", o.name, o.why);
+        }
+        r.push('\n');
+    }
     r.push_str(
         "## Flags, for a person and for an agent
 
@@ -352,6 +409,12 @@ otherwise.
                       refusal the Program sees)
   --store <file>      the Program's kept values (persist fields), as `wb run --store` keeps them
   --open <path>       a file for the Program's File input, given once the run is open (a path alone does the same)
+  --do <n>:<action>   an action of a Control, made after n steps have run: `brightness=40`, `gray=true`, `reset`, `save`,
+                      `choose=3`, `command=step` (a record's fields in order, comma separated), a file Control `rom=<path>`,
+                      `keys[5]=down`, `nudge.zoomIn=up` (hold or let go a place), `+KeyA` and `-KeyA` (a key down, up:
+                      KeyboardEvent.code), `release` (a lost focus). Repeatable; no window is needed. The give is stamped
+                      by the step that takes it, as any give is, so the record replays on every engine
+  --shown             print what the Controls show when the run ends: `<name>: shown brightness=40 gray=false ...`
 
 Exit: 0 the run ended, 1 the Program trapped (kind, file, line, column and function are on stderr, the record is whole
 and replays to the same trap), 2 a flag or the platform failed, 3 no window server.
@@ -360,8 +423,9 @@ A trap in a window shows an alert and leaves the last picture on the canvas; wit
 
 ## Not here yet
 
-The generated Controls panel and key table (a later leaf adds `controls_<name>.m`), audio, Metal, signing and a
-`.app` bundle, `to:` Controls (they write the source, which an app has not), a workbench (one Program per app).
+Audio, Metal, signing and a `.app` bundle; a workbench (one Program per app); the `.vector`, `.color`, `.pick` and
+`.points` widgets. A Control with `to:` is not in the panel: it writes a literal into the Program's source, and an app
+has no source to write it in (a Program that wants a knob in its app gives it an Event input with `shows:`).
 
 Files:
 

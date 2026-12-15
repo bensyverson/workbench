@@ -28,6 +28,9 @@ typedef struct wb_plat_args {
   const char *saves; /* --saves <folder>: saves go there, with no save panel */
   const char *store; /* --store <file>: the Program's kept values, as `wb run --store` keeps them */
   const char *open;  /* --open <path>: a file to give the Program's first File input once it is open */
+  bool shown;        /* --shown: print what the Controls show when the run ends */
+  struct wb_do { int64_t step; const char *action; } *todo; /* --do <step>:<action>, in the order given */
+  int n_todo;
 } wb_plat_args;
 
 extern wb_plat_args wb_plat_arg;
@@ -43,12 +46,23 @@ typedef struct wb_event {
   wb_pointer pointer;
   char *path;                              /* FILE: a malloc'd path the run frees */
   int file;                                /* FILE: the index into wb_app_file_at, or -1 for the first that accepts it */
-  void (*action)(wb_app_run *run, void *arg); /* ACTION: run between steps, on the run thread */
+  wb_status (*action)(wb_app_run *run, void *arg); /* ACTION: run between steps, on the run thread; it frees `arg` */
   void *arg;
 } wb_event;
 
 /* Queues `ev` for the run thread (a pointer move replaces a move still waiting). Thread safe. */
 void wb_plat_post(const wb_event *ev);
+
+/* ---- what the Controls engine asks of the run (platform_macos_run.c) ---- */
+
+/* A key, as the run takes it: a key a Control binds is the Control's, any other is main.c's seam. */
+wb_status wb_plat_key(wb_app_run *run, const wb_key *key);
+
+/* The Program trapped on a give made outside the step loop: ends the run as a trap does. */
+void wb_plat_trapped(void);
+
+/* Gives a file to the input `index` of wb_app_file_at (-1: the first that accepts it). */
+void wb_plat_give_file(const char *path, int index);
 
 /* ---- the frames the run publishes ---- */
 
@@ -90,14 +104,5 @@ void wb_plat_ui_alert(const char *title, const char *detail);
 
 /* The run has ended on its own: tell main to quit. Called on the run thread. */
 void wb_plat_ui_quit(void);
-
-/* ---- the Controls panel's seam (leaf `controls`; both optional, weak) ---- */
-
-/* Called once on the main thread when the window is made, with the NSView that sits beside the canvas (a fixed
- * width, hidden until this function exists): fill it with the generated widgets. */
-/* bool wb_controls_install(NSView *panel);  (declared in platform_macos.m; answers whether it filled the panel) */
-
-/* Called on the run thread after each wake that stepped, to read the state for the panel's `shows:`. */
-void wb_controls_after_step(wb_app_run *run);
 
 #endif

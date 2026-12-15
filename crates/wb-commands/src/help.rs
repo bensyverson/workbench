@@ -322,8 +322,10 @@ Cocoa -framework QuartzCore`). You write `main.c`: `wb_macos_draw` to fill the p
 `wb_macos_pointer` to give input, `wb_macos_setup` for the title and size; each is optional and the folder builds and opens a window
 without it, and a second export leaves it alone. The app takes `--frames <n>`, `--headless` (no window server), `--record <path>`
 (`wb bench play <file> --replay <path>` replays it), `--shot <path>` (a PNG of the last picture), `--report`, `--memory`, `--saves`,
-`--open`; its README says them. A Program's File inputs are offered from the File menu and by a drop. No Controls panel, audio, Metal or
-signing yet. `--build` is for `cli` only.
+`--open`, `--do <step>:<action>` (plays a Control or a key with no window) and `--shown`; its README says them. A Program's File
+inputs are offered from the File menu and by a drop. The window has a panel drawn from the Program's own Controls (a slider, a
+toggle, a pop-up, a button or form for a record, held buttons) and the Controls' `keys:` are the keyboard, with the page's hold
+rules; a `to:` Control is left out (an app has no source to write). No audio, Metal or signing yet. `--build` is for `cli` only.
 Exit codes: 0 written (and built), 1 refused (a finding, a refused Program or part, or a build that failed), 2 usage,
 4 the file cannot be read, 5 no usable C compiler for `--build` or the folder cannot be written.
 ";

@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use wb_base::Value;
+use wb_base::json::{canonical, parse};
 
 fn wb(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_wb"))
@@ -132,6 +134,32 @@ fn png_size(path: &Path) -> (u32, u32) {
     assert_eq!(&b[12..16], b"IHDR");
     let n = |i: usize| u32::from_be_bytes(b[i..i + 4].try_into().expect("4 bytes"));
     (n(16), n(20))
+}
+
+/// The inputs of a record's log that a person (or `--do`) made: `<T> <name> <the record, canonical JSON>`, in order,
+/// leaving out the host's own (a decode, an encode, a save's outcome) which only a Program that asks for one has.
+fn made(record: &Path, names: &[&str]) -> Vec<String> {
+    let v = parse(&std::fs::read_to_string(record).expect("the record")).expect("a JSON record");
+    let log = v.get("log").expect("the record's log");
+    let Some(Value::Array(inputs)) = log.get("inputs") else {
+        panic!("a log with inputs")
+    };
+    inputs
+        .iter()
+        .filter_map(|i| {
+            let name = match i.get("name") {
+                Some(Value::String(n)) => n.clone(),
+                _ => return None,
+            };
+            let t = match i.get("T") {
+                Some(Value::String(t)) => t.clone(),
+                _ => return None,
+            };
+            names
+                .contains(&name.as_str())
+                .then(|| format!("{t} {name} {}", canonical(i.get("value").expect("a value"))))
+        })
+        .collect()
 }
 
 /// What `--report` printed: the value of `key=`.
@@ -502,4 +530,433 @@ fn the_photo_filter_opens_a_png_and_its_record_with_the_decode_replays() {
         "the original and the result side by side"
     );
     replays_everywhere(&file, &dir.join("rec.json"));
+}
+
+// ---- the Controls: the panel's table, the key table and `--do` ----
+
+/// Builds the rig (one of each Control) and runs it with `args`; the record, the stderr and the exit.
+fn run_rig(tag: &str, args: &[&str]) -> (PathBuf, String, i32) {
+    let dir = scratch(tag);
+    let (folder, o) = export(&dir, &fixture("rig.bench"), &[]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let bin = build(&folder, &cc_line(&o), None).unwrap_or_else(|e| panic!("the rig builds: {e}"));
+    let mut a = vec!["--headless", "--record", "rec.json"];
+    a.extend_from_slice(args);
+    let ran = app(&bin, &dir, &a);
+    (
+        dir.clone(),
+        String::from_utf8_lossy(&ran.stderr).into_owned(),
+        code(&ran),
+    )
+}
+
+const RIG: [&str; 8] = ["level", "volts", "flag", "mode", "press", "note", "held", "pad"];
+
+#[test]
+fn the_controls_of_a_program_make_the_panel_the_keys_and_leave_out_to_controls_saying_why() {
+    let dir = scratch("panel");
+    let (folder, o) = export(&dir, &fixture("rig.bench"), &[]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let table = std::fs::read_to_string(folder.join("controls_rig.c")).expect("controls_rig.c");
+    for name in RIG {
+        assert!(
+            table.contains(&format!("\"{name}\"")),
+            "`{name}` is in the panel's table"
+        );
+    }
+    assert!(
+        !table.contains("\"depth\""),
+        "a `to:` Control is not in the panel's table"
+    );
+    assert!(
+        table.contains("rig_give_note(run, (int32_t)v[0].i, v[1].b, (rig_Mode)v[2].member, v[3].str)"),
+        "{table}"
+    );
+    for (code, what) in [
+        ("KeyZ", "WBC_T_DOWN"),
+        ("KeyF", "WBC_T_TOGGLE"),
+        ("Digit3", "WBC_T_TRIGGER"),
+        ("KeyD", "WBC_T_BUTTON"),
+    ] {
+        assert!(
+            table.contains(&format!("{{\"{code}\", ")) && table.contains(what),
+            "{code} binds {what}"
+        );
+    }
+    let readme = std::fs::read_to_string(folder.join("README")).expect("README");
+    assert!(
+        readme.contains("depth: it has `to:`: it writes a literal into the Program's source, and an app has no source"),
+        "the README says why a `to:` Control is absent: {readme}"
+    );
+    assert!(
+        readme.contains("KeyF: flips `flag`"),
+        "the README lists the keys: {readme}"
+    );
+    // CHIP-8's speed and style are `to:` Controls and are not in its panel; its hex pad is
+    let (folder, o) = export(&dir, &example("chip8/chip8.bench"), &[]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let table = std::fs::read_to_string(folder.join("controls_machine.c")).expect("controls");
+    assert!(!table.contains("\"speed\"") && !table.contains("\"style\""));
+    assert!(table.contains("\"keys\"") && table.contains("\"command\"") && table.contains("\"rom\""));
+    assert_eq!(
+        table.matches("WBC_T_TRIGGER").count(),
+        16,
+        "sixteen keys play the hex pad"
+    );
+}
+
+#[test]
+fn do_actions_drive_every_kind_of_control_and_the_record_replays() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    let (dir, said, exit) = run_rig(
+        "rig",
+        &[
+            "--frames",
+            "30",
+            "--shown",
+            "--do",
+            "1:level=7",
+            "--do",
+            "2:volts=42.5",
+            "--do",
+            "3:flag=true",
+            "--do",
+            "4:mode=high",
+            "--do",
+            "5:note=4,true,low,hello",
+            "--do",
+            "6:+KeyX",
+            "--do",
+            "6:-KeyX",
+            "--do",
+            "7:+KeyF",
+            "--do",
+            "7:-KeyF",
+            "--do",
+            "8:+ArrowLeft",
+            "--do",
+            "8:-ArrowLeft",
+            "--do",
+            "9:+KeyA",
+            "--do",
+            "9:+KeyD",
+            "--do",
+            "10:-KeyA",
+            "--do",
+            "11:-KeyD",
+            "--do",
+            "12:+Digit2",
+            "--do",
+            "12:+Digit3",
+            "--do",
+            "13:release",
+            "--do",
+            "20:press",
+        ],
+    );
+    assert_eq!(exit, 0, "{said}");
+    let record = dir.join("rec.json");
+    let want = [
+        "1/50 level {\"value\":7}",
+        "1/25 volts {\"value\":42.5}",
+        "3/50 flag {\"value\":true}",
+        "2/25 mode {\"value\":\"high\"}",
+        "1/10 note {\"loud\":true,\"mode\":\"low\",\"which\":4,\"word\":\"hello\"}",
+        // a key steps a number by one (from 7), flips a toggle (true to false), moves a choice (high to mid)
+        "3/25 level {\"value\":8}",
+        "7/50 flag {\"value\":false}",
+        "4/25 mode {\"value\":\"mid\"}",
+        // a place held by a key: both buttons are down, then each goes up on its own
+        "9/50 held {\"left\":true,\"right\":true}",
+        "1/5 held {\"left\":false,\"right\":true}",
+        "11/50 held {\"left\":false,\"right\":false}",
+        "6/25 pad {\"index\":1,\"on\":true,\"velocity\":1}",
+        "6/25 pad {\"index\":2,\"on\":true,\"velocity\":1}",
+        // a lost focus lets both triggers go
+        "13/50 pad {\"index\":1,\"on\":false,\"velocity\":1}",
+        "13/50 pad {\"index\":2,\"on\":false,\"velocity\":1}",
+        "2/5 press {}",
+    ];
+    assert_eq!(made(&record, &RIG), want);
+    // a Reset moved every widget back, through `shows:`: what the Controls show at the end is the first values
+    assert!(
+        said.contains("rig: shown level=3 volts=5 flag=false mode=low"),
+        "{said}"
+    );
+    replays_everywhere(&fixture("rig.bench"), &record);
+}
+
+#[test]
+fn a_place_held_by_two_sources_is_one_hold_and_a_key_up_that_was_never_down_is_nothing() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    // KeyA twice down (two sources are one hold: one record), up once (still held), up again (off); a lone up sends nothing
+    let (dir, said, exit) = run_rig(
+        "holds",
+        &[
+            "--frames",
+            "12",
+            "--do",
+            "1:+KeyA",
+            "--do",
+            "2:+KeyA",
+            "--do",
+            "3:held.left=down",
+            "--do",
+            "4:-KeyA",
+            "--do",
+            "5:held.left=up",
+            "--do",
+            "6:-KeyD",
+            "--do",
+            "7:-Digit4",
+        ],
+    );
+    assert_eq!(exit, 0, "{said}");
+    assert_eq!(
+        made(&dir.join("rec.json"), &RIG),
+        [
+            "1/50 held {\"left\":true,\"right\":false}",
+            // the keyboard's A is still down when the pointer's hold on the same button lets go, and the other way: the
+            // last up sends the off
+            "1/10 held {\"left\":false,\"right\":false}",
+        ]
+    );
+}
+
+#[test]
+fn a_bad_action_is_exit_2_and_names_the_action() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    let dir = scratch("bad-do");
+    let (folder, o) = export(&dir, &fixture("rig.bench"), &[]);
+    let bin = build(&folder, &cc_line(&o), None).expect("the rig builds");
+    for (action, said) in [
+        ("1:nosuch=1", "`nosuch=1` is no Control of this Program"),
+        ("1:level=abc", "`abc` is not a number"),
+        ("1:level=2.5", "`2.5` is not a whole number"),
+        ("1:mode=purple", "`purple` is no member"),
+        ("1:+NoKey", "`NoKey` is no key"),
+        ("1:held=down", "is held"),
+        ("1:depth=2", "is no Control of this Program"),
+    ] {
+        let ran = app(&bin, &dir, &["--headless", "--frames", "3", "--do", action]);
+        let err = String::from_utf8_lossy(&ran.stderr).into_owned();
+        assert_eq!(code(&ran), 2, "{action}: {err}");
+        assert!(err.contains(said), "{action} says {said}: {err}");
+    }
+}
+
+// ---- the readers' Controls (prerelease) ----
+
+#[test]
+#[ignore = "prerelease"]
+fn the_photo_filter_is_moved_by_its_panel_and_agrees_with_every_engine() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    let dir = scratch("photo-panel");
+    let file = example("photo-filter/photo.bench");
+    let (folder, o) = export(&dir, &file, &[]);
+    let bin = build(&folder, &cc_line(&o), Some(&fixture("photo_main.c"))).expect("builds");
+    let png = fixture("swatch.png");
+    let ran = app(
+        &bin,
+        &dir,
+        &[
+            "--headless",
+            "--open",
+            png.to_str().expect("utf-8"),
+            "--saves",
+            "saved",
+            "--frames",
+            "60",
+            "--record",
+            "rec.json",
+            "--shot",
+            "photo.png",
+            "--shown",
+            "--do",
+            "5:brightness=40",
+            "--do",
+            "8:contrast=-20",
+            "--do",
+            "9:blur=3",
+            "--do",
+            "10:gray=true",
+            "--do",
+            "12:save",
+        ],
+    );
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert_eq!(code(&ran), 0, "{said}");
+    assert!(
+        said.contains("photo: shown brightness=40 contrast=-20 blur=3 gray=true"),
+        "{said}"
+    );
+    assert!(
+        dir.join("saved/swatch-edited.png").is_file(),
+        "the Save wrote its file: {said}"
+    );
+    let record = dir.join("rec.json");
+    assert_eq!(
+        made(&record, &["source", "brightness", "contrast", "blur", "gray", "save"])[1..],
+        [
+            "1/12 brightness {\"value\":40}",
+            "2/15 contrast {\"value\":-20}",
+            "3/20 blur {\"value\":3}",
+            "1/6 gray {\"value\":true}",
+            "1/5 save {}",
+        ]
+    );
+    replays_everywhere(&file, &record);
+    // a Reset: the sliders go back through `shows:`
+    let ran = app(
+        &bin,
+        &dir,
+        &[
+            "--headless",
+            "--open",
+            png.to_str().expect("utf-8"),
+            "--frames",
+            "30",
+            "--shown",
+            "--do",
+            "5:brightness=40",
+            "--do",
+            "10:gray=true",
+            "--do",
+            "20:reset",
+        ],
+    );
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert!(
+        said.contains("photo: shown brightness=0 contrast=0 blur=0 gray=false"),
+        "{said}"
+    );
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn chip8s_hex_pad_plays_from_the_keyboard_with_no_main_c_key_code_and_a_lost_focus_lets_go() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    let dir = scratch("chip8-keys");
+    let file = example("chip8/chip8.bench");
+    let (folder, o) = export(&dir, &file, &[]);
+    let main = fixture("chip8_main.c");
+    assert!(
+        !std::fs::read_to_string(&main).expect("main.c").contains("wb_macos_key"),
+        "the fixture has no key code"
+    );
+    let bin = build(&folder, &cc_line(&o), Some(&main)).expect("builds");
+    let rom = fixture("ball.ch8");
+    let ran = app(
+        &bin,
+        &dir,
+        &[
+            "--headless",
+            "--open",
+            rom.to_str().expect("utf-8"),
+            "--frames",
+            "30",
+            "--record",
+            "rec.json",
+            "--do",
+            "3:+Digit1",
+            "--do",
+            "6:-Digit1",
+            "--do",
+            "8:+KeyQ",
+            "--do",
+            "10:release",
+            "--do",
+            "12:command=pause",
+            "--do",
+            "14:command=pause",
+        ],
+    );
+    assert_eq!(code(&ran), 0, "{}", all(&ran));
+    let record = dir.join("rec.json");
+    assert_eq!(
+        made(&record, &["keys", "command"]),
+        [
+            "1/20 keys {\"index\":1,\"on\":true,\"velocity\":1}",
+            "1/10 keys {\"index\":1,\"on\":false,\"velocity\":1}",
+            "2/15 keys {\"index\":4,\"on\":true,\"velocity\":1}",
+            "1/6 keys {\"index\":4,\"on\":false,\"velocity\":1}",
+            "1/5 command {\"what\":\"pause\"}",
+            "7/30 command {\"what\":\"pause\"}",
+        ]
+    );
+    replays_everywhere(&file, &record);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn the_lens_program_exported_alone_agrees_with_every_engine_on_its_sliders_and_key_nudges() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    let dir = scratch("lens");
+    let file = example("virtual-camera/virtual-camera.bench");
+    let (folder, o) = export(&dir, &file, &["--program", "camera"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let table = std::fs::read_to_string(folder.join("controls_camera.c")).expect("controls");
+    assert_eq!(
+        table.matches(", true, false,").count(),
+        3,
+        "three log sliders (focal, focus, aperture): {table}"
+    );
+    let bin = build(&folder, &cc_line(&o), None).expect("builds");
+    let ran = app(
+        &bin,
+        &dir,
+        &[
+            "--headless",
+            "--frames",
+            "30",
+            "--record",
+            "rec.json",
+            "--shown",
+            "--do",
+            "2:focal=100",
+            "--do",
+            "3:aperture=4",
+            "--do",
+            "4:+KeyA",
+            "--do",
+            "6:-KeyA",
+            "--do",
+            "7:nudge.zoomIn=down",
+            "--do",
+            "9:nudge.zoomIn=up",
+            "--do",
+            "11:choose=2",
+        ],
+    );
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert_eq!(code(&ran), 0, "{said}");
+    let record = dir.join("rec.json");
+    let inputs = made(&record, &["focal", "aperture", "nudge", "choose"]);
+    assert_eq!(
+        inputs.len(),
+        7,
+        "two sliders, four nudge records (A down and up, zoom in down and up), a preset: {inputs:?}"
+    );
+    assert!(inputs[0].ends_with("focal {\"value\":100}"), "{inputs:?}");
+    assert!(inputs[2].contains("\"nearer\":true"), "{inputs:?}");
+    assert!(inputs[6].ends_with("choose {\"which\":2}"), "{inputs:?}");
+    replays_everywhere(&file, &record);
 }

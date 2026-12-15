@@ -1,6 +1,6 @@
 /* main.c of the photo filter as a Mac app: the original and the result side by side on one canvas, at the picture's
- * own size (the canvas is resized when a picture is opened). Until the Controls panel exists, the sliders are keys:
- * ] and [ brighten and darken, = and - add and take contrast, g turns it gray, r resets, s saves. */
+ * own size (the canvas is resized when a picture is opened). The sliders, the toggle, Reset and Save are the panel's,
+ * generated from the Program's Controls: this file has no input code. */
 #include <string.h>
 
 #include "wb_macos.h"
@@ -25,20 +25,5 @@ void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {
       memcpy(canvas->rgba + (size_t)y * w * 8, a + y * row, row);
       memcpy(canvas->rgba + (size_t)y * w * 8 + row, b + y * row, row);
     }
-  }
-}
-
-wb_status wb_macos_key(wb_app_run *run, const wb_key *key) {
-  photo_Look look = photo_state(run).look;
-  if (!key->down) return WB_OK;
-  switch (key->character) {
-    case ']': return photo_give_brightness(run, look.bright + 10);
-    case '[': return photo_give_brightness(run, look.bright - 10);
-    case '=': return photo_give_contrast(run, look.contrast + 10);
-    case '-': return photo_give_contrast(run, look.contrast - 10);
-    case 'g': return key->repeat ? WB_OK : photo_give_gray(run, !look.gray);
-    case 'r': return photo_give_reset(run);
-    case 's': return photo_give_save(run);
-    default: return WB_OK;
   }
 }

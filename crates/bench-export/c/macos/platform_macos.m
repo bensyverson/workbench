@@ -14,19 +14,14 @@
 #include <string.h>
 
 #include "platform_macos.h"
+#include "platform_macos_controls.h"
 
 #define PANEL_WIDTH 300.0
+#define PANEL_MIN_HEIGHT 460.0
 #define WINDOW_MIN 480.0
 #define WINDOW_MAX_W 1280.0
 #define WINDOW_MAX_H 800.0
 #define EXIT_NO_WINDOW_SERVER 3
-
-/* The Controls panel (leaf `controls`) defines this strongly: it fills `panel`, which the window then shows beside
- * the canvas, and answers whether it did. */
-__attribute__((weak)) bool wb_controls_install(NSView *panel) {
-  (void)panel;
-  return false;
-}
 
 @class WBCanvasView;
 static NSWindow *Window;
@@ -382,7 +377,7 @@ static void make_window(WBApp *delegate) {
   NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, PANEL_WIDTH, h)];
   panel.translatesAutoresizingMaskIntoConstraints = NO;
   [panel.widthAnchor constraintEqualToConstant:PANEL_WIDTH].active = YES;
-  bool used = wb_controls_install(panel);
+  bool used = wbc_panel_install(panel);
   panel.hidden = !used;
   NSStackView *row = [NSStackView stackViewWithViews:@[ Canvas, panel ]];
   row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
@@ -390,7 +385,8 @@ static void make_window(WBApp *delegate) {
   row.distribution = NSStackViewDistributionFill;
   [Canvas.widthAnchor constraintGreaterThanOrEqualToConstant:160].active = YES;
   [Canvas.heightAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
-  NSRect frame = NSMakeRect(0, 0, w + (used ? PANEL_WIDTH : 0), h);
+  /* the panel scrolls, but a window as tall as the controls need shows them whole */
+  NSRect frame = NSMakeRect(0, 0, w + (used ? PANEL_WIDTH : 0), used ? fmax(h, PANEL_MIN_HEIGHT) : h);
   Window = [[NSWindow alloc] initWithContentRect:frame
                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                  NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
