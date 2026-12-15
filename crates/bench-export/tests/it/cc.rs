@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// The compiler to use: `WB_CC`, else clang, else a real gcc (on macOS `gcc` is clang). `None` when the
+/// The compilers on the machine: clang, then a real gcc (on macOS `gcc` is clang). Empty when the
 /// machine has neither (a test says so and returns).
 pub fn compilers() -> Vec<(&'static str, String)> {
     let mut v = Vec::new();

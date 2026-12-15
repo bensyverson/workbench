@@ -300,17 +300,29 @@ fn the_roll_snaps_to_a_scale_freezes_wipes_mutes_and_changes_its_window() {
     );
 }
 
-// The scale snaps: the declared notes E4 and E5 are not in C minor, so they sound a half step lower.
-#[test]
-fn a_scale_snaps_notes_down_to_its_steps() {
-    holds(
+/// The declared notes E4 and E5 are not in C minor, so they sound a half step lower: `after` seconds in,
+/// the snapped pitches are in the marks and the declared ones never are.
+fn scale_snaps(after: u32) {
+    holds(&format!(
         "control name=piano.scale value=.minor\n\
-         wait for=10\n\
+         wait for={after}\n\
          expect state=piano.marks has=\"\\\"pitch\\\":51,\"\n\
          expect state=piano.marks has=\"\\\"pitch\\\":75,\"\n\
          expect state=piano.marks lacks=\"\\\"pitch\\\":52,\"\n\
-         expect state=piano.marks lacks=\"\\\"pitch\\\":76,\"\n",
-    );
+         expect state=piano.marks lacks=\"\\\"pitch\\\":76,\"\n"
+    ));
+}
+
+// The scale snaps: the declared notes E4 and E5 are not in C minor, so they sound a half step lower.
+#[test]
+fn a_scale_snaps_notes_down_to_its_steps() {
+    scale_snaps(10);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn a_scale_snaps_notes_down_to_its_steps_a_long_while() {
+    scale_snaps(25);
 }
 
 // COMPLETE.md: sound. The roll's accepted notes play through the synth: the core makes samples, and a muted roll makes none.
