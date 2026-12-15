@@ -1,0 +1,44 @@
+bench 1
+use view { Node, View, el, text }
+
+// A metronome: a 1 kHz tick at the start of each beat, `bpm` beats a minute. The smallest non-game that makes sound,
+// and the one that shows what the page's audio ring (`?audio-ring=<ms>`, web/audio.js) is for: it has no input, so the
+// ring costs it nothing and a deep one is right. A sonification that must answer a key or a drag asks for a shallow one.
+
+record State { n: int, phase: f64, beats: int }
+
+pub builder Metronome {
+  /// Beats a minute.
+  bpm: int in 30...300 = 120,
+}
+
+pub language Metronome {
+  fn clock(p: Metronome) -> Clock { return .audio(rate: 48000, block: 480) }
+
+  fn init(p: Metronome) -> State { return State(n: 0, phase: 0.0, beats: 0) }
+
+  fn step(st: inout State, p: Metronome, audio: inout Mono) {
+    let beat = 48000 * 60 / p.bpm
+    for i in 0 ..< audio.samples.count {
+      if st.n == 0 { st.beats += 1 }
+      if st.n < 1440 {
+        let next = st.phase + 1000.0 / 48000.0
+        st.phase = next - floor(next)
+        let fade = 1.0 - f64(st.n) / 1440.0
+        audio.samples[i] = f32(0.5 * fade * sin(2.0 * pi * st.phase))
+      }
+      st.n += 1
+      if st.n >= beat { st.n = 0 }
+    }
+  }
+}
+
+pub let metronome = Metronome().bpm(120)
+
+pub ui Metronome {
+  /// Beats
+  /// The beats made so far.
+  fn beats(st: State, p: Metronome, v: View) -> Node {
+    return el(.div, .(), [text("beat {st.beats}")])
+  }
+}

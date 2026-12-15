@@ -52,7 +52,7 @@ function browser({ forms = { blob: true, data: true }, protocol = "https:", noAu
   return { env, log, made, timers, ctx: () => made.find((m) => m instanceof AudioContext), node: () => made.find((m) => m instanceof AudioWorkletNode) };
 }
 
-function page(opts = {}) {
+function page(opts = {}, more = {}) {
   const b = browser(opts);
   const pulls = [];
   const under = [];
@@ -60,6 +60,7 @@ function page(opts = {}) {
   let t = 0;
   const audio = createAudio({
     ...b.env,
+    ...more,
     now: () => t,
     pull: async (n) => { pulls.push(n); await pulls.hook?.(n); },
     underruns: (total) => under.push(total),
@@ -177,6 +178,24 @@ test("the ring is at least two blocks deep and scales with the rate", () => {
   assert.equal(ringSamples(48000, 4096), 8192);
   assert.equal(ringSamples(96000, 256), 16384);
   assert.ok(ringSamples(8000, 4096) >= 8192, "two blocks of 4096");
+});
+
+test("a shorter ring is a time too: the page's or the run's number, never below two blocks", async () => {
+  assert.equal(ringSamples(48000, 800, 0.04), 1920, "40 ms at 48 kHz");
+  assert.equal(ringSamples(48000, 800, 0.01), 1600, "two blocks of 800 at least");
+  assert.equal(ringSamples(44100, 128, 0.04), 1764, "the same time at another rate");
+  const p = page({}, { ringSeconds: 0.04 });
+  p.audio.format(48000, 1, 800);
+  p.audio.gesture();
+  await settle();
+  p.b.node().port.onmessage({ data: { fill: 0, under: 0 } });
+  assert.deepEqual(p.pulls, [3], "a 1920-sample ring is three blocks of 800");
+  const q = page();
+  q.audio.format(48000, 1, 800, 0.04);
+  q.audio.gesture();
+  await settle();
+  q.b.node().port.onmessage({ data: { fill: 0, under: 0 } });
+  assert.deepEqual(q.pulls, [3], "a format that names its ring is the same");
 });
 
 test("blocks go to the worklet as one transferred message, and a pull that brought none says the run is idle", async () => {

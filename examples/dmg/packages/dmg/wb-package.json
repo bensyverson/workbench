@@ -2,11 +2,12 @@
   "name": "dmg",
   "version": "0.1.0",
   "description": "A 160 by 144 screen of four shades, sprites, tiles and text, run by rules; a handheld-console workbench.",
-  "modules": ["types.bench", "dmg.bench", "paint.bench", "font.bench"],
+  "modules": ["types.bench", "dmg.bench", "paint.bench", "font.bench", "sound.bench"],
   "files": {
-    "dmg.bench": "sha256-TJgRedU7uQ9qeEmCUniJAhM2Kcx6mbUzOAmjYzQnPaA=",
+    "dmg.bench": "sha256-hMxD4K5ASN0fRJFr+e/mH58xni9ojDkGGdhzE/aNvLA=",
     "font.bench": "sha256-Exi/70E07NLDV5QcdqeFsMuoa6vFuzYEJUIYdE5y3k0=",
     "paint.bench": "sha256-j4RsCyVSbZKR//pPJH8nLet8eRmuL4rdOPoy6w448AI=",
-    "types.bench": "sha256-/fMqw/D7EfN4LX4Fqywfxo/cM+X33v5mCO4uMwrJktc="
+    "sound.bench": "sha256-O9e2yEM0FiNryAkX5UhVNtISR8JToU9yZnl5rjN/KSc=",
+    "types.bench": "sha256-Saff97Mr+AJ+GafLEcohgd3mvjBgbhffjr6+s06mmR4="
   }
 }

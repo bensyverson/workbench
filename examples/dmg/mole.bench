@@ -1,6 +1,6 @@
 bench 1
 
-use dmg { Dmg, Event, Pad, Sprite, Var, World, emit, random, value }
+use dmg { Dmg, Event, Pad, Sprite, Var, World, emit, random, sound, value }
 
 // Whack-a-mole on the dmg screen. Nine holes; the arrows move the cursor, X (or the A button) whacks.
 // A mole that is hit scores. One that hides by itself, or a whack on an empty hole, is a miss; five
@@ -154,13 +154,16 @@ pub let game = Dmg()
   .on(hit, run: (w, i) => {
     var next = w
     next.vars[score, default: 0] += 1
+    sound(&next, .square, 1175, 6)
     return next
   })
   .on(miss, run: (w, i) => {
     var next = w
     next.vars[misses, default: 0] += 1
+    sound(&next, .noise, 3000, 8)
     if value(next, misses) >= 5 {
       next.vars[over] = 1
+      sound(&next, .square, 196, 30)
       for j in 9 ..< 18 {
         next.sprites[j].shown = false
         next.sprites[j].ttl = 0

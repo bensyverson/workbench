@@ -20,12 +20,13 @@ const CHUNK_SECONDS = 0.05;
 const TICK_MS = 25;
 
 /**
- * How many samples a ring holds at `rate`: the depth as a time, and at least two blocks.
+ * How many samples a ring holds at `rate`: the depth as a time (`seconds`, the default one when none), and at least two blocks.
  * @param {number} rate
  * @param {number} block
+ * @param {number} [seconds]
  */
-export function ringSamples(rate, block) {
-  return Math.max(Math.round(rate * RING_SECONDS), 2 * block);
+export function ringSamples(rate, block, seconds = RING_SECONDS) {
+  return Math.max(Math.round(rate * seconds), 2 * block);
 }
 
 /** The worklet's code, a processor that plays queued blocks and counts the quanta it had none for. It runs in the audio
@@ -86,6 +87,7 @@ export const WORKLET_SOURCE = [
  * @property {any} AudioWorkletNode
  * @property {any} Blob
  * @property {{ createObjectURL: (b: any) => string, revokeObjectURL: (u: string) => void }} URL
+ * @property {number} [ringSeconds] the person's ring depth as a time, which wins over the run's ask and the default
  * @property {string} protocol the page's (`file:` loads the worklet from data: first)
  * @property {() => number} now milliseconds
  * @property {(fn: () => void, ms: number) => unknown} setTimer
@@ -204,7 +206,7 @@ function scheduler(env, sink, report) {
  * @param {AudioEnv} env
  */
 export function createAudio(env) {
-  /** @type {{ rate: number, channels: number, block: number } | null} */
+  /** @type {{ rate: number, channels: number, block: number, ring?: number } | null} */
   let fmt = null;
   let gestured = false;
   /** @type {Sink | null} */
@@ -235,7 +237,7 @@ export function createAudio(env) {
       env.underruns(told);
     }
     if (!fmt || pulling || env.now() < retryAt) return;
-    const target = ringSamples(s.rate, fmt.block);
+    const target = ringSamples(s.rate, fmt.block, env.ringSeconds ?? fmt.ring);
     if (fill >= target) return;
     const n = Math.min(MOST_BLOCKS, Math.ceil((target - fill) / fmt.block));
     pulling = true;
@@ -297,15 +299,15 @@ export function createAudio(env) {
   }
 
   return {
-    /** The run's format arrived (rate 0: it has no sound). The output reopens when the rate or channels change, not the block. @param {number} rate @param {number} channels @param {number} block */
-    format(rate, channels, block) {
+    /** The run's format arrived (rate 0: it has no sound). The output reopens when the rate or channels change, not the block or the ring. `ring` is the depth the run asks for, in seconds. @param {number} rate @param {number} channels @param {number} block @param {number} [ring] */
+    format(rate, channels, block, ring) {
       if (rate === 0) {
         fmt = null;
         close();
         return;
       }
       const same = fmt && fmt.rate === rate && fmt.channels === channels;
-      fmt = { rate, channels, block };
+      fmt = { rate, channels, block, ring };
       if (same) return;
       close();
       start();

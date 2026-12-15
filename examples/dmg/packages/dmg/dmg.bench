@@ -3,6 +3,7 @@ bench 1
 use view { Node, View, Extent, image, el, text, hold }
 use "types.bench" { World, Sprite, Signal, Pad, Button, Palette, Rule, Patch, Caption, Art, Var, Event, value, setTile }
 use "paint.bench" { Frame, paint }
+use "sound.bench" { mix }
 
 // The dmg package: the builder a Program chains, then the run (init, one step a frame, the text a
 // script reads) and the screen.
@@ -211,8 +212,9 @@ pub language Dmg {
     }
   }
 
+  /// One frame is one block of 800 samples at 48000 a second, exactly 1/60 s, so the screen and the sound share a clock.
   fn clock(p: Dmg) -> Clock {
-    return .tick(seconds: 1.0 / 60.0)
+    return .audio(rate: 48000, block: 800)
   }
 
   fn init(p: Dmg) -> State {
@@ -222,9 +224,10 @@ pub language Dmg {
   }
 
   /// `pad` is what the person holds; `auto` turns the bot on.
-  fn step(st: inout State, p: Dmg, pad: [Pad max 16], auto: [Toggle last 1]) {
+  fn step(st: inout State, p: Dmg, sound: inout Mono, pad: [Pad max 16], auto: [Toggle last 1]) {
     for t in auto { st.auto = t.value }
     advance(&st, p, pad)
+    mix(&st.world, &sound)
     let f = paint(p.art, p.caption, st.world, p.palette)
     st.pixels = f.pixels
     st.busiest = f.busiest

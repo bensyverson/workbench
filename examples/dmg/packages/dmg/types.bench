@@ -47,6 +47,21 @@ export record Sprite {
   data: [Var: int] = [Var: int](),
 }
 
+/// The two sounds a handheld makes: a square wave (a beep with a pitch) and noise (a hiss or a thud).
+export enum Wave { square, noise }
+
+/// A sound that is playing: its wave, its pitch (for noise, how fast the noise changes: higher is hissier), the frames it
+/// has left and began with, and where the wave is. `sound` starts one; the package plays them.
+export record Voice {
+  wave: Wave,
+  hz: f64,
+  left: int,
+  total: int,
+  phase: f64 = 0.0,
+  /// The noise's shift register (15 bits, never 0).
+  shift: u32 = 16384,
+}
+
 /// An event sent and not yet handled. `at` is what it is about, often a sprite's index.
 export record Signal { event: Event, at: int = -1 }
 
@@ -62,6 +77,8 @@ export record World {
   tiles: [int: Art] = [int: Art](),
   held: Pad = Pad(),
   events: [Signal max 64] = [],
+  /// The sounds playing, at most 8; one more is not played.
+  voices: [Voice max 8] = [],
   seed: u32 = 1,
   /// Set it to start over from the Program's first world (the seed moves on; the buttons held
   /// stay held).
@@ -116,6 +133,14 @@ export fn random(w: inout World, below: int) -> int {
 /// Send an event: the `.on` rules for it run later in this frame.
 export fn emit(w: inout World, event: Event, at: int = -1) {
   if w.events.count < 64 { w.events.push(Signal(event: event, at: at)) }
+}
+
+/// Start a sound: a `.square` beep at `hz`, or `.noise` clocked at `hz`, for `frames` frames (60 a second), fading out.
+/// It begins in the frame it is called.
+export fn sound(w: inout World, wave: Wave, hz: int, frames: int) {
+  if w.voices.count < 8 && frames > 0 && hz > 0 {
+    w.voices.push(Voice(wave: wave, hz: f64(hz), left: frames, total: frames))
+  }
 }
 
 fn cell(col: int, row: int) -> int? {

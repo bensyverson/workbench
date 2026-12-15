@@ -1617,6 +1617,7 @@ const REFUSED: &[(&str, &str)] = &[
     ),
     ("sequencer-studio:voice", "the audio output `sound` has no C form yet"),
     ("sequencer-studio:studio", "part `bells` has a `.tick` clock of 1/120 s"),
+    ("dmg:game", "the audio output `sound` has no C form yet"),
     ("fm-synth:epiano", "the audio output `audio` has no C form yet"),
     ("fm-synth:bass", "the audio output `audio` has no C form yet"),
     ("fm-synth:bell", "the audio output `audio` has no C form yet"),

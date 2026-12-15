@@ -9,6 +9,7 @@ The founding example rewritten in Bench: a workbench for small games under a han
 | `snake.bench` | Coil, a snake game: the body lives in the background tile map (`setTile`/`tileAt`) since the screen allows only 40 sprites; the head and the berry are the only two sprites; arrows steer, a step runs every ten frames, the berry grows it, the wall ring or its own body ends it, Enter plays again; a bot toggle plays; original art |
 | `snake.wbrun` | its acceptance script for `wb run` (eating, the bot) |
 | `book/quick-start.md` | the Quick Start for both games: play, press, bot, palette, seed, the package's source. Its links name nothing of either game's file, since both entries read this one folder (see the Traps) |
+| `packages/dmg/sound.bench` | sound: a rule calls `sound(&<next>, .square or .noise, <hz>, <frames>)` and the package mixes up to 8 voices into the block a frame makes (an audio clock of 800 samples at 48000 is exactly one frame, so every Dmg program waits for the first click); both games beep; the shorter ring is `?audio-ring=<ms>`: [the design](../../project/2026-12-15-dmg-audio-design.md) |
 | `packages/dmg/` | the package: `types.bench` (names, records, rules, `value`, `random`, `emit`, `setTile`), `dmg.bench` (the `Dmg` builder, the run, the `ui` block: `pad`, `auto` and `palette` Controls, the `screen` and on-screen `buttons` views), `paint.bench` (the picture), `font.bench` (the 5 by 7 font, ASCII 32 to 90) |
 
 ## Play it
@@ -52,6 +53,8 @@ pub let <program> = Dmg()
 | `.expire((<w>, <i>) => …)` | when sprite `<i>`'s `ttl` runs out (it is hidden first) |
 
 A rule copies the world, changes the copy and returns it: `var <next> = <w>` … `return <next>`. A number is written as `<next>.vars[<value name>] = <n>`.
+
+A beep is `sound(&<next>, .square, <hz>, <frames>)` or `.noise` (the hz is ignored for noise): up to 8 voices play at once, mixed into each frame's block of audio. A game with sound waits for the first click, as any audio workbench does.
 
 **An art, value, list or event name is visible only inside the `Dmg()...` chain**; a top-level `fn` takes it as a parameter typed `Art`, `Var` or `Event` (`mole.bench`'s `nudge` and `whack` do). The chain has no loops: build many sprites in `.begin`.
 

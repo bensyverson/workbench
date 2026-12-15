@@ -1,6 +1,6 @@
 bench 1
 
-use dmg { Art, Dmg, Pad, Sprite, Var, World, random, setTile, tileAt, value }
+use dmg { Art, Dmg, Pad, Sprite, Var, World, random, setTile, sound, tileAt, value }
 
 // Coil on the dmg screen: the snake keeps its BODY IN THE BACKGROUND TILE MAP (setTile, tileAt),
 // since the screen allows only 40 sprites and 10 per scan line; the head and the berry are the
@@ -160,6 +160,7 @@ pub let game = Dmg()
     let at = tileAt(w, col, row)
     if col < 1 || col > 18 || row < 1 || row > 16 || at == wall || at == scale {
       next.vars[over] = 1
+      sound(&next, .noise, 2000, 30)
       return next
     }
     let ncell = row * 20 + col
@@ -169,6 +170,7 @@ pub let game = Dmg()
       // Ate the berry: the tail stays, and the berry goes to a blank cell inside the ring.
       next.vars[ate, default: 0] += 1
       next.vars[len, default: 0] += 1
+      sound(&next, .square, 880, 6)
       for _ in 0 ..< 20 {
         let c = 1 + random(&next, 18)
         let r = 1 + random(&next, 16)

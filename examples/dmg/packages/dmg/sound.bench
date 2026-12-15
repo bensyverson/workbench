@@ -1,0 +1,43 @@
+bench 1
+
+use "types.bench" { Voice, Wave, World }
+
+// The dmg package's sound: the voices a rule started with `sound`, mixed into the block of samples one frame makes. A frame is
+// one block (800 samples at 48000 a second is exactly 1/60 s), so a voice's `frames` are blocks and a beep begins in the
+// block of the frame whose rule started it.
+
+/// The samples a second (the `clock` of `dmg.bench` says the same).
+let RATE: f64 = 48000.0
+
+/// How loud a voice starts, of full scale: two at once stay well under it.
+let LOUD: f64 = 0.18
+
+/// Add the next block of every voice in `w` to `out`, and age them by one frame.
+export fn mix(w: inout World, out: inout Mono) {
+  var alive: [Voice max 8] = []
+  for v0 in w.voices {
+    var v = v0
+    let amp = LOUD * f64(v.left) / f64(v.total)
+    let step = v.hz / RATE
+    for i in 0 ..< out.samples.count {
+      v.phase = v.phase + step
+      var s = 0.0
+      match v.wave {
+        .square => { s = if v.phase - floor(v.phase) < 0.5 { amp } else { -amp } }
+        .noise => {
+          if v.phase >= 1.0 {
+            v.phase = v.phase - floor(v.phase)
+            let bit = (v.shift ^ (v.shift >> 1)) & 1
+            v.shift = (v.shift >> 1) | (bit << 14)
+          }
+          s = if (v.shift & 1) == 1 { amp } else { -amp }
+        }
+      }
+      out.samples[i] = out.samples[i] + f32(s)
+    }
+    v.phase = v.phase - floor(v.phase)
+    v.left -= 1
+    if v.left > 0 { alive.push(v) }
+  }
+  w.voices = alive
+}

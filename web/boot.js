@@ -240,8 +240,12 @@ const gpu = createGpu({
   answer: (bytes) => { void live("livegpu", [bytes]); },
 });
 
+/** The person's ring depth for the page's sound, in milliseconds: `page.html?audio-ring=40` (a shorter ring sounds sooner and glitches under a stall; audio.js). */
+const ringMs = Number(new URLSearchParams(location.search).get("audio-ring"));
+
 /** The sound the run makes: it asks the run worker for blocks when the device's ring runs low, and tells the run its underruns. */
 const audio = createAudio({
+  ringSeconds: ringMs > 0 ? ringMs / 1000 : undefined,
   AudioContext: globalThis.AudioContext ?? /** @type {any} */ (globalThis).webkitAudioContext,
   AudioWorkletNode: globalThis.AudioWorkletNode,
   Blob,
