@@ -33,6 +33,10 @@ Ben's, as decision leaves: what the app does (`main.c`, a trap) and what the scr
 - `job block add wLDLiN by <app's id>`: the dogfood is blocked only on `GFDgRC`, so closing this leaf would otherwise open it before the platform exists.
 - Edit `wLDLiN` to say: each leg exports one Program, not a composition; "runs on the ESP32 path" means the C3 under QEMU; no board is needed.
 
+## Ruled (2026-12-14)
+
+> **Ben accepted, after asking why the device would differ from the C export: the export writes no `main.c`**, as for the CLI; the platform's setup (memory, task, clock, serial, saves, `app_main`) is a kit file the export regenerates, and `main.c` holds only the Program's inputs. **On a trap** the platform file prints kind, file, line, column and function, closes the run so the record is whole, and halts. This replaces the recommendation of a written-once starter in the tasks below; the screen decision stays open.
+
 ## Tasks
 
 ```yaml

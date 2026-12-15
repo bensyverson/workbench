@@ -1,0 +1,607 @@
+bench 1
+// The regex package: a Pike VM over a checked subset of ECMAScript RegExp with the `u` flag.
+//
+// A pattern compiles to a small program; the VM walks the text once per search with a list of
+// threads in priority order, so a search is linear in the text (no backtracking). Every answer
+// is the one ECMAScript gives; what is outside the subset is refused by name (README.md).
+
+use text { fold, foldRanges }
+
+// ---- types ------------------------------------------------------------------
+
+union Node {
+  set(ranges: [[int]], negated: bool),
+  anchor(kind: int),
+  cat(items: [Node]),
+  altern(branches: [Node]),
+  group(node: Node, index: int),
+  // `from`..`to` are the capturing groups inside `node`, cleared at each repeat of it.
+  repeat(node: Node, min: int, max: int, greedy: bool, from: int, to: int)
+}
+
+// `fork` tries `a` before `b`. `enter` and `leave` bracket a repeat that may be skipped: one
+// that ends where it began is dropped, as ECMAScript drops an empty iteration.
+union Inst {
+  set(ranges: [[int]], negated: bool),
+  fork(a: int, b: int),
+  jump(target: int),
+  save(slot: int),
+  reset(from: int, to: int),
+  enter,
+  leave,
+  anchor(kind: int),
+  accept
+}
+
+export record Program {
+  code: [Inst],
+  groups: int,
+  loops: int,
+  caseless: bool,
+  multiline: bool
+}
+
+export record Capture { start: int, end: int, text: String }
+
+export record Match { start: int, end: int, text: String, captures: [Capture?] }
+
+// The parser's cursor over the pattern's code points.
+record Cur { cps: [int], pos: int, groups: int, depth: int, caseless: bool, dotall: bool }
+
+// What an escape stands for: one code point, or a set of them.
+union Esc {
+  one(cp: int),
+  set(ranges: [[int]], negated: bool)
+}
+
+// `fresh` counts the repeats this thread entered at the position it is at.
+record Frame { pc: int, fresh: int, caps: [int] }
+
+record Thread { pc: int, caps: [int] }
+
+let MAX_CP: int = 0x10FFFF
+let MAX_COUNT: int = 1000
+let MAX_CODE: int = 2000
+let MAX_NESTING: int = 32
+
+// ---- code-point sets --------------------------------------------------------
+
+fn digitRanges() -> [[int]] { return [[48, 57]] }
+
+// Under `i`, ECMAScript counts the long s and the Kelvin sign as word characters.
+fn wordRanges(caseless: bool) -> [[int]] {
+  let ascii: [[int]] = [[48, 57], [65, 90], [95, 95], [97, 122]]
+  if caseless { return ascii + [[383, 383], [8490, 8490]] }
+  return ascii
+}
+
+// ECMAScript \s: the WhiteSpace and LineTerminator code points.
+fn spaceRanges() -> [[int]] {
+  return [
+    [9, 13], [32, 32], [160, 160], [5760, 5760], [8192, 8202],
+    [8232, 8233], [8239, 8239], [8287, 8287], [12288, 12288], [65279, 65279]
+  ]
+}
+
+fn inRanges(ranges: [[int]], cp: int) -> bool {
+  for r in ranges {
+    if cp >= r[0] && cp <= r[1] { return true }
+  }
+  return false
+}
+
+// Sorted, disjoint ranges holding what `ranges` holds.
+fn merged(ranges: [[int]]) -> [[int]] {
+  var result: [[int]] = []
+  for r in ranges.sorted((a, b) => a[0] < b[0]) {
+    if result.count > 0 && r[0] <= result[result.count - 1][1] + 1 {
+      let last = result.removeLast()
+      result.push([last[0], if r[1] > last[1] { r[1] } else { last[1] }])
+    } else {
+      result.push(r)
+    }
+  }
+  return result
+}
+
+fn complement(ranges: [[int]]) -> [[int]] {
+  var result: [[int]] = []
+  var next = 0
+  for r in merged(ranges) {
+    if r[0] > next { result.push([next, r[0] - 1]) }
+    next = r[1] + 1
+  }
+  if next <= MAX_CP { result.push([next, MAX_CP]) }
+  return result
+}
+
+// A set as a node. Under `i` the text is matched folded, so the set takes its members' folds.
+fn setNode(p: Cur, ranges: [[int]], negated: bool) -> Node {
+  let closed = if p.caseless { foldRanges(ranges) } else { ranges }
+  return Node.set(ranges: merged(closed), negated: negated)
+}
+
+// ---- parser -----------------------------------------------------------------
+
+fn peek(p: Cur, ahead: int) -> int {
+  if p.pos + ahead < p.cps.count { return p.cps[p.pos + ahead] }
+  return -1
+}
+
+fn take(p: inout Cur, cp: int) -> bool {
+  if peek(p, 0) != cp { return false }
+  p.pos += 1
+  return true
+}
+
+fn cpStr(cp: int) -> String {
+  return "{unwrap(Char(cp), (c) => c, else: '?')}"
+}
+
+fn isDigit(cp: int) -> bool { return cp >= 48 && cp <= 57 }
+
+fn parseAltern(p: inout Cur) -> Node fails {
+  var branches: [Node] = [try parseConcat(&p)]
+  while take(&p, 124) {
+    branches.push(try parseConcat(&p))
+  }
+  if branches.count == 1 { return branches[0] }
+  return Node.altern(branches: branches)
+}
+
+fn parseConcat(p: inout Cur) -> Node fails {
+  var items: [Node] = []
+  while p.pos < p.cps.count && peek(p, 0) != 124 && peek(p, 0) != 41 {
+    items.push(try parseTerm(&p))
+  }
+  return Node.cat(items: items)
+}
+
+fn isQuantifier(cp: int) -> bool {
+  return cp == 42 || cp == 43 || cp == 63 || cp == 123
+}
+
+// An assertion, which takes no quantifier, or an atom and its quantifier.
+fn parseTerm(p: inout Cur) -> Node fails {
+  if take(&p, 94) { return try unquantified(p, Node.anchor(kind: 0)) }
+  if take(&p, 36) { return try unquantified(p, Node.anchor(kind: 1)) }
+  if peek(p, 0) == 92 && (peek(p, 1) == 98 || peek(p, 1) == 66) {
+    let kind = if peek(p, 1) == 98 { 2 } else { 3 }
+    p.pos += 2
+    return try unquantified(p, Node.anchor(kind: kind))
+  }
+  let from = p.groups
+  let atom = try parseAtom(&p)
+  if !isQuantifier(peek(p, 0)) { return atom }
+  var min = 0
+  var max = -1
+  if take(&p, 43) {
+    min = 1
+  } else if take(&p, 63) {
+    max = 1
+  } else if take(&p, 123) {
+    min = try parseCount(&p)
+    max = min
+    if take(&p, 44) {
+      max = -1
+      if isDigit(peek(p, 0)) { max = try parseCount(&p) }
+    }
+    if !take(&p, 125) { fail("a syntax error: an unclosed repeat count") }
+    if max >= 0 && max < min { fail("a syntax error: repeat counts out of order") }
+  } else {
+    p.pos += 1
+  }
+  let greedy = !take(&p, 63)
+  return Node.repeat(node: atom, min: min, max: max, greedy: greedy, from: from, to: p.groups)
+}
+
+fn unquantified(p: Cur, node: Node) -> Node fails {
+  if isQuantifier(peek(p, 0)) { fail("a syntax error: nothing to repeat") }
+  return node
+}
+
+fn parseCount(p: inout Cur) -> int fails {
+  if !isDigit(peek(p, 0)) { fail("a syntax error: a repeat count needs a number") }
+  var n = 0
+  while isDigit(peek(p, 0)) {
+    n = n * 10 + (p.cps[p.pos] - 48)
+    if n > MAX_COUNT { fail("a repeat count over {MAX_COUNT} is not supported") }
+    p.pos += 1
+  }
+  return n
+}
+
+fn parseAtom(p: inout Cur) -> Node fails {
+  let c = peek(p, 0)
+  if c == 40 { return try parseGroup(&p) }
+  if c == 91 { return try parseClass(&p) }
+  if isQuantifier(c) { fail("a syntax error: nothing to repeat") }
+  if c == 93 || c == 125 { fail("a syntax error: unexpected '{cpStr(c)}'") }
+  p.pos += 1
+  if c == 46 {
+    // The line terminators are what `.` leaves out; `i` changes nothing about them.
+    let terminators: [[int]] = if p.dotall { [] } else { [[10, 10], [13, 13], [8232, 8233]] }
+    return Node.set(ranges: terminators, negated: true)
+  }
+  if c == 92 {
+    return match try parseEscape(&p, false) {
+      .one(cp) => setNode(p, [[cp, cp]], false)
+      .set(ranges, negated) => setNode(p, ranges, negated)
+    }
+  }
+  return setNode(p, [[c, c]], false)
+}
+
+fn parseGroup(p: inout Cur) -> Node fails {
+  p.pos += 1
+  var index = -1
+  if take(&p, 63) {
+    let kind = peek(p, 0)
+    if kind == 61 || kind == 33 { fail("lookaround is not supported") }
+    if kind == 60 {
+      if peek(p, 1) == 61 || peek(p, 1) == 33 { fail("lookaround is not supported") }
+      fail("named groups are not supported")
+    }
+    if !take(&p, 58) { fail("a syntax error: an unknown kind of group") }
+  } else {
+    index = p.groups
+    p.groups += 1
+  }
+  p.depth += 1
+  if p.depth > MAX_NESTING { fail("groups nested more than {MAX_NESTING} deep are not supported") }
+  let inner = try parseAltern(&p)
+  p.depth -= 1
+  if !take(&p, 41) { fail("a syntax error: an unclosed group") }
+  return Node.group(node: inner, index: index)
+}
+
+// The escape after a backslash.
+fn parseEscape(p: inout Cur, inClass: bool) -> Esc fails {
+  let c = peek(p, 0)
+  if c < 0 { fail("a syntax error: a trailing backslash") }
+  p.pos += 1
+  if c == 100 || c == 68 { return Esc.set(ranges: digitRanges(), negated: c == 68) }
+  if c == 119 || c == 87 { return Esc.set(ranges: wordRanges(p.caseless), negated: c == 87) }
+  if c == 115 || c == 83 { return Esc.set(ranges: spaceRanges(), negated: c == 83) }
+  if c == 110 { return Esc.one(cp: 10) }
+  if c == 114 { return Esc.one(cp: 13) }
+  if c == 116 { return Esc.one(cp: 9) }
+  if c == 102 { return Esc.one(cp: 12) }
+  if c == 118 { return Esc.one(cp: 11) }
+  if c == 98 && inClass { return Esc.one(cp: 8) }
+  if c == 48 {
+    if isDigit(peek(p, 0)) { fail("a syntax error: a digit after \\0") }
+    return Esc.one(cp: 0)
+  }
+  if isDigit(c) || c == 107 { fail("backreferences are not supported") }
+  if c == 112 || c == 80 { fail("unicode properties are not supported") }
+  // Only the syntax characters escape to themselves, and `-` inside a class.
+  if "^$\\.*+?()[]\{\}|/".contains(cpStr(c)) || (inClass && c == 45) { return Esc.one(cp: c) }
+  fail("the \\{cpStr(c)} escape is not supported")
+}
+
+fn parseClassItem(p: inout Cur) -> Esc fails {
+  let c = peek(p, 0)
+  if c < 0 { fail("a syntax error: an unterminated character class") }
+  p.pos += 1
+  if c == 92 { return try parseEscape(&p, true) }
+  return Esc.one(cp: c)
+}
+
+fn rangeEnd(item: Esc) -> int fails {
+  return match item {
+    .one(cp) => cp
+    .set => fail("a syntax error: a class escape as the end of a range")
+  }
+}
+
+fn parseClass(p: inout Cur) -> Node fails {
+  p.pos += 1
+  let negated = take(&p, 94)
+  var all: [[int]] = []
+  while !take(&p, 93) {
+    let item = try parseClassItem(&p)
+    if peek(p, 0) == 45 && peek(p, 1) != 93 && peek(p, 1) >= 0 {
+      p.pos += 1
+      let lo = try rangeEnd(item)
+      let hi = try rangeEnd(try parseClassItem(&p))
+      if lo > hi { fail("a syntax error: a character class range out of order") }
+      all.push([lo, hi])
+    } else {
+      match item {
+        .one(cp) => { all.push([cp, cp]) }
+        .set(ranges, negated) => { all = all + (if negated { complement(ranges) } else { ranges }) }
+      }
+    }
+  }
+  return setNode(p, all, negated)
+}
+
+// ---- compiler ---------------------------------------------------------------
+
+fn checkSize(code: [Inst]) fails {
+  if code.count > MAX_CODE { fail("the pattern is too large: over {MAX_CODE} instructions") }
+}
+
+fn forkTo(body: int, after: int, greedy: bool) -> Inst {
+  if greedy { return Inst.fork(a: body, b: after) }
+  return Inst.fork(a: after, b: body)
+}
+
+// Appends the program of `node`, which falls through to the end of what it appended. `loops`
+// counts the skippable repeats around it; `deepest` is the most that nest anywhere.
+fn emit(tree: Node, code: inout [Inst], loops: int, deepest: inout int) fails {
+  match tree {
+    .set(ranges, negated) => { code.push(Inst.set(ranges: ranges, negated: negated)) }
+    .anchor(kind) => { code.push(Inst.anchor(kind: kind)) }
+    .cat(items) => {
+      for item in items {
+        try emit(item, &code, loops, &deepest)
+      }
+    }
+    .altern(branches) => {
+      var ends: [int] = []
+      for (i, branch) in branches.indexed() {
+        let at = code.count
+        let last = i == branches.count - 1
+        if !last { code.push(Inst.accept) }
+        try emit(branch, &code, loops, &deepest)
+        if !last {
+          ends.push(code.count)
+          code.push(Inst.accept)
+          code[at] = Inst.fork(a: at + 1, b: code.count)
+        }
+      }
+      for e in ends { code[e] = Inst.jump(target: code.count) }
+    }
+    .group(node, index) => {
+      if index >= 0 { code.push(Inst.save(slot: 2 + 2 * index)) }
+      try emit(node, &code, loops, &deepest)
+      if index >= 0 { code.push(Inst.save(slot: 3 + 2 * index)) }
+    }
+    .repeat(node, min, max, greedy, from, to) => {
+      for _ in 0 ..< min {
+        let before = code.count
+        if to > from { code.push(Inst.reset(from: 2 + 2 * from, to: 2 + 2 * to)) }
+        try emit(node, &code, loops, &deepest)
+        try checkSize(code)
+        // An empty body stays empty however often it repeats.
+        if code.count == before { break }
+      }
+      // The rest may each be skipped: one looping copy, or `max - min` copies that all skip
+      // to the end.
+      var forks: [int] = []
+      let optional = if max < 0 { 1 } else { max - min }
+      if optional > 0 && loops + 1 > deepest { deepest = loops + 1 }
+      for _ in 0 ..< optional {
+        forks.push(code.count)
+        code.push(Inst.accept)
+        code.push(Inst.enter)
+        if to > from { code.push(Inst.reset(from: 2 + 2 * from, to: 2 + 2 * to)) }
+        try emit(node, &code, loops + 1, &deepest)
+        code.push(Inst.leave)
+        try checkSize(code)
+      }
+      if max < 0 { code.push(Inst.jump(target: forks[0])) }
+      for f in forks { code[f] = forkTo(f + 1, code.count, greedy) }
+    }
+  }
+  try checkSize(code)
+}
+
+// ---- VM ---------------------------------------------------------------------
+
+fn isWord(cp: int) -> bool {
+  return (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || cp == 95 || (cp >= 97 && cp <= 122)
+}
+
+fn isLineEnd(cp: int) -> bool {
+  return cp == 10 || cp == 13 || cp == 8232 || cp == 8233
+}
+
+// `chars` are folded under `i`, which makes the long s and the Kelvin sign the letters they fold to.
+fn anchorHolds(kind: int, pos: int, chars: [int], multiline: bool) -> bool {
+  let n = chars.count
+  if kind == 0 { return pos == 0 || (multiline && isLineEnd(chars[pos - 1])) }
+  if kind == 1 { return pos == n || (multiline && isLineEnd(chars[pos])) }
+  let before = pos > 0 && isWord(chars[pos - 1])
+  let after = pos < n && isWord(chars[pos])
+  return (before != after) == (kind == 2)
+}
+
+// Follows every instruction from `pc` that reads no character, highest priority first, and
+// appends a thread where one reads or accepts. `seen` marks what this position has visited:
+// a later arrival there has lower priority and the same future.
+fn follow(prog: Program, chars: [int], pos: int, pc: int, caps: [int], seen: inout [int], out: inout [Thread]) {
+  var stack: [Frame] = [Frame(pc: pc, fresh: 0, caps: caps)]
+  while stack.count > 0 {
+    var f = stack.removeLast()
+    let inst = prog.code[f.pc]
+    let reads = match inst {
+      .set => true
+      .accept => true
+      _ => false
+    }
+    let key = f.pc * (prog.loops + 1) + (if reads { 0 } else { f.fresh })
+    if seen[key] != pos {
+      seen[key] = pos
+      match inst {
+        .set => { out.push(Thread(pc: f.pc, caps: f.caps)) }
+        .accept => { out.push(Thread(pc: f.pc, caps: f.caps)) }
+        .fork(a, b) => {
+          stack.push(Frame(pc: b, fresh: f.fresh, caps: f.caps))
+          stack.push(Frame(pc: a, fresh: f.fresh, caps: f.caps))
+        }
+        .jump(target) => {
+          f.pc = target
+          stack.push(f)
+        }
+        .save(slot) => {
+          f.caps[slot] = pos
+          f.pc += 1
+          stack.push(f)
+        }
+        .reset(from, to) => {
+          for slot in from ..< to { f.caps[slot] = -1 }
+          f.pc += 1
+          stack.push(f)
+        }
+        .enter => {
+          f.fresh += 1
+          f.pc += 1
+          stack.push(f)
+        }
+        .leave => {
+          if f.fresh == 0 {
+            f.pc += 1
+            stack.push(f)
+          }
+        }
+        .anchor(kind) => {
+          if anchorHolds(kind, pos, chars, prog.multiline) {
+            f.pc += 1
+            stack.push(f)
+          }
+        }
+      }
+    }
+  }
+}
+
+// The leftmost-first match starting at `from` or later, as its capture slots; empty for none.
+fn search(prog: Program, chars: [int], from: int) -> [int] {
+  var seen: [int] = []
+  for _ in 0 ..< prog.code.count * (prog.loops + 1) { seen.push(-1) }
+  var blank: [int] = []
+  for _ in 0 ..< 2 * (prog.groups + 1) { blank.push(-1) }
+  var found: [int] = []
+  var threads: [Thread] = []
+  var pos = from
+  follow(prog, chars, pos, 0, blank, &seen, &threads)
+  while true {
+    var next: [Thread] = []
+    for t in threads {
+      match prog.code[t.pc] {
+        .set(ranges, negated) => {
+          if pos < chars.count && inRanges(ranges, chars[pos]) != negated {
+            follow(prog, chars, pos + 1, t.pc + 1, t.caps, &seen, &next)
+          }
+        }
+        .accept => {
+          // The threads after this one have lower priority.
+          found = t.caps
+          break
+        }
+        _ => {}
+      }
+    }
+    if pos == chars.count { break }
+    pos += 1
+    if found.count == 0 {
+      // A match may still start here, below every thread already running.
+      follow(prog, chars, pos, 0, blank, &seen, &next)
+    } else if next.count == 0 {
+      break
+    }
+    threads = next
+  }
+  return found
+}
+
+// ---- public API -------------------------------------------------------------
+
+// The code points matched against: folded under `i`, one for one, so indices do not move.
+fn subject(text: String, prog: Program) -> [int] {
+  var out: [int] = []
+  for c in (if prog.caseless { fold(text) } else { text }).chars {
+    out.push(c.code)
+  }
+  return out
+}
+
+fn buildMatch(chars: [Char], caps: [int]) -> Match {
+  var captures: [Capture?] = []
+  for i in 0 ..< caps.count / 2 {
+    let start = caps[2 * i]
+    let end = caps[2 * i + 1]
+    if start < 0 || end < 0 {
+      captures.push(none)
+    } else {
+      captures.push(Capture(start: start, end: end, text: String(chars.slice(start, end))))
+    }
+  }
+  return Match(start: caps[0], end: caps[1], text: String(chars.slice(caps[0], caps[1])), captures: captures)
+}
+
+/// Compiles a pattern and its flags (any of `i`, `m`, `s`). A flag or a pattern feature outside
+/// the subset, and a pattern ECMAScript would reject, fail with a message that names it.
+export fn compile(pattern: String, flags: String) -> Program fails {
+  var caseless = false
+  var multiline = false
+  var dotall = false
+  for c in flags.chars {
+    let twice = (c == 'i' && caseless) || (c == 'm' && multiline) || (c == 's' && dotall)
+    if twice { fail("the '{c}' flag twice") }
+    if c == 'i' {
+      caseless = true
+    } else if c == 'm' {
+      multiline = true
+    } else if c == 's' {
+      dotall = true
+    } else {
+      fail("the '{c}' flag is not supported")
+    }
+  }
+  var cps: [int] = []
+  for c in pattern.chars { cps.push(c.code) }
+  var cur = Cur(cps: cps, pos: 0, groups: 0, depth: 0, caseless: caseless, dotall: dotall)
+  let ast = try parseAltern(&cur)
+  if cur.pos < cur.cps.count { fail("a syntax error: unexpected ')'") }
+  var code: [Inst] = [Inst.save(slot: 0)]
+  var loops = 0
+  try emit(ast, &code, 0, &loops)
+  code.push(Inst.save(slot: 1))
+  code.push(Inst.accept)
+  return Program(code: code, groups: cur.groups, loops: loops, caseless: caseless, multiline: multiline)
+}
+
+/// The leftmost-first match of `prog` in `text`, or none. Indices are code points; `captures[0]`
+/// is the whole match and `captures[<n>]` group `<n>`, none where the group did not take part.
+export fn find(text: String, prog: Program) -> Match? {
+  let caps = search(prog, subject(text, prog), 0)
+  if caps.count == 0 { return none }
+  return buildMatch(text.chars, caps)
+}
+
+/// Whether `prog` matches anywhere in `text`.
+export fn matches(text: String, prog: Program) -> bool {
+  return search(prog, subject(text, prog), 0).count > 0
+}
+
+/// Every non-overlapping match of `prog` in `text`, left to right.
+export fn findAll(text: String, prog: Program) -> [Match] {
+  let chars = subject(text, prog)
+  let original = text.chars
+  var result: [Match] = []
+  var at = 0
+  while at <= chars.count {
+    let caps = search(prog, chars, at)
+    if caps.count == 0 { break }
+    result.push(buildMatch(original, caps))
+    // After an empty match the next search starts one code point on.
+    at = if caps[1] > caps[0] { caps[1] } else { caps[1] + 1 }
+  }
+  return result
+}
+
+/// `text` with every match of `prog` replaced by `replacement`, taken literally.
+export fn replace(text: String, prog: Program, replacement: String) -> String {
+  let chars = text.chars
+  var result = ""
+  var kept = 0
+  for m in findAll(text, prog) {
+    result += String(chars.slice(kept, m.start)) + replacement
+    kept = m.end
+  }
+  return result + String(chars.slice(kept, chars.count))
+}

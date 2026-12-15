@@ -11,12 +11,13 @@ use bench_syntax::ast::Decl;
 
 /// The kit's packages, the names `use` writes (`bench-check`'s built-ins; the list here serves the
 /// usage error's candidates, and a test holds each name to `is_builtin_package`).
-pub(crate) const KIT_PACKAGES: [&str; 11] = [
+pub(crate) const KIT_PACKAGES: [&str; 12] = [
     "csv",
     "date",
     "host",
     "json",
     "png",
+    "regex",
     "shade",
     "text",
     "units",
@@ -73,6 +74,7 @@ fn guide_topic(name: &str) -> Option<&'static str> {
         "host" => Some("host"),
         "csv" | "json" | "png" | "date" | "wav" => Some("data-files"),
         "text" => Some("text"),
+        "regex" => Some("regex"),
         "view" => Some("views-and-controls"),
         _ => None,
     }

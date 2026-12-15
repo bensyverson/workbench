@@ -1,0 +1,10 @@
+{
+  "name": "regex",
+  "version": "0.1.0",
+  "description": "A small Pike VM over the checked subset of ECMAScript RegExp: compile a pattern, find, findAll, replace, with captures as code-point indices; leftmost-first and linear in the text length. Features outside the subset fail with a message naming them.",
+  "modules": ["regex.bench"],
+  "files": {
+    "README.md": "sha256-I4YXqrBzRpTgUiLPpXAWIf5gm7a1agcVGtXys/SVp0Q=",
+    "regex.bench": "sha256-mSAOaPc+qvKmdzZb+Bf4oun1E660kI0rXlimBRxlNtQ="
+  }
+}

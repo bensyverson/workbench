@@ -1,6 +1,6 @@
 # text: simple case mapping and caseless search, in Bench
 
-`use text { lower, upper, fold, equals, contains, startsWith, endsWith, find, Span }`. A text in, a mapped text or a span out. Written entirely in Bench over three generated tables, so it gives the same answer on every engine. One code point to one code point: no expansion, no contraction, no context.
+`use text { lower, upper, fold, foldRanges, equals, contains, startsWith, endsWith, find, Span }`. A text in, a mapped text or a span out. Written entirely in Bench over three generated tables, so it gives the same answer on every engine. One code point to one code point: no expansion, no contraction, no context.
 
 ```
 use text { lower, equals, find }
@@ -23,6 +23,7 @@ fn greet(name: String) -> String {
 | `lower(text) -> String` | every code point lowercased (the simple mapping; below lists where it differs from JavaScript) |
 | `upper(text) -> String` | every code point uppercased (the simple mapping) |
 | `fold(text) -> String` | every code point to the smallest in its case-equivalence class; for comparison, not display |
+| `foldRanges(ranges) -> [[int]]` | code-point ranges `[first, last]` plus the fold of everything in them, so `fold(ch)` is in the result when something caselessly equal to `ch` is in `ranges`; `regex` uses it for classes under `i` |
 | `equals(a, b) -> bool` | equal caselessly: the folds are equal |
 | `contains(text, needle) -> bool` | `needle` occurs in `text` caselessly; an empty needle is contained |
 | `startsWith(text, prefix) -> bool`, `endsWith(text, suffix) -> bool` | the same at an end; an empty prefix or suffix matches every text |

@@ -9,7 +9,7 @@ bench 1
 // checked against V8's matcher by scripts/text-tables/generate.mjs --check; this file pins the
 // package's functions to those answers on every engine.
 
-use text { lower, upper, fold, equals, contains, startsWith, endsWith, find, Span }
+use text { lower, upper, fold, foldRanges, equals, contains, startsWith, endsWith, find, Span }
 
 fn note(bad: inout [String], problem: String) {
   if problem != "" {
@@ -108,9 +108,23 @@ pub fn checkUpper() -> [String] {
 // fold: every code point of a class to the class's smallest, so equal folds mean V8's caseless
 // matching equates the strings. The output is for comparison, not display.
 
+fn rangesText(ranges: [[int]]) -> String {
+  var parts: [String] = []
+  for r in ranges {
+    parts.push("{r[0]}-{r[1]}")
+  }
+  return parts.join(" ")
+}
+
 pub fn checkFold() -> [String] {
   var bad: [String] = []
   note(&bad, textProblem("empty", fold(""), ""))
+  // foldRanges keeps the ranges and adds the fold of every code point in them: a-c gains A-C,
+  // the long s gains S, and a set nothing folds out of is returned as it was.
+  note(&bad, textProblem("ranges a-c", rangesText(foldRanges([[97, 99]])), "97-99 65-67"))
+  note(&bad, textProblem("ranges long s", rangesText(foldRanges([[383, 383]])), "383-383 83-83"))
+  note(&bad, textProblem("ranges digits", rangesText(foldRanges([[48, 57]])), "48-57"))
+  note(&bad, textProblem("ranges none", rangesText(foldRanges([])), ""))
   note(&bad, textProblem("latin", fold("abc"), "ABC"))
   note(&bad, textProblem("latin upper in", fold("ABC"), "ABC"))
   note(&bad, textProblem("mixed", fold("AbC"), "ABC"))

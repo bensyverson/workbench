@@ -119,7 +119,7 @@ pub fn demo(xs: [f64]) -> String {
     a Quick Start or book that teaches the page        guide/topics/book.md
     a person's file or photo, today, memory, saving    guide/topics/host.md
     a catalog or data files, CSV, JSON, dates          guide/topics/data-files.md
-    case mapping or a caseless search                  guide/topics/text.md
+    casing, caseless search, regex                 guide/topics/{text,regex}.md
     no page: a sweep, a render, a Program run with args    guide/topics/batch.md
     a command-line tool: reads a person's file path      guide/topics/native.md
       (`wb export c`)

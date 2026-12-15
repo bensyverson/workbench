@@ -55,6 +55,8 @@ The estimate puts `views-and-controls.md` over its target (the test prints a war
 
 With the csv ceiling and the book's stdin rule (leaves `6DNYEg`, `WAImmx`, 2026-12-10), by the test's estimate: `topics/host.md` 2,895 — under `views-and-controls.md`, so the first read did not move: the csv ceiling (about 2 MB, cells) and the sliced reader went into the `csv` row, paid for by merging the headless script's general verb lines into one pointer and tightening four clauses. `start.md` 2,910 (`int(<f>)` wants `floor()` first; the duplicate "fix the first finding" clause and the trap-title pointer gave it back), `topics/book.md` 2,138 (the empty-page Quick Start rule, `--book`'s stdin), and the first read 8,089. Not measured by the API counter.
 
+With `topics/regex.md` (leaf `cKJyYz`, 2026-12-14), by the test's estimate: `topics/regex.md` is under target, `start.md` shares the `text` row with it, and the first read stays within 8,100. Not measured by the API counter.
+
 With `topics/text.md` (leaf `fG3XUi`, 2026-12-14), by the test's estimate: `topics/text.md` about 995 (under target, not the largest — `views-and-controls.md` still is, at 2,905); `start.md` 2,916 gained the topic row and paid for it with tightened clauses (the limits sentence, the skeleton sentence, the play line, the values and int lines, the closing line), so the first read is 8,095. Not measured by the API counter.
 
 Measure with `node scripts/count-tokens/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

@@ -108,6 +108,11 @@ pub(crate) const PAGES: &[Page] = &[
         "case mapping and caseless search: lower, upper, fold, find"
     ),
     page!(
+        "regex",
+        "topics/regex.md",
+        "patterns over text: compile, find, matches, replace; the checked subset"
+    ),
+    page!(
         "batch",
         "topics/batch.md",
         "headless work, no page: a sweep, a render, a long run; the C engine; a result to a file"
@@ -130,7 +135,7 @@ fn topics() -> String {
         out.push_str(&format!("  {topic:width$}  {about}\n"));
     }
     out.push_str(
-        "\n  recipes <key>   one recipe (keys: the list at the top of `wb help recipes`)\n  traps <word>    the traps that mention a word\n  <CODE>          what a finding's code means, its usual cause and its fix (A056, E001, WB007)\n  codes [<letter>]  every code, one row each\n  package <name>  a kit package's exported signatures from its `///` docs (csv, date, host, json, png, shade, text, units, view, wav, workbench)\n  <verb>          the verb's own help: `wb help check` is `wb check --help`\n",
+        "\n  recipes <key>   one recipe (keys: the list at the top of `wb help recipes`)\n  traps <word>    the traps that mention a word\n  <CODE>          what a finding's code means, its usual cause and its fix (A056, E001, WB007)\n  codes [<letter>]  every code, one row each\n  package <name>  a kit package's exported signatures from its `///` docs (csv, date, host, json, png, regex, shade, text, units, view, wav, workbench)\n  <verb>          the verb's own help: `wb help check` is `wb check --help`\n",
     );
     out
 }

@@ -34,6 +34,7 @@ mod play;
 mod play_input;
 mod png_package;
 mod preview;
+mod regex_package;
 mod release_paths;
 mod render_check;
 mod replay_picks;

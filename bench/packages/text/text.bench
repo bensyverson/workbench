@@ -76,6 +76,25 @@ export fn fold(text: String) -> String {
   return mapText(FOLD_RUNS, text)
 }
 
+/// Code-point ranges `[first, last]`, closed for caseless matching: the ranges given, plus the fold
+/// of every code point in them, so `fold(ch)` is in the result exactly when some code point
+/// caselessly equal to `ch` is in `ranges`. The result may overlap. Costs one pass of the fold
+/// table per call, not one per code point.
+export fn foldRanges(ranges: [[int]]) -> [[int]] {
+  var out = ranges
+  for run in FOLD_RUNS {
+    let last = run[0] + run[2] - 1
+    for r in ranges {
+      if r[0] <= last && r[1] >= run[0] {
+        let lo = if r[0] > run[0] { r[0] } else { run[0] }
+        let hi = if r[1] < last { r[1] } else { last }
+        out.push([lo + run[1], hi + run[1]])
+      }
+    }
+  }
+  return out
+}
+
 /// The folded text as code points: one folded code point for every code point of `text`, in its
 /// place, so a folded text's indices are the original's.
 fn foldChars(text: String) -> [Char] {
