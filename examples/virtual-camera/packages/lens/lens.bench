@@ -1,0 +1,299 @@
+bench 1
+
+// The `lens` package: the settings of a camera lens, as a person turns them. It draws no picture: it sends the focal
+// length, f-number, focus distance and sensor width on as data, for whatever photographs through it.
+
+use units { mm, px }
+use view { Node, View, Extent, Box, Tone, el, text, send, play, col, row, label, button, slider }
+
+/// Meters ahead of the camera along the lens axis.
+frame ahead: 1
+
+/// The iris diagram's pixels.
+frame iris: 2 in px
+
+/// The settings of one lens: `focal` in mm, `aperture` the f-number, `focus` in meters, `sensor` the width in mm.
+export record Setting {
+  focal: f64 in 18...200,
+  aperture: f64 in 1.2...22,
+  focus: f64 in 0.4...30,
+  sensor: f64 in 4...44,
+}
+
+/// A named setting a person picks by one button.
+export record Preset {
+  name: String,
+  focal: f64 in 18...200,
+  aperture: f64 in 1.2...22,
+  focus: f64 in 0.4...30,
+  sensor: f64 in 4...44,
+}
+
+/// The lens as a camera: focal length and sensor width in mm, the f-number, and the focus distance in meters.
+export record Camera {
+  focal: f64 @ mm,
+  aperture: f64,
+  focus: point1 @ ahead,
+  sensor: f64 @ mm,
+}
+
+/// A request to focus at a distance, in meters ahead.
+export record FocusAt { to: point1 @ ahead }
+
+export record Focal { value: f64 in 18...200 }
+export record Focus { value: f64 in 0.4...30 }
+export record Aperture { value: f64 in 1.2...22 }
+export record Sensor { value: f64 in 4...44 }
+export record Choose { which: int in 0...7 }
+
+/// The lens keys, each true while held: nearer and farther, a stop wider and narrower, zoom in and out.
+export record Nudge {
+  nearer: bool,
+  farther: bool,
+  wider: bool,
+  narrower: bool,
+  zoomIn: bool,
+  zoomOut: bool,
+}
+
+export builder Lens {
+  start: Setting,
+  preset: [Preset max 8],
+}
+
+record State {
+  out camera: Camera,
+  /// The settings in force; kept when the Program's text changes, unless `start` changed.
+  keep focal: f64 in 18...200 = 50.0,
+  keep aperture: f64 in 1.2...22 = 2.0,
+  keep focus: f64 in 0.4...30 = 2.0,
+  keep sensor: f64 in 4...44 = 36.0,
+  /// The preset the settings came from, or nothing once one is turned by hand.
+  keep chosen: String = "",
+  /// The `start` these settings began from: a new one takes over.
+  keep from: String = "",
+  keep held: Nudge = Nudge(nearer: false, farther: false, wider: false, narrower: false, zoomIn: false, zoomOut: false),
+}
+
+let STOPS: [f64] = [1.2, 1.4, 2.0, 2.8, 4.0, 5.6, 8.0, 11.0, 16.0, 22.0]
+
+/// The f-numbers the panel offers.
+let BUTTONS: [f64] = [1.4, 2.0, 2.8, 4.0, 5.6, 8.0, 11.0, 16.0, 22.0]
+
+fn startName(p: Lens) -> String {
+  return "{p.start.focal} {p.start.aperture} {p.start.focus} {p.start.sensor}"
+}
+
+fn begin(st: inout State, p: Lens) {
+  st.focal = p.start.focal
+  st.aperture = p.start.aperture
+  st.focus = p.start.focus
+  st.sensor = p.start.sensor
+  st.chosen = ""
+  st.from = startName(p)
+}
+
+fn cameraOf(st: State) -> Camera {
+  return Camera(focal: st.focal, aperture: st.aperture, focus: st.focus, sensor: st.sensor)
+}
+
+/// The next stop from `now`, one wider (`-1`) or narrower (`1`).
+fn nextStop(now: f64, way: int) -> f64 {
+  if way > 0 {
+    for s in STOPS {
+      if s > now + 0.01 {
+        return s
+      }
+    }
+    return 22.0
+  }
+  var best = 1.2
+  for s in STOPS {
+    if s < now - 0.01 {
+      best = s
+    }
+  }
+  return best
+}
+
+/// What the held keys do over `dt` seconds: a stop a press, focus and zoom for as long as a key is down.
+fn turn(st: inout State, now: Nudge, dt: f64) {
+  let was = st.held
+  st.held = now
+  if now.wider && !was.wider {
+    st.aperture = nextStop(st.aperture, -1).clamped()
+    st.chosen = ""
+  }
+  if now.narrower && !was.narrower {
+    st.aperture = nextStop(st.aperture, 1).clamped()
+    st.chosen = ""
+  }
+  let rack = (if now.farther { 1.0 } else { 0.0 }) - (if now.nearer { 1.0 } else { 0.0 })
+  if rack != 0.0 {
+    st.focus = (st.focus * exp(rack * dt * 0.9)).clamped()
+    st.chosen = ""
+  }
+  let zoom = (if now.zoomIn { 1.0 } else { 0.0 }) - (if now.zoomOut { 1.0 } else { 0.0 })
+  if zoom != 0.0 {
+    st.focal = (st.focal * exp(zoom * dt * 0.8)).clamped()
+    st.chosen = ""
+  }
+}
+
+pub language Lens {
+  fn clock(p: Lens) -> Clock {
+    return .frame
+  }
+
+  fn init(p: Lens) -> State {
+    var st = State(camera: Camera(focal: p.start.focal, aperture: p.start.aperture, focus: p.start.focus, sensor: p.start.sensor))
+    begin(&st, p)
+    return st
+  }
+
+  fn step(st: inout State, p: Lens, t: Time, choose: [Choose last 1], focal: [Focal last 1], focus: [Focus last 1], aperture: [Aperture last 1], sensor: [Sensor last 1], nudge: [Nudge max 8], focusAt: [FocusAt last 1]) {
+    if st.from != startName(p) {
+      begin(&st, p)
+    }
+    for c in choose {
+      if c.which < p.preset.count {
+        let one = p.preset[c.which]
+        st.focal = one.focal
+        st.aperture = one.aperture
+        st.focus = one.focus
+        st.sensor = one.sensor
+        st.chosen = one.name
+      }
+    }
+    for r in focal {
+      st.focal = r.value
+      st.chosen = ""
+    }
+    for r in focus {
+      st.focus = r.value
+      st.chosen = ""
+    }
+    for r in aperture {
+      st.aperture = r.value
+      st.chosen = ""
+    }
+    for r in sensor {
+      st.sensor = r.value
+      st.chosen = ""
+    }
+    for n in nudge {
+      turn(&st, n, 0.0)
+    }
+    let held = st.held
+    turn(&st, held, t.dt)
+    for f in focusAt {
+      st.focus = f.to.clamped()
+      st.chosen = ""
+    }
+    st.camera = cameraOf(st)
+  }
+
+  fn text(st: State, p: Lens) -> String {
+    return "{p.name}: focal {st.focal:.0} mm, f/{st.aperture:.1}, focus {st.focus:.2} m, sensor {st.sensor:.1} mm"
+  }
+}
+
+fn angle(st: State) -> f64 {
+  return 2.0 * atan2(st.sensor, 2.0 * st.focal) * 180.0 / pi
+}
+
+/// The nearest distance in meters from which everything to infinity is sharp by a print's standard.
+fn hyperfocal(st: State) -> f64 {
+  let coc = st.sensor / 1200.0
+  return (st.focal * st.focal / (st.aperture * coc) + st.focal) / 1000.0
+}
+
+fn chips(boxes: [Box], per: int, key: String) -> [Box] {
+  var out: [Box] = []
+  var at = 0
+  while at < boxes.count {
+    out.push(row(.(gap: 4.0, key: "{key}{at}"), boxes.slice(at, min(boxes.count, at + per))))
+    at += per
+  }
+  return out
+}
+
+fn tinted(on: bool) -> Tone? {
+  return if on { .accent } else { none }
+}
+
+fn turned(title: String, value: String, control: Box) -> Box {
+  return col(.(gap: 2.0, key: title), [
+    row(.(gap: 8.0), [label(title, .(bold: true, width: .fill(weight: 1.0))), label(value, .(color: .dim))]),
+    control,
+  ])
+}
+
+pub ui Lens {
+  /// Preset
+  control choose = .record()
+  /// Focal length
+  control focal = .number(shows: (st) => st.focal, curve: .log, unit: "mm")
+  /// Focus
+  control focus = .number(shows: (st) => st.focus, curve: .log, unit: "m")
+  /// Aperture
+  control aperture = .number(shows: (st) => st.aperture, curve: .log)
+  /// Sensor width
+  control sensor = .number(shows: (st) => st.sensor, unit: "mm")
+  /// Lens keys
+  /// A and D focus nearer and farther, Q and E open and close the aperture, W and S zoom.
+  control nudge = .buttons(keys: [[.keyA], [.keyD], [.keyQ], [.keyE], [.keyW], [.keyS]])
+
+  /// Lens
+  fn settings(st: State, p: Lens, v: View) -> Box {
+    var presets: [Box] = []
+    for (i, one) in p.preset.indexed() {
+      let which: int in 0...7 = i.clamped()
+      presets.push(button(one.name, .(on: send(choose, Choose(which: which)), tone: tinted(st.chosen == one.name), width: .fill(weight: 1.0))))
+    }
+    var stops: [Box] = []
+    for s in BUTTONS {
+      stops.push(button("f/{s}", .(on: send(aperture, Aperture(value: s.clamped())), tone: tinted(abs(st.aperture - s) < 0.05), width: .fill(weight: 1.0))))
+    }
+    var sizes: [Box] = []
+    for (name, width) in [("Full frame", 36.0), ("APS-C", 23.5), ("1 inch", 13.2), ("Phone", 6.4)] {
+      sizes.push(button(name, .(on: send(sensor, Sensor(value: width.clamped())), tone: tinted(abs(st.sensor - width) < 0.05), width: .fill(weight: 1.0))))
+    }
+    var kids: [Box] = chips(presets, 2, "preset")
+    kids.push(turned("Focus", "{st.focus:.2} m", slider(.(on: play(focus, st.focus), width: .fill(weight: 1.0)))))
+    kids.push(turned("Focal length", "{st.focal:.0} mm", slider(.(on: play(focal, st.focal), width: .fill(weight: 1.0)))))
+    kids.push(label("Aperture  f/{st.aperture:.1}", .(bold: true)))
+    for b in chips(stops, 3, "stop") {
+      kids.push(b)
+    }
+    kids.push(label("Sensor  {st.sensor:.1} mm wide", .(bold: true)))
+    for b in chips(sizes, 2, "sensor") {
+      kids.push(b)
+    }
+    kids.push(label("Angle of view {angle(st):.1} degrees across", .(wrap: true)))
+    kids.push(label("Opening {st.focal / st.aperture:.1} mm wide", .(wrap: true)))
+    kids.push(label("Hyperfocal (print standard) {hyperfocal(st):.1} m", .(wrap: true)))
+    kids.push(label("Keys: A/D focus, Q/E aperture, W/S zoom", .(color: .dim, wrap: true)))
+    return col(.(gap: 8.0, pad: 8.0, scroll: true, height: .fill(weight: 1.0)), kids)
+  }
+
+  frame iris(st: State, p: Lens) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(200.0, 220.0))
+  }
+
+  /// Aperture
+  /// The iris's seven blades, opened as wide as the f-number.
+  fn blades(st: State, p: Lens, v: View) -> Node @ iris {
+    let r = min(80.0, 80.0 * pow(1.2 / st.aperture, 0.75))
+    var points: [vec2] = []
+    for i in 0 ..< 7 {
+      let a = f64(i) / 7.0 * pi * 2.0 + st.aperture * 0.15
+      points.push(vec2(100.0 + r * cos(a), 100.0 + r * sin(a)))
+    }
+    return el(.svg, .(), [
+      el(.circle, .(cx: 100.0, cy: 100.0, r: 90.0, fill: .ink(of: .ink)), []),
+      el(.polygon, .(points: points, fill: .ink(of: .accent)), []),
+      el(.text, .(at: vec2(100.0, 212.0), anchor: .middle, fontSize: 14.0, fill: .ink(of: .dim)), [text("f/{st.aperture:.1} at {st.focal:.0} mm")]),
+    ])
+  }
+}

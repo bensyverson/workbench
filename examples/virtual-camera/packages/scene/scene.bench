@@ -1,0 +1,257 @@
+bench 1
+
+// The `scene` package: shapes in front of a camera, photographed through a lens it is wired to. It holds nothing about
+// any lens: the focal length, f-number, focus distance and sensor width arrive as data.
+
+use units { m }
+use view { Node, View, Extent, Box, Tone, el, text, image, send, grip, bind, col, row, label, button, slider, hex }
+use "model.bench" { depth, Lens, Kind, Shape, opticsOf, blurAt, nearLimit, farLimit, project, inside, WIDE, HIGH }
+use "render.bench" { photograph, PICTURE_WIDE, PICTURE_HIGH }
+
+/// Meters on the floor seen from above: x right of the lens axis, y toward the subject, from the camera.
+frame map: 2 in m
+
+/// One pixel of the picture.
+frame cell: unit
+
+/// The picture's own pixels, x right and y down: two to each of the lens's cells.
+frame film: 2 in cell
+
+/// A tap on the picture, in the picture's pixels.
+export record Tap { at: point2 @ film = vec2(0.0, 0.0) }
+
+/// Which shape, by its place in the Program's list.
+export record Pick { which: int in 0...11 }
+
+/// A person asked to focus at this distance, in meters (frame depth).
+export record FocusRequest { distance: point1 @ depth }
+
+export builder Scene {
+  eye: f64 in 0...2 = 0.5,
+  backdrop: f64 in 8...30 = 12.0,
+  shape: [Shape max 12],
+}
+
+record State {
+  lens: Lens,
+  /// The photograph of the Program's scene through `lens`.
+  picture: Bytes = Bytes(count: 0),
+  /// The shape the Objects panel edits.
+  keep selected: int in 0...11 = 0,
+  /// The last tap, in cells; x below 0 when there is none.
+  keep markX: f64 = -1.0,
+  keep markY: f64 = -1.0,
+}
+
+fn starting() -> Lens {
+  return Lens(focal: 70.0, aperture: 1.4, focus: 1.5, sensor: 36.0)
+}
+
+fn shapesOf(p: Scene) -> [Shape] {
+  var all: [Shape] = []
+  for s in p.shape {
+    all.push(s)
+  }
+  return all
+}
+
+/// The shapes from the nearest to the farthest.
+fn nearestFirst(shapes: [Shape max 12]) -> [Shape] {
+  var all: [Shape] = []
+  for s in shapes {
+    all.push(s)
+  }
+  return all.sorted((a, b) => a.z < b.z)
+}
+
+/// The depth in meters of what is at a picture cell: the nearest shape there, else the floor or backdrop.
+fn depthAt(p: Scene, lens: Lens, u: f64, v: f64) -> f64 {
+  let o = opticsOf(lens)
+  for s in nearestFirst(p.shape) {
+    let at = project(o, p.eye, s)
+    let r = max(at.r, 1.5)
+    if inside(s.kind, (u - at.u) / r, (v - at.v) / r) {
+      return s.z
+    }
+  }
+  let ry = (v - HIGH / 2.0) / o.scale
+  return if ry > 0.0 { min(p.backdrop, p.eye / ry) } else { p.backdrop }
+}
+
+fn limits(lens: Lens) -> String {
+  let o = opticsOf(lens)
+  let far = farLimit(o)
+  let upto = if far < 0.0 { "infinity" } else { "{far:.2} m" }
+  return "{nearLimit(o):.2} m to {upto}"
+}
+
+fn blurWords(cells: f64) -> String {
+  return if cells <= 1.0 { "sharp" } else { "blur {cells:.1}" }
+}
+
+pub language Scene {
+  /// A step each display frame, so a tap's request reaches a lens that steps only on input.
+  fn clock(p: Scene) -> Clock {
+    return .frame
+  }
+
+  fn init(p: Scene) -> State {
+    return State(lens: starting())
+  }
+
+  /// The lens is read now. A tap on the picture, or a shape's focus button, asks to focus at that distance.
+  fn step(st: inout State, p: Scene, lens: Lens = Lens(focal: 70.0, aperture: 1.4, focus: 1.5, sensor: 36.0), tap: [Tap max 4], pick: [Pick max 4], ask: [Pick max 4], focusRequest: inout [FocusRequest max 4]) {
+    if lens.focal != st.lens.focal || lens.sensor != st.lens.sensor {
+      // a new framing leaves an old tap mark pointing at something else
+      st.markX = -1.0
+    }
+    if st.picture.count == 0 || lens != st.lens {
+      st.picture = photograph(shapesOf(p), lens, p.eye, p.backdrop)
+    }
+    st.lens = lens
+    for one in pick {
+      st.selected = one.which
+    }
+    for one in ask {
+      if one.which < p.shape.count {
+        st.selected = one.which
+        st.markX = -1.0
+        focusRequest.push(FocusRequest(distance: p.shape[one.which].z))
+      }
+    }
+    for t in tap {
+      let u = min(max(t.at.x / 2.0, 0.0), WIDE)
+      let v = min(max(t.at.y / 2.0, 0.0), HIGH)
+      st.markX = u
+      st.markY = v
+      focusRequest.push(FocusRequest(distance: depthAt(p, lens, u, v)))
+    }
+  }
+
+  fn text(st: State, p: Scene) -> String {
+    let o = opticsOf(st.lens)
+    let chosen = if st.selected < p.shape.count { p.shape[st.selected].name } else { "" }
+    var lines = "{p.name}: {p.shape.count} shapes, focus {st.lens.focus:.2} m, sharp {limits(st.lens)}, selected {chosen}"
+    for s in p.shape {
+      lines += "\n{s.name}: at ({s.x:.2}, {s.y:.2}, {s.z:.2}) m, {blurWords(blurAt(o, s.z))}"
+    }
+    return lines
+  }
+}
+
+pub ui Scene {
+  frame film(st: State, p: Scene) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(f64(PICTURE_WIDE), f64(PICTURE_HIGH) + 7.0))
+  }
+
+  frame map(st: State, p: Scene) -> Extent {
+    return Extent(min: vec2(-3.0, -0.3), max: vec2(3.0, 9.0), y: .up)
+  }
+
+  /// Tap to focus
+  control tap = .record()
+  /// Select a shape
+  control pick = .record()
+  /// Focus on a shape
+  control ask = .record()
+
+  /// Picture
+  /// The scene through the lens. Tap something to focus on it.
+  fn picture(st: State, p: Scene, v: View) -> Node @ film {
+    var kids: [Node] = []
+    if st.picture.count > 0 {
+      kids.push(image(PICTURE_WIDE, PICTURE_HIGH, st.picture))
+    }
+    kids.push(el(.rect, .(key: "tap", x: 0.0, y: 0.0, width: f64(PICTURE_WIDE), height: f64(PICTURE_HIGH), fill: .rgb(r: 0.0, g: 0.0, b: 0.0, a: 0.0), on: send(tap, Tap())), []))
+    if st.markX >= 0.0 {
+      kids.push(el(.rect, .(x: st.markX * 2.0 - 5.0, y: st.markY * 2.0 - 5.0, width: 10.0, height: 10.0, fill: .noPaint, stroke: hex(0xffe14d), strokeWidth: 2.0), []))
+    }
+    kids.push(el(.text, .(at: vec2(1.0, 101.0), fill: .ink(of: .dim), fontSize: 12.0), [text("{st.lens.focal:.0} mm  f/{st.lens.aperture:.1}  focus {st.lens.focus:.2} m")]))
+    return el(.svg, .(), kids)
+  }
+
+  /// Top view
+  /// The scene from above, with the view cone, the focus plane and the depth of field. Drag a shape to move it.
+  fn top(st: State, p: Scene, v: View) -> Node @ map {
+    let o = opticsOf(st.lens)
+    let focus = max(0.01, st.lens.focus)
+    let across = WIDE * focus / o.scale
+    let half = across / 2.0 / focus
+    let deep = 8.0
+    let reach = if half * deep > 3.0 { 3.0 / half } else { deep }
+    var cone: [vec2] = [vec2(0.0, 0.0), vec2(-half * reach, reach)]
+    if reach < deep {
+      cone.push(vec2(-3.0, deep))
+      cone.push(vec2(3.0, deep))
+    }
+    cone.push(vec2(half * reach, reach))
+    let near = min(deep, max(0.0, nearLimit(o)))
+    let far = farLimit(o)
+    let farAt = if far < 0.0 { deep } else { min(deep, max(0.0, far)) }
+    var kids: [Node] = [
+      el(.rect, .(x: -3.0, y: 0.0, width: 6.0, height: deep, fill: hex(0x16181d)), []),
+      el(.polygon, .(points: cone, fill: .rgb(r: 1.0, g: 1.0, b: 1.0, a: 0.07), stroke: hex(0x8a93a6), strokeWidth: 1.0), []),
+      el(.rect, .(x: -3.0, y: near, width: 6.0, height: max(0.0, farAt - near), fill: .rgb(r: 0.3, g: 0.85, b: 0.48, a: 0.2)), []),
+    ]
+    for z in 1 ..< 8 {
+      kids.push(el(.line, .(x1: -3.0, y1: f64(z), x2: 3.0, y2: f64(z), stroke: hex(0x333844), strokeWidth: 1.0), []))
+      kids.push(el(.text, .(at: vec2(-3.0, f64(z)), dx: 4.0, dy: -3.0, fontSize: 10.0, fill: hex(0x8a93a6)), [text("{z} m")]))
+    }
+    if st.lens.focus < deep {
+      kids.push(el(.line, .(x1: -3.0, y1: st.lens.focus, x2: 3.0, y2: st.lens.focus, stroke: hex(0xffe14d), strokeWidth: 2.0), []))
+      kids.push(el(.text, .(at: vec2(3.0, st.lens.focus), dx: -4.0, dy: -4.0, anchor: .end, fontSize: 11.0, fill: hex(0xffe14d)), [text("focus {st.lens.focus:.2} m")]))
+    } else {
+      kids.push(el(.text, .(at: vec2(3.0, deep), dx: -4.0, dy: 14.0, anchor: .end, fontSize: 11.0, fill: hex(0xffe14d)), [text("focus {st.lens.focus:.1} m (off the map)")]))
+    }
+    for (i, s) in p.shape.indexed() {
+      let picked = i == st.selected
+      let ring = if picked { hex(0xffffff) } else { hex(0x000000) }
+      let width = if picked { 3.0 } else { 1.0 }
+      kids.push(el(.circle, .(key: "s{i}", cx: s.x, cy: s.z, r: max(0.08, s.size / 2.0), fill: hex(s.color), stroke: ring, strokeWidth: width, on: grip(.translate(x: p.shape[i].x, y: p.shape[i].z))), []))
+      kids.push(el(.text, .(key: "n{i}", at: vec2(s.x, s.z), dy: -10.0, anchor: .middle, fontSize: 11.0, fill: hex(0xffffff), on: send(pick, Pick(which: i.clamped()))), [text(s.name)]))
+    }
+    kids.push(el(.circle, .(at: vec2(0.0, 0.0), r: 7.0, fill: hex(0xffffff)), []))
+    return el(.svg, .(), kids)
+  }
+
+  /// Objects
+  /// Each shape's distance and blur, a focus button, and sliders for the selected one.
+  fn objects(st: State, p: Scene, v: View) -> Box {
+    let o = opticsOf(st.lens)
+    var kids: [Box] = [
+      label("Sharp from {limits(st.lens)}", .(bold: true, wrap: true)),
+      label("The frame is {WIDE * st.lens.focus / o.scale:.2} m wide at the focus distance", .(wrap: true)),
+    ]
+    for (i, s) in p.shape.indexed() {
+      let at: int in 0...11 = i.clamped()
+      let tone: Tone? = if i == st.selected { .accent } else { none }
+      kids.push(row(.(gap: 6.0, align: .center, key: "row{i}"), [
+        button(s.name, .(on: send(pick, Pick(which: at)), tone: tone, width: .px(n: 58.0))),
+        label("{s.z:.1} m, {blurWords(blurAt(o, s.z))}", .(width: .fill(weight: 1.0), maxLines: 1)),
+        button("focus", .(on: send(ask, Pick(which: at)))),
+      ]))
+    }
+    if st.selected < p.shape.count {
+      let i = st.selected
+      let s = p.shape[i]
+      kids.push(label("Edit {s.name}", .(bold: true)))
+      kids.push(edited("Distance", "{s.z:.2} m", slider(.(on: bind(p.shape[i].z), width: .fill(weight: 1.0)))))
+      kids.push(edited("Left / right", "{s.x:.2} m", slider(.(on: bind(p.shape[i].x), width: .fill(weight: 1.0)))))
+      kids.push(edited("Height", "{s.y:.2} m", slider(.(on: bind(p.shape[i].y), width: .fill(weight: 1.0)))))
+      kids.push(edited("Size", "{s.size:.2} m", slider(.(on: bind(p.shape[i].size), width: .fill(weight: 1.0)))))
+    }
+    kids.push(label("Drag shapes on the top view. Tap the picture to focus there.", .(color: .dim, wrap: true)))
+    return col(.(gap: 6.0, pad: 8.0, scroll: true, height: .fill(weight: 1.0)), kids)
+  }
+
+  preview standard() -> (State, Scene) {
+    return (State(lens: starting()), Scene().shape(name: "ball", kind: .ball, x: 0.0, y: 0.5, z: 1.5, size: 0.3, color: 0xff6a3d).shape(name: "lamp A", kind: .lamp, x: 0.55, y: 1.3, z: 6.5, size: 0.07, color: 0xffd9a0))
+  }
+}
+
+fn edited(name: String, value: String, control: Box) -> Box {
+  return col(.(gap: 2.0, key: name), [
+    row(.(gap: 8.0), [label(name, .(width: .fill(weight: 1.0))), label(value, .(color: .dim))]),
+    control,
+  ])
+}

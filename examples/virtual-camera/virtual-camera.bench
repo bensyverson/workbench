@@ -1,0 +1,44 @@
+bench 1
+use workbench { Workbench }
+use units { mm, m }
+use lens { Lens }
+use scene { Scene }
+
+// A virtual camera: a lens you turn, and a scene photographed through it. Shapes near and far blur by how far they are
+// from the focus distance; lamps turn into discs.
+
+let camera = Lens()
+  .start(focal: 70.0, aperture: 1.4, focus: 1.5, sensor: 36.0)
+  .preset(name: "portrait", focal: 85.0, aperture: 1.4, focus: 1.5, sensor: 36.0)
+  .preset(name: "deep", focal: 35.0, aperture: 16.0, focus: 1.8, sensor: 36.0)
+  .preset(name: "close", focal: 100.0, aperture: 2.8, focus: 0.95, sensor: 36.0)
+  .preset(name: "wide", focal: 24.0, aperture: 2.8, focus: 1.5, sensor: 36.0)
+  .preset(name: "tele", focal: 135.0, aperture: 2.0, focus: 2.4, sensor: 36.0)
+  .preset(name: "phone", focal: 24.0, aperture: 1.8, focus: 1.5, sensor: 6.4)
+
+// The scene, in meters in front of the camera: x right of the lens axis, y the height of the center, z the distance.
+let stage = Scene()
+  .eye(0.5)
+  .backdrop(12.0)
+  .shape(name: "card", kind: .card, x: -0.17, y: 0.42, z: 0.95, size: 0.15, color: 0x4fd1ff)
+  .shape(name: "ball", kind: .ball, x: 0.06, y: 0.45, z: 1.5, size: 0.28, color: 0xff6a3d)
+  .shape(name: "cone", kind: .cone, x: 0.52, y: 0.3, z: 2.4, size: 0.6, color: 0x7ddf64)
+  .shape(name: "board", kind: .card, x: -0.75, y: 0.6, z: 3.8, size: 0.6, color: 0xf2d16b)
+  .shape(name: "lamp A", kind: .lamp, x: 0.55, y: 1.3, z: 6.5, size: 0.07, color: 0xffd9a0)
+  .shape(name: "lamp B", kind: .lamp, x: -0.35, y: 1.2, z: 7.0, size: 0.07, color: 0xa0c8ff)
+  .shape(name: "lamp C", kind: .lamp, x: 1.3, y: 0.95, z: 7.5, size: 0.08, color: 0xff90c0)
+
+pub let virtualCamera = Workbench()
+  .part(camera)
+  .part(stage)
+  // The lens's settings are what the scene is photographed through; a tap on the scene asks the lens to focus there,
+  // delayed, since the two wires form a loop.
+  .wire(from: camera.out.camera, to: stage.in.lens)
+  .wire(from: stage.out.focusRequest, to: camera.in.focusAt, delay: true)
+  .rename(stage.out.focusRequest.distance, camera.in.focusAt.to)
+  .edge(from: camera.frame.ahead, to: stage.frame.depth, scale: [1.0])
+  .show(.row(items: [
+    (7, .column(items: [(6, stage.view.picture), (4, stage.view.top)])),
+    (4, .tabs(items: [camera.view.settings, camera.view.blades, .controls])),
+    (5, stage.view.objects),
+  ]))

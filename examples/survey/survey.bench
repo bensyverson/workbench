@@ -1,0 +1,53 @@
+bench 1
+use workbench { Workbench }
+use site { Site, Size }
+use rover { Rover, Field, Pos }
+use tally { Tally }
+
+// The survey: three packages' pictures shown as one. The ground is at the bottom, the rover drives over it and the
+// tally's plate sits in the top left corner. No package knows another: the rover's position reaches the site over a
+// wire, and each sample the site takes reaches the tally as a record. Drive with the arrow keys or W, A, S and D.
+
+/// Reach
+/// How near the rover must pass to take a sample, in meters.
+let reach = param(6.0, in: 2.0...20.0)
+/// Speed
+/// The rover's speed, in meters a second.
+let speed = param(30.0, in: 5.0...80.0)
+
+let ground = Site()
+  .reach(reach)
+  .size(width: 160, height: 100)
+  .sample(x: 40, y: 50, worth: 2)
+  .sample(x: 70, y: 20, worth: 5)
+  .sample(x: 120, y: 30, worth: 8)
+  .sample(x: 100, y: 80, worth: 3)
+  .sample(x: 145, y: 70, worth: 13)
+  .probe(scout)
+
+let scout = Rover()
+  .speed(speed)
+  .field(width: 160, height: 100)
+  .start(x: 20, y: 50)
+
+let log = Tally()
+  .title("Survey")
+
+pub let survey = Workbench()
+  .part(ground)
+  .part(scout)
+  .part(log)
+  // the rover's position (frame field) drives the site's probe `scout` (frame ground)
+  .wire(from: scout.out.at, to: ground.in.probe.scout)
+  // each sample taken goes to the tally; the site's `worth` is the tally's `points`
+  .wire(from: ground.out.taken, to: log.in.mark)
+  .rename(ground.out.taken.worth, log.in.mark.points)
+  .wire(from: ground.out.left, to: log.in.left)
+  // the rover's field covers the ground: the same extent
+  .edge(from: scout.frame.field, to: ground.frame.ground, word: .stretch)
+  // the tally's plate (cells) sits 2 m in from the ground's north-west corner, a cell a meter
+  .edge(from: log.frame.plate, to: ground.frame.ground, scale: [1.0], offset: [2.0, 2.0])
+  .show(.row(items: [
+    (5, .stack(items: [ground.view.field, .over(view: scout.view.track, hits: .none), .over(view: log.view.board, hits: .none)])),
+    (2, .controls),
+  ]))

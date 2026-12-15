@@ -134,7 +134,7 @@ fn gallery() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Every source of the corpus, by label: the gallery's twelve, the two workbenches of `workbench-page` (the camera
+/// Every source of the corpus, by label: the gallery's entries, the two workbenches of `workbench-page` (the camera
 /// and the survey), the stage 2 legs, the kinds source, and the four-part pipeline of `compose.rs`. Each builds when
 /// it is called, on the thread that uses it (a built program is not `Send`); a file that does not build panics there.
 fn corpus_sources() -> Vec<(String, Box<dyn Fn() -> Source + Send + Sync>)> {
@@ -1642,6 +1642,16 @@ const REFUSED: &[(&str, &str)] = &[
         "workbench-page/survey:survey",
         "part `ground` has a `.tick` clock of 1/20 s",
     ),
+    ("survey:ground", "the port `probe` is one input for each declared name"),
+    ("survey:survey", "part `ground` has a `.tick` clock of 1/30 s"),
+    (
+        "virtual-camera:virtualCamera",
+        "part `camera` has a `.frame` clock (a display part)",
+    ),
+    (
+        "designed-camera:designedCamera",
+        "part `stage` has a `.frame` clock (a display part)",
+    ),
 ];
 
 #[derive(Default)]
@@ -1681,13 +1691,15 @@ const LOGS: u64 = 20;
 const OPS: usize = 24;
 
 /// The targets whose oracle (the tree interpreter) is slow, with what the default suite plays of them: reaction-diffusion's
-/// 65,536-cell dish takes the oracle 0.33 s a step (75 s for twenty logs), lens-bench's design 0.4 s a log. All twenty
-/// logs of each run under the prerelease ignore attribute.
+/// 65,536-cell dish takes the oracle 0.33 s a step (75 s for twenty logs), lens-bench's design 0.4 s a log, and the
+/// cameras' stage (a 128 by 96 photograph computed in a hook) 0.35 s an op. All twenty logs of each run under the
+/// prerelease ignore attribute.
 fn quick(label: &str) -> (u64, usize) {
     match label {
         "reaction-diffusion:dish" => (2, 4),
         "lens-bench:design" => (5, OPS),
         "lens-bench:lensBench" => (6, 14),
+        "virtual-camera:stage" | "designed-camera:stage" => (1, 6),
         _ => (LOGS, OPS),
     }
 }
@@ -1851,11 +1863,14 @@ const NOT_DRIVEN: &[(&str, &str)] = &[
     ("csv-explorer:csv", "csv_give_source"),
     ("data-haiku:sales", "sales_give_pick"),
     ("data-sonnet:sales", "sales_give_pick"),
+    ("designed-camera:stage", "stage_give_tap"),
     ("langplay-sonnet:lisp", "lisp_give_input_pick"),
     ("photo-filter:photo", "photo_give_source"),
     ("reaction-diffusion:dish", "dish_give_paints"),
     ("sequencer-studio:bells", "bells_give_fling"),
     ("sequencer-studio:drums", "drums_give_fling"),
+    ("survey:log", "log_give_mark"),
+    ("virtual-camera:stage", "stage_give_tap"),
     ("workbench-page/survey:log", "log_give_mark"),
 ];
 

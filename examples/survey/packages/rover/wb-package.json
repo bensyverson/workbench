@@ -1,0 +1,9 @@
+{
+  "name": "rover",
+  "version": "1.0.0",
+  "description": "The survey's rover.",
+  "modules": ["rover.bench"],
+  "files": {
+    "rover.bench": "sha256-o6kwLc8M6GPLXsGi2WnDypatIBSkupWYVQUk1kw78XQ="
+  }
+}

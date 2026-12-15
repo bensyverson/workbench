@@ -1,0 +1,71 @@
+bench 1
+
+// The `tally` package: counts finds and adds up their points. Its plate lies over another package's picture.
+
+use view { Node, View, Extent, el, text, hex }
+
+/// Cells of the tally's plate; x to the right and y down from its top left corner.
+frame plate: 2
+
+/// A point, in the sender's frame.
+export record Pos {
+  x: f64,
+  y: f64,
+}
+
+/// One find: where it was and the points it earned.
+export record Mark {
+  at: Pos,
+  points: f64,
+}
+
+export builder Tally {
+  title: String,
+}
+
+record State {
+  found: int = 0,
+  points: f64 = 0.0,
+  left: f64 = 0.0,
+}
+
+pub language Tally {
+  fn clock(p: Tally) -> Clock {
+    return .tick(seconds: 1 / 30)
+  }
+
+  fn init(p: Tally) -> State {
+    return State()
+  }
+
+  /// Every find that arrived is counted and its points added; the number left is whatever its input holds.
+  fn step(st: inout State, p: Tally, mark: [Mark max 8], left: f64 = 0) {
+    for m in mark {
+      st.found += 1
+      st.points += m.points
+    }
+    st.left = left
+  }
+
+  fn text(st: State, p: Tally) -> String {
+    return "{p.title}: {st.found} found, {st.points} points, {st.left} left"
+  }
+}
+
+pub ui Tally {
+  frame plate(st: State, p: Tally) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(60.0, 8.0))
+  }
+
+  /// Tally
+  /// The finds, their points and what is left; green once everything is found.
+  fn board(st: State, p: Tally, v: View) -> Node @ plate {
+    let done = st.found > 0 && st.left == 0.0
+    let rest = if done { "all found" } else { "{st.left} left" }
+    let paint = if done { hex(0x1f5c3a) } else { hex(0x14202b) }
+    return el(.svg, .(), [
+      el(.rect, .(x: 0.0, y: 0.0, width: 60.0, height: 8.0, fill: paint, opacity: 0.85, stroke: hex(0x9fb4c8), strokeWidth: 1.0), []),
+      el(.text, .(at: vec2(2.0, 4.0), dy: 4.0, fontSize: 12.0, weight: .bold, fill: hex(0xffffff)), [text("{p.title} · {st.found} found · {st.points} pts · {rest}")]),
+    ])
+  }
+}

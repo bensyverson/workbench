@@ -155,6 +155,8 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-core --t
 - **A test that drives a run with `Live::frame(wall)` lands far short of the T it asked for** → a frame's wall is capped at `catch_up` (1/15 s) and the rest dropped (the driver's slow motion); use `Live::step()` for an exact T, or many more frames. (confirmed 2026-12-10)
 
 - **A download outcome lands on the wrong line (an action's save shown beside the Download buttons, or the other way)** → the `Downloads` tag ranges must stay apart: the editor's from 1, a step `Save`'s from 2^24, an action's from 3*2^24; the one `saved` export checks the editor's first (probe: wb-wasm `saved_tag`). (confirmed 2026-12-12)
+- **A `surface` in a workbench file's view is a blank canvas, and `wb check` says nothing** → only a single Program's live views send GPU draws (`take_gpu`); compute the pixels in a hook and show `image`. (confirmed 2026-12-14)
+- **A delayed wire's records sit unread until the next input when no part steps per frame** (`wb play` delivers them 1 ms later; the page and `wb run` do not) → give one part a `.frame` clock. (confirmed 2026-12-14)
 
 ## Markdown (`src/markdown.rs`)
 

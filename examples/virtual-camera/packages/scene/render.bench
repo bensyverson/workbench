@@ -1,0 +1,193 @@
+bench 1
+
+// The photograph: the floor and backdrop seen through the blur of their depth, then each shape from the back to the
+// front, gathered over the lens's blur disc so a near blurred thing spills over the sharp one behind it.
+
+use "model.bench" { Kind, Shape, Lens, opticsOf, blurAt, project, inside }
+
+/// The picture's pixels, twice the lens's cells each way.
+pub let PICTURE_WIDE: int = 128
+pub let PICTURE_HIGH: int = 96
+
+/// The samples a blurred pixel gathers.
+let SAMPLES: int = 28
+
+/// One shape as the picture draws it: its center and half size in cells, its blur's radius in cells and its color in
+/// linear light.
+record Layer {
+  kind: Kind,
+  u: f64,
+  v: f64,
+  r: f64,
+  soft: f64,
+  color: vec3,
+}
+
+record Shot {
+  scale: f64,
+  k: f64,
+  s: f64,
+  eye: f64,
+  backdrop: f64,
+}
+
+fn linear(rgb: int, shift: int) -> f64 {
+  return pow(f64((rgb >> shift) & 255) / 255.0, 2.2)
+}
+
+/// Whether the color `k` shade of a checkerboard cell is its dark one.
+fn odd(n: f64) -> bool {
+  return floor(n) - 2.0 * floor(floor(n) / 2.0) > 0.5
+}
+
+/// The floor (checkered quarter-meter tiles) and the backdrop (a wall of dim panels).
+fn world(x: f64, y: f64, shot: Shot) -> vec3 {
+  let ry = (y - 24.0) / shot.scale
+  let rx = (x - 32.0) / shot.scale
+  if ry > 0.0 && shot.eye / ry < shot.backdrop {
+    let d = shot.eye / ry
+    let haze = 1.0 / (1.0 + d * 0.06)
+    return (if odd(floor(rx * d * 4.0) + floor(d * 4.0)) { vec3(0.32, 0.27, 0.2) } else { vec3(0.06, 0.055, 0.05) }) * haze
+  }
+  let wx = rx * shot.backdrop
+  let wy = shot.eye - ry * shot.backdrop
+  let rail = abs(wy - 0.8 * floor(wy / 0.8) - 0.4) < 0.035
+  let k = if rail { 0.2 } else if odd(wx / 0.6) { 0.025 } else { 0.07 }
+  return vec3(k * 0.6, k * 0.85, k * 1.3)
+}
+
+/// The blur disc's radius in cells at `d` meters, never more than 24.
+fn softAt(shot: Shot, d: f64) -> f64 {
+  return min(24.0, shot.k * abs(d * 1000.0 - shot.s) / (d * 1000.0) / 2.0)
+}
+
+fn paint(kind: Kind, base: vec3, a: f64, b: f64) -> vec3 {
+  if kind == .ball {
+    let n = sqrt(max(0.0, 1.0 - a * a - b * b))
+    var k = 0.2 + 0.9 * max(0.0, -0.5 * a - 0.6 * b + 0.65 * n)
+    if abs(b - 0.15 * a) < 0.14 {
+      k *= 0.35
+    }
+    return base * k
+  }
+  if kind == .card {
+    let k: f64 = if odd(floor((a + 1.0) * 2.5) + floor((b + 1.0) * 2.5)) { 0.18 } else { 1.1 }
+    return base * k
+  }
+  let k: f64 = if odd((b + 1.0) * 3.0) { 0.3 } else { 1.0 }
+  return base * k
+}
+
+/// The unit disc's sample places, a golden spiral.
+fn spiral() -> [vec2] {
+  var out: [vec2] = []
+  for i in 0 ..< SAMPLES {
+    let rad = sqrt((f64(i) + 0.5) / f64(SAMPLES))
+    let th = f64(i) * 2.3999632
+    out.push(vec2(cos(th) * rad, sin(th) * rad))
+  }
+  return out
+}
+
+/// Sample places within a pixel, so hard edges are smooth.
+fn within() -> [vec2] {
+  var out: [vec2] = []
+  for i in 0 ..< SAMPLES {
+    let n = f64(i)
+    out.push(vec2(n * 0.7548777 - floor(n * 0.7548777) - 0.5, n * 0.5698403 - floor(n * 0.5698403) - 0.5) * 0.5)
+  }
+  return out
+}
+
+fn byte(c: f64) -> u8 {
+  return u8(int(floor(pow(max(0.0, min(1.0, c)), 0.45454545) * 255.0 + 0.5)))
+}
+
+/// Every shape as the picture draws it, from the back to the front.
+fn layersOf(shapes: [Shape], lens: Lens, eye: f64, backdrop: f64) -> [Layer] {
+  let o = opticsOf(lens)
+  var out: [Layer] = []
+  for s in shapes.sorted((a, b) => a.z > b.z) {
+    if s.z >= backdrop {
+      continue
+    }
+    let at = project(o, eye, s)
+    out.push(Layer(
+      kind: s.kind,
+      u: at.u,
+      v: at.v,
+      r: at.r,
+      soft: min(48.0, blurAt(o, s.z)) / 2.0,
+      color: vec3(linear(s.color, 16), linear(s.color, 8), linear(s.color, 0)),
+    ))
+  }
+  return out
+}
+
+/// The scene through `lens`, as RGBA pixels of `PICTURE_WIDE` by `PICTURE_HIGH`.
+pub fn photograph(shapes: [Shape], lens: Lens, eye: f64, backdrop: f64) -> Bytes {
+  let o = opticsOf(lens)
+  let shot = Shot(scale: o.scale, k: o.k, s: o.s, eye: eye, backdrop: backdrop)
+  let layers = layersOf(shapes, lens, eye, backdrop)
+  let disc = spiral()
+  let jitter = within()
+  var px = Bytes(count: PICTURE_WIDE * PICTURE_HIGH * 4)
+  for j in 0 ..< PICTURE_HIGH {
+    let y = (f64(j) + 0.5) * 0.5
+    let ry = (y - 24.0) / shot.scale
+    let depthHere = if ry > 0.0 { min(backdrop, eye / ry) } else { backdrop }
+    let soft = softAt(shot, depthHere)
+    let back = if soft < 0.25 { 4 } else { SAMPLES }
+    for i in 0 ..< PICTURE_WIDE {
+      let x = (f64(i) + 0.5) * 0.5
+      // the disc turned by the pixel, so the few samples read as grain rather than rings
+      let turn = f64((i *% 73856093 ^ j *% 19349663) & 1023) / 1024.0 * 6.2831853
+      let ct = cos(turn)
+      let st = sin(turn)
+      var color = vec3(0.0, 0.0, 0.0)
+      for n in 0 ..< back {
+        let d = disc[n]
+        color = color + world(x + jitter[n].x + (d.x * ct - d.y * st) * soft, y + jitter[n].y + (d.x * st + d.y * ct) * soft, shot)
+      }
+      color = color * (1.0 / f64(back))
+      for l in layers {
+        let reach = l.r * 1.5 + l.soft + 1.0
+        if abs(x - l.u) > reach || abs(y - l.v) > reach || l.r <= 0.0 {
+          continue
+        }
+        if l.kind == .lamp {
+          // a lamp is a point of light: the disc it spreads into is exact, so it needs no samples
+          let big = max(l.soft, l.r)
+          let small = max(0.25, min(l.soft, l.r))
+          let edge = max(0.0, min(1.0, (big + small - hypot(x - l.u, y - l.v)) / (2.0 * small)))
+          let t = min(1.0, 9.0 * edge * l.r * l.r / max(l.r * l.r, l.soft * l.soft))
+          color = color * (1.0 - t) + l.color * t * 9.0
+          continue
+        }
+        let count = if l.soft < 0.25 { 4 } else { SAMPLES }
+        var hits = 0
+        var sum = vec3(0.0, 0.0, 0.0)
+        for n in 0 ..< count {
+          let d = disc[n]
+          let a = (x + jitter[n].x + (d.x * ct - d.y * st) * l.soft - l.u) / l.r
+          let b = (y + jitter[n].y + (d.x * st + d.y * ct) * l.soft - l.v) / l.r
+          if !inside(l.kind, a, b) {
+            continue
+          }
+          hits += 1
+          sum = sum + paint(l.kind, l.color, a, b)
+        }
+        if hits == 0 {
+          continue
+        }
+        color = color * (1.0 - f64(hits) / f64(count)) + sum * (1.0 / f64(count))
+      }
+      let at = (j * PICTURE_WIDE + i) * 4
+      px[at] = byte(color.x)
+      px[at + 1] = byte(color.y)
+      px[at + 2] = byte(color.z)
+      px[at + 3] = 255
+    }
+  }
+  return px
+}

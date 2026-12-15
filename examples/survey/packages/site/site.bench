@@ -1,0 +1,144 @@
+bench 1
+
+// The `site` package: samples lying on a rectangle of ground, measured in meters. It declares any number of named
+// probes, each standing wherever another part says; a sample within reach of one is taken, once, by the first probe
+// declared that reaches it, and the site says so with one record.
+
+use units { m }
+use view { Node, View, Extent, el, text, hex }
+
+/// Meters on the ground; x east and y south of the ground's north-west corner.
+frame ground: 2 in m
+
+/// A point on the ground, in meters (frame ground).
+export record Pos {
+  x: f64,
+  y: f64,
+}
+
+/// The ground's size in meters.
+export record Size {
+  width: f64,
+  height: f64,
+}
+
+/// One sample lying at (x, y) meters, worth `worth` points.
+export record Sample {
+  x: f64,
+  y: f64,
+  worth: f64,
+}
+
+/// One record per sample taken: where it lay (frame ground) and what it is worth.
+export record Taken {
+  at: Pos,
+  worth: f64,
+}
+
+/// A probe, declared by the Program: something stands somewhere and takes samples within reach.
+export name Probe
+
+export builder Site {
+  reach: Param<f64>,
+  size: Size,
+  sample: [Sample max 64],
+  probe: [new Probe],
+}
+
+record Lying {
+  at: Pos,
+  worth: f64,
+  taken: bool = false,
+}
+
+record State {
+  /// How many samples are not yet taken.
+  out left: f64,
+  samples: [Lying max 64],
+}
+
+fn lying(p: Site) -> [Lying max 64] {
+  var samples: [Lying max 64] = []
+  for s in p.sample {
+    samples.push(Lying(at: Pos(x: s.x, y: s.y), worth: s.worth))
+  }
+  return samples
+}
+
+pub language Site {
+  fn clock(p: Site) -> Clock {
+    return .tick(seconds: 1 / 30)
+  }
+
+  fn init(p: Site) -> State {
+    let samples = lying(p)
+    return State(left: f64(samples.count), samples: samples)
+  }
+
+  /// Each sample not yet taken that lies within reach of a probe is taken, at most 4 a step.
+  fn step(st: inout State, p: Site, probe: [Probe: Pos], taken: inout [Taken max 4]) {
+    var pushed = 0
+    for i in 0 ..< st.samples.count {
+      let s = st.samples[i]
+      if s.taken || pushed == 4 {
+        continue
+      }
+      var near = false
+      for name in p.probe {
+        let at = probe[name]
+        if hypot(s.at.x - at.x, s.at.y - at.y) <= p.reach.value {
+          near = true
+        }
+      }
+      if near {
+        st.samples[i].taken = true
+        taken.push(Taken(at: s.at, worth: s.worth))
+        pushed += 1
+      }
+    }
+    st.left = f64(st.samples.filter((s) => !s.taken).count)
+  }
+
+  fn text(st: State, p: Site) -> String {
+    var lines = "{st.left} of {st.samples.count} samples left on {p.size.width} by {p.size.height} m"
+    for (i, s) in st.samples.indexed() {
+      let taken = if s.taken { ", taken" } else { "" }
+      lines += "\nsample {i}: worth {s.worth} at ({s.at.x}, {s.at.y}){taken}"
+    }
+    return lines
+  }
+}
+
+pub ui Site {
+  frame ground(st: State, p: Site) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(p.size.width, p.size.height))
+  }
+
+  /// Ground
+  /// The ground in meters, a line every 20 m, each sample a mark: dashed once it is taken.
+  fn field(st: State, p: Site, v: View) -> Node @ ground {
+    var kids: [Node] = [
+      el(.rect, .(x: 0.0, y: 0.0, width: p.size.width, height: p.size.height, fill: hex(0x2a3d2f)), []),
+    ]
+    var x = 20.0
+    while x < p.size.width {
+      kids.push(el(.line, .(x1: x, y1: 0.0, x2: x, y2: p.size.height, stroke: hex(0x3d5a45), strokeWidth: 1.0), []))
+      x += 20.0
+    }
+    var y = 20.0
+    while y < p.size.height {
+      kids.push(el(.line, .(x1: 0.0, y1: y, x2: p.size.width, y2: y, stroke: hex(0x3d5a45), strokeWidth: 1.0), []))
+      y += 20.0
+    }
+    for s in st.samples {
+      let at = vec2(s.at.x, s.at.y)
+      if s.taken {
+        kids.push(el(.circle, .(at: at, r: 5.0, fill: .noPaint, stroke: hex(0x6f8a76), strokeWidth: 1.5, dash: [3.0, 3.0]), []))
+      } else {
+        kids.push(el(.circle, .(at: at, r: 6.0, fill: hex(0xffd27f), stroke: hex(0x2a3d2f), strokeWidth: 1.5), []))
+        kids.push(el(.text, .(at: at, dy: -10.0, anchor: .middle, fontSize: 11.0, fill: hex(0xe8f3ea)), [text("{s.worth}")]))
+      }
+    }
+    return el(.svg, .(), kids)
+  }
+}

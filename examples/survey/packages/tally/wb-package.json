@@ -1,0 +1,9 @@
+{
+  "name": "tally",
+  "version": "1.0.0",
+  "description": "The survey's tally.",
+  "modules": ["tally.bench"],
+  "files": {
+    "tally.bench": "sha256-0l80CPcYSauXLyJicuopdTR5v+VvmtydddYXiOTbnNk="
+  }
+}

@@ -1,6 +1,6 @@
 # examples/gallery: the published gallery
 
-The gallery lists twelve Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer`, `habit-tracker` and `photo-filter` are the stage 2 dogfood's best legs, `reaction-diffusion` is stage 1's). **The published index still shows the first five:** the other seven artifacts are private or not yet published until their owner shares them. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, console clean).
+The gallery lists seventeen Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer`, `habit-tracker` and `photo-filter` are the stage 2 dogfood's best legs, `reaction-diffusion` is stage 1's). **The published index still shows the first five:** the other twelve artifacts are private or not yet published until their owner shares them. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, console clean).
 
 | Entry | Source | Shows |
 |---|---|---|
@@ -18,6 +18,9 @@ The gallery lists twelve Bench workbenches, each its own artifact, behind one in
 | `grotesk` | [`examples/grotesk/`](../grotesk/) | A parametric sans: nineteen numbers draw 70 glyphs, dragged on the typed text, with kerning, metrics, ten faces and a `.glyphs` export. Spec: [`grotesk/COMPLETE.md`](grotesk/COMPLETE.md). |
 | `page-layout` | [`examples/page-layout/`](../page-layout/) | A typesetter: type in a box, pick a face (serif, sans, typewriter), and the words break into lines and pages from the face's published widths; drag the measure and height on the page. Spec: [`page-layout/COMPLETE.md`](page-layout/COMPLETE.md). |
 | `sequencer-studio` | [`examples/sequencer-studio/`](../sequencer-studio/) | Two rooms of bouncing shapes play notes where they strike, a piano roll writes them down and a small synth plays them: launch, remove and tune shapes, snap the roll to a scale. Spec: [`sequencer-studio/COMPLETE.md`](sequencer-studio/COMPLETE.md). |
+| `survey` | [`examples/survey/`](../survey/) | Three packages as one picture: a rover you drive over a ground of samples, a tally in the corner (the earlier JS survey) |
+| `virtual-camera` | [`examples/virtual-camera/`](../virtual-camera/) | A lens you turn and a scene photographed through it, computed in Bench at 128 by 96: tap to focus, drag the shapes on the top view. Spec: [`virtual-camera/COMPLETE.md`](virtual-camera/COMPLETE.md) |
+| `designed-camera` | [`examples/designed-camera/`](../designed-camera/) | Lens Bench's traced lens photographs the virtual camera's scene. Its two packages are links to the ones in `lens-bench` and `virtual-camera` |
 
 ## Serving it
 

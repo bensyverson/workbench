@@ -1,0 +1,9 @@
+{
+  "name": "site",
+  "version": "1.0.0",
+  "description": "The survey's site.",
+  "modules": ["site.bench"],
+  "files": {
+    "site.bench": "sha256-7SJmfOwGILgRVmbT/+PNeLJe5R8r9kv0uIwprWdNHhA="
+  }
+}

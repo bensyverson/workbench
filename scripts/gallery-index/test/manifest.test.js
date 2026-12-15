@@ -27,3 +27,13 @@ test("the photo filter is in the gallery: a non-game entry over a person's own p
   assert.ok(e, "no photo-filter entry");
   assert.equal(e.path, "examples/photo-filter/photo.bench");
 });
+
+test("the survey and the two cameras are gallery entries over their Bench workbench files", () => {
+  for (const [name, path] of [
+    ["survey", "examples/survey/survey.bench"],
+    ["virtual-camera", "examples/virtual-camera/virtual-camera.bench"],
+    ["designed-camera", "examples/designed-camera/designed-camera.bench"],
+  ]) {
+    assert.equal(entries.find((e) => e.name === name)?.path, path, name);
+  }
+});

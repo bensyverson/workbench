@@ -1,0 +1,9 @@
+{
+  "name": "lens",
+  "version": "1.0.0",
+  "description": "x",
+  "modules": ["lens.bench"],
+  "files": {
+    "lens.bench": "sha256-4gFyDMK3to3Ilcw8bLUo0MKlKkh2/5fQV5SZvKiNUhk="
+  }
+}

@@ -1,0 +1,129 @@
+bench 1
+
+// The `rover` package: a rover driven over a field by four held buttons, or the arrow keys or WASD. It leaves a trail.
+
+use units { m }
+use view { Node, View, Extent, el, text, hex }
+
+/// Meters on the rover's field; x east and y south of the field's north-west corner.
+frame field: 2 in m
+
+/// A point on the field, in meters (frame field).
+export record Pos {
+  x: f64,
+  y: f64,
+}
+
+/// The field's size in meters.
+export record Field {
+  width: f64,
+  height: f64,
+}
+
+/// The four drive buttons, each true while held.
+export record Drive {
+  up: bool,
+  down: bool,
+  left: bool,
+  right: bool,
+}
+
+export builder Rover {
+  speed: Param<f64>,
+  field: Field,
+  start: Pos,
+}
+
+/// A trail point is kept every this many meters.
+let TRAIL_EVERY: f64 = 4.0
+
+record State {
+  /// Where the rover stands (frame field).
+  out at: Pos,
+  /// Degrees clockwise from north.
+  heading: f64 = 90.0,
+  /// Meters driven.
+  driven: f64 = 0.0,
+  /// The buttons held, from the last record until the next.
+  held: Drive = Drive(up: false, down: false, left: false, right: false),
+  moving: bool = false,
+  trail: [Pos max 48],
+}
+
+pub language Rover {
+  fn clock(p: Rover) -> Clock {
+    return .tick(seconds: 1 / 30)
+  }
+
+  fn init(p: Rover) -> State {
+    let at = Pos(x: min(max(p.start.x, 0.0), p.field.width), y: min(max(p.start.y, 0.0), p.field.height))
+    return State(at: at, trail: [at])
+  }
+
+  /// The rover moves the way its buttons point, at `speed` meters a second, and stops at the field's edges. A button
+  /// pressed in any record of the step counts for it, so a tap shorter than a tick still moves it once.
+  fn step(st: inout State, p: Rover, t: Time, drive: [Drive max 16]) {
+    var seen = st.held
+    for d in drive {
+      seen = Drive(up: seen.up || d.up, down: seen.down || d.down, left: seen.left || d.left, right: seen.right || d.right)
+    }
+    st.held = drive.last ?? st.held
+    let dx = (if seen.right { 1.0 } else { 0.0 }) - (if seen.left { 1.0 } else { 0.0 })
+    let dy = (if seen.down { 1.0 } else { 0.0 }) - (if seen.up { 1.0 } else { 0.0 })
+    st.moving = dx != 0.0 || dy != 0.0
+    if !st.moving {
+      return
+    }
+    let step = p.speed.value * t.dt / hypot(dx, dy)
+    let next = Pos(x: min(max(st.at.x + dx * step, 0.0), p.field.width), y: min(max(st.at.y + dy * step, 0.0), p.field.height))
+    st.driven += hypot(next.x - st.at.x, next.y - st.at.y)
+    st.heading = atan2(dx, -dy) * 180.0 / pi
+    st.at = next
+    let tail = st.trail[st.trail.count - 1]
+    if hypot(next.x - tail.x, next.y - tail.y) >= TRAIL_EVERY {
+      var kept: [Pos max 48] = []
+      let from = if st.trail.count == 48 { 1 } else { 0 }
+      for i in from ..< st.trail.count {
+        kept.push(st.trail[i])
+      }
+      kept.push(next)
+      st.trail = kept
+    }
+  }
+
+  fn text(st: State, p: Rover) -> String {
+    return "{p.name}: at ({st.at.x:.1}, {st.at.y:.1}) m, {st.driven:.0} m driven"
+  }
+}
+
+pub ui Rover {
+  frame field(st: State, p: Rover) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(p.field.width, p.field.height))
+  }
+
+  /// Rover
+  /// The rover and its trail, on nothing, so it can lie over another package's ground.
+  fn track(st: State, p: Rover, v: View) -> Node @ field {
+    var points: [vec2] = []
+    for t in st.trail {
+      points.push(vec2(t.x, t.y))
+    }
+    points.push(vec2(st.at.x, st.at.y))
+    let body = if st.moving { hex(0xff8a5b) } else { hex(0xe8eef5) }
+    return el(.svg, .(), [
+      el(.rect, .(x: 0.0, y: 0.0, width: p.field.width, height: p.field.height, fill: .noPaint, stroke: hex(0x9fb4c8), strokeWidth: 1.0, dash: [2.0, 4.0]), []),
+      el(.polyline, .(points: points, fill: .noPaint, stroke: hex(0xffffff), opacity: 0.55, strokeWidth: 2.0, dash: [1.0, 5.0], cap: .round), []),
+      el(.g, .(at: vec2(st.at.x, st.at.y)), [
+        el(.g, .(transform: [.rotate(degrees: st.heading)]), [
+          el(.rect, .(x: -8.0, y: -10.0, width: 16.0, height: 20.0, rx: 4.0, fill: body, stroke: hex(0x14202b), strokeWidth: 1.5), []),
+          el(.path, .(d: "M0 -17 L6 -9 H-6 Z", fill: hex(0x14202b)), []),
+        ]),
+      ]),
+      el(.text, .(at: vec2(st.at.x, st.at.y), dy: 30.0, anchor: .middle, fontSize: 11.0, fill: hex(0xffffff)), [text("{st.driven:.0} m")]),
+    ])
+  }
+
+  /// Drive
+  /// Hold a button, an arrow key or W, A, S or D to drive the rover.
+  control drive = .buttons(keys: [[.arrowUp, .keyW], [.arrowDown, .keyS], [.arrowLeft, .keyA], [.arrowRight, .keyD]])
+}

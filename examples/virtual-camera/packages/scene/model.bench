@@ -1,0 +1,87 @@
+bench 1
+
+// What the scene is made of, and the thin-lens sum the picture, the top view and the readouts share. A thin lens at the
+// camera images the scene onto a frame 64 cells wide and 48 high that stands for `sensor` mm; a point off the focus
+// distance spreads into a disc.
+
+use units { mm }
+
+/// Meters in front of the camera along the lens axis; 0 is the camera, positive toward the subject.
+pub frame depth: 1
+
+/// The lens that looks at the scene: `focal` and `sensor` in mm, `focus` in meters (frame depth).
+export record Lens {
+  focal: f64 @ mm,
+  aperture: f64,
+  focus: point1 @ depth,
+  sensor: f64 @ mm,
+}
+
+export enum Kind { card, ball, cone, lamp }
+
+/// One shape, in meters: x right of the lens axis, z the depth in front of the camera, y the height of its center, and
+/// `size` across. `color` is 0xRRGGBB.
+export record Shape {
+  name: String,
+  kind: Kind,
+  x: f64 in -3...3,
+  y: f64 in 0...2,
+  z: f64 in 0.4...7.8,
+  size: f64 in 0.02...1,
+  color: int,
+}
+
+/// The frame's width and height in cells.
+pub let WIDE: f64 = 64.0
+pub let HIGH: f64 = 48.0
+
+/// What a lens does to the frame: `scale` is cells a meter of the world covers at 1 m, `k` the blur's diameter in cells
+/// per unit of relative defocus, and `s` the focus distance in mm.
+pub record Optics {
+  scale: f64,
+  k: f64,
+  s: f64,
+}
+
+pub fn opticsOf(lens: Lens) -> Optics {
+  let f = max(1.0, lens.focal)
+  let s = max(f * 1.5, lens.focus * 1000.0)
+  let image = f * s / (s - f)
+  let cellsPerMm = WIDE / max(1.0, lens.sensor)
+  return Optics(scale: image * cellsPerMm, k: f / max(0.7, lens.aperture) * f / (s - f) * cellsPerMm, s: s)
+}
+
+/// The blur disc's diameter, in cells, of something `d` meters away.
+pub fn blurAt(o: Optics, d: f64) -> f64 {
+  return o.k * abs(d * 1000.0 - o.s) / (d * 1000.0)
+}
+
+/// The nearest distance in meters that is sharp within one cell.
+pub fn nearLimit(o: Optics) -> f64 {
+  return o.s / (1.0 + 1.0 / o.k) / 1000.0
+}
+
+/// The farthest distance sharp within one cell, or -1 when everything out to infinity is.
+pub fn farLimit(o: Optics) -> f64 {
+  return if o.k > 1.0 { o.s / (1.0 - 1.0 / o.k) / 1000.0 } else { -1.0 }
+}
+
+/// Where a shape's center falls on the frame, and its half size there, in cells.
+pub record Spot { u: f64, v: f64, r: f64 }
+
+pub fn project(o: Optics, eye: f64, s: Shape) -> Spot {
+  return Spot(
+    u: WIDE / 2.0 + o.scale * s.x / s.z,
+    v: HIGH / 2.0 - o.scale * (s.y - eye) / s.z,
+    r: o.scale * s.size / 2.0 / s.z,
+  )
+}
+
+/// Whether (a, b), in units of a shape's half size with b downward, is inside its outline.
+pub fn inside(kind: Kind, a: f64, b: f64) -> bool {
+  match kind {
+    .card => { return abs(a) <= 1.0 && abs(b) <= 1.0 }
+    .cone => { return b <= 1.0 && b >= -1.0 && abs(a) <= (b + 1.0) / 2.0 }
+    _ => { return a * a + b * b <= 1.0 }
+  }
+}
