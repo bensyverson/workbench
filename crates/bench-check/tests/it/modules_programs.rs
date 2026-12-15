@@ -61,6 +61,37 @@ bad!(
     codes::UNKNOWN_NAME,
     concat!(module!(), "let c: Col = x")
 );
+// The 2026-12-14 dmg dogfood: a top-level `fn` naming a name this file's Program declares gets
+// the A001 tip that names the Program, says only its chain's lambdas can name it, and points at
+// the parameter pattern — not "declare it".
+bad!(
+    name_where_fn_program_who_bad,
+    "settle.name-where",
+    codes::UNKNOWN_NAME,
+    concat!(
+        module!(),
+        "pub let p = Tab().col(x, (v) => v)\nfn f() -> [Col] { return [x] }"
+    ),
+    "The Program `p` in this file declares it"
+);
+bad!(
+    name_where_fn_program_how_bad,
+    "settle.name-where",
+    codes::UNKNOWN_NAME,
+    concat!(
+        module!(),
+        "pub let p = Tab().col(x, (v) => v)\nfn f() -> [Col] { return [x] }"
+    ),
+    "parameter of kind `Col`"
+);
+// A name no Program declares still gets the plain tip.
+bad!(
+    name_where_fn_plain_tip_bad,
+    "settle.name-where",
+    codes::UNKNOWN_NAME,
+    concat!(module!(), "fn f() -> [Col] { return [x] }"),
+    "Declare it with `let`"
+);
 
 // ---- [decide.name-vs-local] a local of the kind that fits wins; any other never hides a name ----
 ok!(

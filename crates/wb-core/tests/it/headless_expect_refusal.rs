@@ -95,6 +95,26 @@ fn the_range_reads_for_audio_too() {
 }
 
 #[test]
+fn a_failed_lacks_says_what_it_should_not_hold() {
+    // 2026-12-14 text dogfood: a failed `lacks=` read as a failed `has=`. drums holds "voice".
+    let mut page = pads();
+    let b = page.run_script("expect text=drums lacks=voice\n");
+    match &b.blocks[0].status {
+        Status::Error { message, .. } => {
+            assert!(message.contains("lacking"), "{message}");
+            assert!(!message.contains("not having"), "{message}");
+        }
+        s => panic!("{s:?}"),
+    }
+    // and a `has=` failure still reads as it did
+    let b = page.run_script("expect text=drums has=nope\n");
+    match &b.blocks[0].status {
+        Status::Error { message, .. } => assert!(message.contains("not having"), "{message}"),
+        s => panic!("{s:?}"),
+    }
+}
+
+#[test]
 fn a_failure_shows_lines_joined_as_has_writes_them() {
     let src = PADS.replace("{{SNARE}}", "37").replace(
         "return \"voice: {voice(st.last)}, held {st.held}\"",

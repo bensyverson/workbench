@@ -4,6 +4,7 @@ use crate::checked::*;
 use crate::codes;
 use crate::cx::Cx;
 use crate::scope::Lookup;
+use crate::sema::{decl_name, decl_of};
 use crate::ty::*;
 use bench_syntax::ast::*;
 
@@ -429,6 +430,12 @@ impl Cx<'_> {
         let message = format!("`{name}` is not defined here.");
         let mut tip = "Declare it with `let`, `fn` or another declaration, or import it with `use`.".to_string();
         let mut edits = Vec::new();
+        // A name a builder chain in this file declares: the tip says which Program declared it,
+        // that only its lambdas can name it, and the parameter pattern (2026-12-14 dmg dogfood).
+        if let Some(t) = self.program_declared_tip(name) {
+            self.err(span, codes::UNKNOWN_NAME, message, &t);
+            return;
+        }
         // A Control the `ui` block declares, spelled nearly (`[ui.names]`).
         let controls: Vec<String> = self.src.files[self.file.0 as usize]
             .parsed
@@ -474,6 +481,57 @@ impl Cx<'_> {
                 wb_base::Applicability::Suggested,
             );
         }
+    }
+
+    /// The tip when a Program of this file declares `name`: which Program declared it, that only
+    /// its chain's lambdas can name it, and that a helper takes it as a parameter of the kind.
+    /// `None` when no Program of this file declares it. The on-demand `check_decl` is what
+    /// `part_names` does; the `checked` flag cuts any cycle.
+    fn program_declared_tip(&mut self, name: &str) -> Option<String> {
+        let count = self.src.files[self.file.0 as usize].parsed.file.decls.len();
+        let mut programs: Vec<String> = Vec::new();
+        let mut kinds: Vec<String> = Vec::new();
+        for i in 0..count {
+            let d = DeclRef {
+                file: self.file,
+                index: i as u32,
+            };
+            if !matches!(decl_of(self.src, d), Decl::Const { .. }) {
+                continue;
+            }
+            crate::decls::check_decl(self.src, self.sema, d);
+            if let Some(names) = self.sema.program_names.get(&d).cloned()
+                && let Some((k, _)) = names.iter().find(|(_, m)| m == name)
+            {
+                let p = decl_name(self.src, d).to_string();
+                if !programs.contains(&p) {
+                    programs.push(p);
+                }
+                let shown = self.show(*k);
+                if !kinds.contains(&shown) {
+                    kinds.push(shown);
+                }
+            }
+        }
+        if programs.is_empty() {
+            return None;
+        }
+        let list = |v: &[String]| -> String { v.iter().map(|s| format!("`{s}`")).collect::<Vec<_>>().join(", ") };
+        let (who, chains) = if programs.len() == 1 {
+            (
+                format!("The Program {} in this file declares it.", list(&programs)),
+                "that chain's lambdas",
+            )
+        } else {
+            (
+                format!("The Programs {} in this file declare it.", list(&programs)),
+                "those chains' lambdas",
+            )
+        };
+        Some(format!(
+            "{who} Only {chains} can name it: a helper takes it as a parameter of kind {}, and the chain passes the name in.",
+            list(&kinds)
+        ))
     }
 
     /// A name a package this file `use`s exports: the qualifier, and a file of that package the

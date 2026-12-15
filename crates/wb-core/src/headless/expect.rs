@@ -294,10 +294,8 @@ fn judge(cmd: &wb_verbs::Command, label: &str, r: &Reading, before: Option<&Stri
         return Ok((!r.text.contains(words)).then(|| reads(&format!("having \"{words}\""))));
     }
     if let Some(words) = cmd.get("lacks") {
-        return Ok(r
-            .text
-            .contains(words)
-            .then(|| format!("{label} has \"{words}\": {}", short(&r.text))));
+        // Not "has \"…\"": that reads as a failed `has=` (2026-12-14 text dogfood).
+        return Ok(r.text.contains(words).then(|| reads(&format!("lacking \"{words}\""))));
     }
     if let Some(want) = cmd.get("changed") {
         let Some(was) = before else {

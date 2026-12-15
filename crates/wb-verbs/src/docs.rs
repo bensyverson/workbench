@@ -352,7 +352,7 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     ),
     (
         Verb::Shot,
-        "Writes each pane at the run's T as a file; a panel is a PNG, a view is markup.",
+        "Writes each pane at the run's T as a file: a panel is a PNG, a view is its markup (`.svg` or `.html`), and each `image` node of a view is written as a PNG of its own, beside the markup.",
     ),
     (
         Verb::Expect,
