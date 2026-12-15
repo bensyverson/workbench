@@ -104,6 +104,21 @@ pub unsafe extern "C" fn check_parity(ptr: *const u8, len: usize) -> usize {
     })
 }
 
+/// The `memory` trap under a limit, held to the LIR interpreter (`memory.rs`): the answer is `ok
+/// need=<n> traps=<n>` or `DIFF ...`.
+///
+/// # Safety
+/// `ptr` and `len` must be a request written into memory from `check_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn check_memory(ptr: *const u8, len: usize) -> usize {
+    // SAFETY: the test wrote `len` bytes at `ptr` (from `check_alloc`) before calling.
+    let text = unsafe { std::slice::from_raw_parts(ptr, len) };
+    answer(match std::str::from_utf8(text).ok().and_then(|t| parse(t).ok()) {
+        Some(req) => crate::memory::memory_case(&req),
+        None => "DIFF the request is not JSON".to_string(),
+    })
+}
+
 /// The cache's counters as text: hits, misses, evicted, cached.
 #[unsafe(no_mangle)]
 pub extern "C" fn check_stats() -> usize {

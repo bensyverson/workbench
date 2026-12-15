@@ -4,6 +4,9 @@
 //! the trap's record, counts and memory hash agree. The limits, per Program: one byte under its
 //! real need (the run traps), exactly at it (the run ends) and memory.rs's small fixed limit.
 //!
+//! V8 (the page's engine) is held to the interpreter's end, trap, counts and value, not its hash, by
+//! `crates/bench-wasm-check/tests/memory.test.mjs`.
+//!
 //! The C leg is this file's `parity`, which holds the interpreter and C to each other at every
 //! limit. The memory hash is read from wasmi's linear memory through the `Spy` backend below: it
 //! records where the module's run block landed and copies the run's memory at the `run_free` that

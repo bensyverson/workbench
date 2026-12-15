@@ -7,6 +7,7 @@
 use crate::chunk_index::AddrIndex;
 use bench_lir::Mem;
 use bench_wasm::engine::{Backend, Compiler};
+use bench_wasm::meter::MemMeter;
 use std::cell::UnsafeCell;
 
 #[link(wasm_import_module = "env")]
@@ -131,6 +132,21 @@ thread_local! {
     /// The region `rt_chunk` and `run_chunk` serve now: 0 is the run's own list.
     static OWNER: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static REGIONS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The running run's memory meter, when its compiler holds a memory limit.
+    static METER: std::cell::Cell<Option<MemMeter>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the run's meter has room for a chunk of `min` bytes (always, with no meter). A chunk
+/// counted and then not allocated needs no giving back: the refusal ends the run.
+fn metered(min: u32) -> bool {
+    METER.with(|m| {
+        let Some(mut meter) = m.get() else {
+            return true;
+        };
+        let fits = meter.chunk(min).is_some();
+        m.set(Some(meter));
+        fits
+    })
 }
 
 fn zero_chunk(list: &'static std::thread::LocalKey<Chunks>, bytes: u32) -> Option<u32> {
@@ -143,7 +159,7 @@ fn zero_chunk(list: &'static std::thread::LocalKey<Chunks>, bytes: u32) -> Optio
 /// A chunk of the selected region, or of the run's when none is.
 fn region_chunk(bytes: u32) -> Option<u32> {
     match OWNER.with(std::cell::Cell::get) {
-        0 => zero_chunk(&RUN, bytes),
+        0 => metered(bytes).then(|| zero_chunk(&RUN, bytes)).flatten(),
         owner => {
             let mut c = Chunk::new(bytes as usize)?;
             c.owner = owner;
@@ -335,9 +351,13 @@ impl Backend for WasmBackend {
     }
     fn run_free(&mut self) {
         RUN.with(|l| l.clear());
+        METER.with(|m| m.set(None));
     }
     fn run_chunk(&mut self, min: u32) -> Option<u32> {
         region_chunk(min)
+    }
+    fn set_run_memory(&mut self, data_end: u32, limit: u32) {
+        METER.with(|m| m.set(Some(MemMeter::new(data_end, limit))));
     }
     fn region_open(&mut self) -> u32 {
         REGIONS.with(|r| {

@@ -32,6 +32,9 @@ Prerelease: see the last line of this doc.
 ## Open
 
 - `ZWGj0K`: V8 cannot match the memory hash without a contiguous chunk arena (options in the leaf). `I6h` of `kQ9tOY` left pending on purpose: a composition takes no native record.
+
+> Corrected 2026-12-14 (`ZWGj0K`): a contiguous arena would not match the hash either. The run's memory holds absolute addresses, and a module under V8 uses the core's linear memory, so it can never start at address 16. V8 now agrees on the trap's site and counts.
+
 - Unfinished guide items: `ywEhxN` items 6-7 (the `pub` form is in start.md already; the "`wb` on PATH is the local copy offline" sentence costs first-read tokens at the 8,100 limit).
 - `9fwYhY` above; `P869tz` waits on it. `GFDgRC` (ESP32 detail) is the next unblocked leaf of stage 5's sibling.
 - Gallery: `page-layout` and `sequencer-studio` entries still have no `artifact` URL. `GwDf1a` (page-layout and sequencer findings; first is a language question: text measurement in Bench), `7Gbxx7`, `s6evyB`, the `json` parser spike: unchanged from session 101.

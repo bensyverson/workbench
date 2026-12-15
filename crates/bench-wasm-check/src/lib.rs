@@ -25,6 +25,8 @@ mod live_program;
 #[path = "../../wb-core/tests/live_script/mod.rs"]
 mod live_script;
 #[cfg(target_arch = "wasm32")]
+mod memory;
+#[cfg(target_arch = "wasm32")]
 #[path = "../../wb-run/tests/parity/mod.rs"]
 mod parity;
 #[cfg(target_arch = "wasm32")]
