@@ -1,0 +1,155 @@
+bench 1
+// The kit's `text` package: simple case mapping and caseless search over code points, from the
+// generated tables the three table files hold. The tables are data and the search is a loop, so
+// every function gives the same answer on every engine; README.md says what is absent and what
+// the fold means.
+//
+// `lower` and `upper` map one code point to one code point: V8's toLowerCase/toUpperCase where the
+// result is a single code point, the code point itself where it is more (`İ`, `ß`, the ligatures).
+// `fold` maps every code point to the smallest in its case-equivalence class — the classes of
+// V8's caseless (iu) matching — and every caseless call below compares through `fold`, so what
+// counts as equal is decided in one place.
+//
+// A mapping costs about 13 steps a code point (README.md): the default 10,000,000-step budget
+// maps about 750,000 characters in one call.
+
+use "lower-table.bench" { LOWER_RUNS }
+use "upper-table.bench" { UPPER_RUNS }
+use "fold-table.bench" { FOLD_RUNS }
+
+/// A span of a caseless search: `[start, end)`, in the code points of the text searched. The
+/// needle's code points while the fold is one code point to one; an empty needle matches at 0, so
+/// an empty match is `(0, 0)`.
+export record Span { start: int, end: int }
+
+/// A code point from a table's answer. The fallback never runs: the tables map to code points
+/// `Char` takes (the generator checks every one); it is here only because `Char(<n>)` is an
+/// optional.
+fn charOf(cp: int) -> Char {
+  return unwrap(Char(cp), (c) => c, else: ' ')
+}
+
+/// The mapped code point of `ch` under a table of `[from, delta, len]` runs, sorted by `from`:
+/// `ch` outside every run maps to itself. One binary search, about ten steps.
+fn mapped(runs: [[int]], ch: Char) -> Char {
+  var lo = 0
+  var hi = runs.count - 1
+  while lo <= hi {
+    let mid = (lo + hi) / 2
+    let run = runs[mid]
+    if ch.code < run[0] {
+      hi = mid - 1
+    } else if ch.code >= run[0] + run[2] {
+      lo = mid + 1
+    } else {
+      return charOf(ch.code + run[1])
+    }
+  }
+  return ch
+}
+
+/// Maps a whole text through a table of runs, one code point to one.
+fn mapText(runs: [[int]], text: String) -> String {
+  var out = ""
+  for ch in text.chars {
+    out += "{mapped(runs, ch)}"
+  }
+  return out
+}
+
+/// Lowercases every code point: V8's simple mapping (README.md lists where it differs from
+/// JavaScript's toLowerCase).
+export fn lower(text: String) -> String {
+  return mapText(LOWER_RUNS, text)
+}
+
+/// Uppercases every code point: V8's simple mapping (README.md lists where it differs from
+/// JavaScript's toUpperCase).
+export fn upper(text: String) -> String {
+  return mapText(UPPER_RUNS, text)
+}
+
+/// The caseless fold: every code point to the smallest in its case-equivalence class, so two texts
+/// are equal under the caseless calls exactly when their folds are equal. The output is for
+/// comparison, not display: fold("abc") is "ABC", fold("ß") is "ß" (README.md).
+export fn fold(text: String) -> String {
+  return mapText(FOLD_RUNS, text)
+}
+
+/// The folded text as code points: one folded code point for every code point of `text`, in its
+/// place, so a folded text's indices are the original's.
+fn foldChars(text: String) -> [Char] {
+  var out: [Char] = []
+  for ch in text.chars {
+    out.push(mapped(FOLD_RUNS, ch))
+  }
+  return out
+}
+
+/// Whether two texts are equal caselessly: their folds are equal.
+export fn equals(a: String, b: String) -> bool {
+  return fold(a) == fold(b)
+}
+
+/// Whether `needle` occurs in `text` caselessly. An empty needle is contained, as JavaScript's
+/// `includes` gives true.
+export fn contains(text: String, needle: String) -> bool {
+  return find(text, needle) != none
+}
+
+/// Whether `text` starts with `prefix` caselessly. An empty prefix matches every text.
+export fn startsWith(text: String, prefix: String) -> bool {
+  let hay = foldChars(text)
+  let ned = foldChars(prefix)
+  if ned.count > hay.count {
+    return false
+  }
+  for (i, c) in ned.indexed() {
+    if hay[i] != c {
+      return false
+    }
+  }
+  return true
+}
+
+/// Whether `text` ends with `suffix` caselessly. An empty suffix matches every text.
+export fn endsWith(text: String, suffix: String) -> bool {
+  let hay = foldChars(text)
+  let ned = foldChars(suffix)
+  if ned.count > hay.count {
+    return false
+  }
+  let off = hay.count - ned.count
+  for (i, c) in ned.indexed() {
+    if hay[off + i] != c {
+      return false
+    }
+  }
+  return true
+}
+
+/// The leftmost caseless occurrence of `needle` in `text` as a span — `[start, end)` in the
+/// text's own code points — or none. An empty needle matches at 0, as JavaScript's `indexOf`
+/// gives 0. Costs about 14 steps a code point of the text (the folded copy it builds), measured
+/// on a 640/1280/2560-code-point ASCII haystack on the tree engine.
+export fn find(text: String, needle: String) -> Span? {
+  let hay = foldChars(text)
+  let ned = foldChars(needle)
+  let n = ned.count
+  let h = hay.count
+  if n > h {
+    return none
+  }
+  var i = 0
+  while i + n <= h {
+    var j = 0
+    while j < n && hay[i + j] == ned[j] {
+      j += 1
+    }
+    if j == n {
+      return Span(start: i, end: i + n)
+    }
+    i += 1
+  }
+  return none
+}

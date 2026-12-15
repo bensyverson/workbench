@@ -1,4 +1,4 @@
-//! `csv`, `date`, `json` and `wav` are the kit's own packages, built in as `png` is (`[wb.kit-package]`): each resolves with no
+//! `csv`, `date`, `json`, `text` and `wav` are the kit's own packages, built in as `png` is (`[wb.kit-package]`): each resolves with no
 //! folder, and each built-in text is the file its folder holds, so the two never drift.
 
 use crate::common;
@@ -7,16 +7,16 @@ use bench_check::*;
 use common::*;
 use std::path::PathBuf;
 
-const PROGRAM: &str = "bench 1\nuse csv { parse }\nuse date { fromDay, iso }\nuse json { Json, print }\nuse wav { encode }\n\
+const PROGRAM: &str = "bench 1\nuse csv { parse }\nuse date { fromDay, iso }\nuse json { Json, print }\nuse text { lower }\nuse wav { encode }\n\
 fn rows() -> int fails { let r = try parse(\"a,b\\n1,2\\n\")\n return r.count }\n\
 fn today() -> String fails { return iso(try fromDay(20000)) }\n\
-fn text() -> String { return print(.array(items: [.null, .bool(b: true)])) }\nfn tone() -> int fails { let b = try encode([0.0], 8000, 1)\n return b.count }\n";
+fn text() -> String { return print(.array(items: [.null, .bool(b: true)])) }\n\nfn cased() -> String { return lower(\"AB\") }\nfn tone() -> int fails { let b = try encode([0.0], 8000, 1)\n return b.count }\n";
 
 #[test]
-fn csv_date_json_and_wav_resolve_with_no_folder() {
+fn csv_date_json_text_and_wav_resolve_with_no_folder() {
     let c = check("main.bench", PROGRAM, &MemorySources::new());
     assert!(c.ok(), "{}", describe(&c));
-    for name in ["csv", "date", "json", "wav"] {
+    for name in ["csv", "date", "json", "text", "wav"] {
         assert!(is_builtin_package(name), "{name} is built in");
     }
 }
@@ -24,7 +24,7 @@ fn csv_date_json_and_wav_resolve_with_no_folder() {
 #[test]
 fn each_built_in_module_is_the_text_its_folder_holds() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bench/packages");
-    for name in ["csv", "date", "json", "wav"] {
+    for name in ["csv", "date", "json", "text", "wav"] {
         let manifest = std::fs::read_to_string(root.join(name).join("wb-package.json")).expect("the manifest");
         let json = wb_base::parse(&manifest).expect("JSON");
         let modules: Vec<String> = json

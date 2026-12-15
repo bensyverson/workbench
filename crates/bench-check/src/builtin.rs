@@ -1,7 +1,7 @@
 //! The kit's own packages, built in (WORKBENCH.md `[wb.kit-package]`): `use workbench`,
-//! `use view`, `use units`, `use shade`, `use host`, and the standard library's `png`, `csv`, `date`, `json` and `wav` resolve to these before any package a host holds, so a
+//! `use view`, `use units`, `use shade`, `use host`, and the standard library's `png`, `csv`, `date`, `json`, `text` and `wav` resolve to these before any package a host holds, so a
 //! program needs no folder for them. The text is the kit's, `bench/packages/<package>/`: `<package>.bench` for a package
-//! of one file, and for one of several (`png`, `json`) the files its manifest's `modules` list, in that order.
+//! of one file, and for one of several (`png`, `json`, `text`) the files its manifest's `modules` list, in that order.
 
 /// A file of a built-in package: its path in the package and its text.
 pub(crate) type File = (&'static str, &'static str);
@@ -39,6 +39,21 @@ pub(crate) fn files(name: &str) -> Option<&'static [File]> {
             ("encode.bench", include_str!("../../../bench/packages/png/encode.bench")),
         ]),
         "csv" => Some(&[("csv", include_str!("../../../bench/packages/csv/csv.bench"))]),
+        "text" => Some(&[
+            (
+                "lower-table.bench",
+                include_str!("../../../bench/packages/text/lower-table.bench"),
+            ),
+            (
+                "upper-table.bench",
+                include_str!("../../../bench/packages/text/upper-table.bench"),
+            ),
+            (
+                "fold-table.bench",
+                include_str!("../../../bench/packages/text/fold-table.bench"),
+            ),
+            ("text.bench", include_str!("../../../bench/packages/text/text.bench")),
+        ]),
         "wav" => Some(&[("wav", include_str!("../../../bench/packages/wav/wav.bench"))]),
         "date" => Some(&[("date", include_str!("../../../bench/packages/date/date.bench"))]),
         "json" => Some(&[

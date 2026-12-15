@@ -52,6 +52,7 @@ mod run_store;
 mod sequencer_studio;
 mod stages;
 mod target_profiles;
+mod text_package;
 mod trace;
 mod warnings;
 mod wav_package;

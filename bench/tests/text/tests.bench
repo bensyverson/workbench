@@ -1,0 +1,491 @@
+bench 1
+// The `text` package's checks (crates/wb-cli/tests/it/text_package.rs runs each `check*` function
+// on every engine and wants an empty list; `sweep` it runs too and wants the same number everywhere).
+// Each check returns the problems it found, one String each.
+//
+// The SAMPLE below is golden data: every code point it holds is one the case tables move, sampled
+// from the case-active code points (every eleventh, from the generator's own computation), with the
+// code point's simple lower, simple upper and fold as V8 gives them. The tables themselves are
+// checked against V8's matcher by scripts/text-tables/generate.mjs --check; this file pins the
+// package's functions to those answers on every engine.
+
+use text { lower, upper, fold, equals, contains, startsWith, endsWith, find, Span }
+
+fn note(bad: inout [String], problem: String) {
+  if problem != "" {
+    bad.push(problem)
+  }
+}
+
+fn textProblem(label: String, got: String, want: String) -> String {
+  if got != want {
+    return "{label}: got \"{got}\", wanted \"{want}\""
+  }
+  return ""
+}
+
+fn boolProblem(label: String, got: bool, want: bool) -> String {
+  if got != want {
+    return "{label}: {got}, wanted {want}"
+  }
+  return ""
+}
+
+fn spanProblem(label: String, got: Span?, wantStart: int, wantEnd: int) -> String {
+  if got == none {
+    return "{label}: found none"
+  }
+  let sp = unwrap(got, (s) => s, else: Span(start: -1, end: -1))
+  if sp.start != wantStart || sp.end != wantEnd {
+    return "{label}: span ({sp.start}, {sp.end}), wanted ({wantStart}, {wantEnd})"
+  }
+  return ""
+}
+
+fn noneProblem(label: String, got: Span?) -> String {
+  if got != none {
+    return "{label}: found a span, wanted none"
+  }
+  return ""
+}
+
+fn cpString(cp: int) -> String {
+  // A code point from the tables or the SAMPLE is never a surrogate, so the fallback never runs;
+  // it is here only because `Char(<n>)` is an optional.
+  let ch = unwrap(Char(cp), (c) => c, else: ' ')
+  return "{ch}"
+}
+
+// lower: the simple mapping, V8's toLowerCase where it gives one code point.
+
+pub fn checkLower() -> [String] {
+  var bad: [String] = []
+  note(&bad, textProblem("empty", lower(""), ""))
+  note(&bad, textProblem("ascii", lower("AbCz 019"), "abcz 019"))
+  note(&bad, textProblem("latin-1", lower("ÀÉÎÏàéî"), "àéîïàéî"))
+  note(&bad, textProblem("titlecase pair", lower("Ǆǅǆ"), "ǆǆǆ"))
+  note(&bad, textProblem("greek no context", lower("ΣΣ"), "σσ"))
+  note(&bad, textProblem("final sigma not contextual", lower("ΑΣ"), "ασ"))
+  note(&bad, textProblem("final sigma stays", lower("ς"), "ς"))
+  note(&bad, textProblem("cyrillic", lower("АБВабв"), "абвабв"))
+  note(&bad, textProblem("kelvin sign", lower("K"), "k"))
+  note(&bad, textProblem("long s stays", lower("ſ"), "ſ"))
+  note(&bad, textProblem("İ stays", lower("İ"), "İ"))
+  note(&bad, textProblem("sharp s stays", lower("ß"), "ß"))
+  note(&bad, textProblem("capital sharp s", lower("ẞ"), "ß"))
+  note(&bad, textProblem("ligature stays", lower("ﬀﬁ"), "ﬀﬁ"))
+  note(&bad, textProblem("dotless i stays", lower("ı"), "ı"))
+  note(&bad, textProblem("iota subscript", lower("ᾈ"), "ᾀ"))
+  note(&bad, textProblem("cherokee", lower("Ꭰ"), "ꭰ"))
+  note(&bad, textProblem("long s dot above", lower("ẛ"), "ẛ"))
+  note(&bad, textProblem("deseret astral", lower("𐐀𐐨"), "𐐨𐐨"))
+  note(&bad, textProblem("mathematical has no case", lower("𝐀"), "𝐀"))
+  return bad
+}
+
+// upper: the simple mapping, V8's toUpperCase where it gives one code point.
+
+pub fn checkUpper() -> [String] {
+  var bad: [String] = []
+  note(&bad, textProblem("empty", upper(""), ""))
+  note(&bad, textProblem("ascii", upper("AbCz 019"), "ABCZ 019"))
+  note(&bad, textProblem("latin-1", upper("àéîÏ"), "ÀÉÎÏ"))
+  note(&bad, textProblem("sharp s stays", upper("ß"), "ß"))
+  note(&bad, textProblem("capital sharp s stays", upper("ẞ"), "ẞ"))
+  note(&bad, textProblem("long s", upper("ſ"), "S"))
+  note(&bad, textProblem("dotless i", upper("ı"), "I"))
+  note(&bad, textProblem("kelvin sign stays", upper("K"), "K"))
+  note(&bad, textProblem("ligature stays", upper("ﬀ"), "ﬀ"))
+  note(&bad, textProblem("greek", upper("ασς"), "ΑΣΣ"))
+  note(&bad, textProblem("iota subscript base stays", upper("ᾀ"), "ᾀ"))
+  note(&bad, textProblem("cherokee", upper("ꭰ"), "Ꭰ"))
+  note(&bad, textProblem("titlecase pair", upper("ǆ"), "Ǆ"))
+  note(&bad, textProblem("deseret astral", upper("𐐨𐐀"), "𐐀𐐀"))
+  note(&bad, textProblem("mathematical has no case", upper("𝐚"), "𝐚"))
+  return bad
+}
+
+// fold: every code point of a class to the class's smallest, so equal folds mean V8's caseless
+// matching equates the strings. The output is for comparison, not display.
+
+pub fn checkFold() -> [String] {
+  var bad: [String] = []
+  note(&bad, textProblem("empty", fold(""), ""))
+  note(&bad, textProblem("latin", fold("abc"), "ABC"))
+  note(&bad, textProblem("latin upper in", fold("ABC"), "ABC"))
+  note(&bad, textProblem("mixed", fold("AbC"), "ABC"))
+  note(&bad, textProblem("sharp s class", fold("ẞ"), "ß"))
+  note(&bad, textProblem("sharp s stays", fold("ß"), "ß"))
+  note(&bad, textProblem("İ apart", fold("İ"), "İ"))
+  note(&bad, textProblem("dotless i apart", fold("ı"), "ı"))
+  note(&bad, textProblem("final sigma class", fold("ΣΣς"), "ΣΣΣ"))
+  note(&bad, textProblem("long s class", fold("ſSs"), "SSS"))
+  note(&bad, textProblem("ligatures equated", fold("ﬅ"), "ﬅ"))
+  note(&bad, textProblem("ligature partner", fold("ﬆ"), "ﬅ"))
+  note(&bad, textProblem("mathematical apart", fold("𝐀"), "𝐀"))
+  note(&bad, boolProblem("mathematical not ASCII", equals("𝐀", "A"), false))
+  note(&bad, textProblem("sharp s in a word", fold("straße"), "STRAßE"))
+  return bad
+}
+
+// The caseless calls: every one compares through fold, and find gives the matched span in the
+// original text's code points. An empty needle matches at 0, as JavaScript's indexOf gives 0.
+
+pub fn checkSearch() -> [String] {
+  var bad: [String] = []
+  note(&bad, boolProblem("equals lower", equals("ABC", "abc"), true))
+  note(&bad, boolProblem("equals İ apart", equals("İ", "i"), false))
+  note(&bad, boolProblem("equals ı apart", equals("ı", "I"), false))
+  note(&bad, boolProblem("equals sigma", equals("ς", "Σ"), true))
+  note(&bad, boolProblem("equals long s", equals("ſ", "s"), true))
+  note(&bad, boolProblem("equals sharp s", equals("ẞ", "ß"), true))
+  note(&bad, boolProblem("equals empty", equals("", ""), true))
+  note(&bad, boolProblem("contains", contains("Straße", "STR"), true))
+  note(&bad, boolProblem("contains folded", contains("abc", "CBA"), false))
+  note(&bad, boolProblem("contains empty needle", contains("abc", ""), true))
+  note(&bad, boolProblem("contains empty both", contains("", ""), true))
+  note(&bad, boolProblem("contains too long", contains("ab", "abc"), false))
+  note(&bad, boolProblem("startsWith", startsWith("Straße", "STR"), true))
+  note(&bad, boolProblem("startsWith empty", startsWith("abc", ""), true))
+  note(&bad, boolProblem("startsWith too long", startsWith("ab", "abc"), false))
+  note(&bad, boolProblem("startsWith apart", startsWith("ı", "I"), false))
+  note(&bad, boolProblem("endsWith", endsWith("ABC", "bc"), true))
+  note(&bad, boolProblem("endsWith empty", endsWith("abc", ""), true))
+  note(&bad, boolProblem("endsWith too long", endsWith("ab", "abc"), false))
+  note(&bad, boolProblem("endsWith sharp s", endsWith("ẞ", "ß"), true))
+  note(&bad, spanProblem("find word", find("Straße", "str"), 0, 3))
+  note(&bad, spanProblem("find end", find("ABC", "c"), 2, 3))
+  note(&bad, spanProblem("find empty needle", find("abc", ""), 0, 0))
+  note(&bad, spanProblem("find empty both", find("", ""), 0, 0))
+  note(&bad, noneProblem("find too long", find("abc", "abcd")))
+  note(&bad, noneProblem("find absent", find("abc", "z")))
+  note(&bad, spanProblem("find final sigma", find("ΑΣ", "ς"), 1, 2))
+  note(&bad, spanProblem("find astral first", find("𐐀𐐨", "𐐀"), 0, 1))
+  note(&bad, spanProblem("find astral folded", find("𐐨𐐀", "𐐀"), 0, 1))
+  note(&bad, spanProblem("find astral offset", find("a𐐀", "𐐀"), 1, 2))
+  note(&bad, spanProblem("find astral apart", find("abc𝐀def", "𝐀"), 3, 4))
+  // contains and find must agree: one comparison, one answer.
+  note(&bad, boolProblem("contains is find", contains("Straße", "str"), find("Straße", "str") != none))
+  note(&bad, boolProblem("contains is find, none", contains("abc", "z"), find("abc", "z") != none))
+  return bad
+}
+
+// The golden sample: every code point moves, checked through the package's own functions, plus the
+// two invariants the tables hold everywhere but U+0131 (V8's matcher keeps ı apart from I and i,
+// so fold(upper(ı)) is not fold(ı)) and for fold at all (it is idempotent).
+// Generated from the package's tables by scripts/text-tables/generate.mjs; regenerate the sample
+// with the command in scripts/text-tables/README.md when the tables change.
+
+let SAMPLE: [[int]] = [
+  [65, 97, 65, 65],
+  [76, 108, 76, 76],
+  [87, 119, 87, 87],
+  [104, 104, 72, 72],
+  [115, 115, 83, 83],
+  [194, 226, 194, 194],
+  [205, 237, 205, 205],
+  [217, 249, 217, 217],
+  [228, 228, 196, 196],
+  [239, 239, 207, 207],
+  [251, 251, 219, 219],
+  [262, 263, 262, 262],
+  [273, 273, 272, 272],
+  [284, 285, 284, 284],
+  [295, 295, 294, 294],
+  [306, 307, 306, 306],
+  [318, 318, 317, 317],
+  [329, 329, 329, 329],
+  [340, 341, 340, 340],
+  [351, 351, 350, 350],
+  [362, 363, 362, 362],
+  [373, 373, 372, 372],
+  [384, 384, 579, 384],
+  [395, 396, 395, 395],
+  [407, 616, 407, 407],
+  [418, 419, 418, 418],
+  [431, 432, 431, 431],
+  [444, 445, 444, 444],
+  [460, 460, 458, 458],
+  [471, 472, 471, 471],
+  [482, 483, 482, 482],
+  [493, 493, 492, 492],
+  [505, 505, 504, 504],
+  [516, 517, 516, 516],
+  [527, 527, 526, 526],
+  [538, 539, 538, 538],
+  [550, 551, 550, 550],
+  [561, 561, 560, 560],
+  [578, 578, 577, 577],
+  [589, 589, 588, 588],
+  [603, 603, 400, 400],
+  [619, 619, 11362, 619],
+  [643, 643, 425, 425],
+  [837, 837, 921, 837],
+  [902, 940, 902, 902],
+  [916, 948, 916, 916],
+  [927, 959, 927, 927],
+  [939, 971, 939, 939],
+  [950, 950, 918, 918],
+  [961, 961, 929, 929],
+  [972, 972, 908, 908],
+  [986, 987, 986, 986],
+  [997, 997, 996, 996],
+  [1008, 1008, 922, 922],
+  [1021, 891, 1021, 891],
+  [1032, 1112, 1032, 1032],
+  [1043, 1075, 1043, 1043],
+  [1054, 1086, 1054, 1054],
+  [1065, 1097, 1065, 1065],
+  [1076, 1076, 1044, 1044],
+  [1087, 1087, 1055, 1055],
+  [1098, 1098, 1066, 1066],
+  [1109, 1109, 1029, 1029],
+  [1120, 1121, 1120, 1120],
+  [1131, 1131, 1130, 1130],
+  [1142, 1143, 1142, 1142],
+  [1153, 1153, 1152, 1152],
+  [1172, 1173, 1172, 1172],
+  [1183, 1183, 1182, 1182],
+  [1194, 1195, 1194, 1194],
+  [1205, 1205, 1204, 1204],
+  [1216, 1231, 1216, 1216],
+  [1227, 1228, 1227, 1227],
+  [1238, 1239, 1238, 1238],
+  [1249, 1249, 1248, 1248],
+  [1260, 1261, 1260, 1260],
+  [1271, 1271, 1270, 1270],
+  [1282, 1283, 1282, 1282],
+  [1293, 1293, 1292, 1292],
+  [1304, 1305, 1304, 1304],
+  [1315, 1315, 1314, 1314],
+  [1326, 1327, 1326, 1326],
+  [1338, 1386, 1338, 1338],
+  [1349, 1397, 1349, 1349],
+  [1360, 1408, 1360, 1360],
+  [1381, 1381, 1333, 1333],
+  [1392, 1392, 1344, 1344],
+  [1403, 1403, 1355, 1355],
+  [1414, 1414, 1366, 1366],
+  [4266, 11530, 4266, 4266],
+  [4277, 11541, 4277, 4277],
+  [4288, 11552, 4288, 4288],
+  [4307, 4307, 7315, 4307],
+  [4318, 4318, 7326, 4318],
+  [4329, 4329, 7337, 4329],
+  [4340, 4340, 7348, 4340],
+  [5025, 43889, 5025, 5025],
+  [5036, 43900, 5036, 5036],
+  [5047, 43911, 5047, 5047],
+  [5058, 43922, 5058, 5058],
+  [5069, 43933, 5069, 5069],
+  [5080, 43944, 5080, 5080],
+  [5091, 43955, 5091, 5091],
+  [5102, 43966, 5102, 5102],
+  [5115, 5115, 5107, 5107],
+  [7304, 7304, 42570, 7304],
+  [7320, 4312, 7320, 4312],
+  [7331, 4323, 7331, 4323],
+  [7342, 4334, 7342, 4334],
+  [7353, 4345, 7353, 4345],
+  [7683, 7683, 7682, 7682],
+  [7694, 7695, 7694, 7694],
+  [7705, 7705, 7704, 7704],
+  [7716, 7717, 7716, 7716],
+  [7727, 7727, 7726, 7726],
+  [7738, 7739, 7738, 7738],
+  [7749, 7749, 7748, 7748],
+  [7760, 7761, 7760, 7760],
+  [7771, 7771, 7770, 7770],
+  [7782, 7783, 7782, 7782],
+  [7793, 7793, 7792, 7792],
+  [7804, 7805, 7804, 7804],
+  [7815, 7815, 7814, 7814],
+  [7826, 7827, 7826, 7826],
+  [7845, 7845, 7844, 7844],
+  [7856, 7857, 7856, 7856],
+  [7867, 7867, 7866, 7866],
+  [7878, 7879, 7878, 7878],
+  [7889, 7889, 7888, 7888],
+  [7900, 7901, 7900, 7900],
+  [7911, 7911, 7910, 7910],
+  [7922, 7923, 7922, 7922],
+  [7933, 7933, 7932, 7932],
+  [7944, 7936, 7944, 7936],
+  [7955, 7955, 7963, 7955],
+  [7970, 7970, 7978, 7970],
+  [7981, 7973, 7981, 7973],
+  [7992, 7984, 7992, 7984],
+  [8003, 8003, 8011, 8003],
+  [8021, 8021, 8029, 8021],
+  [8037, 8037, 8045, 8037],
+  [8048, 8048, 8122, 8048],
+  [8059, 8059, 8171, 8059],
+  [8079, 8071, 8079, 8071],
+  [8106, 8098, 8106, 8098],
+  [8123, 8049, 8123, 8049],
+  [8152, 8144, 8152, 8144],
+  [8171, 8059, 8171, 8059],
+  [8526, 8526, 8498, 8498],
+  [8554, 8570, 8554, 8554],
+  [8565, 8565, 8549, 8549],
+  [8579, 8580, 8579, 8579],
+  [9407, 9433, 9407, 9407],
+  [9418, 9444, 9418, 9418],
+  [9429, 9429, 9403, 9403],
+  [9440, 9440, 9414, 9414],
+  [11265, 11313, 11265, 11265],
+  [11276, 11324, 11276, 11276],
+  [11287, 11335, 11287, 11287],
+  [11298, 11346, 11298, 11298],
+  [11309, 11357, 11309, 11309],
+  [11320, 11320, 11272, 11272],
+  [11331, 11331, 11283, 11283],
+  [11342, 11342, 11294, 11294],
+  [11353, 11353, 11305, 11305],
+  [11364, 637, 11364, 637],
+  [11375, 592, 11375, 592],
+  [11395, 11395, 11394, 11394],
+  [11406, 11407, 11406, 11406],
+  [11417, 11417, 11416, 11416],
+  [11428, 11429, 11428, 11428],
+  [11439, 11439, 11438, 11438],
+  [11450, 11451, 11450, 11450],
+  [11461, 11461, 11460, 11460],
+  [11472, 11473, 11472, 11472],
+  [11483, 11483, 11482, 11482],
+  [11501, 11502, 11501, 11501],
+  [11527, 11527, 4263, 4263],
+  [11538, 11538, 4274, 4274],
+  [11549, 11549, 4285, 4285],
+  [42560, 42561, 42560, 42560],
+  [42571, 42571, 42570, 7304],
+  [42582, 42583, 42582, 42582],
+  [42593, 42593, 42592, 42592],
+  [42604, 42605, 42604, 42604],
+  [42633, 42633, 42632, 42632],
+  [42644, 42645, 42644, 42644],
+  [42789, 42789, 42788, 42788],
+  [42802, 42803, 42802, 42802],
+  [42813, 42813, 42812, 42812],
+  [42824, 42825, 42824, 42824],
+  [42835, 42835, 42834, 42834],
+  [42846, 42847, 42846, 42846],
+  [42857, 42857, 42856, 42856],
+  [42877, 7545, 42877, 7545],
+  [42891, 42892, 42891, 42891],
+  [42905, 42905, 42904, 42904],
+  [42916, 42917, 42916, 42916],
+  [42928, 670, 42928, 670],
+  [42939, 42939, 42938, 42938],
+  [42950, 7566, 42950, 7566],
+  [42961, 42961, 42960, 42960],
+  [42972, 411, 42972, 411],
+  [43889, 43889, 5025, 5025],
+  [43900, 43900, 5036, 5036],
+  [43911, 43911, 5047, 5047],
+  [43922, 43922, 5058, 5058],
+  [43933, 43933, 5069, 5069],
+  [43944, 43944, 5080, 5080],
+  [43955, 43955, 5091, 5091],
+  [43966, 43966, 5102, 5102],
+  [65315, 65347, 65315, 65315],
+  [65326, 65358, 65326, 65326],
+  [65337, 65369, 65337, 65337],
+  [65354, 65354, 65322, 65322],
+  [65365, 65365, 65333, 65333],
+  [66565, 66605, 66565, 66565],
+  [66576, 66616, 66576, 66576],
+  [66587, 66627, 66587, 66587],
+  [66598, 66638, 66598, 66598],
+  [66609, 66609, 66569, 66569],
+  [66620, 66620, 66580, 66580],
+  [66631, 66631, 66591, 66591],
+  [66738, 66778, 66738, 66738],
+  [66749, 66789, 66749, 66749],
+  [66760, 66800, 66760, 66760],
+  [66771, 66811, 66771, 66771],
+  [66786, 66786, 66746, 66746],
+  [66797, 66797, 66757, 66757],
+  [66808, 66808, 66768, 66768],
+  [66935, 66974, 66935, 66935],
+  [66947, 66986, 66947, 66947],
+  [66959, 66998, 66959, 66959],
+  [66972, 66972, 66933, 66933],
+  [66984, 66984, 66945, 66945],
+  [66996, 66996, 66957, 66957],
+  [68739, 68803, 68739, 68739],
+  [68750, 68814, 68750, 68750],
+  [68761, 68825, 68761, 68761],
+  [68772, 68836, 68772, 68772],
+  [68783, 68847, 68783, 68783],
+  [68807, 68807, 68743, 68743],
+  [68818, 68818, 68754, 68754],
+  [68829, 68829, 68765, 68765],
+  [68840, 68840, 68776, 68776],
+  [68944, 68976, 68944, 68944],
+  [68955, 68987, 68955, 68955],
+  [68976, 68976, 68944, 68944],
+  [68987, 68987, 68955, 68955],
+  [71840, 71872, 71840, 71840],
+  [71851, 71883, 71851, 71851],
+  [71862, 71894, 71862, 71862],
+  [71873, 71873, 71841, 71841],
+  [71884, 71884, 71852, 71852],
+  [71895, 71895, 71863, 71863],
+  [93762, 93794, 93762, 93762],
+  [93773, 93805, 93773, 93773],
+  [93784, 93816, 93784, 93784],
+  [93795, 93795, 93763, 93763],
+  [93806, 93806, 93774, 93774],
+  [93817, 93817, 93785, 93785],
+  [93860, 93887, 93860, 93860],
+  [93871, 93898, 93871, 93871],
+  [93884, 93884, 93857, 93857],
+  [93895, 93895, 93868, 93868],
+  [93906, 93906, 93879, 93879],
+  [122701, 122702, 122701, 122701],
+  [122735, 122735, 122734, 122734],
+  [122748, 122749, 122748, 122748],
+  [125190, 125224, 125190, 125190],
+  [125201, 125235, 125201, 125201],
+  [125212, 125246, 125212, 125212],
+  [125223, 125223, 125189, 125189],
+  [125234, 125234, 125200, 125200],
+  [125245, 125245, 125211, 125211],
+]
+
+pub fn checkSample() -> [String] {
+  var bad: [String] = []
+  for row in SAMPLE {
+    let cp = row[0]
+    let s = cpString(cp)
+    let lo = lower(s)
+    let up = upper(s)
+    let fo = fold(s)
+    note(&bad, textProblem("lower {cp}", lo, cpString(row[1])))
+    note(&bad, textProblem("upper {cp}", up, cpString(row[2])))
+    note(&bad, textProblem("fold {cp}", fo, cpString(row[3])))
+    if cp != 0x131 {
+      note(&bad, textProblem("fold of lower {cp}", fold(lo), fo))
+      note(&bad, textProblem("fold of upper {cp}", fold(up), fo))
+    }
+    note(&bad, textProblem("fold idempotent {cp}", fold(fo), fo))
+  }
+  return bad
+}
+
+// Every code point but the surrogates, folded through the package's own fold and mixed into one
+// number: the five engines must all give the same one (text_package.rs compares them), and the
+// number pins the fold over the whole space, not only the sample.
+
+pub fn sweep() -> int {
+  var h = 0
+  for cp in 0 ..< 1114112 {
+    if cp >= 13312 && cp <= 15359 {
+      continue
+    }
+    let fo = fold(cpString(cp))
+    h = (h +% fo.chars[0].code) *% 16777619
+  }
+  return h
+}

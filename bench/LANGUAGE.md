@@ -133,7 +133,7 @@ fn <name>(<p>: inout <T>, <q>: <U>) -> <R> { <p>.<field> = … }
 - **[str.order]** **`<`, `<=`, `>`, `>=` order strings by code point**, and `Char`s by their code. So `<xs>.sorted((<a>, <b>) => <a> < <b>)` sorts strings by code point. (JavaScript's default sort compares UTF-16 units instead; the two orders differ only between a character past U+FFFF and one from U+E000 to U+FFFF. A port that keeps JavaScript's order compares `<s>.units`.)
 - **[str.char]** `<c>.code` is a `Char`'s `int`, and `Char(<n>)` makes one. `<c>.isSpace` and `<c>.isDigit` test a `Char`.
 - **[str.views]** `<s>.chars` is the string's code points, a list of `Char`. `<s>.units` is its UTF-16 code units, a list of `u16`. `<s>.utf8` is its UTF-8 `Bytes`, and `String(utf8: <b>)` returns `String?`. `String(units: <us>)` makes a string from UTF-16 code units (`String?`: `none` for a lone surrogate), so `String(units: <s>.units.slice(<a>, <b>))` slices in UTF-16 units. `<s>.length` is refused: say which unit you mean, `<s>.chars.count` or `<s>.units.count`.
-- **[str.not-included]** No regular expressions, case conversion or locale comparison.
+- **[str.not-included]** No regular expressions and no locale comparison. Simple case conversion and caseless search are the kit's `text` package (`use text { lower, upper, fold, equals, contains, startsWith, endsWith, find }`; `bench/packages/text/README.md` says what the mappings are and where they differ from JavaScript), not part of the language.
 
 **[str.fn]** The rows of this table are `[str.fn.<name>]`.
 
@@ -334,6 +334,7 @@ fn <name><K, V>(<m>: [<K>: <V>], <f>: (<V>) -> <V>) -> [<K>: <V>] { … }
 | `arr.length = n` (truncate) | `<xs>.truncate(<n>)` |
 | `m.set(k, (m.get(k) ?? 0) + 1)` | `<m>[<k>, default: 0] += 1` |
 | a closure that assigns an outer variable | a named function with an `inout` parameter |
+| `s.toLowerCase()`, `s.toUpperCase()` | `use text { lower, upper }`: `lower(<s>)`, `upper(<s>)` — the simple mapping, one code point to one: a mapping to more than one code point (`İ`, `ß`) leaves the code point alone, and the final sigma is not context-sensitive; the package's README lists the differences |
 | regular expressions | string functions, or a loop over `<s>.chars` |
 
 ## Not in the language
