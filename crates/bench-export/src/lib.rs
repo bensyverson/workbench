@@ -6,6 +6,7 @@
 
 pub mod compose;
 pub mod desc;
+pub mod esp32;
 pub mod export;
 pub mod header;
 pub mod host;

@@ -1,0 +1,71 @@
+bench 1
+use host { Save, Saved, WallTime }
+use view { Node, View, el, text }
+
+/// A temperature in degrees Celsius.
+record Reading { value: f64 in -100...200 }
+record Dump {}
+record Row { at: int, value: f64 }
+record State { n: int = 0, rows: [Row max 32] = [], sum: f64 = 0.0, saved: int = 0, failed: int = 0, last: String = "" }
+
+pub builder Logger {}
+
+/// A sensor logger: keeps the last 32 readings with the second they arrived, and saves them as CSV when asked.
+pub language Logger {
+  fn clock(p: Logger) -> Clock { return .tick(seconds: 1.0) }
+  fn init(p: Logger) -> State { return State() }
+  fn step(st: inout State, p: Logger, now: WallTime, reading: [Reading max 4], dump: [Dump max 1], saves: inout [Save max 1], outcomes: [Saved max 1]) {
+    for r in reading {
+      st.n += 1
+      st.sum += r.value
+      if st.rows.count == 32 {
+        st.rows.removeFirst()
+      }
+      st.rows.push(Row(at: int(now.epochMs / 1000), value: r.value))
+    }
+    for d in dump {
+      var csv = "at,value\n"
+      for row in st.rows {
+        csv = csv + "{row.at},{row.value}\n"
+      }
+      saves.push(Save(name: "readings.csv", media: "text/csv", bytes: csv.utf8))
+    }
+    for o in outcomes {
+      match o {
+        .done(request) => {
+          st.saved += 1
+          st.last = request.name
+        }
+        .refused(request, why) => { st.failed += 1 }
+        .failed(request, why) => {
+          st.failed += 1
+          st.last = why
+        }
+      }
+    }
+  }
+  fn text(st: State, p: Logger) -> String {
+    var mean = 0.0
+    if st.n > 0 {
+      mean = st.sum / f64(st.n)
+    }
+    var s = "n {st.n} mean {mean:.3} saved {st.saved} failed {st.failed} {st.last}"
+    if st.rows.count > 0 {
+      let row = st.rows[st.rows.count - 1]
+      s = s + "\nlast {row.value} at {row.at}"
+    }
+    return s
+  }
+}
+
+pub ui Logger {
+  /// Reading
+  control reading = .number()
+  /// Dump
+  control dump = .record()
+  fn page(st: State, p: Logger, v: View) -> Node {
+    return el(.p, .(), [text("{st.n} readings")])
+  }
+}
+
+pub let logger = Logger()

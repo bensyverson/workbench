@@ -201,7 +201,9 @@ const PLACE_BUDGET: usize = 1_500;
 const TOPIC_BUDGET: usize = 2_500;
 // 8,100 since 2026-12-08 (leaf PnQ1lk): the first read was at 8,000 to within a line, and places/shell.md gained the one
 // line for `wb bench at`, the verb that answers what a name is instead of a guess.
-const FIRST_READ_BUDGET: usize = 8_100;
+// 8,300 since 2026-12-14 (leaf xCjBMA): `topics/native.md`, the largest topic page, had two tokens to spare and gained
+// the ESP32-C3 export (three sentences; the rest is `wb help export` and the folder's README).
+const FIRST_READ_BUDGET: usize = 8_300;
 
 fn tokens(path: &Path) -> usize {
     let text = std::fs::read(path).expect("read guide page");

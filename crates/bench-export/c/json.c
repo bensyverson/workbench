@@ -949,7 +949,7 @@ static void p_dup_key(parser *p, size_t key_at, const uint8_t *k, uint32_t klen)
       if (!s_put(&sc, (const uint8_t *) "\\0", 2)) break;
     } else if (cp < 0x20u || cp == 0x7fu || (cp >= 0x80u && cp <= 0x9fu)) {
       char u[12];
-      int n = snprintf(u, sizeof u, "\\u{%x}", cp);
+      int n = snprintf(u, sizeof u, "\\u{%x}", (unsigned)cp);
       if (!s_put(&sc, (const uint8_t *) u, (uint32_t) n)) break;
     } else {
       if (!s_put(&sc, k + start, i - start)) break;
@@ -1828,8 +1828,8 @@ static int veq_node(placer *pl, uint32_t ni, const bj_value *a, const bj_value *
       return 1;
     case BH_OPT: return veq(pl, nd->a, a, b);
     case BH_UNION: {
-      const uint8_t *na, *nb;
-      uint32_t la, lb, ta, tb;
+      const uint8_t *na = NULL, *nb = NULL; /* union_parts sets both: gcc cannot see it */
+      uint32_t la = 0, lb = 0, ta, tb;
       bj_value *ba, *bb;
       union_parts(a, &na, &la, &ba);
       union_parts(b, &nb, &lb, &bb);
@@ -1919,8 +1919,8 @@ static uint64_t vhash_node(placer *pl, uint32_t ni, const bj_value *v) {
       return h;
     case BH_OPT: return vhash_node(pl, nd->a, v);
     case BH_UNION: {
-      const uint8_t *name;
-      uint32_t len, tag;
+      const uint8_t *name = NULL;
+      uint32_t len = 0, tag;
       bj_value *body;
       union_parts(v, &name, &len, &body);
       tag = case_tag(d, nd, name, len);

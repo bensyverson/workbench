@@ -74,6 +74,20 @@ pub struct Session {
     pub c: String,
     /// The `bm_*` functions the unit calls: when not empty, link `bench_c::MATH_C` and `-lm`.
     pub math: Vec<String>,
+    /// What a platform that runs the Program by itself must know of it.
+    pub facts: Facts,
+}
+
+/// What a platform that runs the Program by itself must know of it, beyond the header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Facts {
+    pub step: bool,
+    pub text: bool,
+    /// Its `step` takes the wall clock.
+    pub wall: bool,
+    /// The period of its clock in seconds, `(n, d)`; `None` for a demand clock (its instants are a
+    /// millisecond apart) or no `step`.
+    pub tick: Option<(u64, u64)>,
 }
 
 fn hooks_of(lang: &wb_run::Language) -> Vec<&'static str> {
@@ -619,6 +633,12 @@ pub fn session(
         "#ifdef WB_TEST_HOOKS\n/* what a test reads: the run block's live-block count and the run object's size */\nuint32_t {prefix}_test_live(const {run_c} *run);\nuint32_t {prefix}_test_live(const {run_c} *run) {{ return bs_live(&run->bs); }}\nsize_t {prefix}_test_run_bytes(void);\nsize_t {prefix}_test_run_bytes(void) {{ return sizeof(bs_run); }}\n#endif\n"
     );
 
+    // the bytes of the caller's buffer a run has used, its high-water mark, for a platform that reports it
+    let _ = write!(
+        api,
+        "#ifdef WB_PLATFORM_HOOKS\nsize_t {prefix}_platform_memory(const {run_c} *run);\nsize_t {prefix}_platform_memory(const {run_c} *run) {{ return run ? (size_t)(run->bs.x.mem - (const uint8_t *)run) + run->bs.x.mem_len : 0; }}\n#endif\n"
+    );
+
     let prog_tail = format!(
         "{}{}",
         inputs.tail,
@@ -630,6 +650,12 @@ pub fn session(
         )
     );
     let (kind, pn, pd) = clock;
+    let facts = Facts {
+        step: lang.step.is_some(),
+        text: lang.has_text,
+        wall: lang.ports.iter().any(|p| matches!(p.kind, PortKind::Wall { .. })),
+        tick: (kind == "BS_CLOCK_TICK").then_some((pn, pd)),
+    };
     let table = format!(
         "static const uint8_t bs_{prefix}_snap[] = {{{}\n}};\nstatic const uint8_t bs_{prefix}_rb[] = {{{}\n}};\nstatic const bs_site bs_{prefix}_sites[] = {{\n  {}\n}};\n\nstatic void bs_{prefix}_drop(Cx *x, u32 p, u32 heap) {{ (void){drop_symbol}(x, p, heap); }}\n\n{walkers}static const bs_prog bs_{prefix}_prog = {{\n  {}u, bs_{prefix}_snap, {start}u, {}u, {mem_len}u, bs_{prefix}_rb, {}u,\n  {state_home}u, {raw_state_size}u, {p_home}u, {raw_p_size}u,\n  {}, {}, {},\n  bs_walk_state, bs_walk_p, bs_{prefix}_drop, {text_heap}u,\n  {kind}, {pn}u, {pd}u, {}ull, {}ull, {}u,\n  bs_{prefix}_sites, {nsites}u{}\n}};\n\n",
         bytes_c(&snap),
@@ -680,6 +706,7 @@ pub fn session(
         header,
         c,
         math: em.math.clone(),
+        facts,
     })
 }
 

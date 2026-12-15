@@ -1,0 +1,65 @@
+bench 1
+use view { Node, View, el, text }
+
+enum Dir { left, right }
+record Move { value: Dir }
+record State { x: int = 4, ball: int = 4, fall: int = 0, caught: int = 0, missed: int = 0 }
+
+pub builder Catch {}
+
+/// A catching game: a ball falls five rows, one a tick, and the paddle moves a column for each press.
+pub language Catch {
+  fn clock(p: Catch) -> Clock { return .tick(seconds: 0.25) }
+  fn init(p: Catch) -> State { return State() }
+  fn step(st: inout State, p: Catch, move: [Move max 1], rng: inout Rng) {
+    for m in move {
+      match m.value {
+        .left => {
+          if st.x > 0 {
+            st.x -= 1
+          }
+        }
+        .right => {
+          if st.x < 8 {
+            st.x += 1
+          }
+        }
+      }
+    }
+    st.fall += 1
+    if st.fall == 5 {
+      if st.ball == st.x {
+        st.caught += 1
+      } else {
+        st.missed += 1
+      }
+      st.ball = int(floor(rng.next() * 9.0))
+      st.fall = 0
+    }
+  }
+  fn text(st: State, p: Catch) -> String {
+    var row = ""
+    for i in 0..<9 {
+      if i == st.x {
+        row = row + "="
+      } else {
+        if i == st.ball {
+          row = row + "o"
+        } else {
+          row = row + "."
+        }
+      }
+    }
+    return "caught {st.caught} missed {st.missed} fall {st.fall}\n{row}"
+  }
+}
+
+pub ui Catch {
+  /// Move
+  control move = .choice()
+  fn page(st: State, p: Catch, v: View) -> Node {
+    return el(.p, .(), [text("{st.caught} caught")])
+  }
+}
+
+pub let game = Catch()

@@ -212,6 +212,24 @@ The prerelease flavors (one test each): clang `-O1` (the line's own), `-O0`, `-O
 - **A name that is one of the folder's files** (`hash`, `json`, `wb`, `main`, `README`, ...) is refused for a Program, a workbench or a part: its `<name>.c` would overwrite one.
 - A refusal says what the layer below says, prefixed with the target (`` `sine` cannot be exported: the audio output `audio` has no C form yet ``); bench-c's `EmitError::Import` is worded by its `Display` (no source reaches it today).
 
+## The ESP32-C3 folder
+
+`export_esp32(&checked, &mut eval, "<program>", Budgets::Keep)` (`src/esp32.rs`) is `wb export c --platform esp32-c3` ([the plan](../../project/2026-12-14-esp32-platform-plan.md)): an ESP-IDF project that `idf.py build` takes as it is. The command runs the `esp32-c3` profile check over the Program first and refuses what it refuses (`wb_commands::profile_report`). One Program only, not a workbench; a Program that asks `Decode` or `Encode` is refused (no codec on the chip).
+
+    CMakeLists.txt, sdkconfig.defaults, run.sh, README
+    main/CMakeLists.txt, <name>.{c,h}, wb.h, wb_app.h, wb_esp32.h, platform_esp32.c, bench_math.{c,h} when called
+    main/main.c        yours: never written, left alone by a second export; the folder builds without it
+
+`platform_esp32.c` (`c/esp32/`) holds `app_main`; its head is the console protocol and the input lines. It allocates the run's memory as one checked block (all but 8 KiB of the largest free one, or `memory <bytes>`), runs the run in its own task (stack: the profile's 32 KiB, or the depth budget at the profile's 16 bytes a frame plus 16 KiB, whichever is more), steps a clocked Program from `esp_timer_get_time` (`manual`, which `run.sh` says first, leaves only `step` lines), takes the wall clock from a `start` line, serves `save` by writing the bytes in base64, streams the record, and reports peak stack, memory used (the high-water mark, by `<p>_platform_memory`, compiled with `WB_PLATFORM_HOOKS`) and the slowest step (console time left out). Offered: `save` only (no store, files in, pictures).
+
+**The seam with main.c** (`wb_esp32.h`): `int wb_main_line(wb_app_run *run, const char *word, wb_line *line)`, answering the give's `wb_status`, `WB_LINE_UNKNOWN` or `WB_LINE_BAD`, with `wb_line_int`, `_float`, `_word`, `_rest` and `_end` to read it. A trap prints `=== trap kind= file= line= column= function=`, closes the run (the record is whole) and halts.
+
+**Build choices.** The generated C has `-std=c11 -ffp-contract=off -Wall -Wextra`, the platform file `-ffp-contract=off -Wall -Wextra` (ESP-IDF's headers need gnu17); `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`); the task watchdog stays on but does not watch the idle task (a step is bounded by its budgets, and a warning would land mid-line). The kit's C is warning-free under riscv32 gcc 15.2 as under clang.
+
+**How long a recorded run lasts.** Every input is held until `close` (about 100 bytes plus its value), and each different saved file, in blocks that double. Measured 2026-12-14 under QEMU, default buffer (155,648 bytes): the test logger, one reading a step, trapped `memory` at step 477 with 115,968 bytes in use; the record of the 476 steps replays. Reproduce by exporting `crates/wb-cli/tests/fixtures/esp32/logger.bench` with `logger_main.c` and running `start` then 3,000 `reading <x>` and `step` pairs. Proposed, not made: stream the inputs as they come. That is a change to `c/record.c` and the record's form, since the log and the step entries are two arrays of one JSON text and only the second is streamed today.
+
+`crates/wb-cli/tests/it/export_esp32.rs` holds the folder and refusals (quick), and under QEMU (prerelease, skipped with a message without `~/esp`): a sensor logger and a small game against `wb run` of the same actions, their records' replay, the saved CSV's bytes, a trap, and a buffer that cannot be had. One at a time: they share a lock.
+
 ## Traps
 
 - **A `Decode` in a buffer of `<P>_MEMORY_MIN` traps the step (`WB_TRAPPED`, `memory`) though `open` succeeded** → the picture's pixels are copied into the run's memory, which the minimum leaves to the caller (its comment says how much); give the buffer room for the pictures. (confirmed 2026-12-12)
@@ -234,3 +252,6 @@ The prerelease flavors (one test each): clang `-O1` (the line's own), `-O0`, `-O
 - **A `persist` Program traps `memory` at `open` or a step in a buffer near `<P>_MEMORY_MIN`** → reading and writing the store builds JSON trees in the run's own memory (about 40 times the document); size the buffer for it. (confirmed 2026-12-12)
 - **A C driver hangs when it dumps a large store** → the pipe fills while the test still writes the script; the host test writes stdin from a thread. (confirmed 2026-12-12)
 - **`sed -i.bak` then `mv` of a C file leaves cargo on the edited build** → `mv` keeps the old mtime, and `include_str!` is tracked by it; `touch` the restored file. (confirmed 2026-12-12)
+
+- **The ESP32 clock under QEMU `-icount` runs behind the wall's** (about 2.4 steps a second for a 0.25 s period) → `run.sh --auto` runs without `-icount`; scripted runs keep it, so they repeat. (confirmed 2026-12-14)
+- **`idf.py` compiles the kit's C with `-Werror` and gcc finds what clang does not** (`-Wmaybe-uninitialized`, `-Wclobbered`, `%u` of a `uint32_t`, which is `unsigned long`) → compile an exported folder's units with `riscv32-esp-elf-gcc -O2 -Wall -Wextra` after a change to `c/`. (confirmed 2026-12-14)

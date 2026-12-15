@@ -80,7 +80,7 @@ fn fail<T>(why: impl Into<String>) -> Result<T, ExportError> {
 }
 
 /// `name` is a name of a file of the folder's own.
-fn check_name(what: &str, name: &str) -> Result<(), ExportError> {
+pub(crate) fn check_name(what: &str, name: &str) -> Result<(), ExportError> {
     if FIXED.contains(&name) {
         return fail(format!(
             "{what} `{name}` is the name of one of the export's own files (`{name}.c` or `{name}.h`): rename the `let`"

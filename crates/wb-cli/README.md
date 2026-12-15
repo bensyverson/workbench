@@ -44,3 +44,5 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-cli --te
 - **A corpus test fails after a file under `scripts/bench-lang-trial/legs` moves** → the tests read those paths from the repository; update `legs()` and the names in `tests/it/cli.rs`. (confirmed 2026-12-04)
 
 - **One integration test fails only when the suite runs whole, with "No such file or directory" for a fixture another test wrote** → `play::dir` deletes and recreates its folder, so two tests with the same name erase each other under load; give every test its own name. (confirmed 2026-12-11)
+
+- **A test script's `@<T>` after a `wb run` `control` is not when the next command runs** (the run plays on past it) → take input stamps from the `record`, and read an instant with `seek t=<T>` then `expect`. (confirmed 2026-12-14)

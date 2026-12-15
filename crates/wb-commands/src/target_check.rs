@@ -97,6 +97,25 @@ impl Targets {
     }
 }
 
+/// The `--target <profile>` check over one Program (a top-level `let`) of a checked source: the findings as `wb check`
+/// prints them, and whether any is an error. For an export to a platform named by its profile, which is refused
+/// what the check refuses. `None` for a profile the kit does not have. `entry` is the checked file's text.
+pub fn profile_report(
+    c: &Checked,
+    host: &dyn Host,
+    entry: &str,
+    program: &str,
+    profile: &str,
+) -> Option<(String, bool)> {
+    let profile = bench_ir::profile::profile(profile)?;
+    let t = check_parts(c, host, &[program], &[profile]);
+    let errors = t
+        .diagnostics
+        .iter()
+        .any(|d| d.diagnostic.severity == wb_base::Severity::Error);
+    Some((crate::bench::diagnostic_rows(c, host, entry, &t.diagnostics), errors))
+}
+
 /// The parts `parts` (the `let`s of one workbench), held to `flagged` and to the profiles their packages promise.
 pub(crate) fn check_parts(c: &Checked, host: &dyn Host, parts: &[&str], flagged: &[&'static Profile]) -> Targets {
     let mut needs: Result<BTreeSet<Need>, String> = Ok(BTreeSet::new());

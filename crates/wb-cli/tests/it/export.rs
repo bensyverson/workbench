@@ -540,7 +540,7 @@ fn bad_arguments_are_usage_errors_and_an_unreadable_file_is_exit_4() {
         ),
         (
             vec!["export", "c", csv.as_str(), "--platform", "esp32"],
-            "only `cli` exists",
+            "`cli` and `esp32-c3` exist",
         ),
         (vec!["export", "c", csv.as_str(), "--wat"], "not a flag"),
         (vec!["export", "c", csv.as_str(), "--out"], "needs a folder"),

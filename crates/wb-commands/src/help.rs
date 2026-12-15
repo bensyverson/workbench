@@ -271,7 +271,7 @@ example
 "#;
 
 pub(crate) const EXPORT_HELP: &str = "\
-wb export c <file.bench> [--program <name> | --workbench <name>] [--out <dir>] [--budgets keep|strip] [--platform cli] [--build]
+wb export c <file.bench> [--program <name> | --workbench <name>] [--out <dir>] [--budgets keep|strip] [--platform cli|esp32-c3] [--build]
 
 Writes a Program, or a composed workbench, as a folder of C that a C program of yours builds into a command-line tool.
 The file is checked and built first as `wb bench build` does (a finding prints and the exit is 1). A file with one
@@ -294,12 +294,21 @@ a float result and the state's hash. Any C11 compiler works.
 --out <dir>        the folder (made if absent); default `<name>-c` in the working folder. Files of the same names are replaced
 --budgets keep|strip  `keep` (default) counts steps and cells as the interpreter does and traps past the budget; `strip` leaves
                    the counting out (a run goes on past where `wb run` would stop it; every other trap stays)
---platform cli     the platform to ship (the only one)
+--platform cli|esp32-c3  `cli` (default) is the folder above. `esp32-c3` is below
 --build            compile each source to an object in `<dir>/obj/` with the compiler `wb run --engine c` finds (`cc`, `clang`,
                    `gcc` or $WB_CC, after its conformance check); a compiler's warnings print
 Refused, with the cause named: a finding in the file, a Program with a type or a port that has no C form, an import the C
 build has no library for, a name that is one of the folder's own files (`hash`, `json`, `wb`, ...), a workbench part with a
 clock or port above.
+--platform esp32-c3: an ESP-IDF project for the ESP32-C3, one Program (default folder `<name>-esp32-c3`). The Program is first
+held to the profile as `wb check --target esp32-c3` holds it, and refused what that refuses (R011: more memory than the chip
+has). The folder has `CMakeLists.txt`, `sdkconfig.defaults`, `run.sh`, a README and `main/` with the generated code and the
+platform. You write `main/main.c` (turn an input line into gives: `main/wb_esp32.h`); the folder builds without it, and a
+second export leaves it alone. `./run.sh input.txt` builds, runs under QEMU with the lines and leaves `out/console.log`,
+`out/record.json` (`wb bench play <file> --replay out/record.json` checks it) and `out/saved/`. Needs ESP-IDF and
+Espressif's QEMU. Exit of run.sh: 0 ran to `end`, 1 trapped, refused, out of memory or a failed build, 2 usage, 3 QEMU
+timed out, 5 no ESP-IDF or QEMU. Not offered on the chip: a store, files in, pictures; a Program with `Decode` or `Encode`
+is refused. `--build` is for `cli` only.
 Exit codes: 0 written (and built), 1 refused (a finding, a refused Program or part, or a build that failed), 2 usage,
 4 the file cannot be read, 5 no usable C compiler for `--build` or the folder cannot be written.
 ";

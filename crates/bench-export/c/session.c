@@ -738,11 +738,13 @@ static void bs_wall_see(bs_run *r, i64 ms) {
 static wb_status bs_call(bs_run *r, int which, wb_text *text) {
   Cx *x = &r->x;
   const bs_prog *pg = r->prog;
-  const bs_hook *h = which == BS_INIT ? &pg->init : which == BS_STEP ? &pg->step : &pg->text;
+  const bs_hook *h;
   if (setjmp(x->fail)) {
     bs_stop(r, which != BS_CLOSE, bs_hook_site(pg, which == BS_CLOSE ? BS_INIT : which));
     return WB_TRAPPED;
   }
+  /* set after setjmp: gcc warns of a local set before it that a longjmp might clobber */
+  h = which == BS_INIT ? &pg->init : which == BS_STEP ? &pg->step : &pg->text;
   /* what the last text view held is let go of now: a view is valid until the next call that runs */
   if (r->text_block) {
     u32 b = r->text_block;
@@ -1323,7 +1325,7 @@ static wb_status bs_keep_write(bs_run *r) {
   if (o.len > BS_STORE_CAP) {
     bs_arena_free(&a);
     if (!r->said_over) {
-      snprintf(msg, sizeof msg, "the kept values are %u bytes of JSON, past the cap of %u: they are not written", o.len, BS_STORE_CAP);
+      snprintf(msg, sizeof msg, "the kept values are %u bytes of JSON, past the cap of %u: they are not written", (unsigned)o.len, (unsigned)BS_STORE_CAP);
       bs_say(r, "host.store", msg);
       r->said_over = 1;
     }
@@ -1614,7 +1616,7 @@ static void bs_encode_one(bs_run *r, const bs_req *q, u32 item) {
     u32 rgba = bs_u32(r, item + q->rgba_off);
     u32 n = rgba && bs_block(r, rgba, 12u) ? bs_u32(r, rgba + 4u) : 0u;
     if (w < 1 || h < 1 || w > 0x7fffffffll || h > 0x7fffffffll || (u64)w * (u64)h * 4u != n || !bs_block(r, rgba + 12u, n)) {
-      snprintf(why, sizeof why, "`rgba` has %u bytes, and a picture of %lld by %lld has width * height * 4", n, (long long)w,
+      snprintf(why, sizeof why, "`rgba` has %u bytes, and a picture of %lld by %lld has width * height * 4", (unsigned)n, (long long)w,
                (long long)h);
       o = WB_FAILED;
     } else if ((u64)w * (u64)h > 67108864ull) {

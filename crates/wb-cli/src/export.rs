@@ -1,5 +1,6 @@
-//! `wb export c`: a Program or a composed workbench as a folder of C. The library (`bench_export::export`) decides what
-//! the folder holds; this file reads the file, finds the target, writes the folder atomically and builds it on request.
+//! `wb export c`: a Program or a composed workbench as a folder of C. The library (`bench_export::export`, and
+//! `bench_export::esp32` for the chip) decides what the folder holds; this file reads the file, finds the target,
+//! runs the platform's profile check, writes the folder atomically and builds it on request.
 //! It is in `wb` and not in `wb-commands` because the page's core, which links `wb-commands`, is built for wasm and
 //! must not reach the C export.
 
@@ -7,13 +8,21 @@ use crate::DiskHost;
 use bench_c::Budgets;
 use bench_child::CEngine;
 use bench_eval::{Budget, Program};
+use bench_export::esp32::{PROFILE, export_esp32};
 use bench_export::export::{FLAGS, Folder, Target, export_c};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use wb_commands::{Exit, run_cli};
 
-const USAGE: &str = "usage: wb export c <file.bench> [--program <name> | --workbench <name>] [--out <dir>] [--budgets keep|strip] [--platform cli] [--build]. See `wb export c --help`.\n";
+const USAGE: &str = "usage: wb export c <file.bench> [--program <name> | --workbench <name>] [--out <dir>] [--budgets keep|strip] [--platform cli|esp32-c3] [--build]. See `wb export c --help`.\n";
+
+/// What the folder is built for, named by its profile (`cli`: the command-line host of this machine).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Platform {
+    Cli,
+    Esp32C3,
+}
 
 struct Args<'a> {
     file: &'a str,
@@ -22,6 +31,7 @@ struct Args<'a> {
     out: Option<&'a str>,
     budgets: Budgets,
     build: bool,
+    platform: Platform,
 }
 
 fn parse(args: &[String]) -> Result<Args<'_>, String> {
@@ -32,6 +42,7 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
         out: None,
         budgets: Budgets::Keep,
         build: false,
+        platform: Platform::Cli,
     };
     let mut file = None;
     let mut it = args.iter().map(String::as_str);
@@ -49,14 +60,17 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
                     other => return Err(format!("`--budgets {other}` is not `keep` or `strip`. {USAGE}")),
                 }
             }
-            "--platform" => match value(w, "`cli`")? {
-                "cli" => {}
-                other => {
-                    return Err(format!(
-                        "`--platform {other}` is not a platform of this export: only `cli` exists. {USAGE}"
-                    ));
+            "--platform" => {
+                a.platform = match value(w, "`cli` or `esp32-c3`")? {
+                    "cli" => Platform::Cli,
+                    PROFILE => Platform::Esp32C3,
+                    other => {
+                        return Err(format!(
+                            "`--platform {other}` is not a platform of this export: `cli` and `esp32-c3` exist. {USAGE}"
+                        ));
+                    }
                 }
-            },
+            }
             f if f.starts_with("--") => return Err(format!("`{f}` is not a flag of `wb export c`. {USAGE}")),
             f if file.is_none() => file = Some(f),
             f => return Err(format!("`wb export c` takes one file; `{f}` is a second. {USAGE}")),
@@ -66,6 +80,18 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
         return Err(format!(
             "`--program` and `--workbench` name one target each: give one. {USAGE}"
         ));
+    }
+    if a.platform == Platform::Esp32C3 {
+        if a.workbench.is_some() {
+            return Err(format!(
+                "`--platform esp32-c3` exports one Program, not a workbench: name it with `--program`. {USAGE}"
+            ));
+        }
+        if a.build {
+            return Err(format!(
+                "`--build` compiles with this machine's C compiler; an esp32-c3 folder builds and runs with its own `./run.sh`. {USAGE}"
+            ));
+        }
     }
     a.file = file.ok_or_else(|| format!("`wb export c` needs a file. {USAGE}"))?;
     Ok(a)
@@ -137,6 +163,59 @@ fn choose(a: &Args<'_>, ck: &bench_check::Checked, built: &Program<'_>) -> Resul
     }
 }
 
+/// The ESP32 export: the Program held to the `esp32-c3` profile first, then the project written.
+fn run_esp32(
+    a: &Args<'_>,
+    ck: &bench_check::Checked,
+    built: &mut Program<'_>,
+    chosen: &Chosen,
+    host: &DiskHost,
+    text: &str,
+) -> i32 {
+    let Chosen::Program(program) = chosen else {
+        return refuse(
+            Exit::Usage,
+            format!("`--platform esp32-c3` exports one Program, not a workbench: name it with `--program`. {USAGE}"),
+        );
+    };
+    let Some((rows, errors)) = wb_commands::profile_report(ck, host, text, program, PROFILE) else {
+        return refuse(Exit::Env, format!("there is no profile `{PROFILE}`\n"));
+    };
+    if errors {
+        say(
+            &rows,
+            &format!(
+                "`{program}` cannot run on the {PROFILE}: the profile check refuses it (`wb check {} --target {PROFILE}`).\n",
+                a.file
+            ),
+        );
+        return Exit::No as i32;
+    }
+    say(&rows, "");
+    let folder = match export_esp32(ck, built, program, a.budgets) {
+        Ok(f) => f,
+        Err(e) => return refuse(Exit::No, format!("{e}\n")),
+    };
+    let dir: PathBuf = a
+        .out
+        .map_or_else(|| PathBuf::from(format!("{program}-{PROFILE}")), PathBuf::from);
+    if let Err(why) = write_folder(&folder, &dir) {
+        return refuse(Exit::Env, why);
+    }
+    say(
+        &format!(
+            "wrote {} files to {}\nwrite {}/main/main.c to give the Program's inputs (the folder builds without it), then, from inside {}:\n  {}\n",
+            folder.files.len(),
+            dir.display(),
+            dir.display(),
+            dir.display(),
+            folder.cc
+        ),
+        "",
+    );
+    0
+}
+
 /// Writes `bytes` to `path` through a new temp file beside it and a rename, so a crash leaves the old file or the whole
 /// new one, and a link planted at the path is replaced, never written through.
 fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -166,15 +245,27 @@ fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     done
 }
 
+/// A script of the folder runs as it is.
+fn make_executable(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if path.extension().is_some_and(|e| e == "sh") {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
+}
+
 fn write_folder(folder: &Folder, dir: &Path) -> Result<(), String> {
     for (name, bytes) in &folder.files {
         let to = dir.join(name);
-        write_file(&to, bytes).map_err(|e| {
-            format!(
-                "cannot write `{}`: {e}. Name a folder you can write with `--out`.\n",
-                to.display()
-            )
-        })?;
+        write_file(&to, bytes)
+            .and_then(|()| make_executable(&to))
+            .map_err(|e| {
+                format!(
+                    "cannot write `{}`: {e}. Name a folder you can write with `--out`.\n",
+                    to.display()
+                )
+            })?;
     }
     Ok(())
 }
@@ -278,6 +369,9 @@ pub fn run(args: &[String], host: &DiskHost) -> i32 {
         Ok(c) => c,
         Err(why) => return refuse(Exit::Usage, why),
     };
+    if a.platform == Platform::Esp32C3 {
+        return run_esp32(&a, &ck, &mut built, &chosen, host, &text);
+    }
     let composed;
     let (target, name) = match &chosen {
         Chosen::Program(p) => (Target::Program(p), p.as_str()),

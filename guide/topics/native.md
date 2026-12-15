@@ -63,6 +63,10 @@ The buffer holds the file's parse, several times the file (a 3-column numeric CS
 
 Set `wb_options.record` to a sink (`int (*)(void *ctx, const char *text, size_t len)`, 0 to go on); once `close` returns, what it received is a record that `wb bench play <file>.bench --replay <record>` checks against the Program: the same state hashes, or it says where they differ. Give the buffer room for it.
 
+## On an ESP32-C3
+
+`wb check <file>.bench --target esp32-c3`, then `wb export c <file>.bench --platform esp32-c3 --out <dir>`: an ESP-IDF project. Write only `<dir>/main/main.c` (input lines to gives); `<dir>/README` says how, `./run.sh input.txt` runs it under QEMU, and `wb bench play <file>.bench --replay <dir>/out/record.json` checks the record.
+
 ## Refused, so write the Program without
 
 - an audio output; a `.tick` or `.frame` part in a composed workbench (only `.demand` parts run); a `WallTime` in a part, or a port per declared name;
