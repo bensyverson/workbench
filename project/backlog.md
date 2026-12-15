@@ -571,3 +571,7 @@ Normalization, grapheme clusters, display width, accent-aware sort, full and loc
 ## 2026-12-14: what the first ESP32 platform leaves out
 
 A store for `persist` fields (NVS), files given to a Program, `Decode`/`Encode`, a composed workbench, a wall clock of the device's own, sensors beyond one temperature reading, Wi-Fi. Parked: none of them helps an agent debug the runtime or check correctness, the test of [the ESP32 platform plan](2026-12-14-esp32-platform-plan.md); the screen and touch are a decision leaf there, not this entry. Un-park, one at a time, when a real workbench cannot run on a device without it.
+
+## 2026-12-14: a C record does not say it was cut short by the run's buffer
+
+A `memory` trap now writes no `stopped`, because a replay has no buffer to fill and would diverge (leaf `YafZPz`). The caller gets `WB_TRAPPED`, but the record alone looks like a run that ended there, and the format has no field for the reason. Un-park if a record from a device is read without its console log and the missing reason misleads.

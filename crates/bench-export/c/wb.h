@@ -178,8 +178,13 @@ typedef struct wb_options {
                         --replay` reads); the record is whole once close has returned. The run holds
                         the text of its inputs in its own buffer until then (about 100 bytes each, and
                         what an input's value takes) and 6 KiB to hash its state: give it room, or a
-                        step traps WB_TRAP_MEMORY. A Program that saves or decodes pictures cannot be
-                        recorded yet: open answers WB_BAD_CALL and says why through `note`. */
+                        step traps WB_TRAP_MEMORY, and the record ends at the last step that committed,
+                        with no stop (a replay has no buffer to fill). A saved file's outcome is an input too, and the run
+                        also keeps each different file until close: a save costs its bytes rounded up to
+                        a power of two, plus 1 to 2 KiB (a 3,000-byte file, about 5 KiB; on a small
+                        device, a few tens of saves can fill the buffer). The same bytes saved again are
+                        kept once. A Program that decodes or encodes pictures cannot be recorded yet:
+                        open answers WB_BAD_CALL and says why through `note`. */
   void *record_ctx;  /* passed to `record` */
   wb_note note;      /* NULL, or where the run says what it dropped or refused */
   void *note_ctx;    /* passed to `note` */

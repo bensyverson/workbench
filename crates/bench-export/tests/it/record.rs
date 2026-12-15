@@ -32,6 +32,8 @@ static size_t bufsize = (size_t)1 << 24;
 static FILE *rec;
 static char recpath[1024];
 static int sink_fails;
+static int save_answer;
+static char save_why[256];
 static char *cursor;
 static const char *tok(void) { char *t = strtok(cursor, " \n"); cursor = NULL; return t ? t : "0"; }
 static char textbuf[16][1 << 17];
@@ -76,6 +78,12 @@ static int cb_store_write(void *ctx, const char *program, const char *json, size
   free(host.doc); host.doc = malloc(len + 1); memcpy(host.doc, json, len); host.doc[len] = 0; host.doc_len = len;
   return 0;
 }
+static wb_outcome cb_save(void *ctx, const char *name, const char *media, const uint8_t *bytes, size_t len,
+                          char *why, size_t cap) {
+  (void)ctx; (void)name; (void)media; (void)bytes; (void)len;
+  if (save_answer == WB_FAILED) snprintf(why, cap, "%s", save_why);
+  return (wb_outcome)save_answer;
+}
 static void cb_note(void *ctx, const char *code, const char *message) { (void)ctx; printf("note %s %s\n", code, message); }
 static int cb_sink(void *ctx, const char *t, size_t n) {
   (void)ctx;
@@ -99,6 +107,10 @@ int main(int argc, char **argv) {
     cursor = NULL;
     if (!strcmp(cmd, "REC")) { snprintf(recpath, sizeof recpath, "%s", tok()); }
     else if (!strcmp(cmd, "FAIL")) { sink_fails = 1; }
+    else if (!strcmp(cmd, "SAVE")) { /* without this the host's `save` is NULL */
+      save_answer = atoi(tok()); snprintf(save_why, sizeof save_why, "%s", text_arg()); host.h.save = cb_save;
+    }
+    else if (!strcmp(cmd, "MEM")) { printf("mem %u\n", (unsigned)((bs_run *)run)->x.mem_len); }
     else if (!strcmp(cmd, "NOSTORE")) { host.unreadable = 1; }
     else if (!strcmp(cmd, "OPEN")) {
       memset(&o, 0, sizeof o);
@@ -143,6 +155,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(cmd, "TRAP")) { wb_trap t = @P@_trap(run); printf("trap %s\n", t.name); }
     else if (!strcmp(cmd, "CLOSE")) {
       printf("close %d\n", @P@_close(run));
+      printf("live %u\n", (unsigned)bs_live((const bs_run *)run));
       if (rec) { fclose(rec); rec = NULL; }
       free(buf);
       recpath[0] = 0;
@@ -159,10 +172,15 @@ pub struct Rig {
     pub dir: PathBuf,
 }
 
-const SAN: &[&str] = &["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"];
+pub const SAN: &[&str] = &["-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"];
 
 /// Builds `fix` with the driver; `None` when the machine has no C compiler.
-pub fn rig(mut fix: Fixture, gives: &[&str]) -> Option<Rig> {
+pub fn rig(fix: Fixture, gives: &[&str]) -> Option<Rig> {
+    rig_with(fix, gives, SAN)
+}
+
+/// [`rig`] with the C flags `flags`.
+pub fn rig_with(mut fix: Fixture, gives: &[&str], flags: &[&str]) -> Option<Rig> {
     let (_, exe) = compilers().into_iter().next().or_else(|| {
         eprintln!("skipping: no C compiler");
         None
@@ -187,7 +205,7 @@ pub fn rig(mut fix: Fixture, gives: &[&str]) -> Option<Rig> {
         .replace("@P@", &p)
         .replace("@CASES@", &cases(&b, gives))
         .replace("@STEP@", &step);
-    let bin = compile_driver(&b, &main, &exe, SAN);
+    let bin = compile_driver(&b, &main, &exe, flags);
     Some(Rig {
         bin,
         gives: gives.iter().map(|s| (*s).to_string()).collect(),
@@ -198,8 +216,13 @@ pub fn rig(mut fix: Fixture, gives: &[&str]) -> Option<Rig> {
 impl Rig {
     /// Runs the script; the driver's output, with the records each `REC` named written under `self.dir`.
     pub fn play(&self, script: &str) -> Out {
+        self.play_in(1 << 24, script)
+    }
+
+    /// [`Rig::play`] with a run whose buffer is `size` bytes.
+    pub fn play_in(&self, size: usize, script: &str) -> Out {
         let mut child = Command::new(&self.bin)
-            .arg((1usize << 24).to_string())
+            .arg(size.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -792,7 +815,7 @@ fn a_record_with_one_input_changed_diverges_on_replay_naming_the_instant() {
 
 /// The `wb` binary, built (or found built) once for the run of the tests: the page's own verb is the judge of a
 /// record, so the tests ask it. `None` when it will not build.
-fn wb_bin() -> Option<&'static Path> {
+pub fn wb_bin() -> Option<&'static Path> {
     use std::sync::OnceLock;
     static BIN: OnceLock<Option<PathBuf>> = OnceLock::new();
     BIN.get_or_init(|| {
@@ -813,7 +836,7 @@ fn wb_bin() -> Option<&'static Path> {
 }
 
 /// `wb bench play <file> --replay <record> --engine <engine>`: its exit code and its words.
-fn cli_replay(file: &Path, record: &Path, engine: &str) -> (i32, String) {
+pub fn cli_replay(file: &Path, record: &Path, engine: &str) -> (i32, String) {
     let wb = wb_bin().expect("the wb binary builds");
     let out = Command::new(wb)
         .args(["bench", "play"])
@@ -841,7 +864,7 @@ fn example_file(dir: &str, file: &str) -> PathBuf {
 }
 
 /// A source written to a file of its own, as `wb` reads it.
-fn written(rig: &Rig, name: &str, source: &str) -> PathBuf {
+pub fn written(rig: &Rig, name: &str, source: &str) -> PathBuf {
     let path = rig.path(name);
     std::fs::write(&path, format!("bench 1\n{source}\n")).expect("write");
     path
@@ -1003,27 +1026,6 @@ fn the_verb_layer_the_page_core_links_replays_a_native_record_as_wb_does() {
 }
 
 // ---- what the record refuses and what it survives ----
-
-/// A Program that saves has outcomes the record does not log yet, so a record of it would not replay past the
-/// first request: `open` with a record sink answers `WB_BAD_CALL` and says why through `note`; with no sink it
-/// opens as it always did.
-#[test]
-fn a_program_that_saves_cannot_be_recorded_yet_and_says_so() {
-    let Some(rig) = rig(
-        Fixture::source("notes", crate::host::NOTES),
-        &["give_note", "give_source", "give_export"],
-    ) else {
-        return;
-    };
-    let path = rig.path("notes.json");
-    let out = rig.play(&format!("REC {}\nOPEN 0\n", path.display()));
-    assert_eq!(out.statuses("open"), [6], "WB_BAD_CALL: {}", out.0);
-    assert_eq!(out.notes().len(), 1, "{}", out.0);
-    assert_eq!(out.notes()[0].0, "record");
-    assert!(out.notes()[0].1.contains("saves or pictures"), "{}", out.0);
-    let out = rig.play("OPEN 0\n");
-    assert_eq!(out.statuses("open"), [0], "no sink, no record, no refusal: {}", out.0);
-}
 
 /// A sink that refuses ends the record, once and through `note`; the run goes on and closes.
 #[test]

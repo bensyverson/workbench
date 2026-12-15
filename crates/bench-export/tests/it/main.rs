@@ -28,6 +28,7 @@ mod picwire;
 mod platform_cli;
 mod ports;
 mod record;
+mod record_saves;
 mod rev_cli_probes;
 mod rev_compose_probes;
 mod rev_host_probes;

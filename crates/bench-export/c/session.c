@@ -208,7 +208,15 @@ typedef struct bs_run {
   /* the record (record.c): the inputs' text so far, the step that waits for its entry, the hash frames */
   uint8_t rec_on, rec_dead, rec_p_has, rec_p_hashed, rec_cp_has, rec_stop_has;
   u32 rec_in, rec_in_len, rec_in_cap, rec_fr, rec_fr_n;
-  u32 rec_n, rec_cur_first, rec_steps, rec_p_first, rec_p_count;
+  u32 rec_n, rec_from, rec_steps, rec_p_first, rec_p_count; /* rec_from: the first entry no step has listed */
+  u32 rec_whole; /* the inputs' text up to the last whole entry */
+  /* the saved files the record names: a raw array of (64 hex digits, a copy of the bytes, their length), each
+   * hash once, held until close */
+  u32 rec_saved, rec_nsaved, rec_csaved;
+  u64 rec_saved_bytes;
+  /* outcomes that are not due yet, on a tick under a millisecond: a raw array of `clate` entries, in the order
+   * answered */
+  u32 late, nlate, clate;
   u64 rec_at, rec_p_at, rec_cp, rec_reached, rec_stop;
   uint8_t rec_p_hash[32];
 } bs_run;
@@ -217,12 +225,15 @@ enum { BS_INIT = 0, BS_STEP = 1, BS_TEXT = 2, BS_CLOSE = 3 };
 
 /* THE RECORD (record.c, appended after this file): where this file calls it. `open` starts it after `init`
  * (and before the kept values are read), a step begins and ends it (an input it applies is logged where it is
- * taken from its port or the clock), `close` finishes it before anything is let go. */
+ * taken from its port or the clock; a `Save`'s outcome where the host answers it), `close` finishes it before
+ * anything is let go. */
 static wb_status bs_rec_open(bs_run *r);
 static void bs_rec_begin(bs_run *r);
 static void bs_rec_step(bs_run *r);
 static void bs_rec_stopped(bs_run *r);
 static void bs_rec_event(bs_run *r, u32 port, u32 at);
+static void bs_rec_save(bs_run *r, const bs_req *q, u32 item, u32 slot);
+static void bs_rec_late(bs_run *r, u32 port, u32 slot, u64 asked);
 static void bs_rec_value(bs_run *r, u32 port);
 static void bs_rec_wall(bs_run *r, i64 ms);
 static void bs_rec_store(bs_run *r, u32 applied);
@@ -473,6 +484,76 @@ BFUNC void bs_commit(bs_run *r, u32 i) {
   r->due = 1;
 }
 
+/* ---- outcomes on a tick under a millisecond ([host.outcome]) ----
+ * An outcome is at least a millisecond after its request, so on a faster clock the next steps do not read it: it
+ * waits here, and enters its port's queue at the first step that is a millisecond on (wb-run's stamp), where the
+ * record logs it. An entry is the tick that asked (a u64), its port (a u32), 4 spare bytes, then the record. */
+#define BS_LATE_HEAD 16u
+
+static int bs_late_clock(const bs_run *r) {
+  const bs_prog *pg = r->prog;
+  return pg->clock == BS_CLOCK_TICK && !r->at_set && pg->period_n * 1000u < pg->period_d;
+}
+
+static u32 bs_late_stride(const bs_prog *pg) {
+  u32 i, most = 0;
+  for (i = 0; i < pg->nreqs; i++)
+    if (pg->ports[pg->reqs[i].answer].slot > most) most = pg->ports[pg->reqs[i].answer].slot;
+  return BS_LATE_HEAD + most;
+}
+
+/* Where the outcome of a request answered now is written: the next slot of its port's queue, or of the waiting
+ * ones. `bs_answer_commit` takes it. */
+static wb_status bs_answer_slot(bs_run *r, u32 port, u32 *at) {
+  Cx *x = &r->x;
+  const bs_prog *pg = r->prog;
+  u32 stride, e;
+  u64 asked;
+  if (!bs_late_clock(r)) return bs_slot_grow(r, port, at);
+  stride = bs_late_stride(pg);
+  if (r->nlate == r->clate) {
+    u32 cap = r->clate ? r->clate * 2u : 4u, grown = pg->alloc_raw(x, cap * stride);
+    if (r->nlate) memcpy(x->mem + grown, x->mem + r->late, r->nlate * stride);
+    if (r->late) pg->free_raw(x, r->late, r->clate * stride);
+    r->late = grown;
+    r->clate = cap;
+  }
+  e = r->late + r->nlate * stride;
+  mem_fill(x, e, 0, stride);
+  asked = r->tick - 1u; /* the step that asked has been counted */
+  memcpy(x->mem + e, &asked, 8);
+  memcpy(x->mem + e + 8u, &port, 4);
+  *at = e + BS_LATE_HEAD;
+  return WB_OK;
+}
+
+static void bs_answer_commit(bs_run *r, u32 port) {
+  if (bs_late_clock(r)) r->nlate++;
+  else bs_commit(r, port);
+}
+
+/* A step is about to read its ports: the waiting outcomes that are due enter their queues. */
+static void bs_late_in(bs_run *r) {
+  Cx *x = &r->x;
+  const bs_prog *pg = r->prog;
+  u32 stride;
+  if (!r->nlate) return;
+  stride = bs_late_stride(pg);
+  while (r->nlate) {
+    u32 e = r->late, port, to;
+    u64 asked;
+    memcpy(&asked, x->mem + e, 8);
+    memcpy(&port, x->mem + e + 8u, 4);
+    if ((r->tick - asked) * pg->period_n * 1000u < pg->period_d) break;
+    if (bs_slot_grow(r, port, &to) != WB_OK) break; /* never: an outcome port is a `max` one, which grows */
+    bs_copy(x, to, e + BS_LATE_HEAD, pg->ports[port].slot);
+    bs_rec_late(r, port, to, asked); /* before the commit, which may move the record */
+    bs_commit(r, port);
+    r->nlate--;
+    if (r->nlate) memmove(x->mem + e, x->mem + e + stride, r->nlate * stride);
+  }
+}
+
 /* A value input's slot to write its new value into: the old value's blocks are let go of. */
 BFUNC u32 bs_vslot(bs_run *r, u32 i) {
   const bs_pcfg *c = &r->prog->ports[i];
@@ -601,6 +682,16 @@ static void bs_ports_close(bs_run *r) {
   Cx *x = &r->x;
   const bs_prog *pg = r->prog;
   u32 i, k;
+  if (r->late) {
+    u32 stride = bs_late_stride(pg);
+    for (i = 0; i < r->nlate; i++) {
+      u32 e = r->late + i * stride, port;
+      memcpy(&port, x->mem + e + 8u, 4);
+      pg->ports[port].walk(x, e + BS_LATE_HEAD, bs_drop_one);
+    }
+    pg->free_raw(x, r->late, r->clate * stride);
+    r->late = r->nlate = r->clate = 0;
+  }
   for (i = 0; i < pg->nports; i++) {
     const bs_pcfg *c = &pg->ports[i];
     bs_pstate *s = bs_ps(r, i);
@@ -685,7 +776,10 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
   }
   bs_copy(x, h->args_at + h->p_arg, pg->p_home, pg->p_size);
   pg->walk_p(x, pg->p_home, bs_lend_one);
-  if (which == BS_STEP) bs_rec_begin(r);
+  if (which == BS_STEP) {
+    bs_rec_begin(r);
+    bs_late_in(r); /* before the clock is logged: a due outcome's stamp is not after this instant */
+  }
   if (h->time_arg != BS_NONE) {
     /* a demand clock's first instant is one period in: it has none at 0 (wb-run) */
     u64 k = r->tick + (pg->clock == BS_CLOCK_DEMAND ? 1u : 0u);
@@ -759,7 +853,9 @@ BFN void bs_say(const bs_run *r, const char *code, const char *message) {
 }
 
 #define BS_BLOB_CAP 134217728ull        /* one blob: 128 MiB, [host.blob-cap] */
+#ifndef BS_RECORD_BLOB_CAP              /* a test builds with a small one */
 #define BS_RECORD_BLOB_CAP 268435456ull /* all the blobs a record carries: 256 MiB */
+#endif
 #define BS_BLOB_ENTRY 72u               /* a hash's 64 digits, then its size (an i64) */
 
 /* bench-c's blob reads, as the run answers them: the host table's blob slots. */
@@ -1365,7 +1461,7 @@ static void bs_save_one(bs_run *r, const bs_req *q, u32 item) {
       why[sizeof why - 1u] = 0;
     }
   }
-  if (bs_slot_grow(r, q->answer, &at) != WB_OK) return;
+  if (bs_answer_slot(r, q->answer, &at) != WB_OK) return;
   tag = o == WB_DONE ? q->tag_done : (o == WB_FAILED ? q->tag_failed : q->tag_refused);
   bs_wru(x, A(at, q->tag_at), tag, q->tag_w);
   {
@@ -1397,7 +1493,8 @@ static void bs_save_one(bs_run *r, const bs_req *q, u32 item) {
     u32 refusal = o == WB_DECLINED ? 1u : (o == WB_TOO_LARGE ? 2u : 0u);
     bs_wru(x, A(at, q->why_refused), refusal, q->why_refused_w);
   }
-  bs_commit(r, q->answer);
+  bs_rec_save(r, q, item, at); /* before the commit, which may move the record */
+  bs_answer_commit(r, q->answer);
 }
 
 /* `Decode` and `Encode` ([host.decode]): the host's answer is a malloc'd buffer (a picture's pixels, a file's
@@ -1420,7 +1517,7 @@ static void bs_pic_answer(bs_run *r, const bs_req *q, u32 item, wb_outcome o, co
   Cx *x = &r->x;
   const bs_prog *pg = r->prog;
   u32 at, tag, block = 0;
-  if (bs_slot_grow(r, q->answer, &at) != WB_OK) {
+  if (bs_answer_slot(r, q->answer, &at) != WB_OK) {
     free(buf);
     return;
   }
@@ -1461,7 +1558,7 @@ static void bs_pic_answer(bs_run *r, const bs_req *q, u32 item, wb_outcome o, co
     u32 refusal = o == WB_DECLINED ? 1u : (o == WB_TOO_LARGE ? 2u : 0u);
     bs_wru(x, A(at, q->why_refused), refusal, q->why_refused_w);
   }
-  bs_commit(r, q->answer);
+  bs_answer_commit(r, q->answer);
 }
 
 /* The answer to one `Decode`: the blob read from the host, then its decode slot (a NULL slot is not offered). */
@@ -1620,11 +1717,20 @@ static wb_status bs_open(const bs_prog *pg, void *buffer, size_t size, const wb_
   r->host = host;
   if (options) r->opt = *options;
   r->rng = r->opt.seed;
-  if (r->opt.record && pg->nreqs) {
-    /* a Save's or a picture's outcome is an input of the log, and the record does not write them yet: a record
-     * of such a run would not replay past its first request, so none is made */
-    bs_say(r, "record", "this Program asks the host for saves or pictures, whose outcomes the record does not log yet, so it cannot be recorded");
-    return WB_BAD_CALL;
+  if (r->opt.record) {
+    /* a picture's outcome is an input of the log, and the record does not write it yet: a record of such a run
+     * would not replay past its first request, so none is made */
+    u32 i;
+    for (i = 0; i < pg->nreqs; i++) {
+      const bs_req *q = &pg->reqs[i];
+      char why[240];
+      if (q->kind == BS_REQ_SAVE) continue;
+      snprintf(why, sizeof why,
+               "this Program asks the host to `%s` (port `%s`), whose outcomes the record does not log yet, so it cannot be recorded",
+               q->kind == BS_REQ_DECODE ? "Decode" : "Encode", pg->ports[q->port].name);
+      bs_say(r, "record", why);
+      return WB_BAD_CALL;
+    }
   }
   *out = r;
   if (setjmp(x->fail)) {

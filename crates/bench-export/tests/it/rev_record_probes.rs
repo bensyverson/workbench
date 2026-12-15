@@ -9,7 +9,7 @@
 
 use crate::cc::{compilers, scratch};
 use crate::fixtures::Fixture;
-use crate::host::{NOTES, Out};
+use crate::host::Out;
 use crate::ports::{Arg, Op, Oracle, SLICE, build, compile_driver};
 use crate::record::{Rig, read, replays, rig, same_as_oracle};
 use std::io::Write;
@@ -1171,25 +1171,21 @@ fn a_run_too_small_for_its_record_traps_memory_and_not_worse() {
     );
 }
 
-// ---- what a run that saves cannot be recorded ----
+// ---- what a run that cannot be recorded writes ----
 
-/// A Program that saves: `open` with a record answers `WB_BAD_CALL` and says why through `note`, and
-/// nothing is written — the record file stays empty (the Decode and Encode requests go through the same
-/// check: `nreqs` counts all three, `src/session/ports.rs`'s `requests`).
+/// A Program that encodes: `open` with a record answers `WB_BAD_CALL` and says why through `note`, and
+/// nothing is written — the record file stays empty (`Decode` goes through the same check).
 #[test]
-fn a_program_that_saves_writes_nothing_when_a_record_is_asked_for() {
-    let Some(r) = rig(
-        Fixture::source("notes", NOTES),
-        &["give_note", "give_source", "give_export"],
-    ) else {
+fn a_program_that_encodes_writes_nothing_when_a_record_is_asked_for() {
+    let Some(r) = rig(Fixture::source("writes", crate::record_saves::ENCODES), &[]) else {
         return;
     };
-    let path = r.path("notes-refused.json");
+    let path = r.path("writes-refused.json");
     let out = r.play(&format!("REC {}\nOPEN 0\n", path.display()));
     assert_eq!(out.statuses("open"), [6], "WB_BAD_CALL: {}", out.0);
     assert_eq!(out.notes().len(), 1, "{}", out.0);
     assert_eq!(out.notes()[0].0, "record");
-    assert!(out.notes()[0].1.contains("saves or pictures"), "{}", out.0);
+    assert!(out.notes()[0].1.contains("`Encode`"), "{}", out.0);
     let meta = std::fs::metadata(&path).expect("the driver opened the file");
     assert_eq!(meta.len(), 0, "nothing was written to the sink: {} bytes", meta.len());
     // with no sink, the Program opens as it always did
