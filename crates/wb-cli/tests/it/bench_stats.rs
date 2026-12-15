@@ -250,3 +250,27 @@ fn a_ui_entry_reports_its_counts_too() {
         "{m:?}"
     );
 }
+
+/// A late tuple's component read before any assignment checks clean (A052 does not see tuple
+/// binders): the tree walker answers null. Kept red — un-ignore to see the lowered engines
+/// disagree (an internal error from the IR verifier), per the review of 1fef26ef.
+#[test]
+#[ignore = "red probe: a late tuple read before assignment internal-errors on every lowered engine; the tree answers null"]
+fn a_late_tuple_read_before_assignment_gives_the_trees_answer() {
+    const SOURCE: &str = r#"bench 1
+fn early() -> int {
+  var (a, b): (int, int)
+  return a
+}
+"#;
+    let d = dir("bench-stats-tuple-early");
+    put(&d.join("f.bench"), SOURCE);
+    // The tree answers `null` and exits 0 today; either fix (the checker refuses the read, or
+    // the lowered engines mirror the tree) must leave every engine with the tree's answer.
+    let tree = run(&d, "early", &["--engine", "tree"]);
+    for engine in ["ir", "lir", "wasm", "c"] {
+        let o = run(&d, "early", &["--engine", engine]);
+        assert_eq!(code(&o), code(&tree), "{engine}: {}", all(&o));
+        assert_eq!(out(&o), out(&tree), "{engine}: {}", all(&o));
+    }
+}
