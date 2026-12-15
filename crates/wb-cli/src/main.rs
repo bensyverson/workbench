@@ -186,8 +186,19 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     result
 }
 
+/// The stack the whole command runs on: the most a call reserves, and room for the host's frames on
+/// top, so the interpreter runs its calls in place instead of making a thread for each (a long
+/// `wb run` or `wb play` makes hundreds of thousands). Reserved, not touched.
+const SESSION_STACK: usize = bench_eval::NATIVE_STACK_CAP + (64 << 20);
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The command is made inside the thread, so nothing that is not `Send` crosses to it.
+    bench_eval::run_on_stack(SESSION_STACK, move || command(args));
+}
+
+/// Runs `wb <args>` and exits the process with its status.
+fn command(args: Vec<String>) {
     // `run` opens the page's cores (wb-core), which wb-commands cannot reach; its `--help` is wb-commands' page.
     if let [verb, rest @ ..] = args.as_slice()
         && verb == "run"

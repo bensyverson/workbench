@@ -19,8 +19,8 @@ mod ui;
 mod writeback;
 
 pub use bench_rt::{
-    Budget, Counts, Engine, Execution, HostCalls, Internal, Outcome, RunError, Trap, TrapKind, WASM_STACK_BYTES,
-    default_stack_bytes,
+    Budget, Counts, Engine, Execution, HostCalls, Internal, NATIVE_STACK_CAP, Outcome, RunError, Trap, TrapKind,
+    WASM_STACK_BYTES, default_stack_bytes,
 };
 pub use bench_rt::{FuncVal, Key, ParamId, Rec, Val, same_value_zero, val_cmp, val_eq};
 pub use bench_rt::{fmt, value};
@@ -64,13 +64,50 @@ fn run_error(f: Flow) -> RunError {
 /// Runs `f` on a new thread with a `bytes` stack and gives what it returns. A panic in `f` is
 /// passed on. For a caller who needs a stack of its own size around plain values (a test of a
 /// deep value, say); a `Program` does this by itself.
+///
+/// It is also how a host runs a whole session on one big stack: a `Program` call made on this
+/// thread runs in place while the stack has what the call needs left (`with_stack`), instead of
+/// on a thread of its own. Give it `NATIVE_STACK_CAP` plus some headroom (`wb` gives 64 MiB) for
+/// the largest call and the host's own frames; a call that does not fit still gets its own thread.
 #[cfg(not(target_family = "wasm"))]
 pub fn run_on_stack<T: Send + 'static>(bytes: usize, f: impl FnOnce() -> T + Send + 'static) -> T {
-    let spawned = std::thread::Builder::new().stack_size(bytes).spawn(f);
+    let spawned = std::thread::Builder::new().stack_size(bytes).spawn(move || {
+        SESSION.set(Some(Session {
+            base: interp::stack_here(),
+            bytes,
+        }));
+        f()
+    });
     match spawned.expect("a thread for the interpreter").join() {
         Ok(v) => v,
         Err(panic) => std::panic::resume_unwind(panic),
     }
+}
+
+/// A thread `run_on_stack` made: where its stack began and how big it is.
+#[cfg(not(target_family = "wasm"))]
+#[derive(Clone, Copy)]
+struct Session {
+    base: usize,
+    bytes: usize,
+}
+
+#[cfg(not(target_family = "wasm"))]
+thread_local! {
+    /// Set only on a thread `run_on_stack` made, so a caller on any other thread, whose stack
+    /// size is unknown, always gets a thread of its own.
+    static SESSION: std::cell::Cell<Option<Session>> = const { std::cell::Cell::new(None) };
+}
+
+/// True when the calling thread is a `run_on_stack` one with `bytes` of stack left, plus the
+/// margin for the thread's own frames below the base.
+#[cfg(not(target_family = "wasm"))]
+fn room_here(bytes: usize) -> bool {
+    const MARGIN: usize = 1 << 20;
+    SESSION.get().is_some_and(|s| {
+        let used = s.base.abs_diff(interp::stack_here());
+        s.bytes.saturating_sub(used) >= bytes.saturating_add(MARGIN)
+    })
 }
 
 /// Moves a value to another thread that is joined before the first one runs again.
@@ -84,8 +121,10 @@ struct Lent<T>(T);
 #[allow(unsafe_code)]
 unsafe impl<T> Send for Lent<T> {}
 
-/// Runs `f` with a stack of `bytes`: on a thread of that size natively, in place in wasm (whose
-/// stack is the link-time one). `f` borrows the program and its values, which are not `Send`;
+/// Runs `f` with a stack of `bytes`: in place when the calling thread is a `run_on_stack` one with
+/// that much left, else on a thread of that size natively, and in place in wasm (whose stack is
+/// the link-time one). The machine measures its stack from where the call starts, so a call in
+/// place traps `depth` where a call on its own thread does. `f` borrows the program and its values, which are not `Send`;
 /// the calling thread waits for it, so none is ever used by two threads at once.
 fn with_stack<T>(bytes: usize, f: impl FnOnce() -> T) -> T {
     #[cfg(target_family = "wasm")]
@@ -95,6 +134,9 @@ fn with_stack<T>(bytes: usize, f: impl FnOnce() -> T) -> T {
     }
     #[cfg(not(target_family = "wasm"))]
     {
+        if room_here(bytes) {
+            return f();
+        }
         let f = Lent(f);
         let done = std::thread::scope(|scope| {
             let spawned = std::thread::Builder::new()

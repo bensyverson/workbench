@@ -33,14 +33,14 @@ impl Host for Mem {
     }
 }
 
+/// Runs on one big stack as `wb` does, so a long run is not a thread per interpreter call.
 fn play(entry: &str, files: Vec<(&'static str, String)>, args: &[&str]) -> Output {
-    let host = Mem {
-        entry: entry.to_string(),
-        files,
-    };
+    let entry = entry.to_string();
     let mut all = vec!["bench".to_string(), "play".to_string(), "t.bench".to_string()];
     all.extend(args.iter().map(|a| (*a).to_string()));
-    run_cli(&all, &host)
+    bench_eval::run_on_stack(bench_eval::NATIVE_STACK_CAP + (64 << 20), move || {
+        run_cli(&all, &Mem { entry, files })
+    })
 }
 
 const TICK: &str = r#"bench 1

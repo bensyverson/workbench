@@ -52,6 +52,7 @@ mod review51c_probes;
 mod review52_probes;
 mod review60c_probes;
 mod stack;
+mod stack_reuse;
 mod strings;
 mod ui_page;
 mod vectors_f32;
