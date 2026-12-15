@@ -1,0 +1,31 @@
+# The snake starts at cells 183 184 185 (row 9), moving right, one cell every 8 frames.
+# A reverse (left) is ignored.
+control name=pad press=left
+wait for=0.42
+expect text=game has="body=[186 187 188]"
+expect text=game has="dead=0\n"
+# Turn up under the apple at col 8, row 5, and eat it.
+control name=pad press=up
+wait for=0.55
+expect text=game has="score=1\n"
+expect text=game has="body=[168 148 128 108]"
+expect text=game has="tiles apple=1\n"
+expect text=game has="text 0,0 SCORE 1\n"
+# Turn left before the top wall: still alive.
+control name=pad press=left
+wait for=0.6
+expect text=game has="dead=0\n"
+shot file=playing.png pane=screen
+# Left alone it hits the left wall.
+wait for=2
+expect text=game has="dead=1\n"
+expect text=game has="GAME OVER"
+shot file=over.png pane=screen
+# Start begins again.
+control name=pad press=start
+wait for=0.05
+expect text=game has="score=0\n"
+expect text=game has="dead=0\n"
+expect text=game has="body=[183 184 185]"
+expect text=game lacks="GAME OVER"
+diagnostics

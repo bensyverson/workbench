@@ -1,0 +1,21 @@
+# a fault appears at 5 seconds, the marked machine is cleared, the clock runs
+expect text=game lacks="FAULT"
+expect text=game has="faults=0"
+wait for=5.2
+expect text=game has="Lathe FAULT"
+expect text=game has="faults=1"
+expect text=game has="UP 00:05"
+control name=pad press=down
+control name=pad press=a
+wait for=0.5
+expect text=game has="Lathe FAULT"
+expect text=game has="faults=1"
+control name=pad press=up
+control name=pad press=a
+wait for=0.5
+expect text=game has="faults=0"
+expect text=game lacks="FAULT"
+wait for=5
+expect text=game has="Press FAULT"
+expect text=game has="UP 00:11"
+shot file=board.png pane=screen

@@ -1,0 +1,41 @@
+# With seed 7 the first mole is up in hole 0 (top left) at 1 s; the cursor starts in the middle.
+wait for=1
+expect text=game has="sprite 1 moleArt 24,44"
+control name=pad press=up
+wait for=0.05
+control name=pad press=left
+wait for=0.05
+control name=pad press=a
+wait for=0.05
+expect text=game has="score=1\nmisses=0\ncursor=0"
+expect text=game lacks="sprite 1 moleArt"
+expect text=game has="text 1,0 SCORE 1"
+# The same hole, now empty, is a miss.
+control name=pad press=a
+wait for=0.05
+expect text=game has="score=1\nmisses=1"
+shot file=scratch-play.png pane=screen
+# Left alone, the game ends.
+wait for=15
+expect text=game has="misses=5"
+expect text=game has="GAME OVER"
+expect text=game lacks="moleArt"
+shot file=scratch-over.png pane=screen
+# Over: a does nothing, and no mole comes.
+control name=pad press=a
+wait for=2
+expect text=game has="score=1\nmisses=5"
+expect text=game lacks="moleArt"
+# Start begins again.
+control name=pad press=start
+wait for=0.1
+expect text=game has="score=0\nmisses=0\ncursor=4"
+expect text=game lacks="GAME OVER"
+# The bot plays 30 s without a miss and keeps scoring.
+control name=auto value=true
+wait for=30
+expect text=game has="misses=0"
+expect text=game lacks="score=0\n"
+expect text=game lacks="GAME OVER"
+shot file=scratch-bot.png pane=screen
+diagnostics

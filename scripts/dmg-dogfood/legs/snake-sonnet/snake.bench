@@ -1,0 +1,128 @@
+bench 1
+
+use dmg { Dmg, World, Var, value, random, emit, setTile, tileAt }
+
+// A cell is col + row * 20. Row 0 holds the score; rows 1 to 17 are the field and its
+// edges are the walls.
+
+// STRAIN: wanted an enum for the heading kept in the world, but a `.var` holds only an int.
+let UP: int = 0
+let RIGHT: int = 1
+let DOWN: int = 2
+let LEFT: int = 3
+
+// STRAIN: wanted `steer` to name `heading` and `wish` itself; a top-level fn cannot see the
+// Program's names, so each call hands them over.
+fn steer(w: World, to: int, back: int, heading: Var, wish: Var) -> World {
+  var out = w
+  if value(w, heading) != back { out.vars[wish] = to }
+  return out
+}
+
+pub let game = Dmg()
+  .seed(7)
+  .art(face, [
+    "33333333",
+    "33333333",
+    "33033033",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+    "33333333",
+  ])
+  .art(skin, [
+    "........",
+    ".333333.",
+    ".322223.",
+    ".322223.",
+    ".322223.",
+    ".322223.",
+    ".333333.",
+    "........",
+  ])
+  .art(apple, [
+    "....3...",
+    "...3....",
+    ".22.22..",
+    "2222222.",
+    "2222222.",
+    "2222222.",
+    ".22222..",
+    "..2.2...",
+  ])
+  .var(score, 0)
+  .var(dead, 0)
+  .var(heading, 1)
+  .var(wish, 1)
+  .list(body)
+  .tile(art: skin, col: 3, row: 9, cols: 2, rows: 1)
+  .tile(art: face, col: 5, row: 9, cols: 1, rows: 1)
+  .tile(art: apple, col: 8, row: 5, cols: 1, rows: 1)
+  .text(col: 0, row: 0, say: (w) => "SCORE {value(w, score)}")
+  .text(col: 5, row: 8, say: (w) => if value(w, dead) == 1 { "GAME OVER" } else { "" })
+  .text(col: 4, row: 10, say: (w) => if value(w, dead) == 1 { "PRESS START" } else { "" })
+  .begin((w) => {
+    var out = w
+    out.lists[body] = [183, 184, 185]
+    return out
+  })
+  .press(button: .up, run: (w) => steer(w, UP, DOWN, heading, wish))
+  .press(button: .right, run: (w) => steer(w, RIGHT, LEFT, heading, wish))
+  .press(button: .down, run: (w) => steer(w, DOWN, UP, heading, wish))
+  .press(button: .left, run: (w) => steer(w, LEFT, RIGHT, heading, wish))
+  .press(button: .start, run: (w) => {
+    var out = w
+    if value(w, dead) == 1 { out.restart = true }
+    return out
+  })
+  // STRAIN: wanted helper fns for moving and crashing; they cannot name the arts, vars or
+  // the list, so the whole step is one lambda.
+  .every(frames: 8, run: (w) => {
+    if value(w, dead) == 1 { return w }
+    let going = value(w, wish)
+    // STRAIN: wanted a list of (col, row) records, but a `.list` holds only ints.
+    var cells = w.lists[body] ?? []
+    let at = cells[cells.count - 1]
+    var col = at % 20
+    var row = at / 20
+    if going == UP { row -= 1 }
+    if going == RIGHT { col += 1 }
+    if going == DOWN { row += 1 }
+    if going == LEFT { col -= 1 }
+    var over = w
+    over.vars[dead] = 1
+    if col < 0 || col > 19 || row < 1 || row > 17 { return over }
+    var out = w
+    out.vars[heading] = going
+    let eats = tileAt(out, col, row) == apple
+    if !eats {
+      // The tail leaves first, so the head may follow it into its cell.
+      let tail = cells.removeFirst()
+      setTile(&out, tail % 20, tail / 20, none)
+    }
+    if tileAt(out, col, row) == skin || tileAt(out, col, row) == face { return over }
+    setTile(&out, at % 20, at / 20, skin)
+    setTile(&out, col, row, face)
+    cells.push(col + row * 20)
+    out.lists[body] = cells
+    if eats {
+      out.vars[score] = value(out, score) + 1
+      emit(&out, ate)
+    }
+    return out
+  })
+  // New food goes on a free cell of the field.
+  .on(ate, run: (w, at) => {
+    var out = w
+    var free: [int] = []
+    for row in 1 ..< 18 {
+      for col in 0 ..< 20 {
+        if tileAt(out, col, row) == none { free.push(col + row * 20) }
+      }
+    }
+    if free.count == 0 { return out }
+    let spot = free[random(&out, free.count)]
+    setTile(&out, spot % 20, spot / 20, apple)
+    return out
+  })

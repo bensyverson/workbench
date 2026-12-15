@@ -7,7 +7,7 @@ Its API is Bench: `packages/dmg/types.bench` (the names, records, rules and func
 ## A Program
 
 ```bench-shape
-use dmg { Dmg, <functions and types you call> }
+use dmg { Dmg, <what you call, from the list under Functions> }
 
 pub let <program> = Dmg()
   .seed(<n>)                                  // optional; picks the random numbers
@@ -21,11 +21,23 @@ pub let <program> = Dmg()
   .bot((<w>) => <Pad>)                        // optional: holds buttons for the person
 ```
 
-`<w>` is a `World`. Names are written bare (no quotes) wherever one is wanted, and a lambda may name them too.
+`<w>` is a `World`. Names are written bare (no quotes) wherever one is wanted.
+
+## Where a declared name is visible
+
+An art, value, list or event you declare is visible **only inside this `Dmg()...` chain**: in its steps and in their lambdas. A top-level `fn` cannot name one; it is refused as not defined here (A001; ignore that tip to declare it, the name is declared already). Give the helper the name as a parameter, typed `Art`, `Var` (values and lists) or `Event`, and pass it from the chain:
+
+```bench-shape
+fn <helper>(<w>: World, <value>: Var, <art>: Art, <event>: Event) -> World { … }
+
+  .press(button: .<button>, run: (<w>) => <helper>(<w>, <value name>, <art name>, <event name>))
+```
 
 ## Art
 
 A list of rows, one character a pixel: `.` is clear (nothing drawn), `0` lightest to `3` darkest. All rows of one picture have the same width. A picture used as a background tile is exactly 8 rows of 8. A sprite may be any size.
+
+The screen starts all shade 0, so a shade 0 pixel shows nothing on blank ground. A sprite's `x`, `y` is the pixel of its **top left** corner; tile cell `col`, `row` starts at pixel `8 * col`, `8 * row`. To put one picture around another, offset it by half the difference of their sizes.
 
 ## Rules
 
@@ -43,12 +55,12 @@ Each rule takes the world and returns the next one. Lambdas cannot change their 
 |---|---|---|
 | `.begin((<w>) => …)` | once before the first frame, and again after a restart | `World -> World` |
 | `.frame((<w>) => …)` | every frame | `World -> World` |
-| `.every(frames: <n>, run: (<w>) => …)` | every `<n>` frames (60 a second) | `World -> World` |
+| `.every(frames: <n>, run: (<w>) => …)` | every `<n>` frames, 60 frames a second; first after `<n>` frames | `World -> World` |
 | `.press(button: .<button>, run: (<w>) => …)` | the frame a button goes down | `World -> World` |
 | `.on(<event name>, run: (<w>, <at>) => …)` | once for each `<event name>` sent; `<at>` is what was sent with it | `(World, int) -> World` |
 | `.expire((<w>, <i>) => …)` | when sprite `<i>`'s `ttl` reaches 0 (it is hidden first) | `(World, int) -> World` |
 
-`<button>` is `up`, `down`, `left`, `right`, `a`, `b` or `start`. Rules of one kind run in the order you wrote them. One frame runs: the `press` rules, then `frame` and `every` rules, then `ttl` counts down (and `expire`), then the events.
+`<button>` is `up`, `down`, `left`, `right`, `a`, `b` or `start`. `<n>` is a number written there, or a `let <name>: int in 1...3600`. Rules of one kind run in the order you wrote them. One frame runs: the `press` rules, then `frame` and `every` rules, then `ttl` counts down (and `expire`), then the events. `<w>.frame` is 0 in the first frame.
 
 ## The world
 
@@ -62,20 +74,24 @@ record World {
   held: Pad,                        // buttons held now, as bools: <w>.held.<button>
   events: …,                        // sent, not yet handled
   seed: u32,
-  restart: bool,                    // set true: start over from your first world, and `begin` again
+  restart: bool,                    // set true: start over from your first world (`frame` 0), and `begin` again
 }
 record Sprite { art: Art, x: int, y: int, shown: bool, ttl: int, data: [Var: int] }
 record Pad { up: bool, down: bool, left: bool, right: bool, a: bool, b: bool, start: bool }
 ```
 
-- A sprite that is not `shown` is not drawn. `ttl` above 0 counts down one a frame and hides the sprite at 0.
+- A number is written like a map: `<next>.vars[<value name>] = <n>`, or `<next>.vars[<value name>, default: 0] += 1`.
+- A sprite that is not `shown` is not drawn. Sprites are drawn in index order, later over earlier, and text over them all. `.sprite` steps take the first indexes; a rule that adds one takes the next.
+- `ttl` above 0 counts down one a frame, after that frame's `press`, `frame` and `every` rules, and hides the sprite at 0.
+- The chain has no loops. To place many sprites or tiles from a loop, do it in `.begin`.
+- A restart keeps the buttons held, so a held button does not press again.
 - `data` holds numbers for one sprite, by `.var` names: `<next>.sprites[<i>].data[<value name>, default: 0] += 1`.
 - A list is changed like any list: `<next>.lists[<list name>, default: []].push(<n>)`, `.removeFirst()`.
 - A rule may add a sprite, `<next>.sprites.push(Sprite(art: <art name>, x: <px>, y: <px>))`, up to 40 (more stops the run).
 
 ## Functions
 
-Import the ones you call: `use dmg { Dmg, value, random, emit, setTile, tileAt }`.
+Import the types and functions you name: `use dmg { Dmg, World, Sprite, Pad, Art, Var, Event, value, random, emit, setTile, tileAt }`, keeping the ones you use.
 
 | Function | Gives |
 |---|---|
@@ -103,7 +119,7 @@ control name=auto value=true             // the bot plays
 wait for=<seconds>                       // 60 frames a second
 expect text=<program> has="<part of the text below>"     // also lacks=
 expect state=world.<field> has="<text>"                  // or world.sprites[<i>].<field> value=<v>
-shot file=<name>.png pane=screen         // the picture, as a PNG you can open
+shot file=<name>.png pane=screen         // writes <name>-screen-image1.png (the picture; open it) and <name>-screen.html
 ```
 
-`expect text=<program>` reads this, one item a line, ending in a newline: `frame <n>`, then `<value name>=<n>` for each number, `<list name>=[…]` for each list, `sprite <i> <art> <x>,<y>` for each shown sprite, `tiles <art>=<count>` for each art in the background, and `text <col>,<row> <string>` for each text step. A failed `expect` shows only the start of it. `state=world.vars` reads as `[["<value name>",<n>],…]`.
+`expect text=<program>` reads this, one item a line, ending in a newline: `frame <n>`, then `<value name>=<n>` for each number, `<list name>=[…]` for each list, `sprite <i> <art> <x>,<y>` for each shown sprite, `tiles <art>=<count>` for each art in the background, and `text <col>,<row> <string>` for each text step. A failed `expect` shows only the start of it. `state=world.vars` reads as `[["<value name>",<n>],…]`. No command compares one number with `above=`: match its line, `has="<value name>=<n>\n"`.

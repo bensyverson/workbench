@@ -33,6 +33,8 @@ The reference games were checked with `cd reference && wb run <task>.bench < ../
 
 ## Reading the legs
 
+The first batch: [the findings](../../project/2026-12-14-dmg-api-dogfood-findings.md).
+
 Count `GUESS:` and `STRAIN:` lines and read section 7 (the design) of each report. A passing check is weak: the acceptance script cannot force a random hit, so read each leg's own `expect` lines, look at its `shot`, and play the page. Record findings in a dated doc under `project/`.
 
 ## What could tilt it

@@ -1,0 +1,11 @@
+# The game is not over at the start, and the score and misses show.
+names
+expect text=game lacks="GAME OVER"
+expect text=game has="SCORE 0 MISSES 0"
+
+# With the bot on, it whacks at least one mole: the score is no longer 0.
+control name=auto value=true
+wait for=8
+expect text=game lacks="SCORE 0 "
+shot file=mole.png pane=screen
+diagnostics

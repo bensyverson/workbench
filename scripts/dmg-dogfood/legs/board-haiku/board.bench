@@ -1,0 +1,72 @@
+bench 1
+
+use dmg { Dmg, value, World, Var }
+
+// The four machines, in the order they fault.
+let NAMES: [String] = ["Lathe", "Press", "Mill", "Saw"]
+
+fn line(w: World, broken: Var, selected: Var, i: int) -> String {
+  var faulted = false
+  for m in w.lists[broken, default: []] {
+    if m == i { faulted = true }
+  }
+  let mark = if value(w, selected) == i { ">" } else { " " }
+  let state = if faulted { "FAULT" } else { "OK" }
+  return "{mark} {NAMES[i]} {state}"
+}
+
+fn stamp(frames: int) -> String {
+  let secs = frames / 60
+  let m = secs / 60
+  let s = secs % 60
+  let mp = if m < 10 { "0" } else { "" }
+  let sp = if s < 10 { "0" } else { "" }
+  return "{mp}{m}:{sp}{s}"
+}
+
+pub let game = Dmg()
+  .seed(7)
+  .var(selected, 0)
+  .var(faults, 0)
+  .var(ticks, 0)
+  .list(broken)
+  .every(frames: 300, run: (w) => {
+    var next = w
+    let m = value(next, ticks) % 4
+    next.vars[ticks] = value(next, ticks) + 1
+    var items = next.lists[broken, default: []]
+    // GUESS: list has contains(); a fault stays once set
+    if !items.contains(m) { items.push(m) }
+    next.lists[broken] = items
+    next.vars[faults] = items.count
+    return next
+  })
+  .press(button: .up, run: (w) => {
+    var next = w
+    next.vars[selected] = (value(next, selected) + 3) % 4
+    return next
+  })
+  .press(button: .down, run: (w) => {
+    var next = w
+    next.vars[selected] = (value(next, selected) + 1) % 4
+    return next
+  })
+  .press(button: .a, run: (w) => {
+    var next = w
+    let sel = value(next, selected)
+    var kept: [int] = []
+    for m in next.lists[broken, default: []] {
+      if m != sel { kept.push(m) }
+    }
+    next.lists[broken] = kept
+    next.vars[faults] = kept.count
+    return next
+  })
+  .text(col: 1, row: 1, say: (w) => "WORKSHOP")
+  .text(col: 1, row: 3, say: (w) => line(w, broken, selected, 0))
+  .text(col: 1, row: 5, say: (w) => line(w, broken, selected, 1))
+  .text(col: 1, row: 7, say: (w) => line(w, broken, selected, 2))
+  .text(col: 1, row: 9, say: (w) => line(w, broken, selected, 3))
+  .text(col: 1, row: 12, say: (w) => "UP {stamp(w.frame)}")
+  .text(col: 1, row: 14, say: (w) => "DOWN {value(w, faults)}")
+  .text(col: 1, row: 16, say: (w) => "A CLEARS MARKED")

@@ -1,0 +1,171 @@
+bench 1
+
+use dmg { Dmg, Pad, value, random }
+
+// Whack-a-mole on nine holes. Sprites 0 to 8 are the holes, 9 to 17 the moles (hole `i` has its
+// mole at sprite `9 + i`), and 18 the pointer the arrows move.
+
+pub let game = Dmg()
+  .seed(7)
+  .art(hole, [
+    "....33333333....",
+    "..333333333333..",
+    ".33333333333333.",
+    ".33333333333333.",
+    "..333333333333..",
+    "....33333333....",
+  ])
+  .art(mole, [
+    "................",
+    ".....333333.....",
+    "....33333333....",
+    "...3333333333...",
+    "...3300330033...",
+    "...3333333333...",
+    "..333333333333..",
+    "..333333333333..",
+    "..333333333333..",
+    "...3333333333...",
+    "....33333333....",
+    "................",
+  ])
+  .art(pointer, [
+    "11111111111111111111",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "1..................1",
+    "11111111111111111111",
+  ])
+  .var(score, 0)
+  .var(misses, 0)
+  .var(pick, 4)
+  .sprite(art: hole, x: 32, y: 38)
+  .sprite(art: hole, x: 80, y: 38)
+  .sprite(art: hole, x: 128, y: 38)
+  .sprite(art: hole, x: 32, y: 78)
+  .sprite(art: hole, x: 80, y: 78)
+  .sprite(art: hole, x: 128, y: 78)
+  .sprite(art: hole, x: 32, y: 118)
+  .sprite(art: hole, x: 80, y: 118)
+  .sprite(art: hole, x: 128, y: 118)
+  .sprite(art: mole, x: 32, y: 28, shown: false)
+  .sprite(art: mole, x: 80, y: 28, shown: false)
+  .sprite(art: mole, x: 128, y: 28, shown: false)
+  .sprite(art: mole, x: 32, y: 68, shown: false)
+  .sprite(art: mole, x: 80, y: 68, shown: false)
+  .sprite(art: mole, x: 128, y: 68, shown: false)
+  .sprite(art: mole, x: 32, y: 108, shown: false)
+  .sprite(art: mole, x: 80, y: 108, shown: false)
+  .sprite(art: mole, x: 128, y: 108, shown: false)
+  .sprite(art: pointer, x: 78, y: 58)
+  .text(col: 0, row: 0, say: (w) => "SCORE {value(w, score)} MISSES {value(w, misses)}")
+  .text(col: 5, row: 17, say: (w) => {
+    if value(w, misses) >= 5 { return "GAME OVER" }
+    return ""
+  })
+  .frame((w) => {
+    var next = w
+    let p = value(w, pick)
+    next.sprites[18].x = 30 + (p % 3) * 48
+    next.sprites[18].y = 18 + (p / 3) * 40
+    if value(w, misses) >= 5 {
+      for i in 0 ..< 9 {
+        next.sprites[9 + i].shown = false
+        next.sprites[9 + i].ttl = 0
+      }
+    }
+    return next
+  })
+  .every(frames: 36, run: (w) => {
+    var next = w
+    if value(w, misses) >= 5 || w.frame < 30 { return next }
+    let i = random(&next, 9)
+    if !next.sprites[9 + i].shown {
+      next.sprites[9 + i].shown = true
+      next.sprites[9 + i].ttl = 90
+    }
+    return next
+  })
+  .press(button: .left, run: (w) => {
+    var next = w
+    let p = value(w, pick)
+    if p % 3 > 0 { next.vars[pick] = p - 1 }
+    return next
+  })
+  .press(button: .right, run: (w) => {
+    var next = w
+    let p = value(w, pick)
+    if p % 3 < 2 { next.vars[pick] = p + 1 }
+    return next
+  })
+  .press(button: .up, run: (w) => {
+    var next = w
+    let p = value(w, pick)
+    if p >= 3 { next.vars[pick] = p - 3 }
+    return next
+  })
+  .press(button: .down, run: (w) => {
+    var next = w
+    let p = value(w, pick)
+    if p < 6 { next.vars[pick] = p + 3 }
+    return next
+  })
+  .press(button: .a, run: (w) => {
+    var next = w
+    if value(w, misses) >= 5 { return next }
+    let at = value(w, pick)
+    if w.sprites[9 + at].shown {
+      next.sprites[9 + at].shown = false
+      next.sprites[9 + at].ttl = 0
+      next.vars[score] = value(w, score) + 1
+    } else {
+      next.vars[misses] = value(w, misses) + 1
+    }
+    return next
+  })
+  .press(button: .start, run: (w) => {
+    var next = w
+    if value(w, misses) >= 5 { next.restart = true }
+    return next
+  })
+  .expire((w, i) => {
+    var next = w
+    if value(w, misses) < 5 { next.vars[misses] = value(w, misses) + 1 }
+    return next
+  })
+  .bot((w) => {
+    let p = value(w, pick)
+    var t = -1
+    for i in 0 ..< 9 {
+      if t < 0 && w.sprites[9 + i].shown { t = i }
+    }
+    var pad = Pad()
+    if t < 0 { return pad }
+    if t == p {
+      pad.a = !w.held.a
+      return pad
+    }
+    if t % 3 > p % 3 {
+      pad.right = !w.held.right
+    } else if t % 3 < p % 3 {
+      pad.left = !w.held.left
+    } else if t > p {
+      pad.down = !w.held.down
+    } else {
+      pad.up = !w.held.up
+    }
+    return pad
+  })

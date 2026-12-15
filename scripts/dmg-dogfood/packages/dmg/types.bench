@@ -3,6 +3,9 @@ bench 1
 // The dmg draft's API: the names a Program declares, the world its rules change and the functions
 // a rule may call (the builder's steps are at the top of dmg.bench). The screen is 160 by 144 pixels, or 20 by 18 tiles of 8 by 8.
 
+// A Program's names are visible only in its `Dmg()...` chain: a top-level `fn` takes one as a
+// parameter of its kind (`Art`, `Var`, `Event`).
+
 /// A picture a Program draws as rows of text (`.art`).
 export name Art
 
@@ -26,6 +29,8 @@ export record Pad {
 }
 
 /// A picture placed on the screen. `x`, `y` is its top left pixel.
+///
+/// Sprites are drawn in list order, later over earlier.
 export record Sprite {
   art: Art,
   x: int = 0,
@@ -43,7 +48,9 @@ export record Signal { event: Event, at: int = -1 }
 
 /// Everything a run changes. Rules take a World and return the next one.
 export record World {
+  /// Frames run before this one: 0 in the first.
   frame: int = 0,
+  /// The numbers: write one as `vars[v] = n`.
   vars: [Var: int] = [Var: int](),
   lists: [Var: [int]] = [Var: [int]](),
   sprites: [Sprite max 40] = [],
@@ -52,7 +59,8 @@ export record World {
   held: Pad = Pad(),
   events: [Signal max 64] = [],
   seed: u32 = 1,
-  /// Set it to start over from the Program's first world (the seed moves on).
+  /// Set it to start over from the Program's first world (the seed moves on; the buttons held
+  /// stay held).
   restart: bool = false,
 }
 
@@ -70,7 +78,7 @@ export union Rule {
   begin(run: (World) -> World),
   /// Once every frame (60 a second).
   frame(run: (World) -> World),
-  /// Once every `frames` frames.
+  /// Once every `frames` frames, first after that many (60 a second).
   every(frames: int in 1...3600, run: (World) -> World),
   /// When `button` goes down.
   press(button: Button, run: (World) -> World),

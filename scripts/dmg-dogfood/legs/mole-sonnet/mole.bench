@@ -1,0 +1,181 @@
+bench 1
+
+// Whack-a-mole. Sprite 0 is the cursor; sprites 1...9 are the moles of holes 0...8,
+// left to right, top to bottom.
+
+use dmg { Dmg, World, Sprite, Pad, Art, Var, Event, value, random, emit, setTile }
+
+let SPAWN_FRAMES: int in 1...3600 = 45
+let UP_FRAMES: int = 75
+let LAST_MISS: int = 5
+
+fn holeCol(hole: int) -> int {
+  return 3 + 6 * (hole % 3)
+}
+
+fn holeRow(hole: int) -> int {
+  return 7 + 4 * (hole / 3)
+}
+
+// STRAIN: a helper cannot name the Program's arts and numbers, so each is passed in
+fn setUp(w: World, holeLeft: Art, holeRight: Art, moleArt: Art) -> World {
+  var next = w
+  for hole in 0 ..< 9 {
+    let col = holeCol(hole)
+    let row = holeRow(hole)
+    setTile(&next, col, row, holeLeft)
+    setTile(&next, col + 1, row, holeRight)
+    next.sprites.push(Sprite(art: moleArt, x: col * 8, y: row * 8 - 12, shown: false))
+  }
+  return next
+}
+
+// The cursor moved by whole holes, staying on the grid.
+fn move(w: World, cursor: Var, dx: int, dy: int) -> World {
+  var next = w
+  let at = value(w, cursor)
+  let col = max(0, min(2, at % 3 + dx))
+  let row = max(0, min(2, at / 3 + dy))
+  let to = row * 3 + col
+  next.vars[cursor] = to // GUESS: a number is written through `vars`, like a dictionary
+  next.sprites[0].x = holeCol(to) * 8 + 4
+  next.sprites[0].y = holeRow(to) * 8 + 8
+  return next
+}
+
+fn spawn(w: World, misses: Var) -> World {
+  if value(w, misses) >= LAST_MISS { return w }
+  var next = w
+  let mole = 1 + random(&next, 9)
+  if !next.sprites[mole].shown {
+    next.sprites[mole].shown = true
+    next.sprites[mole].ttl = UP_FRAMES
+  }
+  return next
+}
+
+fn whack(w: World, cursor: Var, score: Var, misses: Var, missed: Event) -> World {
+  if value(w, misses) >= LAST_MISS { return w }
+  var next = w
+  let mole = 1 + value(w, cursor)
+  if next.sprites[mole].shown {
+    next.sprites[mole].shown = false
+    next.sprites[mole].ttl = 0
+    next.vars[score] = value(w, score) + 1
+  } else {
+    emit(&next, missed)
+  }
+  return next
+}
+
+// One miss; the fifth sends every mole down.
+fn countMiss(w: World, misses: Var) -> World {
+  if value(w, misses) >= LAST_MISS { return w }
+  var next = w
+  next.vars[misses] = value(w, misses) + 1
+  if value(next, misses) >= LAST_MISS {
+    for mole in 1 ..< 10 {
+      next.sprites[mole].shown = false
+      next.sprites[mole].ttl = 0
+    }
+  }
+  return next
+}
+
+fn again(w: World, misses: Var) -> World {
+  if value(w, misses) < LAST_MISS { return w }
+  var next = w
+  next.restart = true
+  return next
+}
+
+// Presses on every eighth frame, so each press is a new one and a person can follow it.
+fn botPad(w: World, cursor: Var, misses: Var) -> Pad {
+  if w.frame % 8 != 0 { return Pad() }
+  if value(w, misses) >= LAST_MISS { return Pad(start: true) }
+  let at = value(w, cursor)
+  for hole in 0 ..< 9 {
+    if w.sprites[1 + hole].shown {
+      if hole % 3 > at % 3 { return Pad(right: true) }
+      if hole % 3 < at % 3 { return Pad(left: true) }
+      if hole / 3 > at / 3 { return Pad(down: true) }
+      if hole / 3 < at / 3 { return Pad(up: true) }
+      return Pad(a: true)
+    }
+  }
+  return Pad()
+}
+
+pub let game = Dmg()
+  .seed(7)
+  .art(moleArt, [
+    "................",
+    ".....333333.....",
+    "...3322222233...",
+    "..322222222223..",
+    "..322322223223..",
+    ".32223322332223.",
+    ".32222222222223.",
+    ".32222211222223.",
+    ".32221133112223.",
+    ".32222111122223.",
+    ".32222222222223.",
+    ".32211111111223.",
+    ".32111111111123.",
+    ".33333333333333.",
+    "................",
+    "................",
+  ])
+  .art(holeLeft, [
+    "........",
+    "........",
+    "..222222",
+    ".2333333",
+    "23333333",
+    ".2333333",
+    "..222222",
+    "........",
+  ])
+  .art(holeRight, [
+    "........",
+    "........",
+    "222222..",
+    "3333332.",
+    "33333332",
+    "3333332.",
+    "222222..",
+    "........",
+  ])
+  .art(arrow, [
+    "...33...",
+    "..3333..",
+    ".333333.",
+    "33333333",
+    "..3333..",
+    "..3333..",
+    "........",
+    "........",
+  ])
+  .var(score, 0)
+  .var(misses, 0)
+  .var(cursor, 4)
+  .sprite(art: arrow, x: 76, y: 96)
+  .text(col: 1, row: 0, say: (w) => "SCORE {value(w, score)}")
+  .text(col: 11, row: 0, say: (w) => "MISSES {value(w, misses)}")
+  .text(col: 5, row: 2, say: (w) => if value(w, misses) >= LAST_MISS { "GAME OVER" } else { "" })
+  .text(col: 4, row: 3, say: (w) => if value(w, misses) >= LAST_MISS { "PRESS START" } else { "" })
+  .begin((w) => setUp(w, holeLeft, holeRight, moleArt))
+  .every(frames: SPAWN_FRAMES, run: (w) => spawn(w, misses))
+  .press(button: .left, run: (w) => move(w, cursor, -1, 0))
+  .press(button: .right, run: (w) => move(w, cursor, 1, 0))
+  .press(button: .up, run: (w) => move(w, cursor, 0, -1))
+  .press(button: .down, run: (w) => move(w, cursor, 0, 1))
+  .press(button: .a, run: (w) => whack(w, cursor, score, misses, missed))
+  .press(button: .start, run: (w) => again(w, misses))
+  .expire((w, i) => {
+    var next = w
+    emit(&next, missed)
+    return next
+  })
+  .on(missed, run: (w, at) => countMiss(w, misses))
+  .bot((w) => botPad(w, cursor, misses))
