@@ -9,7 +9,7 @@ bench 1
 // checked against V8's matcher by scripts/text-tables/generate.mjs --check; this file pins the
 // package's functions to those answers on every engine.
 
-use text { lower, upper, fold, foldRanges, equals, contains, startsWith, endsWith, find, Span }
+use text { lower, upper, fold, foldRanges, equals, contains, startsWith, endsWith, find, findAll, Span }
 
 fn note(bad: inout [String], problem: String) {
   if problem != "" {
@@ -181,6 +181,35 @@ pub fn checkSearch() -> [String] {
   // contains and find must agree: one comparison, one answer.
   note(&bad, boolProblem("contains is find", contains("Straße", "str"), find("Straße", "str") != none))
   note(&bad, boolProblem("contains is find, none", contains("abc", "z"), find("abc", "z") != none))
+  return bad
+}
+
+fn spansProblem(label: String, got: [Span], want: [int]) -> String {
+  var seen: [int] = []
+  for sp in got {
+    seen.push(sp.start)
+    seen.push(sp.end)
+  }
+  if seen != want {
+    return "{label}: spans {seen.map((n) => "{n}").join(",")}, wanted {want.map((n) => "{n}").join(",")} (start, end pairs)"
+  }
+  return ""
+}
+
+// findAll: every caseless occurrence, leftmost first, none overlapping, in the text's own code points.
+pub fn checkFindAll() -> [String] {
+  var bad: [String] = []
+  note(&bad, spansProblem("findAll each", findAll("aBcAbC", "abc"), [0, 3, 3, 6]))
+  note(&bad, spansProblem("findAll apart", findAll("xAbx aB", "ab"), [1, 3, 5, 7]))
+  note(&bad, spansProblem("findAll no overlap", findAll("aaaa", "aa"), [0, 2, 2, 4]))
+  note(&bad, spansProblem("findAll none", findAll("abc", "z"), []))
+  note(&bad, spansProblem("findAll too long", findAll("ab", "abc"), []))
+  note(&bad, spansProblem("findAll empty text", findAll("", "a"), []))
+  note(&bad, spansProblem("findAll empty needle", findAll("abc", ""), [0, 0]))
+  note(&bad, spansProblem("findAll empty both", findAll("", ""), [0, 0]))
+  note(&bad, spansProblem("findAll folded", findAll("Straße STRASSE ſ", "s"), [0, 1, 7, 8, 11, 12, 12, 13, 15, 16]))
+  note(&bad, spansProblem("findAll astral", findAll("a𐐀b𐐨", "𐐀"), [1, 2, 3, 4]))
+  note(&bad, spansProblem("findAll first is find", findAll("xyAB", "ab"), [find("xyAB", "ab")?.start ?? -1, 4]))
   return bad
 }
 

@@ -4,10 +4,10 @@
   "description": "Simple case mapping (lower, upper) and caseless search (fold, equals, contains, startsWith, endsWith, find) over code points, from generated Unicode tables, written in Bench.",
   "modules": ["lower-table.bench", "upper-table.bench", "fold-table.bench", "text.bench"],
   "files": {
-    "README.md": "sha256-Zu+rI2cyrZKgzl7wvMLhg6d9Jw/ySFLevgRVJTBsc80=",
+    "README.md": "sha256-G/moFAPzz6Br83EKPsIYKGYB2lnsJ1J+cm19skxGLp4=",
     "fold-table.bench": "sha256-g9nMjDt0hHVxvpbTX4XQNaYiv/Hu7PphjP+jOtd7ZbI=",
     "lower-table.bench": "sha256-r8AzPfRPRsprfawdYwFtU7WZIiSHE3/mFy3t4eflJZ8=",
-    "text.bench": "sha256-93D/MR+H1XMBAZSfhxwU6z7kFyNX+0dnVeYiAuawrt4=",
+    "text.bench": "sha256-u0wI1Xl52VvsG0LxyM5Xjcs9mW0dZqVAmD+3/ZmvIPM=",
     "upper-table.bench": "sha256-zX1dgJDmJWs0iORsVSS8ehEZ1iaJ7Jv9cRviO/KjCrY="
   }
 }

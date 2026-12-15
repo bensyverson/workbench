@@ -1,6 +1,6 @@
 # text: simple case mapping and caseless search, in Bench
 
-`use text { lower, upper, fold, foldRanges, equals, contains, startsWith, endsWith, find, Span }`. A text in, a mapped text or a span out. Written entirely in Bench over three generated tables, so it gives the same answer on every engine. One code point to one code point: no expansion, no contraction, no context.
+`use text { lower, upper, fold, foldRanges, equals, contains, startsWith, endsWith, find, findAll, Span }`. A text in, a mapped text or a span out. Written entirely in Bench over three generated tables, so it gives the same answer on every engine. One code point to one code point: no expansion, no contraction, no context.
 
 ```
 use text { lower, equals, find }
@@ -28,6 +28,7 @@ fn greet(name: String) -> String {
 | `contains(text, needle) -> bool` | `needle` occurs in `text` caselessly; an empty needle is contained |
 | `startsWith(text, prefix) -> bool`, `endsWith(text, suffix) -> bool` | the same at an end; an empty prefix or suffix matches every text |
 | `find(text, needle) -> Span?` | the leftmost caseless occurrence as `[start, end)` in the text's own code points, or none; an empty needle matches at 0 |
+| `findAll(text, needle) -> [Span]` | every caseless occurrence, leftmost first, none overlapping (the next search starts where the last match ended), folding the text once; an empty needle gives one span, `(0, 0)` |
 | `Span { start, end }` | the span type |
 
 Spans are in the text's code points, so a span from `find` indexes the original text, not the folded one.
@@ -93,7 +94,7 @@ The page core is the one place the whole kit pays: the table texts are embedded 
 
 ## Cost
 
-A mapping costs about 13 steps a code point that hits a run, 11 that does not (measured on 64/128/256-code-point ASCII strings, tree engine: `wb bench run <file> main --engine tree --stats`). The default 10,000,000-step budget maps about 750,000 characters in one call. `find` costs about 14 steps a code point of the text searched (it folds the text into a list first), measured the same way on 640/1280/2560-code-point haystacks.
+A mapping costs about 13 steps a code point that hits a run, 11 that does not (measured on 64/128/256-code-point ASCII strings, tree engine: `wb bench run <file> main --engine tree --stats`). The default 10,000,000-step budget maps about 750,000 characters in one call. `find`, `findAll`, `contains`, `startsWith` and `endsWith` fold the text into a list of code points first, and ASCII folds without the table: a search costs about 2 steps a code point of an ASCII text (1,000,000 code points: 2,000,025 steps, 3,000,040 cells, the default budget being 10,000,000 of each) and about 12 for a code point the table maps (500,000 Greek code points, 1 MB: 6,050,025 steps). Both by `scripts/text-dogfood/measure.sh target/release/wb`; the first is held to half the step budget by `crates/wb-cli/tests/it/text_package.rs`. A loop of `find` over the rest of a text folds the rest each time: use `findAll` for every match.
 
 ## Tests
 

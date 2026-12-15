@@ -29,23 +29,28 @@ fn charOf(cp: int) -> Char {
   return unwrap(Char(cp), (c) => c, else: ' ')
 }
 
-/// The mapped code point of `ch` under a table of `[from, delta, len]` runs, sorted by `from`:
-/// `ch` outside every run maps to itself. One binary search, about ten steps.
-fn mapped(runs: [[int]], ch: Char) -> Char {
+/// The mapped code point of `code` under a table of `[from, delta, len]` runs, sorted by `from`:
+/// a code point outside every run maps to itself. One binary search, about ten steps.
+fn mappedCode(runs: [[int]], code: int) -> int {
   var lo = 0
   var hi = runs.count - 1
   while lo <= hi {
     let mid = (lo + hi) / 2
     let run = runs[mid]
-    if ch.code < run[0] {
+    if code < run[0] {
       hi = mid - 1
-    } else if ch.code >= run[0] + run[2] {
+    } else if code >= run[0] + run[2] {
       lo = mid + 1
     } else {
-      return charOf(ch.code + run[1])
+      return code + run[1]
     }
   }
-  return ch
+  return code
+}
+
+/// The mapped code point of `ch` under a table of runs.
+fn mapped(runs: [[int]], ch: Char) -> Char {
+  return charOf(mappedCode(runs, ch.code))
 }
 
 /// Maps a whole text through a table of runs, one code point to one.
@@ -96,11 +101,17 @@ export fn foldRanges(ranges: [[int]]) -> [[int]] {
 }
 
 /// The folded text as code points: one folded code point for every code point of `text`, in its
-/// place, so a folded text's indices are the original's.
-fn foldChars(text: String) -> [Char] {
-  var out: [Char] = []
+/// place, so a folded text's indices are the original's. ASCII folds without the table (`a` to `z`
+/// to `A` to `Z`, the rest as they are: the only ASCII the fold changes), one step a code point.
+fn foldCodes(text: String) -> [int] {
+  var out: [int] = []
   for ch in text.chars {
-    out.push(mapped(FOLD_RUNS, ch))
+    let c = ch.code
+    if c < 128 {
+      out.push(if c >= 97 && c <= 122 { c - 32 } else { c })
+    } else {
+      out.push(mappedCode(FOLD_RUNS, c))
+    }
   }
   return out
 }
@@ -118,8 +129,8 @@ export fn contains(text: String, needle: String) -> bool {
 
 /// Whether `text` starts with `prefix` caselessly. An empty prefix matches every text.
 export fn startsWith(text: String, prefix: String) -> bool {
-  let hay = foldChars(text)
-  let ned = foldChars(prefix)
+  let hay = foldCodes(text)
+  let ned = foldCodes(prefix)
   if ned.count > hay.count {
     return false
   }
@@ -133,8 +144,8 @@ export fn startsWith(text: String, prefix: String) -> bool {
 
 /// Whether `text` ends with `suffix` caselessly. An empty suffix matches every text.
 export fn endsWith(text: String, suffix: String) -> bool {
-  let hay = foldChars(text)
-  let ned = foldChars(suffix)
+  let hay = foldCodes(text)
+  let ned = foldCodes(suffix)
   if ned.count > hay.count {
     return false
   }
@@ -147,28 +158,57 @@ export fn endsWith(text: String, suffix: String) -> bool {
   return true
 }
 
-/// The leftmost caseless occurrence of `needle` in `text` as a span — `[start, end)` in the
-/// text's own code points — or none. An empty needle matches at 0, as JavaScript's `indexOf`
-/// gives 0. Costs about 14 steps a code point of the text (the folded copy it builds), measured
-/// on a 640/1280/2560-code-point ASCII haystack on the tree engine.
-export fn find(text: String, needle: String) -> Span? {
-  let hay = foldChars(text)
-  let ned = foldChars(needle)
+/// The start of the leftmost match of `ned` in `hay` that begins at or after `from`, both already
+/// folded, or none. One step a code point of `hay` plus one for each code point that matches the
+/// needle's first.
+fn indexFrom(hay: [int], ned: [int], from: int) -> int? {
   let n = ned.count
   let h = hay.count
-  if n > h {
-    return none
-  }
-  var i = 0
+  var i = from
   while i + n <= h {
     var j = 0
     while j < n && hay[i + j] == ned[j] {
       j += 1
     }
     if j == n {
-      return Span(start: i, end: i + n)
+      return i
     }
     i += 1
   }
   return none
+}
+
+/// The leftmost caseless occurrence of `needle` in `text` as a span — `[start, end)` in the
+/// text's own code points — or none. An empty needle matches at 0, as JavaScript's `indexOf`
+/// gives 0. Costs about 2 steps a code point of the text for ASCII (the folded copy it builds and
+/// the scan), about 12 for a code point the table maps (README.md).
+export fn find(text: String, needle: String) -> Span? {
+  let ned = foldCodes(needle)
+  let at = indexFrom(foldCodes(text), ned, 0)
+  if at == none {
+    return none
+  }
+  return Span(start: at, end: at + ned.count)
+}
+
+/// Every caseless occurrence of `needle` in `text`, leftmost first, none overlapping (the next
+/// search starts where the last match ended), as spans in the text's own code points. The text is
+/// folded once however many match. An empty needle matches once, at 0, as `find` gives.
+export fn findAll(text: String, needle: String) -> [Span] {
+  let ned = foldCodes(needle)
+  let hay = foldCodes(text)
+  var out: [Span] = []
+  if ned.count == 0 {
+    return [Span(start: 0, end: 0)]
+  }
+  var from = 0
+  while true {
+    let at = indexFrom(hay, ned, from)
+    if at == none {
+      return out
+    }
+    out.push(Span(start: at, end: at + ned.count))
+    from = at + ned.count
+  }
+  return out
 }

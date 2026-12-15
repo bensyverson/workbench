@@ -9,7 +9,14 @@ use std::process::{Command, Output};
 
 const WB: &str = env!("CARGO_BIN_EXE_wb");
 
-const CHECKS: [&str; 5] = ["checkLower", "checkUpper", "checkFold", "checkSearch", "checkSample"];
+const CHECKS: [&str; 6] = [
+    "checkLower",
+    "checkUpper",
+    "checkFold",
+    "checkSearch",
+    "checkFindAll",
+    "checkSample",
+];
 
 const ENGINES: [&str; 5] = ["tree", "ir", "lir", "wasm", "c"];
 
@@ -138,4 +145,33 @@ fn a_wrong_expected_text_is_reported() {
         "{out}{}",
         String::from_utf8_lossy(&o.stderr)
     );
+}
+
+/// `find` and `contains` on a text of 1,000,000 ASCII code points stay within half the default
+/// step budget (the figure the caseless search is held to, `scripts/text-dogfood/measure.sh`).
+#[test]
+fn caseless_search_over_one_million_ascii_code_points_fits_half_the_step_budget() {
+    let measure = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/text-dogfood/measure.bench");
+    for function in ["caselessFind", "caselessContains"] {
+        let o = wb(&[
+            "bench",
+            "run",
+            measure.to_str().expect("utf-8"),
+            function,
+            "[1000000, \"abcdefghij\", \"Needle\", \"Needle\"]",
+            "--stats",
+        ]);
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let steps: u64 = text
+            .split("steps ")
+            .nth(1)
+            .and_then(|rest| rest.split(" of").next())
+            .and_then(|n| n.replace(',', "").parse().ok())
+            .unwrap_or_else(|| panic!("{function}: no step count in {text}"));
+        assert!(steps <= 5_000_000, "{function}: {steps} steps of 10,000,000");
+    }
 }
