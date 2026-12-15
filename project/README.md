@@ -12,6 +12,7 @@ Rust: each worktree builds into its own `target/` (gitignored, so a fresh worktr
 
 ## Traps
 
+- **A commit's hook is still running and the next `merge --squash` stages files** → that commit takes them under its own message; wait for its exit first. (confirmed 2026-12-14)
 - **A squash merges clean but main fails to compile (two agents changed one type in different files)** → read the backgrounded commit's `exit` line and `git log -1` before `job done` or removing the worktree; the staged squash survives a failed hook. (confirmed 2026-12-08)
 
 - **`npm test` fails 57 to 125 web tests in a fresh worktree** → they need the `wasm-dev` artifacts a worktree lacks: `cargo build --target wasm32-unknown-unknown --profile wasm-dev -p wb-wasm`, the same for `-p bench-wasm-check`, and `-p wb-run --example wasm_replay`; tell an agent in its brief. (confirmed 2026-12-08)
