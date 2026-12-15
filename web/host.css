@@ -180,7 +180,10 @@ h2.wb-section-title { margin: 0 0 6px; }
 
 /* A view's pane (the core makes its host, the run worker fills it): a 2 : 1 box the view's frame is stretched to fill (a view with no frame is as tall as its content), or the panel or
    the generated form, scrolling when the pane is smaller. */
-.wb-view-pane { display: flex; flex-direction: column; gap: 8px; height: 100%; overflow: auto; }
+/* The pane answers as a size query container: its width decides whether the controls form keeps three
+   tracks or stacks (below), so a narrow pane never overruns the grid's floors. Layout containment makes the
+   pane the containing block of the updating badge, which the tile body positioned and the pane fills. */
+.wb-view-pane { display: flex; flex-direction: column; gap: 8px; height: 100%; overflow: auto; container-type: inline-size; }
 .wb-view-pane .wb-view { width: 100%; border: 1px solid var(--line); border-radius: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
 
 /* The run worker has owed the page an answer past a quarter second (dom.js `updating`): the drawings it made keep their last
@@ -198,7 +201,10 @@ h2.wb-section-title { margin: 0 0 6px; }
    control and its value (wb-ui's `controls_view`, wb-core's `live_bench`). A row and the Controls' own wrapper take no box of their own, so
    a param's row and a part's Control's row share the pane's columns; buttons and triggers are held, not clicked. */
 .wb-view-pane .wb-controls { padding: 10px; border: 1px solid var(--line); border-radius: 4px; user-select: none; -webkit-user-select: none; }
-.wb-form { display: grid; grid-template-columns: fit-content(12em) minmax(5em, 1fr) 14em; align-content: start; align-items: center; gap: 10px 12px; font-size: 13px; }
+/* The value track shrinks below 14em in a tight pane but never below its content's min (the digits' floor
+   plus the unit's fixed width), so the digits stay readable; under 300px of pane the whole form stacks to
+   one column, below. */
+.wb-form { display: grid; grid-template-columns: fit-content(12em) minmax(5em, 1fr) minmax(min-content, 14em); align-content: start; align-items: center; gap: 10px 12px; font-size: 13px; }
 .wb-bench-pane.wb-form { padding: 12px; }
 .wb-row, .wb-part-controls, .wb-part-controls > .wb-form { display: contents; }
 .wb-label { color: var(--muted); overflow-wrap: break-word; }
@@ -219,10 +225,27 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-unit { flex: none; width: 3.4em; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wb-val input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .wb-val input::-webkit-inner-spin-button, .wb-val input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.wb-val input { flex: 1 1 auto; min-width: 0; width: 100%; font: inherit; font-variant-numeric: tabular-nums; text-align: right; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); }
+/* The digits keep a floor (3em: the widest digits seen plus the field's own padding): a shrunk value track
+   squeezes the field to a sliver and the digits vanish inside its padding, the box reads empty (leaf 86pa83).
+   The auto checkbox below opts out of the floor. */
+.wb-val input { flex: 1 1 auto; min-width: 3em; width: 100%; font: inherit; font-variant-numeric: tabular-nums; text-align: right; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); }
 /* an optional target's auto checkbox ([control.auto]): checked while the Program picks the value */
 .wb-auto { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.wb-val .wb-auto input { flex: none; width: auto; margin: 0; padding: 0; border: 0; }
+.wb-val .wb-auto input { flex: none; width: auto; min-width: 0; margin: 0; padding: 0; border: 0; }
+/* A narrow pane stacks the form: a wrapping label, a control and a value cannot share one row under their
+   floors, so the grid takes a single column and the rows stack instead of overrunning the pane (leaf 86pa83).
+   After the base rules: same specificity, so source order decides. Stacked, the unit, the digits and an
+   auto checkbox share one line, so the line wraps and the digits keep a floor instead of scrolling inside
+   a 44 px field. The width is in px, not em: an em here is the pane's font (14 px), not the form's 13 px,
+   and the line sat between the two fonts' meanings. Measured (leaf 86pa83, page-layout's Controls pane,
+   three tracks forced): the grid overflows by 65 px at 200 px of pane and by 29 px at 260 px, and fits
+   with room at 340 and 420 px, so the line goes at 300 px: below it stacks, above it keeps three tracks. */
+@container (max-width: 300px) {
+  .wb-form { grid-template-columns: minmax(0, 1fr); }
+  .wb-ctl.wb-wide { grid-column: auto; }
+  .wb-val { flex-wrap: wrap; }
+  .wb-val input { min-width: 5em; }
+}
 
 /* A panel (a `Box` the core solved with the browser's own text widths). Its static style is `wb_ui::panel_draw::panel_style()`, pasted
    verbatim (a test holds the two together); the colors it draws with follow the theme. */

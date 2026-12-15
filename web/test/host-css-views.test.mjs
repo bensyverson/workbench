@@ -58,3 +58,35 @@ test("a framed view's box is centered in a taller pane, not left empty below", (
   assert.ok(rule, "a rule for the wrapper of a framed view");
   assert.match(rule[1], /align-content:\s*center/);
 });
+
+test("a narrow pane stacks the controls form instead of letting its grid overflow the pane", () => {
+  const pane = css.match(/\.wb-view-pane\s*\{([^}]*)\}/);
+  assert.ok(pane, "a .wb-view-pane rule");
+  assert.match(pane[1], /container-type:\s*inline-size/, "the pane asks the container for its own width");
+  const form = css.match(/\.wb-form\s*\{([^}]*)\}/);
+  assert.ok(form, "a .wb-form rule");
+  // a fixed 14em value track beside a 5em control floor makes the grid wider than a narrow
+  // pane, and the value column lands past the window (the digits look empty)
+  assert.match(form[1], /minmax\(min-content,\s*14em\)/, "the value track shrinks below 14em but never below its digits and unit");
+  // the shrunk track must not squeeze the digits to a sliver: the field keeps a floor, the auto
+  // checkbox opts out (leaf 86pa83: a 14 px field clipped its digits inside its padding)
+  const val = css.match(/\.wb-val input\s*\{([^}]*)\}/);
+  assert.ok(val, "a .wb-val input rule");
+  assert.match(val[1], /min-width:\s*3em/, "the digits keep a floor in a shrunk value track");
+  const auto = css.match(/\.wb-val \.wb-auto input\s*\{([^}]*)\}/);
+  assert.ok(auto, "a .wb-auto input rule");
+  assert.match(auto[1], /min-width:\s*0/, "the auto checkbox opts out of the digit floor");
+  // px, not em: an em in a container query is the pane's font (14 px), not the form's 13 px. Measured
+  // (leaf 86pa83): three tracks overflow a pane of 260 px or less and fit at 340 px or more.
+  const narrow = css.match(/@container\s*\(max-width:\s*(\d+)px\)\s*\{([^]*?)\n\}/);
+  assert.ok(narrow, "a container query for the narrow pane");
+  const at = Number(narrow[1]);
+  assert.ok(at >= 270 && at <= 330, `the stacking line sits between the measured fit (340) and overflow (260) panes, got ${at}`);
+  const block = narrow[2];
+  assert.match(block, /\.wb-form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/, "a narrow pane stacks the form to one column");
+  assert.match(block, /\.wb-ctl\.wb-wide\s*\{[^}]*grid-column:\s*auto/, "a wide control row leaves the three-column span");
+  // stacked, a row of unit + digits + auto checkbox shares one line: the digits get squeezed to a
+  // sliver that scrolls inside itself (leaf 86pa83)
+  assert.match(block, /\.wb-val\s*\{[^}]*flex-wrap:\s*wrap/, "the value row wraps instead of squeezing");
+  assert.match(block, /\.wb-val input\s*\{[^}]*min-width:\s*5em/, "the value field keeps a floor for its digits");
+});
