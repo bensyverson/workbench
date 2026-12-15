@@ -38,7 +38,7 @@ use version::Version;
 use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
 use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFile, Seen};
 use wb_base::{Severity, Value};
-use wb_run::composed::{Cell, Hits};
+use wb_run::composed::{Cell, Hits, WireRec};
 use wb_run::{
     Clock, CompilerRef, Composed, Driver, EngineKind, HashEvery, Pacing, RunError, RunOptions, Source, StateFate,
     Taken, WorkbenchRun,
@@ -56,22 +56,111 @@ const CROSSINGS_PER_EVENT: usize = 1000;
 /// millisecond after the instant that sent it (`[wb.self-loop]`), and a record left in a part's queue past its max
 /// crosses the same way (wb-run's `WorkbenchRun`). A workbench of demand parts that plays no sound takes no display
 /// frames, so nothing else would run those instants: left pending, they wait for the next input, while `wb play`
-/// runs every instant that is due. Bounded: a workbench whose parts emit forever in a loop would never settle
-/// (`wb play` caps the same loop at 100_000 instants and reports a conflict); the rest stay pending, for the next
-/// input, as before.
-pub(crate) fn run_crossings(run: &mut WorkbenchRun<'_>) {
+/// runs every instant that is due. Bounded: a workbench whose parts emit forever in a loop would never settle, so
+/// the crossings run at most [`CROSSINGS_PER_EVENT`]. The answer says whether they settled: `false` — the budget
+/// ran out with instants still due — is a delayed loop that does not settle, which the caller records for the
+/// page to say ([`LiveBench::take_unsettled`]), as `wb play` reports a conflict at its own 100_000-instant cap.
+/// A clocked workbench's crossings run on its display frames, so it answers `true` without running any.
+pub(crate) fn run_crossings(run: &mut WorkbenchRun<'_>) -> bool {
     let clocked = run.audio_format().is_some()
         || run
             .part_names()
             .iter()
             .any(|name| run.part(name).is_some_and(|part| part.clock() != Clock::Demand));
     if clocked {
-        return;
+        return true;
     }
     for _ in 0..CROSSINGS_PER_EVENT {
         if run.step().is_none() {
-            break;
+            return true;
         }
+    }
+    // the budget ran out: instants still due are a loop that did not settle; one that settled exactly at
+    // the budget leaves none (the question `wb play` asks at its cap)
+    run.next_instant().is_none()
+}
+
+/// The page's code for a delayed feedback loop whose crossings ran their budget with instants still due:
+/// the loop did not settle, and its crossings stay pending for the next input.
+pub const UNSETTLED_LOOP: &str = "WB010";
+
+/// A delayed feedback loop that did not settle within its crossing budget: the wires whose crossings ran
+/// it, as `from → to`, in the order the composition writes them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unsettled {
+    /// The wires that carry the loop, or the delayed wires when no loop is among them.
+    wires: Vec<String>,
+    /// Whether the wires named form a loop (a cycle among the delayed wires), not merely a chain.
+    cycle: bool,
+}
+
+impl Unsettled {
+    /// The wires that carry a loop that did not settle: the delayed wires a loop of delayed wires joins —
+    /// a wire is of the loop when its far end reaches its own part through the delayed wires. A chain of
+    /// delayed wires with no loop names them all, unlabelled a loop; a workbench with no delayed wire
+    /// names none.
+    fn of(wires: &[WireRec]) -> Unsettled {
+        // a wire end is the handle as the file writes it (`sender.out.pong`); its part is the first segment
+        fn part_of(end: &str) -> &str {
+            end.split('.').next().unwrap_or(end)
+        }
+        let delayed: Vec<&WireRec> = wires.iter().filter(|w| w.delay).collect();
+        let named = |w: &WireRec| format!("{} → {}", w.from, w.to);
+        let on_loop: Vec<String> = delayed
+            .iter()
+            .copied()
+            .filter(|w| {
+                // the wire is of the loop when its far end reaches its own through the delayed wires
+                let (from, to) = (part_of(&w.from), part_of(&w.to));
+                let mut seen = vec![to];
+                let mut queue = vec![to];
+                while let Some(x) = queue.pop() {
+                    if x == from {
+                        return true;
+                    }
+                    for next in delayed.iter().filter(|o| part_of(&o.from) == x).map(|o| part_of(&o.to)) {
+                        if !seen.contains(&next) {
+                            seen.push(next);
+                            queue.push(next);
+                        }
+                    }
+                }
+                false
+            })
+            .map(named)
+            .collect();
+        let (wires, cycle) = if on_loop.is_empty() {
+            (delayed.iter().copied().map(named).collect(), false)
+        } else {
+            (on_loop, true)
+        };
+        Unsettled { wires, cycle }
+    }
+
+    /// What the page says of it, as one line: the budget it ran out of, the wires that carry it, and what
+    /// becomes of the crossings.
+    pub(crate) fn message(&self) -> String {
+        let named = if self.wires.is_empty() {
+            String::new()
+        } else if self.cycle {
+            format!(" The loop: {}.", self.wires.join(", "))
+        } else {
+            format!(" The delayed wires: {}.", self.wires.join(", "))
+        };
+        let did = if self.cycle {
+            "the delayed loop did not settle"
+        } else {
+            "the crossings did not settle"
+        };
+        format!(
+            "the crossings ran their {}-instant budget with instants still due: {did}.{named} The crossings stay pending; the next input runs them on.",
+            CROSSINGS_PER_EVENT
+        )
+    }
+
+    /// What to do of it, as one line: the Diagnostics row's tip.
+    pub(crate) fn tip(&self) -> String {
+        "make a part of the loop stop answering (answer once, or damp its answer), or drop `delay:` from one of its wires, so its values settle".to_owned()
     }
 }
 
@@ -305,6 +394,12 @@ struct Inner<'a> {
     refused: BTreeMap<String, String>,
     /// How many builds of each part `replay_picks` has judged.
     built: BTreeMap<String, usize>,
+    /// The last crossings run ran out of its budget with instants still due: a delayed feedback loop that
+    /// did not settle. A crossings run that settles takes it back; a rebuild clears it with the run.
+    unsettled: bool,
+    /// Crossings runs since the last [`Inner::take_unsettled`] that ran out of their budget with instants
+    /// still due: the commands that made them each say so.
+    unsettled_runs: usize,
 }
 
 /// What a gesture moves, for the one gesture the page holds at a time.
@@ -785,7 +880,8 @@ impl LiveBench {
                 .any(|p| p.clock == "frame" || p.clock.starts_with("tick"));
         if !clocked {
             i.run.run_until(at);
-            run_crossings(&mut i.run);
+            let settled = run_crossings(&mut i.run);
+            i.note_crossings(settled);
         }
         i.settle(None);
         (answered, i.redraw())
@@ -823,6 +919,18 @@ impl LiveBench {
     /// Why the slider `name` was last not written into the text (it still plays into the run), until a write of it lands.
     pub fn slider_refusal(&self, name: &str) -> Option<&str> {
         self.inner.refused.get(name).map(String::as_str)
+    }
+
+    /// One warn per crossings run since the last call that ran out of its budget with instants still due:
+    /// the commands that made them say so of the delayed loop that did not settle.
+    pub(crate) fn take_unsettled(&mut self) -> Vec<String> {
+        self.inner.take_unsettled()
+    }
+
+    /// The loop that did not settle, if the workbench's crossings are still due from the last budget run:
+    /// the wires that carry it, for the Diagnostics list to name (`WB010`).
+    pub(crate) fn unsettled(&self) -> Option<Unsettled> {
+        self.inner.unsettled()
     }
 
     /// The edits the releases made for the editor core, once: one per file (`Commit::file`), which the editor takes as
@@ -1030,6 +1138,9 @@ impl<'a> Inner<'a> {
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
         self.composed = c.composed;
+        // a rebuild takes a new text in force: the loop the old text left unsettled is not this one's
+        self.unsettled = false;
+        self.unsettled_runs = 0;
         self.findings = c.findings;
         self.text = text.to_owned();
         self.sliders = sliders_of(&self.run, &self.composed);
@@ -1211,6 +1322,8 @@ impl<'a> Inner<'a> {
             commit: pending_commit::PendingCommit::default(),
             refused: BTreeMap::new(),
             built,
+            unsettled: false,
+            unsettled_runs: 0,
         }))
     }
 
@@ -1226,6 +1339,9 @@ impl<'a> Inner<'a> {
             }
         }
         pc.release_pointers(&mut self.run);
+        if let Some(settled) = pc.crossings.take() {
+            self.note_crossings(settled);
+        }
     }
 
     /// The views' hold elements and the form's buttons and triggers drawn held where a place is down, whoever holds it
@@ -1461,6 +1577,32 @@ impl<'a> Inner<'a> {
         }
     }
 
+    /// Remembers how the crossings run just made ended: `false` — one input's crossings ran the whole
+    /// budget with instants still due, a delayed loop that does not settle — is named for the page to say;
+    /// a crossings run that settles takes the name back.
+    fn note_crossings(&mut self, settled: bool) {
+        self.unsettled = !settled;
+        if !settled {
+            self.unsettled_runs += 1;
+        }
+    }
+
+    /// One warn per crossings run since the last call that ran out of its budget with instants still due:
+    /// the commands that made them say so of the loop that did not settle, naming its wires.
+    fn take_unsettled(&mut self) -> Vec<String> {
+        let runs = std::mem::take(&mut self.unsettled_runs);
+        if runs == 0 {
+            return Vec::new();
+        }
+        vec![Unsettled::of(&self.composed.wires).message(); runs]
+    }
+
+    /// The loop that did not settle, if the workbench's crossings are still due from the last budget run:
+    /// the wires that carry it, for the Diagnostics list to name (`WB010`).
+    fn unsettled(&self) -> Option<Unsettled> {
+        self.unsettled.then(|| Unsettled::of(&self.composed.wires))
+    }
+
     /// A rebuild of a part with a demand clock derives its state again from `init` (wb-run's README, "a rebuild": an edit
     /// must show), which forgets what the Controls' last records set while the form still shows them. A Control's value is
     /// an input, not state, so each is played again into the rebuilt run, once for each text put in force
@@ -1548,7 +1690,11 @@ impl<'a> Inner<'a> {
             None => control.to_owned(),
         };
         let (mut patches, why) = pc.give_files(&mut self.run, &name, files);
+        let crossings = pc.crossings.take();
         self.settle(None);
+        if let Some(settled) = crossings {
+            self.note_crossings(settled);
+        }
         patches.extend(self.redraw());
         (patches, why)
     }
@@ -1576,9 +1722,13 @@ impl<'a> Inner<'a> {
         let pc = self.part_controls.as_mut()?;
         let mut patches = pc.event(&ck, &mut self.run, ev)?;
         let refused = pc.refused.take();
+        let crossings = pc.crossings.take();
         let writes = pc.take_writes();
         self.apply_writes(writes);
         self.settle(refused);
+        if let Some(settled) = crossings {
+            self.note_crossings(settled);
+        }
         patches.extend(self.redraw());
         Some(patches)
     }
@@ -1592,8 +1742,12 @@ impl<'a> Inner<'a> {
         }
         let pc = self.part_controls.as_mut()?;
         let mut patches = pc.key_event(&mut self.run, ev)?;
+        let crossings = pc.crossings.take();
         let writes = pc.take_writes();
         self.apply_writes(writes);
+        if let Some(settled) = crossings {
+            self.note_crossings(settled);
+        }
         patches.extend(self.redraw());
         Some(patches)
     }
@@ -1654,7 +1808,8 @@ impl<'a> Inner<'a> {
                 match self.run.input_now(&name, Value::Number(v)) {
                     Ok(stamp) => {
                         self.run.run_until(stamp);
-                        run_crossings(&mut self.run);
+                        let settled = run_crossings(&mut self.run);
+                        self.note_crossings(settled);
                         None
                     }
                     Err(e) => Some(e),

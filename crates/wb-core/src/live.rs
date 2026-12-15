@@ -109,6 +109,11 @@ pub const CODES: &[wb_base::Code] = &[
         severity: Severity::Warning,
         title: "A choice's `label:` function trapped for a member: the Control stays in the form, with that member's option read as words",
     },
+    wb_base::Code {
+        code: crate::live_bench::UNSETTLED_LOOP,
+        severity: Severity::Warning,
+        title: "A delayed feedback loop did not settle within its crossing budget: its crossings ran the budget with instants still due, and stay pending for the next input",
+    },
 ];
 
 /// The page's code for a `label:` function that traps for a member of its enum.

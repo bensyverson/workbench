@@ -406,7 +406,6 @@ fn a_feedback_loop_through_delayed_wires_stays_bounded() {
 /// RED: 1a402e14's `run_crossings` runs the whole 1000-instant budget per input and stops, saying nothing, while
 /// `wb play` reports a conflict at its own cap. The commit's comment documents the asymmetry but does not fix it.
 #[test]
-#[ignore = "red probe: a feedback loop through delayed wires exhausts the 1000-instant crossing budget per input and the page reports nothing, while wb play reports a conflict (1a402e14)"]
 fn red_probe_a_feedback_loop_that_does_not_settle_says_so() {
     let text = looped();
     let mut cap = Captured::new(SENDER_LOOP, RECEIVER_LOOP, &text);
@@ -427,6 +426,160 @@ fn red_probe_a_feedback_loop_that_does_not_settle_says_so() {
         record.instants.len(),
         out.replace('\n', " | ")
     );
+}
+
+/// The page says so on the press that ran the loop out of its budget: the press's own answer carries a
+/// warn row naming the wires that carry the loop and saying it did not settle within its cap, and the
+/// press is not failed (the crossings stay pending, as they were before).
+#[test]
+fn the_page_warns_on_the_press_that_ran_the_loop_out_of_its_budget() {
+    let text = looped();
+    let mut cap = Captured::new(SENDER_LOOP, RECEIVER_LOOP, &text);
+    let (out, record) = cap.run_for_record("press view=sender.plot at=1,1\nrecord file=rec.json\n");
+    assert!(!out.contains("error"), "the press played: {out}");
+    assert!(
+        record.instants.len() >= 1001,
+        "the loop ran the whole crossing budget: {} instants",
+        record.instants.len()
+    );
+    assert!(out.contains("warn"), "the press answered with a warn row: {out}");
+    for wire in [
+        "sender.out.pong",
+        "receiver.in.pong",
+        "receiver.out.back",
+        "sender.in.again",
+    ] {
+        assert!(out.contains(wire), "the warn names the loop's wire `{wire}`: {out}");
+    }
+    assert!(
+        out.to_lowercase().contains("settle"),
+        "the warn says the loop did not settle: {out}"
+    );
+    assert!(
+        out.contains("1,000") || out.contains("1000"),
+        "the warn names the cap: {out}"
+    );
+}
+
+/// The loop stays in the page's Diagnostics list, where the page already shows a run's problems: the
+/// `diagnostics` verb lists it, naming the wires; a warning does not fail the verb.
+#[test]
+fn the_diagnostics_list_carries_the_unsettled_loop() {
+    let text = looped();
+    let mut cap = Captured::new(SENDER_LOOP, RECEIVER_LOOP, &text);
+    cap.run("press view=sender.plot at=1,1\n");
+    let out = cap.run("diagnostics\n");
+    assert!(out.contains("WB010"), "the Diagnostics list carries the loop: {out}");
+    assert!(
+        out.contains("sender.out.pong") && out.contains("receiver.out.back"),
+        "the row names the loop's wires: {out}"
+    );
+    assert!(!out.contains("error"), "a warning does not fail `diagnostics`: {out}");
+}
+
+/// The receiver that answers up to a count: every Pong it reads goes back as a Ping until it has
+/// answered `limit` times, so the loop settles after a bounded number of crossings. The fixture's loop
+/// answers forever; this one is the cap's both sides (measured: each answer adds two crossings, so the
+/// 500th answer settles at the 1,000-instant budget exactly and the 501st leaves one instant pending).
+fn receiver_limit(limit: usize) -> String {
+    format!(
+        r#"bench 1
+use sender {{ Pong, Ping }}
+
+export builder Receiver {{}}
+
+record State {{ heard: int = 0, answered: int = 0 }}
+
+pub language Receiver {{
+  fn clock(p: Receiver) -> Clock {{ return .demand }}
+  fn init(p: Receiver) -> State {{ return State(heard: 0, answered: 0) }}
+  fn step(st: inout State, p: Receiver, pong: [Pong last 1], back: inout [Ping max 4]) {{
+    for x in pong {{
+      st.heard = x.n
+      if st.answered < {limit} {{
+        st.answered = st.answered + 1
+        back.push(Ping(n: x.n))
+      }}
+    }}
+  }}
+  fn text(st: State, p: Receiver) -> String {{ return "receiver heard {{st.heard}}" }}
+}}
+"#
+    )
+}
+
+/// A loop that settles within its budget is silent: its crossings all run and nothing stays pending.
+#[test]
+fn a_loop_that_settles_within_its_cap_says_nothing() {
+    let text = looped();
+    let mut cap = Captured::new(SENDER_LOOP, &receiver_limit(498), &text);
+    let (out, record) = cap.run_for_record("press view=sender.plot at=1,1\nrecord file=rec.json\n");
+    assert!(!out.contains("error"), "the press played: {out}");
+    assert_eq!(record.instants.len(), 999, "the loop settled within the budget");
+    assert!(!out.contains("warn"), "a settled loop is not told of: {out}");
+    let diags = cap.run("diagnostics\n");
+    assert!(
+        !diags.contains("WB010"),
+        "a settled loop is not in the Diagnostics list: {diags}"
+    );
+}
+
+/// A loop whose crossings fill the budget exactly is silent, as `wb play` is silent at its cap: the 1,000th
+/// crossing is the last one the budget runs, and nothing stays pending.
+#[test]
+fn a_loop_that_settles_exactly_at_the_cap_says_nothing() {
+    let text = looped();
+    let mut cap = Captured::new(SENDER_LOOP, &receiver_limit(499), &text);
+    let (out, record) = cap.run_for_record("press view=sender.plot at=1,1\nrecord file=rec.json\n");
+    assert!(!out.contains("error"), "the press played: {out}");
+    assert_eq!(record.instants.len(), 1001, "the loop settled at the cap exactly");
+    assert!(!out.contains("warn"), "a loop settled at the cap is not told of: {out}");
+}
+
+/// A loop that settles one instant past the cap is told of: the budget ran out with a crossing due, so the
+/// warn names it — the press still plays (`ok`), and the crossings the budget ran are in the record.
+#[test]
+fn a_loop_that_settles_one_past_the_cap_is_told_of() {
+    let text = looped();
+    let mut cap = Captured::new(SENDER_LOOP, &receiver_limit(500), &text);
+    let (out, record) = cap.run_for_record("press view=sender.plot at=1,1\nrecord file=rec.json\n");
+    assert!(!out.contains("error"), "the press played: {out}");
+    assert!(
+        out.contains("warn"),
+        "the budget ran out with a crossing due, so the press is told of it: {out}"
+    );
+    assert_eq!(
+        record.instants.len(),
+        1002,
+        "the crossings the budget ran are in the record"
+    );
+}
+
+/// The pending crossing of an unsettled loop runs on the next input, with its own crossings: the next press's
+/// record grows by it plus the second press's two crossings.
+#[test]
+fn the_pending_crossing_of_an_unsettled_loop_runs_on_the_next_input() {
+    let text = looped();
+    let mut cap = Captured::new(SENDER_LOOP, &receiver_limit(501), &text);
+    let (out, record) = cap.run_for_record("press view=sender.plot at=1,1\nrecord file=rec.json\n");
+    assert!(out.contains("warn"), "the press is told of the unsettled loop: {out}");
+    let (_, second) = cap.run_for_record("press view=sender.plot at=2,2\nrecord file=rec.json\n");
+    assert_eq!(
+        second.instants.len(),
+        record.instants.len() + 3,
+        "the pending crossing ran on the next input, with its own crossings"
+    );
+}
+
+/// A second press into the same unsettled loop warns again: each press that runs the budget out says so.
+#[test]
+fn a_second_press_into_the_unsettled_loop_warns_again() {
+    let text = looped();
+    let mut cap = Captured::new(SENDER_LOOP, RECEIVER_LOOP, &text);
+    let one = cap.run("press view=sender.plot at=1,1\n");
+    let two = cap.run("press view=sender.plot at=2,2\n");
+    assert!(one.contains("warn"), "the first press warned: {one}");
+    assert!(two.contains("warn"), "the second press warned: {two}");
 }
 
 /// One input's record crosses once: the receiver takes exactly one step per press (plus the open instant),

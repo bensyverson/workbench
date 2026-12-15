@@ -75,9 +75,13 @@ impl Inner<'_> {
         };
         let mut patches = pc.play_in(&part, &mut self.run, routed, source);
         let refused = pc.refused.take();
+        let crossings = pc.crossings.take();
         let writes = pc.take_writes();
         self.apply_writes(writes);
         self.settle(refused);
+        if let Some(settled) = crossings {
+            self.note_crossings(settled);
+        }
         patches.extend(self.redraw());
         patches
     }

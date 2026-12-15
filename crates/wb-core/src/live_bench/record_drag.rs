@@ -19,6 +19,9 @@ impl Inner<'_> {
         let layer = &self.layers[s][l];
         if let Some(pc) = &mut self.part_controls {
             pc.play_in(&layer.part, &mut self.run, routed, layer.source());
+            if let Some(settled) = pc.crossings.take() {
+                self.note_crossings(settled);
+            }
         }
     }
 

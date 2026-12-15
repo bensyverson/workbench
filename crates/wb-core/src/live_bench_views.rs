@@ -86,6 +86,9 @@ pub(crate) struct PartControls {
     targets: BTreeMap<String, Vec<String>>,
     /// The first play of the last event the run refused (or that made no value to play): the pane says it (`LiveBench::settle`).
     pub refused: Option<RunError>,
+    /// The last crossings run a Control's play made: whether it settled within its budget (`Some`), `None`
+    /// when none ran since the run took it; `LiveBench` takes it, as it takes `refused`.
+    pub(crate) crossings: Option<bool>,
     /// The Controls' keys, by the page's names: which code plays what, and which are held.
     keys: KeyState<'static>,
     /// What each Control with `to:` shows: the literal its target holds in the text in force.
@@ -146,6 +149,7 @@ impl PartControls {
             ui: View::new(host, first, wb_abi::schema::VIEW_NODE_SPAN),
             targets,
             refused: None,
+            crossings: None,
             target_now: BTreeMap::new(),
             shared,
             form,
@@ -452,7 +456,7 @@ impl PartControls {
         }
         if logged {
             run.run_until(t);
-            run_crossings(run);
+            self.crossings = Some(run_crossings(run));
         }
     }
 

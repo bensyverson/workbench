@@ -27,7 +27,7 @@ pub use wall::WallSource;
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
 use crate::chrome::status_run::{RunStatus, StatusRun};
 use crate::live::{Commit, Live, OPEN_FAILED, Reply, Timeline};
-use crate::live_bench::LiveBench;
+use crate::live_bench::{LiveBench, UNSETTLED_LOOP, Unsettled};
 use crate::run::run_job;
 use crate::sources::sources_of;
 use bench_wasm::engine::Compiler;
@@ -161,6 +161,9 @@ pub struct SessionRun {
     halts_told: Vec<RunDiag>,
     /// A new run has not had its stops sent: the editor core may have cleared the last one's, however alike.
     halts_unsent: bool,
+    /// The loop the editor core was last told of as unsettled: its Diagnostics row is sent when it appears,
+    /// changes or goes.
+    unsettled_told: Option<Unsettled>,
     /// What a played control still has to send, each with the display seconds until its time (`book.rs`).
     book_pending: Vec<(f64, Event)>,
     /// The files of a pick or drop the page is handing over (`files.rs`).
@@ -955,25 +958,49 @@ impl SessionRun {
     }
 
     /// The editor core's slots, when what the run worker holds for them changed: the late findings of the views (WB002),
-    /// the failed package cases and the run's stops, sent together because a `SLOTS` message writes the slots whole.
+    /// the failed package cases, the run's stops and a workbench's loop that did not settle (WB010), sent together
+    /// because a `SLOTS` message writes the slots whole.
     pub fn take_slots(&mut self) -> Option<wb_abi::Request> {
         let late = self.live.as_mut().and_then(Live::take_late_findings);
         let tests = self.packages.take_failures();
         let halted = self.halts();
         let unsent = std::mem::take(&mut self.halts_unsent) && !halted.is_empty();
-        if late.is_none() && tests.is_none() && !unsent && halted == self.halts_told {
+        // a workbench's loop that did not settle rides the run slot, sent when it appears, changes or goes,
+        // so the Diagnostics pane shows it and drops it when the loop settles
+        let unsettled = self.bench.as_ref().and_then(LiveBench::unsettled);
+        if late.is_none() && tests.is_none() && !unsent && halted == self.halts_told && unsettled == self.unsettled_told
+        {
             return None;
         }
         self.halts_told.clone_from(&halted);
-        let run = late.unwrap_or_else(|| {
+        self.unsettled_told.clone_from(&unsettled);
+        let mut run = late.unwrap_or_else(|| {
             self.live
                 .as_ref()
                 .map(|l| l.late_findings().to_vec())
                 .unwrap_or_default()
         });
+        if let Some(u) = unsettled {
+            run.push(wb_abi::RunDiag {
+                // a range in no text: the finding is about wires, not a place in the open file (halts.rs's
+                // `NOWHERE`), and the row names its wires in its message
+                start: u32::MAX,
+                end: u32::MAX,
+                severity: severity::WARNING,
+                code: UNSETTLED_LOOP.into(),
+                message: u.message(),
+                tip: u.tip(),
+            });
+        }
         let tests = tests.unwrap_or_else(|| self.packages.failures().to_vec());
         let slots = wb_abi::RunSlots { run, tests, halted };
         Some(wb_abi::Request::Slots { bytes: slots.encode() })
+    }
+
+    /// One warn per crossings run since the last call that ran out of its budget with instants still due:
+    /// the delayed loop that did not settle, named for the page to say, on the commands that made them.
+    pub(crate) fn take_unsettled(&mut self) -> Vec<String> {
+        self.bench.as_mut().map_or_else(Vec::new, |b| b.take_unsettled())
     }
 
     /// The edits a finished action or a workbench's release made, for the editor core as one undo step (one per file),

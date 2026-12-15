@@ -24,6 +24,9 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
     host.halted = new.is_some();
     let status = new.map_or(status, |h| Status::error(&h.code, h.message.clone(), h.tip.clone()));
     host.halts_said = halts;
+    // a loop that did not settle is this command's warning, not its failure: the press played, and the
+    // crossings stay pending for the next input
+    rows.extend(host.run.take_unsettled().into_iter().map(Row::Warn));
     if host.frame != frame && cmd.verb != Verb::Audio && !status.failed() {
         super::audio::after_clock_move(host, &mut rows);
     }
