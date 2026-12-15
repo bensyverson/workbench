@@ -1,0 +1,248 @@
+bench 1
+
+use dmg { Art, Dmg, Pad, Sprite, Var, World, random, setTile, tileAt, value }
+
+// Coil on the dmg screen: the snake keeps its BODY IN THE BACKGROUND TILE MAP (setTile, tileAt),
+// since the screen allows only 40 sprites and 10 per scan line; the head and the berry are the
+// two sprites. A one-tile wall ring frames the field. Arrows steer (never a reversal), a step runs
+// every ten frames, eating the berry grows the snake, the wall ring or its own body ends the game,
+// and Enter plays again. The bot toggle plays for the person.
+//
+// Sprites: 0 is the head, 1 the berry. The body is the list `body` (cells, row * 20 + col, tail
+// first) mirrored into `scale` tiles; a cell holding a `scale` tile is body.
+
+/// Whether the step `dcol, drow` from the head is on the screen and clear: not a reversal of
+/// `dir`, not the wall ring and not the body.
+fn open_at(w: World, body: Var, wall: Art, scale: Art, dir: Var, dcol: int, drow: int) -> bool {
+  let cells = w.lists[body] ?? []
+  if cells.count == 0 { return false }
+  let head = cells[cells.count - 1]
+  let col = head % 20 + dcol
+  let row = head / 20 + drow
+  if dcol == 1 && value(w, dir) == 2 { return false }
+  if dcol == -1 && value(w, dir) == 0 { return false }
+  if drow == 1 && value(w, dir) == 3 { return false }
+  if drow == -1 && value(w, dir) == 1 { return false }
+  // tileAt cannot tell off-grid from blank (both are none), so the bounds say it: the ring is
+  // the border, and col, row inside 1...18, 1...16 are the field.
+  if col < 1 || col > 18 || row < 1 || row > 16 { return false }
+  let at = tileAt(w, col, row)
+  return at != wall && at != scale
+}
+
+pub let game = Dmg()
+  .seed(7)
+  .art(
+    wall,
+    [
+      "33333333",
+      "31111113",
+      "31222213",
+      "31222213",
+      "31222213",
+      "31111113",
+      "31111113",
+      "33333333",
+    ],
+  )
+  .art(
+    scale,
+    [
+      "21212121",
+      "12121212",
+      "21212121",
+      "12121212",
+      "21212121",
+      "12121212",
+      "21212121",
+      "12121212",
+    ],
+  )
+  .art(
+    head,
+    [
+      "........",
+      ".333333.",
+      "32222203",
+      "32222223",
+      "32222223",
+      "32222223",
+      ".333333.",
+      "........",
+    ],
+  )
+  .art(
+    berry,
+    [
+      "........",
+      "........",
+      "...33...",
+      "..3113..",
+      "..3113..",
+      "...33...",
+      "........",
+      "........",
+    ],
+  )
+  .var(dir, 0)
+  .var(dc, 1)
+  .var(dr, 0)
+  .var(over, 0)
+  .var(len, 3)
+  .var(fx, 10)
+  .var(fy, 9)
+  .var(ink, 0)
+  .var(ate, 0)
+  .list(body)
+  .tile(art: wall, col: 0, row: 0, cols: 20)
+  .tile(art: wall, col: 0, row: 17, cols: 20)
+  .tile(art: wall, col: 0, row: 1, cols: 1, rows: 16)
+  .tile(art: wall, col: 19, row: 1, cols: 1, rows: 16)
+  .begin((w) => {
+    var next = w
+    // Tail first: (4,9), (5,9), then the head at (6,9), facing right.
+    for c in [184, 185, 186] {
+      next.lists[body, default: []].push(c)
+      setTile(&next, c % 20, c / 20, scale)
+    }
+    next.sprites.push(Sprite(art: head, x: 48, y: 72))
+    next.sprites.push(Sprite(art: berry, x: 80, y: 72))
+    return next
+  })
+  .press(button: .left, run: (w) => {
+    var next = w
+    if value(w, dir) != 0 {
+      next.vars[dir] = 2
+      next.vars[dc] = -1
+      next.vars[dr] = 0
+    }
+    return next
+  })
+  .press(button: .right, run: (w) => {
+    var next = w
+    if value(w, dir) != 2 {
+      next.vars[dir] = 0
+      next.vars[dc] = 1
+      next.vars[dr] = 0
+    }
+    return next
+  })
+  .press(button: .up, run: (w) => {
+    var next = w
+    if value(w, dir) != 1 {
+      next.vars[dir] = 3
+      next.vars[dc] = 0
+      next.vars[dr] = -1
+    }
+    return next
+  })
+  .press(button: .down, run: (w) => {
+    var next = w
+    if value(w, dir) != 3 {
+      next.vars[dir] = 1
+      next.vars[dc] = 0
+      next.vars[dr] = 1
+    }
+    return next
+  })
+  .press(button: .start, run: (w) => {
+    var next = w
+    next.restart = value(w, over) == 1
+    return next
+  })
+  .every(frames: 10, run: (w) => {
+    if value(w, over) == 1 { return w }
+    var next = w
+    let cells = w.lists[body] ?? []
+    let head = cells[cells.count - 1]
+    let col = head % 20 + value(w, dc)
+    let row = head / 20 + value(w, dr)
+    let at = tileAt(w, col, row)
+    if col < 1 || col > 18 || row < 1 || row > 16 || at == wall || at == scale {
+      next.vars[over] = 1
+      return next
+    }
+    let ncell = row * 20 + col
+    next.lists[body, default: []].push(ncell)
+    setTile(&next, col, row, scale)
+    if ncell == value(w, fy) * 20 + value(w, fx) {
+      // Ate the berry: the tail stays, and the berry goes to a blank cell inside the ring.
+      next.vars[ate, default: 0] += 1
+      next.vars[len, default: 0] += 1
+      for _ in 0 ..< 20 {
+        let c = 1 + random(&next, 18)
+        let r = 1 + random(&next, 16)
+        if tileAt(next, c, r) == none {
+          next.vars[fx] = c
+          next.vars[fy] = r
+          break
+        }
+      }
+    } else {
+      let tail = next.lists[body, default: []].removeFirst()
+      setTile(&next, tail % 20, tail / 20, none)
+    }
+    return next
+  })
+  .frame((w) => {
+    var next = w
+    let cells = w.lists[body] ?? []
+    let head = cells[cells.count - 1]
+    next.sprites[0].x = (head % 20) * 8
+    next.sprites[0].y = (head / 20) * 8
+    next.sprites[1].x = value(w, fx) * 8
+    next.sprites[1].y = value(w, fy) * 8
+    var n = 0
+    for s in w.sprites {
+      if s.shown {
+        n += 1
+      }
+    }
+    next.vars[ink] = n
+    return next
+  })
+  .text(col: 1, row: 0, say: (w) => "COIL {value(w, len)}")
+  .text(col: 14, row: 0, say: (w) => "INK {value(w, ink)}")
+  .text(col: 6, row: 1, say: (w) => if value(w, over) == 1 { "GAME OVER" } else { "" })
+  .text(col: 5, row: 16, say: (w) => if value(w, over) == 1 { "PRESS ENTER" } else { "" })
+  .bot((w) => {
+    if value(w, over) == 1 { return Pad(start: w.frame % 60 < 30) }
+    let cells = w.lists[body] ?? []
+    let head = cells[cells.count - 1]
+    let dcol = value(w, fx) - head % 20
+    let drow = value(w, fy) - head / 20
+    // Head for the berry on the bigger axis first, then the other; a reversal or a blocked
+    // step is passed over. With no way to it, any open step will do.
+    if dcol * dcol >= drow * drow {
+      if dcol != 0 {
+        let step = if dcol > 0 { 1 } else { -1 }
+        if open_at(w, body, wall, scale, dir, step, 0) {
+          return Pad(right: step == 1, left: step == -1)
+        }
+      }
+      if drow != 0 {
+        let step = if drow > 0 { 1 } else { -1 }
+        if open_at(w, body, wall, scale, dir, 0, step) {
+          return Pad(down: step == 1, up: step == -1)
+        }
+      }
+    } else {
+      if drow != 0 {
+        let step = if drow > 0 { 1 } else { -1 }
+        if open_at(w, body, wall, scale, dir, 0, step) {
+          return Pad(down: step == 1, up: step == -1)
+        }
+      }
+      if dcol != 0 {
+        let step = if dcol > 0 { 1 } else { -1 }
+        if open_at(w, body, wall, scale, dir, step, 0) {
+          return Pad(right: step == 1, left: step == -1)
+        }
+      }
+    }
+    if open_at(w, body, wall, scale, dir, 1, 0) { return Pad(right: true) }
+    if open_at(w, body, wall, scale, dir, 0, 1) { return Pad(down: true) }
+    if open_at(w, body, wall, scale, dir, -1, 0) { return Pad(left: true) }
+    if open_at(w, body, wall, scale, dir, 0, -1) { return Pad(up: true) }
+    return Pad()
+  })

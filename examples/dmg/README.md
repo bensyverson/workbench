@@ -6,6 +6,8 @@ The founding example rewritten in Bench: a workbench for small games under a han
 |---|---|
 | `mole.bench` | whack-a-mole: nine holes, arrows move the cursor, X (or the on-screen A) whacks, five misses end it, Enter plays again; a bot toggle plays; original art, a grass tile map, a score line in the built-in font |
 | `mole.wbrun` | its acceptance script for `wb run` (a miss, the bot) |
+| `snake.bench` | Coil, a snake game: the body lives in the background tile map (`setTile`/`tileAt`) since the screen allows only 40 sprites; the head and the berry are the only two sprites; arrows steer, a step runs every ten frames, the berry grows it, the wall ring or its own body ends it, Enter plays again; a bot toggle plays; original art |
+| `snake.wbrun` | its acceptance script for `wb run` (eating, the bot) |
 | `packages/dmg/` | the package: `types.bench` (names, records, rules, `value`, `random`, `emit`, `setTile`), `dmg.bench` (the `Dmg` builder, the run, the `ui` block: `pad`, `auto` and `palette` Controls, the `screen` and on-screen `buttons` views), `paint.bench` (the picture), `font.bench` (the 5 by 7 font, ASCII 32 to 90) |
 
 ## Play it
@@ -58,9 +60,10 @@ At most 40 sprites; a run that adds a forty-first stops with a trap. A scan line
 
 ## Tests
 
-`cargo test -p wb-cli --test it dmg::` (`crates/wb-cli/tests/it/dmg.rs`): the game checks with `--deny-warnings` and previews; a hit scores, a miss does not; five misses end it and Start plays again; the shipped script passes; the compiled engines (`wasm`, `lir`) run it, asserted by `engine.used`, with the tree walker's state hash; Programs of the package's own place 10, 11 and 41 sprites and read the pixels of `shot`: the eleventh on a line is dropped, the lower index is the one kept, a hidden sprite is not counted, 40 is the most.
+`cargo test -p wb-cli --test it dmg::` (`crates/wb-cli/tests/it/dmg.rs`): the game checks with `--deny-warnings` and previews; a hit scores, a miss does not; five misses end it and Start plays again; the shipped script passes; Coil checks and previews, is driven headlessly through a steer, a meal, a growth, a death on the wall ring and a restart, and its bot eats within the first frames; a twelve-sprite line's panel counts (`busiest=12 dropped=2`, the game's own ink count `12`) are checked against hand-computed numbers; the compiled engines (`wasm`, `lir`) run it, asserted by `engine.used`, with the tree walker's state hash; Programs of the package's own place 10, 11 and 41 sprites and read the pixels of `shot`: the eleventh on a line is dropped, the lower index is the one kept, a hidden sprite is not counted, 40 is the most.
 
 ## Traps
 
 - **`expect text=<program> has="<line>\n"` fails on the text's last line** → the final newline is not part of the text the run reads; keep a line you assert on off the end (the `budget` line is second for this). (confirmed 2026-12-15)
 - **`wb bench check` says K006 after you edit the package** → run `wb package hash examples/dmg/packages/dmg`. (confirmed 2026-12-15)
+- **`tileAt` gives `none` for a blank cell and for an off-screen cell alike** → check col and row bounds yourself to tell the field's edge from empty ground; a snake dies on the bounds, not on the `none`. (confirmed undefined)

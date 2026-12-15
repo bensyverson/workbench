@@ -17,6 +17,10 @@ fn mole() -> String {
     repo("examples/dmg/mole.bench").to_string_lossy().into_owned()
 }
 
+fn snake() -> String {
+    repo("examples/dmg/snake.bench").to_string_lossy().into_owned()
+}
+
 fn package() -> String {
     repo("examples/dmg/packages/dmg").to_string_lossy().into_owned()
 }
@@ -294,6 +298,29 @@ fn sprites_on_other_lines_do_not_share_the_limit() {
 }
 
 #[test]
+fn the_panel_counts_are_right_on_a_crowded_line() {
+    // Twelve one-pixel sprites, all on scan line y=20, all shown, and the game's own ink count.
+    // Hand-computed: all twelve cover line 20, the ten lowest indexes draw, so busiest=12; the two
+    // dropped sprites cost one sprite row each (their art is one row), so dropped=2; twelve shown
+    // sprites make the ink count 12. The mole-era tests above cover which sprite a line keeps;
+    // this one checks the panel's three numbers together on a line over the ten-sprite limit.
+    let placed: Vec<_> = (0..12).map(|i| (i * 4, 20, true)).collect();
+    let mut text = String::from(
+        "bench 1\n\nuse dmg { Dmg }\n\npub let game = Dmg()\n  .art(pip, [\"3\"])\n\
+         \n  .var(ink, 0)\n\
+         \n  .frame((w) => {\n    var next = w\n    var n = 0\n    for s in w.sprites {\n\
+         \n      if s.shown {\n        n += 1\n      }\n    }\n    next.vars[ink] = n\n    return next\n  })\n",
+    );
+    for (x, y, shown) in &placed {
+        text += &format!("  .sprite(art: pip, x: {x}, y: {y}, shown: {shown})\n");
+    }
+    let script = "wait for=0.05\nexpect text=game has=\"budget busiest=12 dropped=2\\n\"\n\
+                  expect text=game has=\"ink=12\\n\"\n";
+    let (o, _) = run_screen("panel", &text, script);
+    passed(&o);
+}
+
+#[test]
 fn forty_sprites_are_the_most() {
     // `wb run` checks the file before it plays, and a refusal is exit 1.
     let forty: Vec<_> = (0..40).map(|i| ((i % 20) * 8, (i / 20) * 20, true)).collect();
@@ -309,6 +336,51 @@ fn forty_sprites_are_the_most() {
         out(&o),
         err(&o)
     );
+}
+
+// ---- Coil, the snake: the second game, its body kept in the background tile map. ----
+
+#[test]
+fn the_snake_checks_clean_and_previews() {
+    let o = wb(&["bench", "check", "--deny-warnings", &snake()]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let o = wb(&["preview", &snake()]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
+
+#[test]
+fn the_snake_is_driven_eats_grows_dies_and_restarts() {
+    // The head starts at (6,9) facing right, three long, the berry at (10,9). A step runs every
+    // ten frames (frames 10, 20, 30, 40), so at 0.7 s (42 frames) the snake has eaten and is 4 long.
+    // Every `wait for` lands one frame late at worst, so each window below holds at least two
+    // steps either side of the moves it counts (moves run at frames 10, 20, 30, …).
+    let mut script = String::from("wait for=0.7\nexpect text=game has=\"len=4\\n\"\n");
+    script += "control name=pad press=down\nwait for=0.35\n";
+    // Two steps since the press (frames 50 and 60): the head is at (10,11), sprite 0 at 80,88.
+    script += "expect text=game has=\"sprite 0 head 80,88\\n\"\n";
+    // Up is the reverse of down and is ignored: two more steps, the head is at (10,13).
+    script += "control name=pad press=up\nwait for=0.35\n";
+    script += "expect text=game has=\"sprite 0 head 80,104\\n\"\n";
+    // Down to the wall ring: the steps at frames 90..120 carry it to (10,16), then the wall ends it.
+    script += "wait for=0.7\nexpect text=game has=\"over=1\\n\"\n";
+    script += "control name=pad press=start\nwait for=0.15\n";
+    script += "expect text=game has=\"over=0\\n\"\nexpect text=game has=\"len=3\\n\"\n";
+    passed(&run(&snake(), &[], &script));
+}
+
+#[test]
+fn the_snake_bot_eats_and_grows() {
+    // The bot on from the start: the first berry is straight ahead at (10,9), so the snake eats it
+    // at frame 40 whatever it does after. One meal means it is longer than it started: `ate` is no
+    // longer 0 by 1.2 s (72 frames, three moves past the meal).
+    let script = "control name=auto value=true\nwait for=1.2\nexpect text=game lacks=\"ate=0\\n\"\n";
+    passed(&run(&snake(), &[], script));
+}
+
+#[test]
+fn the_shipped_snake_script_passes() {
+    let script = std::fs::read_to_string(repo("examples/dmg/snake.wbrun")).expect("snake.wbrun");
+    passed(&run(&snake(), &[], &script));
 }
 
 #[test]

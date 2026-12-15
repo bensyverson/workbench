@@ -1,0 +1,9 @@
+# the snake moves right and eats the berry ahead of it
+wait for=0.7
+expect text=game has="len=4\n"
+# the bot plays
+control name=auto value=true
+wait for=2
+expect text=game lacks="over=1\n"
+print pane=screen
+diagnostics
