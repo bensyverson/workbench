@@ -8,6 +8,7 @@ mod agent_program;
 mod agent_run;
 mod ask_markdown;
 mod bench_audio;
+mod bench_delayed_wire;
 mod bench_grips;
 mod bench_hold;
 mod bind_member_target;

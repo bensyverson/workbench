@@ -4,6 +4,7 @@
 
 use crate::files::Picked;
 use crate::live::LABEL_TRAPPED;
+use crate::live_bench::run_crossings;
 use crate::live_host::Cache;
 use bench_check::UiEntryKind;
 use std::collections::BTreeMap;
@@ -451,6 +452,7 @@ impl PartControls {
         }
         if logged {
             run.run_until(t);
+            run_crossings(run);
         }
     }
 

@@ -40,14 +40,40 @@ use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFi
 use wb_base::{Severity, Value};
 use wb_run::composed::{Cell, Hits};
 use wb_run::{
-    CompilerRef, Composed, Driver, EngineKind, HashEvery, Pacing, RunError, RunOptions, Source, StateFate, Taken,
-    WorkbenchRun,
+    Clock, CompilerRef, Composed, Driver, EngineKind, HashEvery, Pacing, RunError, RunOptions, Source, StateFate,
+    Taken, WorkbenchRun,
 };
 use wb_ui::controls::Kind;
 use wb_ui::drag_desk::DragDesk;
 use wb_ui::grip_desk::GripDesk;
 use wb_ui::grips::Basis;
 use wb_ui::measure::Measurer;
+
+/// How many instants one input's crossings may run in one go (see [`run_crossings`]).
+const CROSSINGS_PER_EVENT: usize = 1000;
+
+/// The instants a demand workbench's wires cross into, run after an input: a delayed wire's record crosses a
+/// millisecond after the instant that sent it (`[wb.self-loop]`), and a record left in a part's queue past its max
+/// crosses the same way (wb-run's `WorkbenchRun`). A workbench of demand parts that plays no sound takes no display
+/// frames, so nothing else would run those instants: left pending, they wait for the next input, while `wb play`
+/// runs every instant that is due. Bounded: a workbench whose parts emit forever in a loop would never settle
+/// (`wb play` caps the same loop at 100_000 instants and reports a conflict); the rest stay pending, for the next
+/// input, as before.
+pub(crate) fn run_crossings(run: &mut WorkbenchRun<'_>) {
+    let clocked = run.audio_format().is_some()
+        || run
+            .part_names()
+            .iter()
+            .any(|name| run.part(name).is_some_and(|part| part.clock() != Clock::Demand));
+    if clocked {
+        return;
+    }
+    for _ in 0..CROSSINGS_PER_EVENT {
+        if run.step().is_none() {
+            break;
+        }
+    }
+}
 
 /// One view of a view cell or a stack: what `LayerPane` is made from.
 #[derive(Clone, Debug, PartialEq)]
@@ -759,6 +785,7 @@ impl LiveBench {
                 .any(|p| p.clock == "frame" || p.clock.starts_with("tick"));
         if !clocked {
             i.run.run_until(at);
+            run_crossings(&mut i.run);
         }
         i.settle(None);
         (answered, i.redraw())
@@ -1627,6 +1654,7 @@ impl<'a> Inner<'a> {
                 match self.run.input_now(&name, Value::Number(v)) {
                     Ok(stamp) => {
                         self.run.run_until(stamp);
+                        run_crossings(&mut self.run);
                         None
                     }
                     Err(e) => Some(e),
