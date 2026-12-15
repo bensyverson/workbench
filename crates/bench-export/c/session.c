@@ -1594,7 +1594,7 @@ static void bs_decode_one(bs_run *r, const bs_req *q, u32 item) {
       why[sizeof why - 1u] = 0;
     }
     free(file);
-    if (o == WB_DONE && (!pic.rgba || (u64)pic.width * pic.height * 4u > 0x7fffff00ull)) {
+    if (o == WB_DONE && (!pic.rgba || (u64)pic.width * pic.height * 4u > BS_BLOB_CAP)) {
       free(pic.rgba);
       pic.rgba = NULL;
       o = WB_TOO_LARGE;
@@ -1630,7 +1630,7 @@ static void bs_encode_one(bs_run *r, const bs_req *q, u32 item) {
       o = r->host->encode(r->host->ctx, &pic, fmt == 1 ? WB_PICTURE_JPEG : WB_PICTURE_PNG, (int)quality, &file, &flen, why,
                           sizeof why);
       why[sizeof why - 1u] = 0;
-      if (o == WB_DONE && (!file || flen > 0x7fffff00u)) {
+      if (o == WB_DONE && (!file || flen > BS_BLOB_CAP)) {
         free(file);
         file = NULL;
         o = WB_TOO_LARGE;

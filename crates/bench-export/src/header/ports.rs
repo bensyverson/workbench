@@ -8,6 +8,12 @@ use bench_check::{Checked, DeclInfo, DeclRef, TyId, TyKind};
 use bench_syntax::ast::{Decl, UiEntry};
 use wb_run::{Language, Port};
 
+/// The C type of a `Blob` argument.
+const BLOB_ARG: &str = "const wb_Blob *";
+
+/// What a give with a file adds: the caps `c/session.c` (`bs_blob_ok`) holds it to (`[host.blob-cap]`).
+const BLOB_CAPS: &str = "\nA file over 134217728 bytes (128 MiB) answers WB_REFUSED, as does one that would take the files this run has been given past 268435456 bytes (256 MiB) together; `options.note` hears why (N028).";
+
 /// The `///` of the step's parameter for port `index`, else the label of the Control of that name.
 pub(super) fn port_label(ck: &Checked, lang: &Language, index: usize, port: &Port) -> Option<String> {
     let file = ck.file(lang.info.decl.file);
@@ -65,7 +71,7 @@ impl Gen<'_> {
             return Ok("const char *".into());
         }
         if self.is_host_blob(ty) {
-            return Ok("const wb_Blob *".into());
+            return Ok(BLOB_ARG.into());
         }
         if self.has_heap(ty) {
             return Err(HeaderError::new(
@@ -169,6 +175,9 @@ impl Gen<'_> {
             if let Some(n) = &a.note {
                 notes.push_str(&format!("\n{n}"));
             }
+        }
+        if args.iter().any(|a| a.ty == BLOB_ARG) {
+            notes.push_str(BLOB_CAPS);
         }
         protos.push(Proto {
             ret: "wb_status".into(),

@@ -43,7 +43,8 @@ typedef struct { char hash[65]; int64_t size; int id; uint8_t *data; } mb;
 static mb blobs[16];
 static int nb;
 /* what the decode and encode slots are: 0 the picture platform's, 1 NULL, 2 too large, 3 failed, 4 declined,
-   5 WB_DONE with no answer (a NULL rgba, a NULL file), 6 a status the table does not name */
+   5 WB_DONE with no answer (a NULL rgba, a NULL file), 6 a status the table does not name, 7 WB_DONE with an
+   answer just past one blob's cap of 134217728 bytes */
 static int dec_mode, enc_mode;
 static const char *outdir;
 static int nsaves;
@@ -99,6 +100,11 @@ static wb_outcome mock_decode(void *ctx, const uint8_t *b, size_t n, uint32_t fi
   if (dec_mode == 3) { snprintf(why, cap, "mock decode failed"); return WB_FAILED; }
   if (dec_mode == 5) return WB_DONE; /* a done with no picture: `out` is left as the run memset it */
   if (dec_mode == 6) return (wb_outcome)42;
+  if (dec_mode == 7) { /* 8192 x 4097 x 4 = 134250496 */
+    out->width = 8192; out->height = 4097;
+    out->rgba = malloc((size_t)8192 * 4097 * 4);
+    return WB_DONE;
+  }
   return WB_DECLINED;
 }
 static wb_outcome real_decode(void *ctx, const uint8_t *b, size_t n, uint32_t fit, wb_picture *out, char *why, size_t cap) {
@@ -107,12 +113,13 @@ static wb_outcome real_decode(void *ctx, const uint8_t *b, size_t n, uint32_t fi
   return r;
 }
 static wb_outcome mock_encode(void *ctx, const wb_picture *p, wb_picture_format f, int q, uint8_t **out, size_t *len, char *why, size_t cap) {
-  (void)ctx; (void)out; (void)len;
+  (void)ctx;
   printf("encode %ux%u %d %d mock\n", p->width, p->height, (int)f, q);
   if (enc_mode == 2) return WB_TOO_LARGE;
   if (enc_mode == 3) { snprintf(why, cap, "mock encode failed"); return WB_FAILED; }
   if (enc_mode == 5) { *out = NULL; *len = 0; return WB_DONE; }
   if (enc_mode == 6) return (wb_outcome)42;
+  if (enc_mode == 7) { *len = (size_t)134217728 + 1; *out = malloc(*len); return WB_DONE; }
   return WB_DECLINED;
 }
 static wb_outcome real_encode(void *ctx, const wb_picture *p, wb_picture_format f, int q, uint8_t **out, size_t *len, char *why, size_t cap) {
@@ -1101,6 +1108,22 @@ fn every_outcome_of_an_encode_reaches_the_program_as_the_headless_run_answers_it
         assert!(last.starts_with("[dec "), "{last}");
         assert_eq!(played.calls("encode").len(), usize::from(mode != 1), "{}", played.out.0);
     }
+}
+
+/// A slot that answers `.done` with more than one blob may hold ([host.blob-cap]) is `.tooLarge`, for the
+/// pixels of a `Decode` and the file of an `Encode` alike, as the headless run judges the same answers.
+#[test]
+fn an_answer_past_the_blob_cap_is_too_large_whatever_the_slot_says() {
+    let Some(rig) = probe_rig() else {
+        return;
+    };
+    let too_large = || Answer::Refuse(Refusal::TooLarge);
+    let (played, _) = probe_run(&rig, 7, 0, (too_large(), Answer::Real), false);
+    assert_eq!(played.texts().pop().expect("text"), "[dec refused tooLarge]");
+    let (played, _) = probe_run(&rig, 0, 7, (Answer::Real, too_large()), false);
+    let last = played.texts().pop().expect("text");
+    assert!(last.starts_with("[dec "), "{last}");
+    assert!(last.ends_with("[enc refused tooLarge]"), "{last}");
 }
 
 /// An `Encode` whose `rgba` is not `width * height * 4` bytes is `.failed` before a slot is asked, in the words

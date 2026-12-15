@@ -78,6 +78,7 @@ wb_status photo_close(photo_run *run);
  * A file a person picked or dropped: what a `.file` Control plays ([host.file-control]). `name` is
  * the file's name without its folder; `media` its media type as the place reports it (`""` when unknown).
  * This Program takes only a file matching one of `.jpg`, `.jpeg`, `.png` (a `.` entry: the name ends with it; another: the media type, or the type the name implies, equals it, `type/<any>` for a whole family; case ignored); any other file answers WB_REFUSED.
+ * A file over 134217728 bytes (128 MiB) answers WB_REFUSED, as does one that would take the files this run has been given past 268435456 bytes (256 MiB) together; `options.note` hears why (N028).
  */
 wb_status photo_give_source(photo_run *run, const char *name, const char *media,
                             const wb_Blob *blob);

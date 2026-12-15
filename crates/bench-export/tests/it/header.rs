@@ -399,6 +399,24 @@ fn a_file_port_names_what_it_accepts() {
     );
 }
 
+/// A give that takes a file says the host's blob caps, which refuse it whatever the Program would take
+/// (`[host.blob-cap]`), and wb.h's `WB_REFUSED` names them; a give with no file says nothing of them.
+#[test]
+fn a_file_give_names_the_blob_caps() {
+    let h = ok(&mut csv());
+    let at = h.text.find("csv_give_source").expect("the give");
+    let comment = &h.text[..at];
+    let comment = &comment[comment.rfind("/* source:").expect("the port's comment")..];
+    assert!(comment.contains("134217728 bytes (128 MiB)"), "{comment}");
+    assert!(comment.contains("268435456 bytes (256 MiB)"), "{comment}");
+    assert_eq!(h.text.matches("128 MiB").count(), 1, "only the file's give");
+    let habits = ok(&mut Fixture::example("habit-tracker", "habits.bench"));
+    assert!(!habits.text.contains("128 MiB"), "no file give, no cap");
+    let refused = &WB_H[WB_H.find("WB_REFUSED,").expect("the status")..];
+    let refused = &refused[..refused.find("WB_NOT_KEPT,").expect("the next")];
+    assert!(refused.contains("128 MiB"), "{refused}");
+}
+
 /// The README says what the built program is called, and that it is the Program's name.
 #[test]
 fn the_readme_names_the_built_program() {

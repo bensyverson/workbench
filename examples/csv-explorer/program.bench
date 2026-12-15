@@ -1,6 +1,11 @@
 bench 1
 use explorer { Explorer }
 
+/// To open a file: give it to `source`, then step until the state's `loading` and `filtering` are both false (a
+/// file is read a slice a step, then filtered and sorted a slice a step, and a step answers the same whether or
+/// not that is done; a give other than a new file is lost while loading). A file the explorer does not take
+/// settles too, with `problem` set. After any later give, step the same way before reading the table.
+///
 /// Memory: a file's rows are held in the run's buffer, so add to CSV_MEMORY_MIN about 80 bytes a cell, 160 a
 /// row and 3 a byte of the file (cells are rows times columns, the header row counted). Measured on files of
 /// 1 to 100 columns and 1 to 300 characters a cell: each needed at most three quarters of that.

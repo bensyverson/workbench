@@ -41,8 +41,9 @@ typedef enum wb_status {
                    <program>_close still work. */
   WB_REFUSED,   /* give or set: the value does not fit its port's type (a number out of its range, text
                    past its length, text that is not UTF-8, a file the input does not accept or the host
-                   does not hold). Nothing changed. A rule of the Program itself (a duplicate name, a file
-                   that is too large) is never a refusal: it is in the state. */
+                   does not hold, a file over 128 MiB or one past 256 MiB for all a run is given).
+                   Nothing changed. A rule of the Program itself (a duplicate name, a file past the size
+                   the Program takes) is never a refusal: it is in the state. */
   WB_NOT_KEPT,  /* step: the instant ran, but the kept values (persist fields) were not written: the store
                    refused them, or they pass 64 KiB as JSON. The next step that changes one tries again. */
   WB_TOO_SMALL, /* open: the buffer is smaller than <PROGRAM>_MEMORY_MIN. *run is then NULL. */

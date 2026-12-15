@@ -127,6 +127,7 @@ int main(int argc, char **argv) {
       s = @STEP@;
       printf("step %d\n", s);
     }
+    else if (!strcmp(cmd, "TEXT")) { wb_text t; (void)t; s = @TEXT@; printf("text %d\n", s); }
     else if (!strcmp(cmd, "G")) {
       int k = atoi(tok());
       switch (k) {
@@ -201,7 +202,13 @@ pub fn rig_with(mut fix: Fixture, gives: &[&str], flags: &[&str]) -> Option<Rig>
     } else {
         "WB_BAD_CALL".to_string()
     };
+    let text = if b.s.header.protos.iter().any(|x| x.name == format!("{p}_text")) {
+        format!("{p}_text(run, &t)")
+    } else {
+        "WB_BAD_CALL".to_string()
+    };
     let main = DRIVER
+        .replace("@TEXT@", &text)
         .replace("@P@", &p)
         .replace("@CASES@", &cases(&b, gives))
         .replace("@STEP@", &step);
@@ -640,6 +647,49 @@ fn a_run_that_trapped_records_where_it_stopped_and_replays_to_the_same_stop() {
     assert_eq!(got.stopped.map(|t| t.text()).as_deref(), Some("3/2"));
     assert_eq!(got.hashes.len(), 3, "the three steps that ran");
     assert_eq!(got.t, want.t);
+    replays(&fix, &got);
+}
+
+/// A Program whose `text` traps once it has stepped twice.
+const TEXT_TRAPS: &str = r#"
+record State { n: int = 0 }
+pub builder Traps {}
+pub language Traps {
+  fn clock(p: Traps) -> Clock { return .tick(seconds: 0.5) }
+  fn init(p: Traps) -> State { return State() }
+  fn step(st: inout State, p: Traps) { st.n += 1 }
+  fn text(st: State, p: Traps) -> String { return "{100 / (2 - st.n)}" }
+}
+pub let traps = Traps()
+"#;
+
+/// `text` reads the state and is no part of the run: the headless run that asks for it and traps records no stop,
+/// and neither does the C run: a replay never asks for the text, so a record that said it stopped would not replay.
+/// The C run is over after it, so its record ends at the last step, and replays.
+#[test]
+fn a_trap_in_text_is_no_stop_in_the_record_as_in_the_headless_run() {
+    let fix = Fixture::source("traps", TEXT_TRAPS);
+    let Some(rig) = rig(Fixture::source("traps", TEXT_TRAPS), &[]) else {
+        return;
+    };
+    let path = rig.path("text-traps.json");
+    let script = format!(
+        "REC {}\nOPEN 0\nSTEP 0 0\nSTEP 0 0\nTEXT\nTRAP\nSTEP 0 0\nCLOSE\n",
+        path.display()
+    );
+    let out = rig.play(&script);
+    assert_eq!(out.statuses("text"), [2], "{}", out.0);
+    assert_eq!(out.statuses("step")[..2], [0, 0], "{}", out.0);
+    assert!(out.0.contains("trap division-by-zero"), "{}", out.0);
+    let (_, got) = read(&path);
+    let mut oracle = Oracle::new(&fix, 0);
+    // not `Oracle::step`, whose view asks for the text: the two instants, then one text
+    let half = Seconds::new(1, 2).expect("time");
+    oracle.run.run_until(half).expect("two steps");
+    assert!(oracle.run.text().is_err(), "the oracle's text traps too");
+    let want = oracle.run.record();
+    assert_eq!(want.stopped, None, "the headless run is not stopped by it");
+    same_as_oracle(&got, &want);
     replays(&fix, &got);
 }
 
