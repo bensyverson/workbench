@@ -8,6 +8,11 @@ use view { Node, View, Extent, Box, Tone, el, text, image, send, grip, bind, col
 use "model.bench" { depth, Lens, Kind, Shape, opticsOf, blurAt, nearLimit, farLimit, project, inside, WIDE, HIGH }
 use "render.bench" { photograph, PICTURE_WIDE, PICTURE_HIGH }
 
+// The caption under the picture. Its text is 12 px and the frame is in picture units, so the drop (baseline below the picture)
+// must clear a 12 px ascender (about 10 px) where one unit is a pixel, the smallest scale a tile gives; the room adds the descender.
+let CAPTION_DROP: f64 = 11.0
+let CAPTION_ROOM: f64 = 16.0
+
 /// Meters on the floor seen from above: x right of the lens axis, y toward the subject, from the camera.
 frame map: 2 in m
 
@@ -141,7 +146,7 @@ pub language Scene {
 
 pub ui Scene {
   frame film(st: State, p: Scene) -> Extent {
-    return Extent(min: vec2(0.0, 0.0), max: vec2(f64(PICTURE_WIDE), f64(PICTURE_HIGH) + 7.0))
+    return Extent(min: vec2(0.0, 0.0), max: vec2(f64(PICTURE_WIDE), f64(PICTURE_HIGH) + CAPTION_ROOM))
   }
 
   frame map(st: State, p: Scene) -> Extent {
@@ -166,7 +171,7 @@ pub ui Scene {
     if st.markX >= 0.0 {
       kids.push(el(.rect, .(x: st.markX * 2.0 - 5.0, y: st.markY * 2.0 - 5.0, width: 10.0, height: 10.0, fill: .noPaint, stroke: hex(0xffe14d), strokeWidth: 2.0), []))
     }
-    kids.push(el(.text, .(at: vec2(1.0, 101.0), fill: .ink(of: .dim), fontSize: 12.0), [text("{st.lens.focal:.0} mm  f/{st.lens.aperture:.1}  focus {st.lens.focus:.2} m")]))
+    kids.push(el(.text, .(at: vec2(1.0, f64(PICTURE_HIGH) + CAPTION_DROP), fill: .ink(of: .dim), fontSize: 12.0), [text("{st.lens.focal:.0} mm  f/{st.lens.aperture:.1}  focus {st.lens.focus:.2} m")]))
     return el(.svg, .(), kids)
   }
 
