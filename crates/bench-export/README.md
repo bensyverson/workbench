@@ -214,7 +214,7 @@ The prerelease flavors (one test each): clang `-O1` (the line's own), `-O0`, `-O
 
 ## The ESP32-C3 folder
 
-`export_esp32(&checked, &mut eval, "<program>", Budgets::Keep)` (`src/esp32.rs`) is `wb export c --platform esp32-c3` ([the plan](../../project/2026-12-14-esp32-platform-plan.md)): an ESP-IDF project that `idf.py build` takes as it is. The command runs the `esp32-c3` profile check over the Program first and refuses what it refuses (`wb_commands::profile_report`). One Program only, not a workbench; a Program that asks `Decode` or `Encode` is refused (no codec on the chip).
+`export_esp32(&checked, &mut eval, "<program>", Budgets::Keep)` (`src/esp32.rs`) is `wb export c --platform esp32-c3` ([the plan](../../project/2026-12-14-esp32-platform-plan.md)): an ESP-IDF project that `idf.py build` takes as it is. The command runs the `esp32-c3` profile check over the Program first and refuses what it refuses (`wb_commands::profile_report`). One Program only, not a workbench; a Program that asks `Decode` or `Encode` is refused (no codec on the chip); an input port named with one of the platform's line words (`manual`, `auto`, `seed`, `memory`, `start`, `step`, `text`, `end`) is refused too — `handle` takes the word off every line before the Program's input sees it, so the port could never receive a value (`PLATFORM_WORDS`, kept in step with `platform_esp32.c` by `the_platform_words_match_what_handle_compares` in `src/esp32.rs`).
 
     CMakeLists.txt, sdkconfig.defaults, run.sh, README
     main/CMakeLists.txt, <name>.{c,h}, wb.h, wb_app.h, wb_esp32.h, platform_esp32.c, bench_math.{c,h} when called

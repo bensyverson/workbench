@@ -214,7 +214,8 @@ fn help_says_what_the_esp32_platform_is() {
     }
 }
 
-// ---- red probes (reviews of 1c9b2cb6, 2026-12-14; each fails when un-ignored) ----
+// ---- red probes (reviews of 1c9b2cb6, 2026-12-14) ----
+// `a_platform_word_input_port_is_refused` is fixed and runs; the check-command probe stays red.
 
 /// A Program whose input port is named with one of the platform's own words, plus the map and string
 /// machinery the probe below ran. platform_esp32.c's `handle` takes `end` (and `manual`, `auto`,
@@ -222,7 +223,7 @@ fn help_says_what_the_esp32_platform_is() {
 /// never give an input of one of these names: the line the fixtures' convention names it by (`end`, as
 /// logger_main.c does for `reading`) ends the run instead. Measured on QEMU 2026-12-14: the tree walker
 /// steps twice on two `end` inputs (hashes fdc2ff0f..., 91b61adb...), the chip's record of the same
-/// inputs has no step at all. The export should refuse the name, as it refuses `Decode` and `Encode`.
+/// inputs has no step at all. The export refuses the name, as it refuses `Decode` and `Encode`.
 const TALLY: &str = "bench 1
 record Hit { key: int }
 record State { hits: [int: int max 4] = [1: 0], n: int = 0, name: String = \"\" }
@@ -244,7 +245,6 @@ pub let tally = Tally()
 ";
 
 #[test]
-#[ignore = "red probe: an input port named with a platform word exports, but the chip can never give it"]
 fn a_platform_word_input_port_is_refused() {
     let dir = scratch("reserved");
     let file = dir.join("tally.bench");
@@ -256,7 +256,84 @@ fn a_platform_word_input_port_is_refused() {
         "the export should say the port cannot be given on the chip: {}",
         all(&o)
     );
+    let said = all(&o);
+    assert!(
+        said.contains("input port") && said.contains("`end`") && said.contains("rename"),
+        "the refusal names the port, the word and the rename: {said}"
+    );
     assert!(!folder.exists(), "nothing is written for a refused export");
+}
+
+/// A value input named with a platform word: `handle` takes `seed` off the line before
+/// `wb_main_line` sees it, so the port can never be set from a line, as an event input of the name
+/// can never be given. The export refuses it; the same Program with the port named `level` exports.
+const DIAL_RESERVED: &str = "bench 1
+record State { shown: int = 0 }
+pub builder Dial {}
+pub language Dial {
+  fn init(p: Dial) -> State { return State() }
+  fn step(st: inout State, p: Dial, seed: int = 0) { st.shown = seed }
+  fn text(st: State, p: Dial) -> String { return \"{st.shown}\" }
+}
+pub let dial = Dial()
+";
+
+#[test]
+fn a_platform_word_value_input_port_is_refused() {
+    let dir = scratch("reserved-value");
+    let file = dir.join("dial.bench");
+    put(&file, DIAL_RESERVED);
+    let (folder, o) = export(&dir, &file, &[]);
+    assert_eq!(
+        code(&o),
+        1,
+        "a value input named with a platform word is refused: {}",
+        all(&o)
+    );
+    let said = all(&o);
+    assert!(
+        said.contains("input port") && said.contains("`seed`") && said.contains("rename"),
+        "the refusal names the port, the word and the rename: {said}"
+    );
+    assert!(!folder.exists(), "nothing is written for a refused export");
+    // the same Program with the port named `level` exports
+    let ok = dir.join("dial-ok.bench");
+    put(&ok, &DIAL_RESERVED.replace("seed", "level"));
+    let (folder, o) = export(&dir, &ok, &[]);
+    assert_eq!(code(&o), 0, "the renamed port exports: {}", all(&o));
+    assert!(folder.join("main/dial.c").is_file(), "the folder is written");
+}
+
+/// Near-misses of the platform words still export: the chip compares the line's word with `strcmp`
+/// (byte for byte, case sensitive), so `endgame` and `End` reach `wb_main_line`.
+const DIAL_NEAR: &str = "bench 1
+record Hit { key: int }
+record State { n: int = 0, shown: int = 0 }
+pub builder Dial {}
+pub language Dial {
+  fn init(p: Dial) -> State { return State() }
+  fn step(st: inout State, p: Dial, endgame: [Hit max 1], End: int = 0) {
+    for h in endgame { st.n += 1 }
+    st.shown = st.n + End
+  }
+  fn text(st: State, p: Dial) -> String { return \"{st.shown}\" }
+}
+pub let dial = Dial()
+";
+
+#[test]
+fn near_misses_of_the_platform_words_still_export() {
+    let dir = scratch("near-miss");
+    let file = dir.join("dial.bench");
+    put(&file, DIAL_NEAR);
+    let (folder, o) = export(&dir, &file, &[]);
+    assert_eq!(
+        code(&o),
+        0,
+        "`endgame` and `End` are the Program's words, not the chip's: {}",
+        all(&o)
+    );
+    assert!(folder.join("main/dial.c").is_file(), "the folder is written");
 }
 
 /// guide/topics/native.md's ESP32-C3 section and the export's own refusal point at

@@ -11,7 +11,8 @@
  * arguments are wrong. Without a main.c, no line is known.
  *
  * The words `manual`, `auto`, `seed`, `memory`, `start`, `step`, `text` and `end` are the platform's and never
- * reach wb_main_line: a Program with an input of one of these names takes another word for it. */
+ * reach wb_main_line: `wb export c --platform esp32-c3` refuses a Program with an input port of one of
+ * these names, so rename the port before exporting. */
 #ifndef WB_ESP32_H
 #define WB_ESP32_H
 

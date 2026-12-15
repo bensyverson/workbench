@@ -72,7 +72,8 @@ Set `wb_options.record` to a sink (`int (*)(void *ctx, const char *text, size_t 
 - an audio output; a `.tick` or `.frame` part in a composed workbench (only `.demand` parts run); a `WallTime` in a part, or a port per declared name;
 - a port record holding a list, a map, a set, `Bytes` or a recursive type; a `Blob` or `File` in a port record;
 - a Program that decodes or encodes pictures cannot be recorded;
-- a Program named `hash`, `json`, `wb`, `main` or another file of the folder.
+- a Program named `hash`, `json`, `wb`, `main` or another file of the folder;
+- an input port named with a platform line word.
 
 The message names the cause. A Program that needs a real-time clock or sound is a page.
 

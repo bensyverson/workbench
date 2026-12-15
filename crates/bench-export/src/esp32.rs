@@ -11,10 +11,15 @@ use bench_c::Budgets;
 use bench_check::Checked;
 use bench_eval::Program as EvalProgram;
 use std::fmt::Write;
-use wb_run::{PortEffect, language_of};
+use wb_run::{PortEffect, PortKind, language_of};
 
 /// The profile of the chip this export is for.
 pub const PROFILE: &str = "esp32-c3";
+
+/// The words platform_esp32.c's `handle` takes off every line before `wb_main_line` sees them: an
+/// input port named with one of them could never receive a value on the chip, and the export refuses
+/// it. Kept in step with the C by `the_platform_words_match_what_handle_compares` below.
+const PLATFORM_WORDS: [&str; 8] = ["manual", "auto", "seed", "memory", "start", "step", "text", "end"];
 
 const PLATFORM_C: &str = include_str!("../c/esp32/platform_esp32.c");
 const PLATFORM_H: &str = include_str!("../c/esp32/wb_esp32.h");
@@ -56,6 +61,11 @@ pub fn export_esp32(
     if let Some(name) = picture_request(ck, eval, program) {
         return Err(ExportError(format!(
             "`{program}` cannot be exported for {PROFILE}: its `{name}` requests need a picture codec, which the platform does not have yet"
+        )));
+    }
+    if let Some(port) = platform_word_port(ck, eval, program) {
+        return Err(ExportError(format!(
+            "`{program}` cannot be exported for {PROFILE}: its input port `{port}` is named with the platform's word `{port}`, which platform_esp32.c takes off every line before the Program's input sees it, so it could never receive a value: rename the port"
         )));
     }
     let s =
@@ -104,6 +114,22 @@ fn picture_request(ck: &Checked, eval: &EvalProgram<'_>, program: &str) -> Optio
             }
             _ => None,
         })
+}
+
+/// An input port the chip could never give: named with one of the platform's line words, which
+/// `handle` takes off every line before `wb_main_line` sees them. The chip's inputs are the ports the
+/// header declares a give or a set for: event inputs (not the outcome inputs a host call answers),
+/// `last` inputs and value inputs.
+fn platform_word_port(ck: &Checked, eval: &EvalProgram<'_>, program: &str) -> Option<String> {
+    let lang = language_of(ck, eval, program)?;
+    lang.ports.iter().find_map(|p| {
+        let given = match &p.kind {
+            PortKind::EventIn { .. } => !matches!(p.effect, Some(PortEffect::Outcome(_))),
+            PortKind::EventLast { .. } | PortKind::Value { .. } => true,
+            _ => false,
+        };
+        (given && PLATFORM_WORDS.contains(&p.name.as_str())).then(|| p.name.clone())
+    })
 }
 
 fn project_cmake(program: &str) -> String {
@@ -277,4 +303,70 @@ the rest: `app_main`, the memory, the run's task and stack, the clock, `text`, s
     }
     r.push_str("  main/main.c (yours)\n");
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The body of `handle` in the platform C: from its opening brace to the brace that closes it.
+    fn handle_body(c: &str) -> &str {
+        let start = c.find("static void handle(const char *text)").expect("handle");
+        let open = start + c[start..].find('{').expect("handle's {");
+        let mut depth = 0;
+        for (i, b) in c[open..].bytes().enumerate() {
+            match b {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return &c[open..=open + i];
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("handle never closes");
+    }
+
+    /// The words `handle` compares off the line's first word: every `strcmp(word, "...")` in its body.
+    fn compared_words() -> Vec<String> {
+        let needle = "strcmp(word, \"";
+        let mut rest = handle_body(PLATFORM_C);
+        let mut words = Vec::new();
+        while let Some(i) = rest.find(needle) {
+            rest = &rest[i + needle.len()..];
+            let Some(end) = rest.find('"') else {
+                panic!("an unclosed word in handle");
+            };
+            words.push(rest[..end].to_string());
+            rest = &rest[end..];
+        }
+        words
+    }
+
+    /// The export refuses exactly the words the C takes: `PLATFORM_WORDS` and the C's `handle` must
+    /// say the same words, or the export lets an input port through that the chip can never give
+    /// (or refuses a name the chip would have given). The extraction sees no words at all when
+    /// `handle` changes shape, which fails here too.
+    #[test]
+    fn the_platform_words_match_what_handle_compares() {
+        let compared = compared_words();
+        assert!(
+            !compared.is_empty(),
+            "the extraction sees no words in handle: platform_esp32.c changed shape"
+        );
+        for w in PLATFORM_WORDS {
+            assert!(
+                compared.iter().any(|c| c == w),
+                "PLATFORM_WORDS holds `{w}`, which handle does not compare"
+            );
+        }
+        for w in &compared {
+            assert!(
+                PLATFORM_WORDS.contains(&w.as_str()),
+                "handle compares `{w}`, which the export does not refuse"
+            );
+        }
+    }
 }
