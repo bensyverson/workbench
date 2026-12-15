@@ -12,6 +12,11 @@ use std::time::{Duration, SystemTime};
 /// Entries older than this are removed, so a cache of changing units does not grow for ever.
 const KEEP: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
+/// A scratch folder idle this long belongs to a run that has ended (a test writes in its folder as it runs).
+const SCRATCH_KEEP: Duration = Duration::from_secs(30 * 60);
+/// The most time one process spends removing them.
+const SCRATCH_BUDGET: Duration = Duration::from_secs(5);
+
 /// Where the suite's binaries are kept. `WB_CC_CACHE=off` turns the cache off.
 pub fn dir() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join("cc-cache")
@@ -142,6 +147,33 @@ fn prune(cache: &Path) {
     }
 }
 
+/// Removes the test scratch folders (`<tag>-<pid>[-<n>]`) in `tmp` untouched for `keep`, for at most `budget`:
+/// every run leaves its own, and a session's gate runs reached 4.7 GB (a folder of an earlier run that wrote
+/// in it again within `keep` stays). The time bound lets a first run over a huge backlog finish.
+fn prune_scratch(tmp: &Path, keep: Duration, budget: Duration) {
+    let Ok(entries) = std::fs::read_dir(tmp) else { return };
+    let (now, start) = (SystemTime::now(), std::time::Instant::now());
+    let is_scratch = |name: &str| {
+        let numbers = name
+            .rsplit('-')
+            .take_while(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+        (1..=2).contains(&numbers.count())
+    };
+    for e in entries.flatten() {
+        if start.elapsed() > budget {
+            return;
+        }
+        let name = e.file_name();
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > keep));
+        if old && e.path().is_dir() && name.to_str().is_some_and(is_scratch) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// `entry` at `out`, as a file of its own (on APFS a clone, so it costs no copy). Not a hard link: with
 /// one, about one run in five of bench-export's tests saw a placed binary SIGKILLed; with copies, none of
 /// fifteen did. The mechanism is not established.
@@ -177,7 +209,12 @@ pub fn compile(
     }
     std::fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     static PRUNE: Once = Once::new();
-    PRUNE.call_once(|| prune(&dir()));
+    PRUNE.call_once(|| {
+        prune(&dir());
+        if let Some(tmp) = dir().parent() {
+            prune_scratch(tmp, SCRATCH_KEEP, SCRATCH_BUDGET);
+        }
+    });
     let entry = cache.join(key_of(&version(words)?, words, args, libs, cwd)?);
     if entry.is_file() && place(&entry, out) {
         return Ok(Output {
@@ -371,6 +408,31 @@ mod tests {
         f.build(&args, &cache);
         f.build(&args, &cache);
         assert_eq!(f.calls(), 3);
+    }
+
+    #[test]
+    fn old_scratch_folders_go_and_fresh_ones_and_the_cache_stay() {
+        let root = dir();
+        let make = |name: &str, age: u64| {
+            let d = root.join(name);
+            std::fs::create_dir_all(d.join("deep")).expect("dir");
+            std::fs::write(d.join("deep/f"), "x").expect("write");
+            let t = SystemTime::now() - Duration::from_secs(age);
+            std::fs::File::open(&d).expect("open").set_modified(t).expect("mtime");
+        };
+        make("bench-export-hash-12-3", 7200);
+        make("wb-run-9", 7200);
+        make("bench-export-hash-12-4", 10);
+        make("cc-cache", 7200);
+        make("a-fixture", 7200);
+        prune_scratch(&root, Duration::from_secs(3600), Duration::from_secs(60));
+        let left = |n: &str| root.join(n).exists();
+        assert!(
+            !left("bench-export-hash-12-3") && !left("wb-run-9"),
+            "old, and named with a pid"
+        );
+        assert!(left("bench-export-hash-12-4"), "fresh");
+        assert!(left("cc-cache") && left("a-fixture"), "not scratch folders");
     }
 
     #[test]
