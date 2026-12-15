@@ -184,11 +184,21 @@ typedef struct wb_options {
                         also keeps each different file until close: a save costs its bytes rounded up to
                         a power of two, plus 1 to 2 KiB (a 3,000-byte file, about 5 KiB; on a small
                         device, a few tens of saves can fill the buffer). The same bytes saved again are
-                        kept once. A Program that decodes or encodes pictures cannot be recorded yet:
-                        open answers WB_BAD_CALL and says why through `note`. */
+                        kept once. A Program that decodes or encodes pictures is recorded too: a
+                        decoded picture's pixels, the pixels an Encode was given and the file it made are
+                        kept the same way, each at its own size, until close (a 12 megapixel photo is 48
+                        MB: a session of one open and one save holds about two of them, 100 MB, more in
+                        the run's buffer than the same run with no record; measured, the README's
+                        "The record"). The same picture or file is kept once. */
   void *record_ctx;  /* passed to `record` */
   wb_note note;      /* NULL, or where the run says what it dropped or refused */
   void *note_ctx;    /* passed to `note` */
+  int buffer_zeroed; /* nonzero: the caller promises every byte of the buffer it hands to open is zero (from
+                        `calloc` or `mmap`), so open clears only the run object and writes only what the
+                        snapshot and `init` need, and a large buffer stays unmapped past what the run uses
+                        (a 1 GiB clear takes 48 ms and makes all of it resident). Zero, or no options, clears
+                        the whole buffer. Break the promise and the run is wrong, not just slow: the allocator
+                        relies on zero past what it used, so a block it hands out holds the stale bytes. */
 } wb_options;
 
 #endif

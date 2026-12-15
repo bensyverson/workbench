@@ -22,11 +22,13 @@ pub const DAY2: i64 = DAY1 + 86_400_000;
 pub const DAY1_NUMBER: i64 = 20799;
 
 const DRIVER: &str = r#"
+#define _DEFAULT_SOURCE 1
 #define WB_TEST_HOOKS 1
 #include "@P@.c"
 #include <stdio.h>
 #include <stdlib.h>
 #include "hash.h"
+#include <sys/resource.h>
 @DESC@
 typedef struct { char hash[65]; int64_t size; int id; uint8_t *data; } mb;
 typedef struct {
@@ -43,6 +45,7 @@ static @P@_run *runs[2];
 static unsigned char *bufs[2];
 static int cur;
 static size_t bufsize = (size_t)1 << 22;
+static int zeroed;
 
 static void hex(const uint8_t *b, size_t n) { size_t i; for (i = 0; i < n; i++) printf("%02x", b[i]); }
 static char *cursor;
@@ -146,7 +149,8 @@ int main(int argc, char **argv) {
       if (!strcmp(cmd, "USE")) { cur = atoi(tok()); }
       else if (!strcmp(cmd, "OPEN")) {
         size_t size = bufsize;
-        bufs[cur] = malloc(size + 3);
+        o.buffer_zeroed = zeroed;
+        bufs[cur] = zeroed ? calloc(size + 3, 1) : malloc(size + 3);
         s = @P@_open(bufs[cur] + 3, size, table(&hosts[cur]), &o, &runs[cur]);
         printf("open %d\n", s);
         report();
@@ -188,6 +192,16 @@ int main(int argc, char **argv) {
         if (!(t[0] == '-' && t[1] == 0)) for (; t[0] && t[1]; t += 2) { char h[3] = {t[0], t[1], 0}; hosts[cur].doc[n++] = (char)strtol(h, NULL, 16); }
         hosts[cur].doc[n] = 0; hosts[cur].doc_len = n;
       }
+      else if (!strcmp(cmd, "ZERO")) zeroed = 1; /* the next opens promise a zero buffer (calloc'd) */
+      else if (!strcmp(cmd, "RSS")) { /* the process's peak resident size, in bytes */
+        struct rusage ru; getrusage(RUSAGE_SELF, &ru);
+#ifdef __APPLE__
+        printf("rss %lu\n", (unsigned long)ru.ru_maxrss);
+#else
+        printf("rss %lu\n", (unsigned long)ru.ru_maxrss * 1024ul);
+#endif
+      }
+      else if (!strcmp(cmd, "TEXT")) { wb_text t; @TEXT@ }
       else if (!strcmp(cmd, "UNREADABLE")) hosts[cur].unreadable = 1;
       else if (!strcmp(cmd, "REFUSE")) hosts[cur].refuse_write = 1;
       else if (!strcmp(cmd, "NULL")) {
@@ -280,10 +294,18 @@ pub fn rig(mut fix: Fixture, gives: &[&str], flags: &[&str]) -> Option<Rig> {
     } else {
         "WB_BAD_CALL".to_string()
     };
+    let text = if b.s.header.protos.iter().any(|x| x.name == format!("{p}_text")) {
+        format!(
+            "s = {p}_text(runs[cur], &t); if (s != WB_OK) printf(\"text %d\\n\", s); else {{ printf(\"T \"); hex((const uint8_t *)t.utf8, t.len); printf(\"\\n\"); }}"
+        )
+    } else {
+        "(void)t;".to_string()
+    };
     let main = DRIVER
         .replace("@P@", &p)
         .replace("@DESC@", &state_desc(&fix))
         .replace("@CASES@", &cases(&b, gives))
+        .replace("@TEXT@", &text)
         .replace("@STEP@", &step);
     let bin = compile_driver(&b, &main, &exe, flags);
     Some(Rig {
@@ -296,8 +318,13 @@ pub fn rig(mut fix: Fixture, gives: &[&str], flags: &[&str]) -> Option<Rig> {
 impl Rig {
     /// Runs the script; the driver's whole output.
     pub fn play(&self, script: &str) -> Out {
+        self.play_in(1 << 22, script)
+    }
+
+    /// [`Rig::play`] with a run whose buffer is `size` bytes.
+    pub fn play_in(&self, size: usize, script: &str) -> Out {
         let mut child = Command::new(&self.bin)
-            .arg((1usize << 22).to_string())
+            .arg(size.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1619,4 +1646,68 @@ fn a_blob_one_table_holds_is_no_file_of_the_other() {
     let out = rig.play(&script);
     // table 1 holds no blob 1 (its driver answers a ghost); table 0 does
     assert_eq!(out.statuses("give"), [3, 0], "{}", out.0);
+}
+
+// ---- `wb_options.buffer_zeroed`: open leaves the rest of a zero buffer alone ----
+
+fn csv_script(text: &str, hash: &str, size: i64, rig: &Rig) -> String {
+    let mut script = format!(
+        "OPEN\nTEXT\nBLOB 1 {size} {hash} {}\n",
+        text.bytes().map(|b| format!("{b:02x}")).collect::<String>()
+    );
+    script += &rig.give("give_source", &[&hex_arg("fruit.csv"), "-", "1"]);
+    for _ in 0..8 {
+        script += "STEP 0 0\nTEXT\n";
+    }
+    script
+}
+
+/// csv-explorer over a calloc'd buffer opened with the flag says what it says over a malloc'd one, at every step:
+/// the state's hash and the text.
+#[test]
+fn csv_explorer_opened_over_a_zeroed_buffer_is_the_unflagged_run_step_for_step() {
+    let text = "name,qty,note\nplum,3,\"sweet, ripe\"\npear,10,green\nfig,7,\n";
+    let (hash, size) = bench_rt::blob::put(text.as_bytes().to_vec());
+    let Some(rig) = rig(Fixture::example("csv-explorer", "program.bench"), &["give_source"], SAN) else {
+        return;
+    };
+    let script = csv_script(text, &hash, size, &rig);
+    let plain = rig.play(&script);
+    let flagged = rig.play(&format!("ZERO\n{script}"));
+    assert!(plain.statuses("step").iter().all(|s| *s == 0), "{}", plain.0);
+    assert!(plain.0.contains("\nT "), "the text is read: {}", plain.0);
+    assert_eq!(plain.hashes().len(), 9, "{}", plain.0);
+    assert_eq!(plain.0, flagged.0, "the flag changes nothing the run says");
+}
+
+/// The resident size a driver reports after `open` of a `size`-byte buffer, with the flag or without.
+fn rss_after_open(rig: &Rig, size: usize, flag: bool) -> usize {
+    let out = rig.play_in(size, &format!("{}OPEN\nRSS\n", if flag { "ZERO\n" } else { "" }));
+    assert_eq!(out.statuses("open"), [0], "{}", out.0);
+    out.0
+        .lines()
+        .find_map(|l| l.strip_prefix("rss "))
+        .expect("rss")
+        .parse()
+        .expect("bytes")
+}
+
+/// A 1 GiB calloc'd buffer: with the flag `open` touches only the pages it writes (the run object, the snapshot,
+/// what `init` makes), so the process's peak resident size is a few MiB; without it `open` clears the whole of it.
+#[test]
+fn opening_a_zeroed_gibibyte_with_the_flag_touches_only_the_pages_it_writes() {
+    // no sanitizer: it would map the buffer's shadow and count it
+    let Some(rig) = rig(
+        Fixture::example("csv-explorer", "program.bench"),
+        &["give_source"],
+        &["-O1"],
+    ) else {
+        return;
+    };
+    let gib = 1usize << 30;
+    let flagged = rss_after_open(&rig, gib, true);
+    let plain = rss_after_open(&rig, gib, false);
+    eprintln!("peak resident after open of 1 GiB: flagged {flagged} bytes, unflagged {plain} bytes");
+    assert!(flagged < 32 << 20, "flagged: {flagged} bytes resident");
+    assert!(plain >= gib, "unflagged: {plain} bytes resident (the clear)");
 }

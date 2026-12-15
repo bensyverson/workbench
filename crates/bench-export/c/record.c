@@ -331,21 +331,19 @@ static void bs_rec_digest(const uint8_t *bytes, u32 n, char hex[65]) {
   hex[64] = 0;
 }
 
-/* Keeps the file of the `Save` at `item` for `close` to write, once for each hash: a copy of the bytes (holding
- * the Program's own block would hold its spare room too, and a Program that goes on writing it would copy it
- * whole). Answers 0, ending the record, when the bytes are more than a record may carry. */
-static int bs_rec_hold(bs_run *r, const bs_req *q, u32 item) {
+/* Keeps `n` bytes (a `Save`'s file, a picture's pixels, an encoded file) for `close` to write, once for each hash:
+ * a copy (holding the Program's own block would hold its spare room too, and a Program that goes on writing it
+ * would copy it whole). `hex` is their digest. Answers 0, ending the record, when the bytes are more than a
+ * record may carry. */
+static int bs_rec_hold_bytes(bs_run *r, const uint8_t *bytes, u32 n, const char hex[65]) {
   Cx *x = &r->x;
   const bs_prog *pg = r->prog;
-  const uint8_t *bytes;
-  char hex[65];
-  u32 n = bs_str_bytes(r, bs_u32(r, item + q->bytes_off), &bytes), copy, at;
-  bs_rec_digest(bytes, n, hex);
+  u32 copy, at;
   if (bs_rec_saved_known(r, hex)) return 1;
   if (!bs_blob_known(r, hex)) { /* a file given and saved is one blob */
     if (n > BS_BLOB_CAP || r->blob_bytes + r->rec_saved_bytes + (u64)n > BS_RECORD_BLOB_CAP) {
       r->rec_dead = 1;
-      bs_say(r, "record", "a saved file passes the cap of a record's blobs, so the record is incomplete");
+      bs_say(r, "record", "a file or picture the run made passes the cap of a record's blobs, so the record is incomplete");
       return 0;
     }
     r->rec_saved_bytes += (u64)n;
@@ -367,12 +365,87 @@ static int bs_rec_hold(bs_run *r, const bs_req *q, u32 item) {
   return 1;
 }
 
-/* `{"request":{"name":..,"media":..,"bytes":"<hash>"}`, a `Save` as wb-run's log writes one, the case's brace
- * left open. */
-static void bs_rec_request(bs_run *r, bs_rput put, const bs_req *q, u32 item) {
+/* The digests a picture's outcome has just made, so that writing it does not hash its pixels again (a 12 MP
+ * picture is 48 MB). Local to one answer; a later write (a late outcome, `close`) makes them again. */
+typedef struct bs_dg {
+  u32 p[3];
+  char hex[3][65];
+  u32 n;
+} bs_dg;
+
+/* The digest of the `Bytes` block at `p` (none, or one outside the memory, is no bytes), from `dg` if it has it. */
+static const char *bs_rec_block_digest(const bs_run *r, bs_dg *dg, u32 p, char *own) {
+  const uint8_t *bytes;
+  u32 n, i;
+  if (dg)
+    for (i = 0; i < dg->n; i++)
+      if (dg->p[i] == p) return dg->hex[i];
+  n = bs_str_bytes(r, p, &bytes);
+  if (dg && dg->n < 3u) {
+    bs_rec_digest(bytes, n, dg->hex[dg->n]);
+    dg->p[dg->n] = p;
+    return dg->hex[dg->n++];
+  }
+  bs_rec_digest(bytes, n, own);
+  return own;
+}
+
+/* Keeps the file of the `Save` at `item`. */
+static int bs_rec_hold(bs_run *r, const bs_req *q, u32 item) {
+  const uint8_t *bytes;
+  char hex[65];
+  u32 n = bs_str_bytes(r, bs_u32(r, item + q->bytes_off), &bytes);
+  bs_rec_digest(bytes, n, hex);
+  return bs_rec_hold_bytes(r, bytes, n, hex);
+}
+
+/* A signed number of `w` bytes at `at` of the run's memory (a record's field). */
+static void bs_rec_int(bs_run *r, bs_rput put, u32 at, u32 w) {
+  char b[24];
+  int n = snprintf(b, sizeof b, "%lld", (long long)bs_rdn(r, at, w));
+  put(r, b, (size_t)n);
+}
+
+/* `{"height":<h>,"rgba":"<hash>","width":<w>}`, a `Picture` whose width lies at `base + q->pw_off`. */
+static void bs_rec_picture(bs_run *r, bs_rput put, const bs_req *q, u32 base, bs_dg *dg) {
+  char own[65];
+  bs_rec_text(r, put, "{\"height\":");
+  bs_rec_int(r, put, base + q->ph_off, q->ph_w);
+  bs_rec_text(r, put, ",\"rgba\":");
+  bs_rec_str(r, put, bs_rec_block_digest(r, dg, bs_u32(r, base + q->rgba_off), own));
+  bs_rec_text(r, put, ",\"width\":");
+  bs_rec_int(r, put, base + q->pw_off, q->pw_w);
+  bs_rec_text(r, put, "}");
+}
+
+/* `{"request":<the request>`, as wb-run's log writes one (a `Save`'s `{"bytes":"<hash>","media":..,"name":..}`, a
+ * `Decode`'s blob and `fit`, an `Encode`'s picture, format and quality), the case's brace left open. */
+static void bs_rec_request(bs_run *r, bs_rput put, const bs_req *q, u32 item, bs_dg *dg) {
   const uint8_t *s;
   char hex[65];
-  u32 n = bs_str_bytes(r, bs_u32(r, item + q->name_off), &s);
+  u32 n;
+  if (q->kind == BS_REQ_DECODE) {
+    n = bs_str_bytes(r, bs_u32(r, item + q->hash_off), &s);
+    bs_rec_text(r, put, "{\"request\":{\"blob\":{\"hash\":");
+    bs_rec_strn(r, put, (const char *)s, n);
+    bs_rec_text(r, put, ",\"size\":\"");
+    bs_rec_int(r, put, item + q->size_off, q->size_w);
+    bs_rec_text(r, put, "\"},\"fit\":");
+    bs_rec_int(r, put, item + q->fit_off, q->fit_w);
+    bs_rec_text(r, put, "}");
+    return;
+  }
+  if (q->kind == BS_REQ_ENCODE) {
+    bs_rec_text(r, put, "{\"request\":{\"format\":");
+    bs_rec_str(r, put, bs_rdn(r, item + q->fmt_off, q->fmt_w) == 1 ? "jpeg" : "png");
+    bs_rec_text(r, put, ",\"picture\":");
+    bs_rec_picture(r, put, q, item, dg);
+    bs_rec_text(r, put, ",\"quality\":");
+    bs_rec_int(r, put, item + q->q_off, q->q_w);
+    bs_rec_text(r, put, "}");
+    return;
+  }
+  n = bs_str_bytes(r, bs_u32(r, item + q->name_off), &s);
   bs_rec_text(r, put, "{\"request\":{\"name\":");
   bs_rec_strn(r, put, (const char *)s, n);
   n = bs_str_bytes(r, bs_u32(r, item + q->media_off), &s);
@@ -387,25 +460,33 @@ static void bs_rec_request(bs_run *r, bs_rput put, const bs_req *q, u32 item) {
 
 /* The entry of the outcome written at `slot` of its outcome input, asked at the instant `asked` (in 1/den
  * seconds): an input of the log a millisecond after it, as wb-run stamps it ([host.outcome]). */
-static void bs_rec_outcome(bs_run *r, bs_rput put, const bs_req *q, u32 slot, u64 asked) {
+static void bs_rec_outcome(bs_run *r, bs_rput put, const bs_req *q, u32 slot, u64 asked, bs_dg *dg) {
   u32 tag = bs_tagat(r, slot + q->tag_at, q->tag_w);
   u64 den = bs_rec_den(r);
   bs_rec_head(r, put, "event", r->prog->ports[q->answer].name, asked * 1000u + den, den * 1000u);
   if (tag == q->tag_done) {
+    char own[65];
     bs_rec_text(r, put, "{\"done\":");
-    bs_rec_request(r, put, q, slot + q->req_done);
+    bs_rec_request(r, put, q, slot + q->req_done, dg);
+    if (q->kind == BS_REQ_DECODE) {
+      bs_rec_text(r, put, ",\"picture\":");
+      bs_rec_picture(r, put, q, slot, dg);
+    } else if (q->kind == BS_REQ_ENCODE) {
+      bs_rec_text(r, put, ",\"bytes\":");
+      bs_rec_str(r, put, bs_rec_block_digest(r, dg, bs_u32(r, slot + q->done_bytes), own));
+    }
   } else if (tag == q->tag_failed) {
     const uint8_t *s;
     u32 n;
     bs_rec_text(r, put, "{\"failed\":");
-    bs_rec_request(r, put, q, slot + q->req_failed);
+    bs_rec_request(r, put, q, slot + q->req_failed, dg);
     n = bs_str_bytes(r, bs_u32(r, slot + q->why_failed), &s);
     bs_rec_text(r, put, ",\"why\":");
     bs_rec_strn(r, put, (const char *)s, n);
   } else {
     u32 why = bs_tagat(r, slot + q->why_refused, q->why_refused_w);
     bs_rec_text(r, put, "{\"refused\":");
-    bs_rec_request(r, put, q, slot + q->req_refused);
+    bs_rec_request(r, put, q, slot + q->req_refused, dg);
     bs_rec_text(r, put, ",\"why\":");
     bs_rec_str(r, put, why == 1u ? "declined" : why == 2u ? "tooLarge" : "notOffered");
   }
@@ -413,9 +494,9 @@ static void bs_rec_outcome(bs_run *r, bs_rput put, const bs_req *q, u32 slot, u6
 }
 
 /* The same into the inputs' block: the step that is running, or the next one, lists it. */
-static void bs_rec_log_outcome(bs_run *r, const bs_req *q, u32 slot, u64 asked) {
+static void bs_rec_log_outcome(bs_run *r, const bs_req *q, u32 slot, u64 asked, bs_dg *dg) {
   if (r->rec_n) bs_rec_text(r, bs_rec_buf, ",");
-  bs_rec_outcome(r, bs_rec_buf, q, slot, asked);
+  bs_rec_outcome(r, bs_rec_buf, q, slot, asked, dg);
   r->rec_n++;
   r->rec_whole = r->rec_in_len;
 }
@@ -424,7 +505,28 @@ static void bs_rec_log_outcome(bs_run *r, const bs_req *q, u32 slot, u64 asked) 
  * logged now, or (on a clock under a millisecond) when the outcome is due (`bs_rec_late`). */
 static void bs_rec_save(bs_run *r, const bs_req *q, u32 item, u32 slot) {
   if (!r->rec_on || r->rec_dead || !bs_rec_hold(r, q, item)) return;
-  if (!bs_late_clock(r)) bs_rec_log_outcome(r, q, slot, r->rec_at);
+  if (!bs_late_clock(r)) bs_rec_log_outcome(r, q, slot, r->rec_at, NULL);
+}
+
+/* The host answered the `Decode` or `Encode` at `item`, its outcome written at `slot`: the bytes the log names
+ * (an `Encode`'s pixels, a decoded picture's pixels, an encoded file) are kept for `close`, once for each hash,
+ * and the entry is logged as a `Save`'s is. */
+static void bs_rec_pic(bs_run *r, const bs_req *q, u32 item, u32 slot) {
+  bs_dg dg;
+  u32 blocks[2], i, nb = 0;
+  if (!r->rec_on || r->rec_dead) return;
+  dg.n = 0;
+  if (q->kind == BS_REQ_ENCODE) blocks[nb++] = bs_u32(r, item + q->rgba_off);
+  if (bs_tagat(r, slot + q->tag_at, q->tag_w) == q->tag_done)
+    blocks[nb++] = bs_u32(r, slot + (q->kind == BS_REQ_DECODE ? q->rgba_off : q->done_bytes));
+  for (i = 0; i < nb; i++) {
+    char own[65];
+    const uint8_t *bytes;
+    u32 n = bs_str_bytes(r, blocks[i], &bytes);
+    const char *hex = bs_rec_block_digest(r, &dg, blocks[i], own);
+    if (!bs_rec_hold_bytes(r, bytes, n, hex)) return;
+  }
+  if (!bs_late_clock(r)) bs_rec_log_outcome(r, q, slot, r->rec_at, &dg);
 }
 
 static const bs_req *bs_rec_req_of(const bs_prog *pg, u32 port) {
@@ -438,7 +540,7 @@ static const bs_req *bs_rec_req_of(const bs_prog *pg, u32 port) {
 static void bs_rec_late(bs_run *r, u32 port, u32 slot, u64 asked) {
   const bs_req *q = bs_rec_req_of(r->prog, port);
   if (!r->rec_on || r->rec_dead || !q) return;
-  bs_rec_log_outcome(r, q, slot, asked * r->prog->period_n);
+  bs_rec_log_outcome(r, q, slot, asked * r->prog->period_n, NULL);
 }
 
 /* `close`: the outcomes still waiting are inputs of the log too, after all it has. Written straight to the
@@ -454,7 +556,7 @@ static void bs_rec_waiting(bs_run *r) {
     q = bs_rec_req_of(r->prog, port);
     if (!q) continue;
     if (n++) bs_rec_text(r, bs_rec_out, ",");
-    bs_rec_outcome(r, bs_rec_out, q, e + BS_LATE_HEAD, asked * r->prog->period_n);
+    bs_rec_outcome(r, bs_rec_out, q, e + BS_LATE_HEAD, asked * r->prog->period_n, NULL);
   }
 }
 

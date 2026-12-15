@@ -49,6 +49,9 @@ static int dec_mode, enc_mode;
 static const char *outdir;
 static int nsaves;
 static int has_save = 1;
+static int zeroed;
+static FILE *rec;
+static char recpath[1024];
 static @P@_run *runs[1];
 static int cur;
 #define run (runs[0])
@@ -128,6 +131,7 @@ static wb_outcome real_encode(void *ctx, const wb_picture *p, wb_picture_format 
   return r;
 }
 static void cb_note(void *ctx, const char *code, const char *message) { (void)ctx; printf("note %s %s\n", code, message); }
+static int cb_sink(void *ctx, const char *t, size_t n) { (void)ctx; return fwrite(t, 1, n, rec) == n ? 0 : 1; }
 
 static void fill_host(void) {
   memset(&host, 0, sizeof host);
@@ -169,11 +173,16 @@ int main(int argc, char **argv) {
     if (!strtok(cursor, " \n")) continue;
     snprintf(cmd, sizeof cmd, "%s", line);
     cursor = NULL;
-    if (!strcmp(cmd, "MODE")) { dec_mode = atoi(tok()); enc_mode = atoi(tok()); has_save = atoi(tok()); }
+    if (!strcmp(cmd, "REC")) snprintf(recpath, sizeof recpath, "%s", tok());
+    else if (!strcmp(cmd, "ZERO")) zeroed = 1; /* the next opens promise a zero (calloc'd) buffer */
+    else if (!strcmp(cmd, "MODE")) { dec_mode = atoi(tok()); enc_mode = atoi(tok()); has_save = atoi(tok()); }
     else if (!strcmp(cmd, "OPEN")) {
       size_t size = bufsize;
       fill_host();
-      buf = malloc(size + 3);
+      o.buffer_zeroed = zeroed;
+      o.record = NULL;
+      if (recpath[0]) { rec = fopen(recpath, "wb"); o.record = cb_sink; }
+      buf = zeroed ? calloc(size + 3, 1) : malloc(size + 3);
       s = @P@_open(buf + 3, size, &host, &o, &run);
       printf("open %d\n", s);
       report();
@@ -202,8 +211,12 @@ int main(int argc, char **argv) {
       if (!f || fread(b->data, 1, (size_t)b->size, f) != (size_t)b->size) { printf("blob unreadable\n"); exit(3); }
       fclose(f);
     }
+    else if (!strcmp(cmd, "MEM")) printf("mem %u\n", (unsigned)((bs_run *)run)->x.mem_len); /* the run's use of its buffer */
     else if (!strcmp(cmd, "R")) report();
-    else if (!strcmp(cmd, "CLOSE")) { printf("close %d\n", @P@_close(run)); }
+    else if (!strcmp(cmd, "CLOSE")) {
+      printf("close %d\n", @P@_close(run));
+      if (rec) { fclose(rec); rec = NULL; }
+    }
   }
   return 0;
 }
@@ -242,7 +255,7 @@ fn objects() -> Option<&'static Vec<PathBuf>> {
 
 /// One Program built with the driver over the picture platform's objects.
 pub struct PicRig {
-    fix: Fixture,
+    pub fix: Fixture,
     bin: PathBuf,
     gives: Vec<String>,
     /// The header's own minimum buffer.
@@ -318,7 +331,7 @@ pub fn rig(mut fix: Fixture, gives: &[&str]) -> Option<PicRig> {
 /// The driver's output and the files it saved.
 pub struct Played {
     pub out: Out,
-    dir: PathBuf,
+    pub dir: PathBuf,
 }
 
 impl PicRig {
@@ -331,7 +344,7 @@ impl PicRig {
         format!("G {k} {}\n", args.join(" "))
     }
 
-    fn play_with(&self, size: usize, script: &str) -> Played {
+    pub fn play_with(&self, size: usize, script: &str) -> Played {
         let dir = scratch("picwire-run");
         let mut child = Command::new(&self.bin)
             .arg(size.to_string())
@@ -395,7 +408,7 @@ impl Played {
     }
 
     /// The bytes of the `n`th file the host was asked to save.
-    fn saved(&self, n: usize) -> Vec<u8> {
+    pub fn saved(&self, n: usize) -> Vec<u8> {
         std::fs::read(self.dir.join(format!("save{n}.bin"))).expect("a saved file")
     }
 }
@@ -404,25 +417,28 @@ impl Played {
 
 /// What the host answers a kind of request with.
 #[derive(Clone)]
-enum Answer {
+pub enum Answer {
     /// The place's codecs (`wb-cli`'s).
     Real,
     Refuse(Refusal),
     Fail(String),
 }
 
-struct Oracle {
-    run: Run<'static>,
+pub struct Oracle {
+    pub run: Run<'static>,
     steps: i64,
     period: Seconds,
-    decode: Answer,
-    encode: Answer,
+    pub decode: Answer,
+    pub encode: Answer,
+    /// The files an `Encode` answers with, in order, before its own codec is asked (the C run's encoder writes
+    /// other bytes of the same picture).
+    pub files: std::cell::RefCell<std::collections::VecDeque<Vec<u8>>>,
     /// The saves, as `(name, media, bytes)`.
     saved: Vec<(String, String, Vec<u8>)>,
 }
 
 impl Oracle {
-    fn open(fix: &Fixture) -> Oracle {
+    pub fn open(fix: &Fixture) -> Oracle {
         let run = Run::start(fix.ck, &fix.program, RunOptions::default()).expect("the oracle starts");
         let period = run
             .clock()
@@ -435,13 +451,14 @@ impl Oracle {
             period,
             decode: Answer::Real,
             encode: Answer::Real,
+            files: Default::default(),
             saved: Vec::new(),
         }
     }
 
     /// The next instant with `inputs` (name, JSON) given at it; the state hash after it. Requests it pushed are
     /// performed at once (they commit with the step) and answer at the next instant, as the C run's do.
-    fn step(&mut self, inputs: &[(String, String)]) -> String {
+    pub fn step(&mut self, inputs: &[(String, String)]) -> String {
         let t = self.period.times(self.steps).expect("time");
         for (name, json) in inputs {
             self.run
@@ -515,6 +532,9 @@ impl Oracle {
         if let Some(o) = Self::forced(&self.encode) {
             return o;
         }
+        if let Some(bytes) = self.files.borrow_mut().pop_front() {
+            return Outcome::encoded(bytes);
+        }
         let format = match asked.request.get("format").and_then(Value::as_str) {
             Some("jpeg") => PictureFormat::Jpeg,
             _ => PictureFormat::Png,
@@ -578,7 +598,7 @@ impl Held {
     }
 }
 
-fn fixture_png(name: &str) -> Vec<u8> {
+pub fn fixture_png(name: &str) -> Vec<u8> {
     std::fs::read(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../bench/tests/png/fixtures")
@@ -589,7 +609,7 @@ fn fixture_png(name: &str) -> Vec<u8> {
 
 /// A small PNG that is the same size on screen as in the file, a wide one the preview scales down (its longer
 /// side is past 480), one with partial alpha, and two of the repository's PNG fixtures.
-fn png_files() -> Vec<Held> {
+pub fn png_files() -> Vec<Held> {
     vec![
         Held::new(1, "sky.png", png(&opaque(busy(96, 64)))),
         Held::new(2, "strip.png", png(&opaque(busy(520, 20)))),
@@ -600,10 +620,10 @@ fn png_files() -> Vec<Held> {
 }
 
 /// The generator of a seeded sequence (one the seed fixes).
-struct Lcg(u64);
+pub struct Lcg(pub u64);
 
 impl Lcg {
-    fn next(&mut self, n: u64) -> u64 {
+    pub fn next(&mut self, n: u64) -> u64 {
         self.0 = self
             .0
             .wrapping_mul(6364136223846793005)
@@ -612,7 +632,7 @@ impl Lcg {
     }
 }
 
-const PHOTO_GIVES: &[&str] = &[
+pub const PHOTO_GIVES: &[&str] = &[
     "give_source",
     "give_brightness",
     "give_contrast",
@@ -623,7 +643,7 @@ const PHOTO_GIVES: &[&str] = &[
 ];
 
 /// One step of a seeded photo-filter sequence: what is given before it, as the C driver's lines and the oracle's inputs.
-fn photo_step(rig: &PicRig, files: &[Held], rng: &mut Lcg, k: usize) -> (String, Vec<(String, String)>) {
+pub fn photo_step(rig: &PicRig, files: &[Held], rng: &mut Lcg, k: usize) -> (String, Vec<(String, String)>) {
     let mut script = String::new();
     let mut inputs = Vec::new();
     // the first step opens a picture; a save is asked for now and then, and the rest is the look
@@ -667,7 +687,7 @@ fn photo_step(rig: &PicRig, files: &[Held], rng: &mut Lcg, k: usize) -> (String,
     (script, inputs)
 }
 
-fn photo() -> Fixture {
+pub fn photo() -> Fixture {
     Fixture::example("photo-filter", "photo.bench")
 }
 
@@ -715,6 +735,31 @@ fn photo_filter_on_seeded_sequences_over_png_files_has_the_headless_runs_hashes(
         }
         assert!(!saves.is_empty(), "seed {seed}: the sequence reaches a save");
     }
+}
+
+/// photo-filter's run over a calloc'd buffer opened with `buffer_zeroed` is the run over a malloc'd one: the same
+/// output line for line (every state hash, text, decode, encode and save of a seeded sequence).
+#[test]
+fn photo_filter_opened_over_a_zeroed_buffer_is_the_unflagged_run_step_for_step() {
+    let Some(rig) = rig(photo(), PHOTO_GIVES) else {
+        return;
+    };
+    let files = png_files();
+    let mut rng = Lcg(7);
+    let mut script = String::new();
+    for f in &files {
+        script += &f.blob_line();
+    }
+    script += "OPEN\n";
+    for k in 0..60 {
+        script += &photo_step(&rig, &files, &mut rng, k).0;
+        script += "STEP\n";
+    }
+    let plain = rig.play(&script);
+    let flagged = rig.play(&format!("ZERO\n{script}"));
+    assert!(plain.out.statuses("step").iter().all(|s| *s == 0), "{}", plain.out.0);
+    assert!(!plain.out.saves().is_empty(), "the sequence reaches a save");
+    assert_eq!(plain.out.0, flagged.out.0, "the flag changes nothing the run says");
 }
 
 /// The sequences above must reach a save, or they prove nothing about `Encode` and `Save`.
@@ -868,7 +913,7 @@ fn a_jpeg_too_wide_for_the_preview_is_scaled_in_the_run_as_in_the_headless_run()
 
 // ---- the thumbnail maker: a non-game Program ----
 
-fn thumbnail() -> Fixture {
+pub fn thumbnail() -> Fixture {
     Fixture::source("thumbnail", crate::pictures::THUMBNAIL)
 }
 
@@ -997,7 +1042,7 @@ pub fn probe() -> Fixture {
 /// Runs the probe: the file given at the first step, then `steps` more; `dec` and `enc` choose the slots (0 the
 /// platform's, 1 NULL, 2 too large, 3 failed, 4 declined). The driver's hashes against the oracle's answering the
 /// same way, and the Program's words.
-fn probe_run(rig: &PicRig, dec: u32, enc: u32, answers: (Answer, Answer), bad: bool) -> (Played, Vec<String>) {
+pub fn probe_run(rig: &PicRig, dec: u32, enc: u32, answers: (Answer, Answer), bad: bool) -> (Played, Vec<String>) {
     let file = Held::new(1, "p.png", png(&opaque(busy(40, 20))));
     let mut script = format!("MODE {dec} {enc} 1\n");
     script += &file.blob_line();

@@ -1133,7 +1133,7 @@ pub fn requests(ck: &Checked, lang: &Language, planned: &Planned, prefix: &str) 
         let (why_refused, why_refused_w) = scalar_at(Some(why(refused)?), "a refusal")?;
         let why_failed = pointer_at(Some(why(failed)?), "a failure's reason")?;
         // the columns of `bs_req` after the common ones, by what the request is
-        let (mut save, mut pic) = ([0u32; 3], [0u32; 13]);
+        let (mut save, mut pic) = ([0u32; 3], [0u32; 15]);
         let done_payload = cases.get(done).and_then(|c| c.get(1));
         match kind {
             0 => {
@@ -1151,6 +1151,7 @@ pub fn requests(ck: &Checked, lang: &Language, planned: &Planned, prefix: &str) 
                 let (fit, fit_w) = scalar_at(parts.get(1), "a Decode's fit")?;
                 let (pw, pww, ph, phw, rgba) = picture_at(done_payload)?;
                 pic[0] = pointer_at(blob.get(1), "a Blob's hash")?;
+                (pic[13], pic[14]) = scalar_at(blob.first(), "a Blob's size")?;
                 (pic[1], pic[2]) = (fit, fit_w);
                 (pic[3], pic[4], pic[5], pic[6], pic[7]) = (pw, pww, ph, phw, rgba);
             }

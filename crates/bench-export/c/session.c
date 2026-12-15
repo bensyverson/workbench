@@ -129,6 +129,7 @@ typedef struct bs_req {
   u32 pw_off, pw_w, ph_off, ph_w, rgba_off;
   u32 fmt_off, fmt_w, q_off, q_w; /* an Encode's format and quality */
   u32 done_bytes;                 /* an Encode's done case: where its bytes (a block) lie */
+  u32 size_off, size_w;           /* a Decode's blob: where its size lies in the request, and how wide */
 } bs_req;
 
 enum { BS_REQ_SAVE = 0, BS_REQ_DECODE = 1, BS_REQ_ENCODE = 2 };
@@ -178,7 +179,13 @@ typedef struct bs_run {
   Cx x;
   const bs_prog *prog;
   const wb_host *host;
-  wb_options opt;
+  struct { /* what open keeps of the caller's `wb_options` (`buffer_zeroed` is read once, at open) */
+    uint32_t seed;
+    wb_sink record;
+    void *record_ctx;
+    wb_note note;
+    void *note_ctx;
+  } opt;
   wb_trap trap;
   u64 tick;       /* how many instants have run */
   double prev_t;  /* the last instant's seconds, for dt */
@@ -233,6 +240,7 @@ static void bs_rec_step(bs_run *r);
 static void bs_rec_stopped(bs_run *r);
 static void bs_rec_event(bs_run *r, u32 port, u32 at);
 static void bs_rec_save(bs_run *r, const bs_req *q, u32 item, u32 slot);
+static void bs_rec_pic(bs_run *r, const bs_req *q, u32 item, u32 slot);
 static void bs_rec_late(bs_run *r, u32 port, u32 slot, u64 asked);
 static void bs_rec_value(bs_run *r, u32 port);
 static void bs_rec_wall(bs_run *r, i64 ms);
@@ -1560,6 +1568,7 @@ static void bs_pic_answer(bs_run *r, const bs_req *q, u32 item, wb_outcome o, co
     u32 refusal = o == WB_DECLINED ? 1u : (o == WB_TOO_LARGE ? 2u : 0u);
     bs_wru(x, A(at, q->why_refused), refusal, q->why_refused_w);
   }
+  bs_rec_pic(r, q, item, at); /* before the commit, which may move the record */
   bs_answer_commit(r, q->answer);
 }
 
@@ -1689,7 +1698,9 @@ static void bs_host_close(bs_run *r) {
 }
 
 /* The buffer is laid out as: padding to 16, the run object, then the linear memory to the end. The whole
- * memory is cleared (a caller's malloc is not zeroed, and the allocator relies on zero past what it used). */
+ * memory is cleared (a caller's malloc is not zeroed, and the allocator relies on zero past what it used),
+ * unless the caller promised `buffer_zeroed`: then only the run object is, and the snapshot and `init` write
+ * what else they need, so a calloc'd gibibyte stays unmapped past it. */
 static wb_status bs_open(const bs_prog *pg, void *buffer, size_t size, const wb_host *host,
                          const wb_options *options, bs_run **out) {
   uintptr_t a;
@@ -1714,26 +1725,17 @@ static wb_status bs_open(const bs_prog *pg, void *buffer, size_t size, const wb_
   x = &r->x;
   x->mem = (uint8_t *)a + head;
   x->mem_limit = (u32)room;
-  memset(x->mem, 0, room);
+  if (!options || !options->buffer_zeroed) memset(x->mem, 0, room);
   r->prog = pg;
   r->host = host;
-  if (options) r->opt = *options;
-  r->rng = r->opt.seed;
-  if (r->opt.record) {
-    /* a picture's outcome is an input of the log, and the record does not write it yet: a record of such a run
-     * would not replay past its first request, so none is made */
-    u32 i;
-    for (i = 0; i < pg->nreqs; i++) {
-      const bs_req *q = &pg->reqs[i];
-      char why[240];
-      if (q->kind == BS_REQ_SAVE) continue;
-      snprintf(why, sizeof why,
-               "this Program asks the host to `%s` (port `%s`), whose outcomes the record does not log yet, so it cannot be recorded",
-               q->kind == BS_REQ_DECODE ? "Decode" : "Encode", pg->ports[q->port].name);
-      bs_say(r, "record", why);
-      return WB_BAD_CALL;
-    }
+  if (options) {
+    r->opt.seed = options->seed;
+    r->opt.record = options->record;
+    r->opt.record_ctx = options->record_ctx;
+    r->opt.note = options->note;
+    r->opt.note_ctx = options->note_ctx;
   }
+  r->rng = r->opt.seed;
   *out = r;
   if (setjmp(x->fail)) {
     bs_stop(r, 1, bs_hook_site(pg, BS_INIT));

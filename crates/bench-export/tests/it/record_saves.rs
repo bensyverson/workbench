@@ -311,32 +311,42 @@ pub language Writes {
 pub let writes = Writes()
 "#;
 
-/// A `Decode` or an `Encode` has an outcome the record does not log: `open` with a sink refuses, names the
-/// request and writes nothing; with no sink the Program opens as it always did.
+/// A Program that decodes or encodes opens with a sink (the record once refused it: `Decode` and `Encode` outcomes
+/// were not logged; `record_pictures.rs` holds them to `wb-run`'s). With this driver's host table, which has no
+/// `decode` or `encode` slot, every request is `.refused(.notOffered)`, logged as the outcome the Program read, and
+/// the record replays.
 #[test]
-fn a_program_that_decodes_or_encodes_is_refused_a_record_that_names_the_request() {
-    for (name, source, gives, request, other) in [
-        ("thumbs", DECODES, &["give_source"][..], "`Decode`", "`Encode`"),
-        ("writes", ENCODES, &[][..], "`Encode`", "`Decode`"),
+fn a_program_that_decodes_or_encodes_opens_with_a_sink_and_records_a_not_offered_outcome() {
+    for (name, source, gives, port) in [
+        ("thumbs", DECODES, &["give_source"][..], "decoded"),
+        ("writes", ENCODES, &[][..], "encoded"),
     ] {
+        let fix = Fixture::source(name, source);
         let Some(rig) = rig(Fixture::source(name, source), gives) else {
             return;
         };
         let path = rig.path(&format!("{name}.json"));
-        let out = rig.play(&format!("REC {}\nOPEN 0\n", path.display()));
-        assert_eq!(out.statuses("open"), [6], "WB_BAD_CALL: {}", out.0);
-        let notes = out.notes();
-        assert_eq!(notes.len(), 1, "{}", out.0);
-        assert_eq!(notes[0].0, "record");
-        assert!(notes[0].1.contains(request), "names {request}: {}", out.0);
-        assert!(
-            !notes[0].1.contains(other) && !notes[0].1.contains("`Save`"),
-            "{}",
-            out.0
-        );
-        assert_eq!(std::fs::metadata(&path).expect("opened").len(), 0, "nothing written");
-        let out = rig.play("OPEN 0\n");
-        assert_eq!(out.statuses("open"), [0], "no sink, no refusal: {}", out.0);
+        let (hash, size) = bench_rt::blob::put(b"hi".to_vec());
+        let mut script = format!("REC {}\nOPEN 0\nBLOB 1 {size} {hash} 6869\n", path.display());
+        script += "STEP 0 0\n";
+        if !gives.is_empty() {
+            script += &rig.give("give_source", &[&hex_arg("hi.png"), "-", "1"]);
+        }
+        script += "STEP 0 0\nSTEP 0 0\nSTEP 0 0\nCLOSE\n";
+        let out = rig.play(&script);
+        assert_eq!(out.statuses("open"), [0], "{}", out.0);
+        assert!(out.notes().is_empty(), "no note: {:?}", out.notes());
+        let (_, got) = read(&path);
+        let outcomes: Vec<String> = got
+            .log
+            .inputs
+            .iter()
+            .filter(|i| i.name == port)
+            .map(|i| canonical(&i.json_value()))
+            .collect();
+        assert_eq!(outcomes.len(), 1, "{name}: one outcome: {outcomes:?}");
+        assert!(outcomes[0].contains("\"notOffered\""), "{}", outcomes[0]);
+        replays(&fix, &got);
     }
 }
 
