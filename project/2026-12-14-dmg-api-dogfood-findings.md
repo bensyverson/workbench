@@ -79,6 +79,8 @@ So `check.sh` passed a game whose picture is off: an `expect` cannot see placeme
 
 After the change, with `wb` built from main: the reference scripts pass on the tree and `--engine c` runs, and each leg's `check.sh` prints `all passed`. That shows the change broke nothing; it does not show the new text helps. It rides in the next dogfood batch.
 
+> **Corrected 2026-12-14 ([typed-state probe](2026-12-14-dmg-typed-state-probe.md)):** the `--engine c` runs never ran C. The compiler refuses every Program on this draft (`p.bot(st.world)`), so `c` and the page's `wasm` both fall back to the tree walker, about 10 ms a frame on an M5 Pro.
+
 ## Kit findings, not fixed here
 
 - **A001's tip suggests declaring a name the chain already declares**: `crates/bench-check/src/expr.rs:430` (`report_unknown_name`). Option A above.

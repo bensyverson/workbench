@@ -1,0 +1,27 @@
+bench 1
+
+// Kit bug repro: calling an optional function field, after testing it, checks and runs on the tree
+// walker but the compiler and the IR interpreter refuse the whole Program, even when the field is
+// never set. `wb bench play optional-fn-lowering.bench --program counter --until 0.05 --engine wasm --json`
+// reports the refusal in `engine.reason`.
+
+pub builder Counter { bot: ((int) -> int)? }
+
+pub record State { n: int = 0 }
+
+pub language Counter {
+  fn clock(p: Counter) -> Clock {
+    return .tick(seconds: 1.0 / 60.0)
+  }
+  fn init(p: Counter) -> State {
+    return State()
+  }
+  fn step(st: inout State, p: Counter) {
+    if p.bot != none { st.n = p.bot(st.n) }
+  }
+  fn text(st: State, p: Counter) -> String {
+    return "n={st.n}\n"
+  }
+}
+
+pub let counter = Counter()

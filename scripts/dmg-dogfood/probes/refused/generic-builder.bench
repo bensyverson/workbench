@@ -1,0 +1,8 @@
+bench 1
+
+// A builder that takes the game's state type.
+
+pub builder Dmg<S> {
+  begin: () -> S,
+  step: (inout S) -> int,
+}

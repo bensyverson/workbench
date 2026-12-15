@@ -1,0 +1,11 @@
+bench 1
+
+// The case-level <T> exception, without a typed name: one case whose lambdas fix T together.
+
+pub union Rule {
+  game(begin: () -> <T>, step: (<T>) -> <T>),
+}
+
+pub builder Dmg {
+  rule: [Rule max 1],
+}

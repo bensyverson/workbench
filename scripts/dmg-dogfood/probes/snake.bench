@@ -1,0 +1,162 @@
+bench 1
+
+use view { Node, View, image }
+use dmgkit { Console, Pad, Toggle, hear, random, blank, blit, say }
+
+// Snake on a 20 by 17 grid under a score line, with its own state and hooks.
+
+let SKIN: [String] = ["33333333", "32222223", "32222223", "32222223", "32222223", "32222223", "32222223", "33333333"]
+let FOOD: [String] = ["........", "...33...", "..3223..", ".322223.", ".322223.", "..3223..", "...33...", "........"]
+
+pub enum Heading { up, right, down, left }
+
+pub record Cell { col: int, row: int }
+
+pub record Snake {
+  /// Tail first, head last.
+  body: [Cell max 340] = [Cell(col: 6, row: 9), Cell(col: 7, row: 9), Cell(col: 8, row: 9)],
+  food: Cell = Cell(col: 12, row: 5),
+  heading: Heading = .right,
+  wish: Heading = .right,
+  score: int = 0,
+  dead: bool = false,
+  frames: int = 0,
+}
+
+fn back(h: Heading) -> Heading {
+  return match h {
+    .up => .down
+    .down => .up
+    .left => .right
+    .right => .left
+  }
+}
+
+fn ahead(c: Cell, h: Heading) -> Cell {
+  return match h {
+    .up => Cell(col: c.col, row: c.row - 1)
+    .down => Cell(col: c.col, row: c.row + 1)
+    .left => Cell(col: c.col - 1, row: c.row)
+    .right => Cell(col: c.col + 1, row: c.row)
+  }
+}
+
+fn steer(g: inout Snake, to: Heading) {
+  if to != back(g.heading) { g.wish = to }
+}
+
+fn inside(c: Cell) -> bool {
+  return c.col >= 0 && c.col < 20 && c.row >= 1 && c.row < 18
+}
+
+fn feed(g: inout Snake, con: inout Console) {
+  var at = g.food
+  while g.body.contains(at) {
+    let n = random(&con, 340) + 20
+    at = Cell(col: n % 20, row: n / 20)
+  }
+  g.food = at
+}
+
+fn crawl(g: inout Snake, con: inout Console) {
+  let next = ahead(g.body[g.body.count - 1], g.wish)
+  g.heading = g.wish
+  if !inside(next) || g.body.contains(next) {
+    g.dead = true
+    return
+  }
+  g.body.push(next)
+  if next == g.food {
+    g.score += 1
+    feed(&g, &con)
+  } else {
+    let _ = g.body.removeFirst()
+  }
+}
+
+fn play(g: inout Snake, con: inout Console) {
+  if con.pressed.up { steer(&g, .up) }
+  if con.pressed.right { steer(&g, .right) }
+  if con.pressed.down { steer(&g, .down) }
+  if con.pressed.left { steer(&g, .left) }
+  g.frames += 1
+  if g.dead {
+    if con.pressed.start { g = Snake() }
+  } else if g.frames % 12 == 0 {
+    crawl(&g, &con)
+  }
+}
+
+fn banner(g: Snake) -> String {
+  return if g.dead { "GAME OVER" } else { "" }
+}
+
+fn picture(g: Snake) -> Bytes {
+  var px = blank()
+  blit(&px, FOOD, g.food.col * 8, g.food.row * 8)
+  for c in g.body { blit(&px, SKIN, c.col * 8, c.row * 8) }
+  say(&px, 0, 0, "SCORE {g.score}")
+  say(&px, 5, 8, banner(g))
+  return px
+}
+
+/// Plays for the person when the bot toggle is on: up or down to the food's row, then along it.
+fn bot(g: Snake) -> Pad {
+  let head = g.body[g.body.count - 1]
+  let to: Heading = if g.food.row < head.row {
+    .up
+  } else if g.food.row > head.row {
+    .down
+  } else if g.food.col < head.col {
+    .left
+  } else {
+    .right
+  }
+  // One press, then let go, so the next press is a new one.
+  if to == g.wish { return Pad() }
+  return Pad(up: to == .up, down: to == .down, left: to == .left, right: to == .right)
+}
+
+pub builder Game { seed: int = 1 }
+
+pub record State { game: Snake = Snake(), console: Console = Console(), auto: bool = false, pixels: Bytes }
+
+pub language Game {
+  fn clock(p: Game) -> Clock {
+    return .tick(seconds: 1.0 / 60.0)
+  }
+
+  fn init(p: Game) -> State {
+    let g = Snake()
+    return State(game: g, console: Console(seed: u32(max(1, p.seed))), pixels: picture(g))
+  }
+
+  fn step(st: inout State, p: Game, pad: [Pad max 16], auto: [Toggle last 1]) {
+    for t in auto { st.auto = t.value }
+    if st.auto { hear(&st.console, [bot(st.game)]) } else { hear(&st.console, pad) }
+    play(&st.game, &st.console)
+    st.pixels = picture(st.game)
+  }
+
+  fn text(st: State, p: Game) -> String {
+    let g = st.game
+    let body = g.body.map((c) => "{c.col},{c.row}").join(" ")
+    return "score={g.score}\ndead={if g.dead { 1 } else { 0 }}\nhead={g.heading}\nbody=[{body}]\nfood={g.food.col},{g.food.row}\n{banner(g)}\n"
+  }
+}
+
+pub ui Game {
+  /// Buttons
+  control pad = .buttons(keys: [[.arrowUp], [.arrowDown], [.arrowLeft], [.arrowRight], [.keyX], [.keyZ], [.enter]])
+
+  /// Bot plays
+  control auto = .toggle()
+
+  /// Screen
+  /// The game, 160 by 144 pixels.
+  fn screen(st: State, p: Game, v: View) -> Node {
+    return image(160, 144, st.pixels)
+  }
+}
+
+pub let game = Game()

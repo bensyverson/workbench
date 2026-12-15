@@ -1,0 +1,195 @@
+bench 1
+
+use view { Node, View, image }
+use dmgkit { Console, Pad, Toggle, hear, random, blank, blit, say }
+
+// Whack-a-mole with its own state and hooks. Nine holes; the arrows move the cursor, A whacks.
+
+let HOLE: [String] = [
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  ".....222222.....",
+  "...2233333322...",
+  "..233333333332..",
+  "..233333333332..",
+  "...2233333322...",
+  ".....222222.....",
+]
+
+let MOLE: [String] = [
+  "................",
+  "................",
+  ".....333333.....",
+  "....32222223....",
+  "...3222222223...",
+  "...3203223023...",
+  "...3233223323...",
+  "...3222222223...",
+  "...3222112223...",
+  "...3221111223...",
+  "...3222332223...",
+  "...3222222223...",
+  "....33333333....",
+  "................",
+  "................",
+  "................",
+]
+
+let CURSOR: [String] = [
+  "3333........3333",
+  "3..............3",
+  "3..............3",
+  "3..............3",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "3..............3",
+  "3..............3",
+  "3..............3",
+  "3333........3333",
+]
+
+pub record Hole {
+  /// Frames the mole stays up; 0 when it is down.
+  up: int = 0,
+}
+
+pub record Mole {
+  holes: [Hole max 9] = [Hole(), Hole(), Hole(), Hole(), Hole(), Hole(), Hole(), Hole(), Hole()],
+  at: int = 4,
+  score: int = 0,
+  misses: int = 0,
+  frames: int = 0,
+}
+
+fn over(g: Mole) -> bool {
+  return g.misses >= 5
+}
+
+fn miss(g: inout Mole) {
+  g.misses += 1
+  if over(g) {
+    for i in 0 ..< 9 { g.holes[i].up = 0 }
+  }
+}
+
+fn move(g: inout Mole, pressed: Pad) {
+  if pressed.left && g.at % 3 > 0 { g.at -= 1 }
+  if pressed.right && g.at % 3 < 2 { g.at += 1 }
+  if pressed.up && g.at >= 3 { g.at -= 3 }
+  if pressed.down && g.at < 6 { g.at += 3 }
+}
+
+fn whack(g: inout Mole) {
+  if g.holes[g.at].up > 0 {
+    g.holes[g.at].up = 0
+    g.score += 1
+  } else {
+    miss(&g)
+  }
+}
+
+fn hide(g: inout Mole) {
+  for i in 0 ..< 9 {
+    if g.holes[i].up > 0 {
+      g.holes[i].up -= 1
+      if g.holes[i].up == 0 { miss(&g) }
+    }
+  }
+}
+
+fn play(g: inout Mole, con: inout Console) {
+  move(&g, con.pressed)
+  if con.pressed.a && !over(g) { whack(&g) }
+  if con.pressed.start && over(g) { g = Mole() }
+  g.frames += 1
+  if g.frames % 45 == 0 && !over(g) { g.holes[random(&con, 9)].up = 60 }
+  hide(&g)
+}
+
+fn counts(g: Mole) -> String {
+  return "SCORE {g.score}  MISS {g.misses}"
+}
+
+fn banner(g: Mole) -> String {
+  return if over(g) { "GAME OVER" } else { "" }
+}
+
+fn picture(g: Mole) -> Bytes {
+  var px = blank()
+  for (i, hole) in g.holes.indexed() {
+    let x = 32 + 40 * (i % 3)
+    let y = 24 + 40 * (i / 3)
+    blit(&px, HOLE, x, y)
+    if hole.up > 0 { blit(&px, MOLE, x, y) }
+  }
+  blit(&px, CURSOR, 32 + 40 * (g.at % 3), 24 + 40 * (g.at / 3))
+  say(&px, 1, 0, counts(g))
+  say(&px, 5, 1, banner(g))
+  return px
+}
+
+/// Plays for the person when the bot toggle is on: to the first mole up, then A.
+fn bot(g: Mole) -> Pad {
+  let up = g.holes.map((h) => h.up > 0).indexOf(true)
+  let goal = up ?? g.at
+  let tick = g.frames % 4 < 2
+  if goal % 3 != g.at % 3 { return Pad(left: tick && goal % 3 < g.at % 3, right: tick && goal % 3 > g.at % 3) }
+  if goal / 3 != g.at / 3 { return Pad(up: tick && goal / 3 < g.at / 3, down: tick && goal / 3 > g.at / 3) }
+  return Pad(a: tick && up != none)
+}
+
+pub builder Game { seed: int = 7 }
+
+pub record State { game: Mole = Mole(), console: Console = Console(), auto: bool = false, pixels: Bytes }
+
+pub language Game {
+  fn clock(p: Game) -> Clock {
+    return .tick(seconds: 1.0 / 60.0)
+  }
+
+  fn init(p: Game) -> State {
+    return State(console: Console(seed: u32(max(1, p.seed))), pixels: picture(Mole()))
+  }
+
+  fn step(st: inout State, p: Game, pad: [Pad max 16], auto: [Toggle last 1]) {
+    for t in auto { st.auto = t.value }
+    if st.auto { hear(&st.console, [bot(st.game)]) } else { hear(&st.console, pad) }
+    play(&st.game, &st.console)
+    st.pixels = picture(st.game)
+  }
+
+  fn text(st: State, p: Game) -> String {
+    let g = st.game
+    return "score={g.score}\nmisses={g.misses}\nat={g.at}\n{counts(g)}\n{banner(g)}\n"
+  }
+}
+
+pub ui Game {
+  /// Buttons
+  control pad = .buttons(keys: [[.arrowUp], [.arrowDown], [.arrowLeft], [.arrowRight], [.keyX], [.keyZ], [.enter]])
+
+  /// Bot plays
+  control auto = .toggle()
+
+  /// Screen
+  /// The game, 160 by 144 pixels.
+  fn screen(st: State, p: Game, v: View) -> Node {
+    return image(160, 144, st.pixels)
+  }
+}
+
+pub let game = Game()

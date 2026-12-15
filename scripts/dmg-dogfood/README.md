@@ -20,6 +20,7 @@ The blind dogfood of the draft `dmg` package (leaf `CV8fh6`, [the plan](../../pr
 | `check.sh <leg folder>` | `wb bench check --deny-warnings`, the acceptance script, then the leg's own `<task>.wbrun` (3 `expect` lines or more); prints `all passed` |
 | `reference/` | hand-written games that pass each task, and `parts.bench` for the mechanisms they miss. **Never shown to a leg** |
 | `legs/<task>-<model>/` | each leg's files and `REPORT.md`; committed as data |
+| [`probes/`](probes/README.md) | the typed-state probe; no leg reads it |
 
 ## Dispatch
 

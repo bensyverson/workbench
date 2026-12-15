@@ -1,0 +1,31 @@
+# The typed state read by key path, a turn, eating, a wall, a restart and the bot.
+wait for=0.1
+expect state=game.heading value=right
+expect state=game.body[2].col value=8
+expect state=game.dead value=false
+control name=pad press=up
+wait for=0.3
+expect state=game.heading value=up
+# Down is straight back: ignored.
+control name=pad press=down
+wait for=0.3
+expect state=game.heading value=up
+# Up to the food's row, then toward it.
+wait for=0.2
+control name=pad press=right
+wait for=2
+expect state=game.score value=1
+expect state=game.body[3].row value=5
+expect text=game has="score=1\n"
+wait for=5
+expect state=game.dead value=true
+expect text=game has="GAME OVER"
+control name=pad press=start
+wait for=0.1
+expect state=game.score value=0
+expect state=game.dead value=false
+control name=auto value=true
+wait for=8
+expect state=game.score above=2
+shot file=snake.png pane=screen
+diagnostics

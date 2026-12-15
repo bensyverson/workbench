@@ -1,0 +1,10 @@
+{
+  "name": "dmgkit",
+  "version": "0.0.1",
+  "description": "Probe: the 160 by 144 screen and buttons as a library for a Program with its own state.",
+  "modules": ["console.bench", "font.bench"],
+  "files": {
+    "console.bench": "sha256-wdhUd30sWSkdfCxV4st8wrE155fSVccn8PZxvUv8PJM=",
+    "font.bench": "sha256-Exi/70E07NLDV5QcdqeFsMuoa6vFuzYEJUIYdE5y3k0="
+  }
+}

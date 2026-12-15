@@ -1,0 +1,99 @@
+bench 1
+
+// Probe: `dmg` as a library. The Program owns its state, `language` and `ui`; this gives it the
+// buttons, the random numbers and the 160 by 144 pixels, all in concrete types.
+
+use "font.bench" { FONT }
+
+export record Pad {
+  up: bool = false,
+  down: bool = false,
+  left: bool = false,
+  right: bool = false,
+  a: bool = false,
+  b: bool = false,
+  start: bool = false,
+}
+
+export record Toggle { value: bool }
+
+/// The buttons: `held` now, `pressed` went down in this step.
+export record Console { held: Pad = Pad(), pressed: Pad = Pad(), seed: u32 = 1 }
+
+fn rose(found: bool, before: bool, now: bool) -> bool {
+  return found || (now && !before)
+}
+
+/// Take this step's pads in order. A button that went down in any of them is `pressed`.
+export fn hear(c: inout Console, pads: [Pad]) {
+  var p = Pad()
+  for now in pads {
+    let b = c.held
+    p.up = rose(p.up, b.up, now.up)
+    p.down = rose(p.down, b.down, now.down)
+    p.left = rose(p.left, b.left, now.left)
+    p.right = rose(p.right, b.right, now.right)
+    p.a = rose(p.a, b.a, now.a)
+    p.b = rose(p.b, b.b, now.b)
+    p.start = rose(p.start, b.start, now.start)
+    c.held = now
+  }
+  c.pressed = p
+}
+
+/// A whole number from 0 up to, not including, `below`; the seed moves on.
+export fn random(c: inout Console, below: int) -> int {
+  var s = c.seed
+  s = s ^ (s << 13)
+  s = s ^ (s >> 17)
+  s = s ^ (s << 5)
+  c.seed = s
+  if below <= 1 { return 0 }
+  return int(s % u32(below))
+}
+
+/// The four shades, lightest first, as 0xAABBGGRR.
+let SHADES: [u32] = [0xFFD0F8E0, 0xFF70C088, 0xFF566834, 0xFF201808]
+
+fn dot(px: inout Bytes, x: int, y: int, shade: int) {
+  if x >= 0 && x < 160 && y >= 0 && y < 144 { px.setU32le((y * 160 + x) * 4, SHADES[shade]) }
+}
+
+/// A screen of the lightest shade.
+export fn blank() -> Bytes {
+  var px = Bytes(count: 160 * 144 * 4)
+  for i in 0 ..< 160 * 144 { px.setU32le(i * 4, SHADES[0]) }
+  return px
+}
+
+/// Rows of `.` (clear) and `0` to `3`, drawn with the top left at `x`, `y`.
+export fn blit(px: inout Bytes, rows: [String], x: int, y: int) {
+  for (dy, row) in rows.indexed() {
+    for (dx, c) in row.chars.indexed() {
+      let s = c.code - 48
+      if s >= 0 && s <= 3 { dot(&px, x + dx, y + dy, s) }
+    }
+  }
+}
+
+fn glyph(px: inout Bytes, c: Char, col: int, row: int) {
+  var code = c.code
+  if code >= 97 && code <= 122 { code -= 32 }
+  if code < 32 || code > 90 { code = 63 }
+  for dy in 0 ..< 8 {
+    for dx in 0 ..< 8 { dot(&px, col * 8 + dx, row * 8 + dy, 0) }
+  }
+  for dx in 0 ..< 5 {
+    let bits = FONT[(code - 32) * 5 + dx]
+    for dy in 0 ..< 7 {
+      if (bits >> dy) & 1 == 1 { dot(&px, col * 8 + dx + 1, row * 8 + dy, 3) }
+    }
+  }
+}
+
+/// Text at a tile cell.
+export fn say(px: inout Bytes, col: int, row: int, text: String) {
+  for (i, ch) in text.chars.indexed() {
+    if col + i < 20 { glyph(&px, ch, col + i, row) }
+  }
+}

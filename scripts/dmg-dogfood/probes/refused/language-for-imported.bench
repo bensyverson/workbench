@@ -1,0 +1,15 @@
+bench 1
+
+use dmg { Dmg }
+
+// A Program file gives the draft's builder its own state by writing its own `language`.
+
+record Snake { score: int = 0 }
+
+pub language Dmg {
+  fn init(p: Dmg) -> Snake {
+    return Snake()
+  }
+}
+
+pub let game = Dmg()

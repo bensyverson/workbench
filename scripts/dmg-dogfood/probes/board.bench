@@ -1,0 +1,96 @@
+bench 1
+
+use view { Node, View, image }
+use dmgkit { Console, Pad, Toggle, hear, blank, say }
+
+// The workshop status board (not a game) with its own state and hooks.
+
+pub record Machine { name: String, faulted: bool = false }
+
+pub record Board {
+  machines: [Machine max 4] = [
+    Machine(name: "PRESS"),
+    Machine(name: "LATHE"),
+    Machine(name: "MILL"),
+    Machine(name: "OVEN"),
+  ],
+  selected: int = 0,
+  next: int = 0,
+  frames: int = 0,
+}
+
+fn play(b: inout Board, con: Console) {
+  if con.pressed.down { b.selected = (b.selected + 1) % 4 }
+  if con.pressed.up { b.selected = (b.selected + 3) % 4 }
+  if con.pressed.a { b.machines[b.selected].faulted = false }
+  b.frames += 1
+  if b.frames % 300 == 0 {
+    b.machines[b.next].faulted = true
+    b.next = (b.next + 1) % 4
+  }
+}
+
+fn faults(b: Board) -> int {
+  return b.machines.filter((m) => m.faulted).count
+}
+
+fn two(n: int) -> String {
+  return if n < 10 { "0{n}" } else { "{n}" }
+}
+
+fn title(b: Board) -> String {
+  return "WORKSHOP {two(b.frames / 3600)}:{two(b.frames / 60 % 60)}"
+}
+
+fn line(b: Board, i: int) -> String {
+  let mark = if b.selected == i { ">" } else { " " }
+  let status = if b.machines[i].faulted { "FAULT" } else { "OK" }
+  return "{mark}{b.machines[i].name}  {status}"
+}
+
+fn picture(b: Board) -> Bytes {
+  var px = blank()
+  say(&px, 1, 1, title(b))
+  for i in 0 ..< 4 { say(&px, 1, 4 + 2 * i, line(b, i)) }
+  return px
+}
+
+pub builder Game { seed: int = 1 }
+
+pub record State { game: Board = Board(), console: Console = Console(), pixels: Bytes }
+
+pub language Game {
+  fn clock(p: Game) -> Clock {
+    return .tick(seconds: 1.0 / 60.0)
+  }
+
+  fn init(p: Game) -> State {
+    return State(pixels: picture(Board()))
+  }
+
+  fn step(st: inout State, p: Game, pad: [Pad max 16]) {
+    hear(&st.console, pad)
+    play(&st.game, st.console)
+    st.pixels = picture(st.game)
+  }
+
+  fn text(st: State, p: Game) -> String {
+    let b = st.game
+    var rows = ""
+    for i in 0 ..< 4 { rows = "{rows}{line(b, i)}\n" }
+    return "selected={b.selected}\nfaults={faults(b)}\n{title(b)}\n{rows}"
+  }
+}
+
+pub ui Game {
+  /// Buttons
+  control pad = .buttons(keys: [[.arrowUp], [.arrowDown], [.arrowLeft], [.arrowRight], [.keyX], [.keyZ], [.enter]])
+
+  /// Screen
+  /// The board, 160 by 144 pixels.
+  fn screen(st: State, p: Game, v: View) -> Node {
+    return image(160, 144, st.pixels)
+  }
+}
+
+pub let game = Game()

@@ -1,0 +1,16 @@
+bench 1
+
+// The case-level <T> exception with a typed name: T must come from the kind's own list, so a
+// Program's record is not one of them.
+
+record Snake { dir: int = 0 }
+
+name Game<T in int, Snake>
+
+pub union Rule {
+  game(id: new Game<T>, begin: () -> T, step: (T) -> T),
+}
+
+pub builder Dmg {
+  rule: [Rule max 1],
+}

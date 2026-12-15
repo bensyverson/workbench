@@ -1,0 +1,11 @@
+bench 1
+
+// A language generic over the state.
+
+pub builder Dmg { seed: int = 1 }
+
+pub language Dmg<S> {
+  fn init(p: Dmg) -> S {
+    return S()
+  }
+}

@@ -1,0 +1,8 @@
+bench 1
+
+// A World record that holds the game's state.
+
+record World<S> {
+  frame: int = 0,
+  game: S,
+}
