@@ -838,3 +838,35 @@ bad!(
         ".num(a, 1).num(b, 2).keep((r) => r[a] != none).calc(c, (r) => if r[a] != none { r[a] * 2.0 } else { 0.0 }).calc(d, (r) => r[a] * 2.0)"
     )
 );
+
+// ---- a call of an optional function ----
+
+const BOT: &str = "builder B { bot: ((int) -> int)? }\n";
+
+ok!(
+    narrowing_call_of_a_let_copy_ok,
+    "absent.narrowing-places",
+    &format!("{BOT}fn f(p: B) -> int {{\nlet g = p.bot\nif g != none {{ return g(1) }}\nreturn 0\n}}")
+);
+ok!(
+    narrowing_call_of_a_let_copy_after_an_early_return_ok,
+    "absent.narrowing-places",
+    &format!("{BOT}fn f(p: B) -> int {{\nlet g = p.bot\nif g == none {{ return 0 }}\nreturn g(1)\n}}")
+);
+bad!(
+    narrowing_call_of_an_untested_let_copy_bad,
+    "absent.narrowing-places",
+    codes::NOT_NARROWED,
+    &format!("{BOT}fn f(p: B) -> int {{\nlet g = p.bot\nreturn g(1)\n}}"),
+    "`g` may be `none`"
+);
+
+/// An optional function type is written with its parentheses: `(int) -> int?` is another type.
+#[test]
+fn an_optional_function_type_is_shown_with_its_parentheses() {
+    common::refuses_with(
+        &format!("{BOT}fn f(p: B) -> int {{\nlet x: int = p.bot\nreturn x\n}}"),
+        codes::MISMATCH,
+        "`((int) -> int)?`",
+    );
+}

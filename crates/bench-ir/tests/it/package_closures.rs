@@ -127,11 +127,21 @@ fn a_function_used_by_name_in_a_builder_runs_alike() {
     assert!(matches!(t.outcome, Outcome::Value(Val::Str(_))));
 }
 
-/// A core function held in data (`.curve(abs)`) is not lowered: refused by name, not internal.
+/// A core function held in data (`.curve(abs)`) is a case of the union too.
 #[test]
-fn a_core_function_held_in_a_builder_is_refused() {
+fn a_core_function_held_in_a_builder_runs_alike() {
     let mut rig = Rig::source(NAMED_PROGS, &[("m.bench", MOD)]);
     rig.name = "corefn".to_string();
-    let e = rig.lowering("step").clone().expect_err("a core function in data");
-    assert!(!e.internal && e.message.contains("core function"), "{e}");
+    if let Err(e) = rig.lowering("step") {
+        panic!("a core function in data does not lower: {e}");
+    }
+    let p = rig.p();
+    let Outcome::Value(st) = rig.run("init", vec![p.clone()]).outcome else {
+        panic!("init failed")
+    };
+    let events = Val::List(Rc::new(vec![Val::F64(-3.0)]));
+    let r = rig.run("step", vec![st, p.clone(), events]);
+    let st = r.inouts.into_iter().next().expect("state");
+    let t = rig.run("text", vec![st, p]);
+    assert_eq!(format!("{:?}", t.outcome), "Value(Str(\"corefn 2 0 0\"))", "abs(1 - 3)");
 }

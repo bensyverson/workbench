@@ -14,6 +14,8 @@ mod common;
 #[macro_use]
 #[path = "../parity/mod.rs"]
 mod parity;
+#[path = "../lowering_fixtures/mod.rs"]
+mod lowering_fixtures;
 #[macro_use]
 #[path = "../composed/mod.rs"]
 mod composed;
@@ -44,6 +46,7 @@ mod input_phase;
 mod js_defects_timeline;
 mod keep_data_kind;
 mod lens_shape;
+mod lowering_forms;
 mod modules_run;
 mod package_reload;
 mod param_fields;

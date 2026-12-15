@@ -536,15 +536,7 @@ impl<'a> Lowerer<'a> {
             }
             // A function value held in data (a record, a union case, a collection) is a value of the
             // closure union of its signature (`defun.rs`, `data_union`).
-            TyKind::Func { ref params, ret, .. } => {
-                let higher = |x: &TyId| matches!(c.types.kind(*x), TyKind::Func { .. });
-                if params.iter().any(higher) || higher(&ret) {
-                    return Err(LowerError {
-                        internal: false,
-                        message: "a function value whose signature holds a function".into(),
-                        span: at,
-                    });
-                }
+            TyKind::Func { .. } => {
                 let src = if std::ptr::eq(c, self.cores) {
                     Src::Core
                 } else {

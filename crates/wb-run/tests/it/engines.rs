@@ -221,11 +221,11 @@ fn a_build_the_ir_does_not_lower_runs_on_bench_eval_with_the_reason() {
     let src = r#"
 pub builder B { }
 record State { out x: f64 = 0.0 }
+name Op
 pub language B {
   fn init(p: B) -> State {
-    let f: (f64) -> f64
-    f = (x: f64) => x * 2
-    return State(x: f(1.0))
+    let o = Op("add")
+    return State(x: 2.0)
   }
   fn text(st: State, p: B) -> String { return "{st.x}" }
 }

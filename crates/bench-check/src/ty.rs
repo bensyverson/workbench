@@ -547,6 +547,8 @@ impl Types {
                 let parts: Vec<String> = items.iter().map(|i| self.show(*i)).collect();
                 format!("({})", parts.join(", "))
             }
+            // `(int) -> int?` returns an optional; an optional function keeps its parentheses.
+            TyKind::Optional(i) if matches!(self.kind(*i), TyKind::Func { .. }) => format!("({})?", self.show(*i)),
             TyKind::Optional(i) => format!("{}?", self.show(*i)),
             TyKind::Func {
                 params,

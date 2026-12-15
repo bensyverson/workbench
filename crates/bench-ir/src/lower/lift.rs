@@ -3,7 +3,7 @@
 //! bench-eval charges a lambda call a step and a depth level.
 
 use super::fx::Fx;
-use super::shape::{Shape, Target};
+use super::shape::{FnVal, Shape, Target};
 use super::{LowerError, Lowerer, R, Src, Work, src_span};
 use crate::build::FuncBuilder;
 use crate::ir::*;
@@ -146,22 +146,33 @@ impl<'l, 'a> Fx<'l, 'a> {
         }
         for p in &li.params {
             let (name, ty) = (info(*p).name.clone(), info(*p).ty);
-            if fx.lw.is_func(*src, ty) {
-                return Err(fx.unsupported(sp, "a lambda that takes a function"));
-            }
             let t = fx.ty(ty, sp)?;
             let l = fx.fb.param(&name, t, ParamMode::Value);
             fx.locals.insert(*p, l);
+            // A function it takes is a value of the closure union of its signature.
+            if fx.lw.is_func(*src, ty)
+                && let Some(u) = fx.lw.union_of_ty(t)
+            {
+                fx.fvals.insert(
+                    *p,
+                    FnVal {
+                        shape: Shape::leaf(Target::Dyn(u)),
+                        vals: vec![l],
+                    },
+                );
+            }
         }
         fx.fb.span = at;
         match body {
+            // A body that is a bare `fail(...)` is the failure itself, with no value to return.
             Body::Expr(e) => {
-                let v = fx.expr_as(*e, result)?;
-                fx.at(fx.espan(*e));
-                if matches!(fx.kind(result), Ty::Unit) {
-                    fx.emit(StmtKind::Eval(v));
-                } else {
-                    fx.emit(StmtKind::Return(Some(v)));
+                if let Some(v) = fx.arm_value(*e, result)? {
+                    fx.at(fx.espan(*e));
+                    if matches!(fx.kind(result), Ty::Unit) {
+                        fx.emit(StmtKind::Eval(v));
+                    } else {
+                        fx.emit(StmtKind::Return(Some(v)));
+                    }
                 }
             }
             Body::Block(b) => fx.stmts_of_block(*b)?,

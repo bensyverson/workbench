@@ -64,7 +64,14 @@ impl Fx<'_, '_> {
             }
             Res::Local(l) => match self.fvals.get(l) {
                 Some(fv) => Ok(fv.clone()),
-                None => Err(self.internal(sp, "a function-typed name the lowering never bound")),
+                // A `let` copy of an optional function field, opened by a test: a value of data.
+                None => {
+                    let ty = self.local_info(*l, sp)?.ty;
+                    match self.lw.checked(self.src).types.optional_inner(ty) {
+                        Some(t) if self.lw.is_func(self.src, t) => self.data_fnval(x, sp),
+                        _ => Err(self.internal(sp, "a function-typed name the lowering never bound")),
+                    }
+                }
             },
             Res::Func(d) => {
                 let generic = matches!(self.c.decl(*d), Some(DeclInfo::Fn(sig)) if !sig.type_params.is_empty());
@@ -167,6 +174,20 @@ impl Fx<'_, '_> {
                 Ok(call)
             }
         }
+    }
+
+    /// A lambda or a function's name where a value stands (a `??` operand, an argument of a
+    /// function value, a late assignment): a case of the closure union of its own signature.
+    pub fn fn_value(&mut self, x: AExpr, sp: Span) -> R<ExprId> {
+        let ty = self.info(x)?.ty;
+        let t = self.ty(ty, sp)?;
+        let Some(u) = self.lw.union_of_ty(t) else {
+            return Err(self.unsupported(sp, "a function value from this kind of expression"));
+        };
+        let fv = self.fnval_of(x)?;
+        let fv = self.defunctionalize(fv, u)?;
+        self.at(sp);
+        Ok(self.e(t, ExprKind::Local(fv.vals[0])))
     }
 
     /// A function value read from data: the closure-union value the expression gives, in a local.

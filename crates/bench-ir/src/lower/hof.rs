@@ -148,7 +148,7 @@ impl Fx<'_, '_> {
         let first_ty = ci.args.first().and_then(|a| self.info(a.expr).ok()).map(|i| i.ty);
         let on_bytes = first_ty.is_some_and(|ft| matches!(self.c.types.kind(ft), bench_check::TyKind::Bytes));
         let body = if on_bytes {
-            if !matches!(name, "filter" | "sorted") {
+            if name == "splitBefore" {
                 return Err(self.unsupported(sp, &format!("`{name}` on `Bytes`")));
             }
             self.core_body(&format!("hof_{name}_bytes"), sp)?
@@ -158,6 +158,10 @@ impl Fx<'_, '_> {
         let mut targs = Vec::new();
         for a in &ci.type_args {
             targs.push(self.ty(*a, sp)?);
+        }
+        // A `Bytes` body is concrete in the element (`u8`), the list function's first type argument.
+        if on_bytes && !targs.is_empty() {
+            targs.remove(0);
         }
         self.inst_call(Src::Core, body, &ci.args, targs, t, sp)
     }
@@ -218,6 +222,8 @@ impl Fx<'_, '_> {
 
     pub fn fn_sig_of_expr(&mut self, x: AExpr, sp: Span) -> R<super::shape::FnSig> {
         let ty = self.info(x)?.ty;
+        // A callee a test opened (`p.f(x)`) keeps its declared optional type in the checker's table.
+        let ty = self.lw.checked(self.src).types.optional_inner(ty).unwrap_or(ty);
         self.fn_sig_of(ty, sp)
     }
 

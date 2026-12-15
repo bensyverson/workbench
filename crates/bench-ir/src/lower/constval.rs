@@ -5,7 +5,7 @@
 //! no value, and the initializers trap at run.
 
 use super::fx::Fx;
-use super::shape::{Shape, Target};
+use super::shape::{FnSig, Shape, Target};
 use super::{LowerError, Lowerer, R, Src, Subst, src_span};
 use crate::ir::*;
 use crate::span::SrcSpan;
@@ -313,11 +313,6 @@ impl<'a> Lowerer<'a> {
     /// A function value a constant holds, as a case of the closure union `ty` (the case for its
     /// lambda is added the first time): its captured values are the case's fields.
     fn closure_value(&mut self, f: &FuncVal, ty: TypeId, at: SrcSpan) -> R<Value> {
-        let unsupported = |message: &str| LowerError {
-            internal: false,
-            message: message.into(),
-            span: at,
-        };
         let Some(u) = self.union_of_ty(ty) else {
             return Err(LowerError {
                 internal: true,
@@ -325,13 +320,24 @@ impl<'a> Lowerer<'a> {
                 span: at,
             });
         };
+        let sig = self.unions[u].sig.clone();
+        let (shape, fields) = self.shape_of_value(f, &sig, at)?;
+        let case = self.union_case(u, &shape);
+        Ok(Value::Case(case, fields))
+    }
+
+    /// A function value bench-eval holds, of signature `sig`, as its shape and the values the
+    /// shape needs in the order of `flat_types`: the captures that are not functions, then what
+    /// each captured function value needs.
+    fn shape_of_value(&mut self, f: &FuncVal, sig: &FnSig, at: SrcSpan) -> R<(Shape, Vec<Value>)> {
         let c = self.c;
         match f {
-            FuncVal::Fn(d) => {
-                let case = self.union_case(u, &Shape::leaf(Target::Named { decl: *d }));
-                Ok(Value::Case(case, Vec::new()))
+            FuncVal::Fn(d) => Ok((Shape::leaf(Target::Named { decl: *d }), Vec::new())),
+            FuncVal::Core(d) => {
+                let name = self.decl_name(*d).to_string();
+                let (params, ret) = (sig.params.clone(), sig.ret);
+                Ok((Shape::leaf(Target::Core { name, params, ret }), Vec::new()))
             }
-            FuncVal::Core(_) => Err(unsupported("a core function held in data")),
             FuncVal::Lambda {
                 file, expr, captures, ..
             } => {
@@ -350,12 +356,9 @@ impl<'a> Lowerer<'a> {
                     });
                 };
                 let body = &c.file(decl.file).bodies[decl.index as usize];
-                let mut fields = Vec::new();
+                let (mut fields, mut fcaps, mut fvals) = (Vec::new(), Vec::new(), Vec::new());
                 for l in &li.captures {
                     let info = &body.locals[l.0 as usize];
-                    if matches!(c.types.kind(info.ty), TyKind::Func { .. }) {
-                        return Err(unsupported("a lambda held in data that captures a function value"));
-                    }
                     let Some((_, v)) = captures.iter().find(|(cl, _)| cl == l) else {
                         return Err(LowerError {
                             internal: true,
@@ -363,18 +366,32 @@ impl<'a> Lowerer<'a> {
                             span: at,
                         });
                     };
-                    let cty = self.ir_ty_in(c, info.ty, &Default::default(), at)?;
-                    fields.push(self.value_of(v, cty, at)?);
+                    if matches!(c.types.kind(info.ty), TyKind::Func { .. }) {
+                        let Val::Func(inner) = v else {
+                            return Err(LowerError {
+                                internal: true,
+                                message: "a captured function that is no function value".into(),
+                                span: at,
+                            });
+                        };
+                        let inner_sig = self.fn_sig(Src::User, info.ty, &Default::default(), at)?;
+                        let (shape, held) = self.shape_of_value(inner, &inner_sig, at)?;
+                        fcaps.push(shape);
+                        fvals.extend(held);
+                    } else {
+                        let cty = self.ir_ty_in(c, info.ty, &Default::default(), at)?;
+                        fields.push(self.value_of(v, cty, at)?);
+                    }
                 }
-                let shape = Shape::leaf(Target::Lambda {
+                fields.extend(fvals);
+                let target = Target::Lambda {
                     src: Src::User,
                     file: *file,
                     expr: *expr,
                     decl,
                     targs: Vec::new(),
-                });
-                let case = self.union_case(u, &shape);
-                Ok(Value::Case(case, fields))
+                };
+                Ok((Shape { target, fcaps }, fields))
             }
         }
     }

@@ -22,6 +22,8 @@ mod case;
 mod live_program;
 #[path = "../../../wb-core/tests/live_script/mod.rs"]
 mod live_script;
+#[path = "../../../wb-run/tests/lowering_fixtures/mod.rs"]
+mod lowering_fixtures;
 #[path = "../../../wb-run/tests/parity/mod.rs"]
 mod parity;
 #[path = "../../../bench-wasm-check/src/run_parity.rs"]
@@ -38,6 +40,7 @@ mod cases;
 mod cli;
 mod common;
 mod int64;
+mod lowering_forms;
 mod parity_runs;
 mod ported;
 mod review_probes;

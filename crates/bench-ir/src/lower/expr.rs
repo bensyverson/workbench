@@ -145,9 +145,7 @@ impl Fx<'_, '_> {
                 let t = self.need(ty, sp)?;
                 return self.name_from_text(id, t, sp);
             }
-            Res::Lambda(_) | Res::Func(_) | Res::CoreFn(_) => {
-                return Err(self.internal(sp, "a function value where only a call or a binding reads one"));
-            }
+            Res::Lambda(_) | Res::Func(_) | Res::CoreFn(_) => return self.fn_value(id, sp),
             _ => {}
         }
         match node {
@@ -170,6 +168,11 @@ impl Fx<'_, '_> {
             K::String(parts) => self.string(parts, sp),
             K::Ident(_) => match &info.res {
                 Res::Local(l) => {
+                    // A function bound to the name (a `let`, a parameter) has no local of its
+                    // own: read as a value, it is made into a case of its signature's union.
+                    if self.fvals.contains_key(l) && !self.locals.contains_key(l) {
+                        return self.fn_value(id, sp);
+                    }
                     let l = self.local_ref(*l, sp)?;
                     let t = match ty {
                         Some(t) => t,
@@ -270,7 +273,7 @@ impl Fx<'_, '_> {
                 self.match_expr(*subject, arms, id, t, sp)
             }
             K::Dot { .. } | K::AnonRecord(_) => Err(self.internal(sp, "a constructor with no resolution")),
-            K::Lambda { .. } => Err(self.internal(sp, "a lambda where only a call or a binding reads one")),
+            K::Lambda { .. } => Err(self.internal(sp, "a lambda the checker did not resolve")),
             K::Range { .. } => Err(self.internal(sp, "a range outside a `for`")),
         }
     }

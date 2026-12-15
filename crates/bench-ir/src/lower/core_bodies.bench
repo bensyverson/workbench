@@ -109,6 +109,72 @@ fn hof_filter_bytes(b: Bytes, test: (u8) -> bool) -> Bytes {
     return rawBytes(out)
 }
 
+fn hof_map_bytes<R>(b: Bytes, f: (u8) -> R) -> [R] {
+    var out: [R] = []
+    for x in b {
+        out.push(f(x))
+    }
+    charge(out.count)
+    return out
+}
+
+fn hof_flatMap_bytes<R>(b: Bytes, f: (u8) -> [R]) -> [R] {
+    var out: [R] = []
+    for x in b {
+        let ys = f(x)
+        reserve(out.count + ys.count)
+        for y in ys {
+            out.push(y)
+        }
+    }
+    charge(out.count)
+    return out
+}
+
+fn hof_reduce_bytes<R>(b: Bytes, initial: R, f: (R, u8) -> R) -> R {
+    var acc = initial
+    for x in b {
+        acc = f(acc, x)
+    }
+    return acc
+}
+
+fn hof_any_bytes(b: Bytes, test: (u8) -> bool) -> bool {
+    for x in b {
+        if test(x) {
+            return true
+        }
+    }
+    return false
+}
+
+fn hof_all_bytes(b: Bytes, test: (u8) -> bool) -> bool {
+    for x in b {
+        if !test(x) {
+            return false
+        }
+    }
+    return true
+}
+
+fn hof_find_bytes(b: Bytes, test: (u8) -> bool) -> u8? {
+    for x in b {
+        if test(x) {
+            return x
+        }
+    }
+    return none
+}
+
+fn hof_findIndex_bytes(b: Bytes, test: (u8) -> bool) -> int? {
+    for i in 0 ..< b.count {
+        if test(b[i]) {
+            return i
+        }
+    }
+    return none
+}
+
 fn hof_sorted_bytes(b: Bytes, less: (u8, u8) -> bool) -> Bytes {
     var items: [u8] = []
     for x in b {

@@ -103,6 +103,8 @@ impl Cx<'_> {
             self.use_local(id);
             let t = self.locals[id.0 as usize].ty;
             self.record(callee, t, Res::Local(id));
+            // An optional function is called after the test that opens it (`[absent.narrowing]`).
+            let t = self.open(callee, t);
             return self.call_function_value(t, args, span);
         }
         match self.src.scopes[self.file.0 as usize].lookup(name) {

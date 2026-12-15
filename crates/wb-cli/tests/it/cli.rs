@@ -405,8 +405,8 @@ fn run_engine_ir_says_so_for_a_form_it_does_not_lower_yet() {
         "engine_fnlet.bench",
         // A number range lowers as its base type (tht9BZ), `.clamped()` is an IR node (the GPU proof
         // leaf), and an alias's range conversion lowers too (`ExprKind::RangeConvert`), so the form
-        // that is left is a function-typed let assigned later.
-        "bench 1\nfn main() -> f64 {\n  let f: (f64) -> f64\n  f = (x: f64) => x * 2\n  return f(1.0)\n}\n",
+        // used here is `fail(...)` as a unary operand.
+        "bench 1\nfn main() -> f64 fails {\n  let x = 1.0\n  if x > 5.0 { return -fail(\"no\") }\n  return x * 2\n}\n",
     );
     let o = wb(&["bench", "run", &f, "main", "--engine", "ir"]);
     assert_eq!(code(&o), 5, "{}", err(&o));

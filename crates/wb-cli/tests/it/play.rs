@@ -613,11 +613,11 @@ fn a_program_the_ir_does_not_lower_plays_on_the_tree_and_says_why() {
     let src = r#"bench 1
 pub builder Late { }
 record State { out x: f64 = 0.0 }
+name Op
 pub language Late {
   fn init(p: Late) -> State {
-    let f: (f64) -> f64
-    f = (x: f64) => x * 2
-    return State(x: f(1.0))
+    let o = Op("add")
+    return State(x: 2.0)
   }
   fn text(st: State, p: Late) -> String { return "x {st.x}" }
 }

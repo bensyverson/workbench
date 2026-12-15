@@ -132,10 +132,10 @@ impl Fx<'_, '_> {
         match pattern {
             BindingPattern::Name(_) => {
                 let l = locals[0];
-                if self.lw.is_func(self.src, self.local_info(l, sp)?.ty) {
-                    let Some(v) = value else {
-                        return Err(self.unsupported(sp, "a function-typed `let` assigned later"));
-                    };
+                // A function assigned later is a local of the closure union of its signature.
+                if self.lw.is_func(self.src, self.local_info(l, sp)?.ty)
+                    && let Some(v) = value
+                {
                     return self.bind_fnval(l, v);
                 }
                 // A local the checker typed an error (a fail operand made it unknown): the
@@ -171,7 +171,12 @@ impl Fx<'_, '_> {
             }
             BindingPattern::Tuple { items, .. } => {
                 let Some(v) = value else {
-                    return Err(self.unsupported(sp, "a tuple pattern with no value"));
+                    for (i, _) in items.iter().enumerate() {
+                        let ir = self.declare(locals[i], sp)?;
+                        self.at(sp);
+                        self.emit(StmtKind::Declare(ir));
+                    }
+                    return Ok(());
                 };
                 let init = self.expr(v)?;
                 let tmp = self.spill("t", init);
