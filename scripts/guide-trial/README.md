@@ -18,6 +18,8 @@ Two are the stage 4 dogfood (leaf `kQ9tOY`; the C export, [the design](../../pro
 
 One more is a stage 4 discovery task: `cli-csv` (a command-line tool over the person's own CSV, from the guide alone). It is a **tool** task: an empty `tasks/<task>.tool` marker means the request names no route and the leg may take any the guide offers, so its `LEG-NOTE-tool.md` says "Deliver no page", asks for the program's files and a `run.sh` that runs it on the path given as its first argument, and never says "result file" (which read as the batch route and confounded leg E, [the findings](../../project/2026-12-12-stage-4-dogfood-findings.md)). `setup.sh` writes `tool` to `<leg>.run/deliverable.txt`; `check.sh` then checks only that `run.sh` and `REPORT.md` exist, and the route the leg took is read from its files by hand. Arm A only.
 
+Two are the text dogfood (leaf `Xg2csr`): `logs` (non-game; a log file, counts by level, words and patterns) and `notes` (non-game; caseless search over notes in several languages). Neither names the `text` or `regex` package, so finding them is part of the question. Page tasks, arm A; [text-dogfood](../text-dogfood/README.md) then compares each delivered Program across `wb run`, the page and a C export.
+
 ## Files
 
 | Path | What |

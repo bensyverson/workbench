@@ -1,0 +1,26 @@
+bench 1
+
+use text { contains, find }
+
+// One function per measured call, over a text of `n` code points that holds `needle` only where
+// `tail` puts it; `base` builds the same text and does nothing else, so a call's cost is the
+// difference.
+fn hay(n: int, unit: String, tail: String) -> String {
+  return unit.repeat(n / unit.chars.count) + tail
+}
+
+pub fn base(n: int, unit: String, tail: String) -> int {
+  return hay(n, unit, tail).chars.count
+}
+
+pub fn caselessFind(n: int, unit: String, tail: String, needle: String) -> bool {
+  return find(hay(n, unit, tail), needle) != none
+}
+
+pub fn caselessContains(n: int, unit: String, tail: String, needle: String) -> bool {
+  return contains(hay(n, unit, tail), needle)
+}
+
+pub fn exactIndexOf(n: int, unit: String, tail: String, needle: String) -> bool {
+  return hay(n, unit, tail).indexOf(needle) != none
+}
