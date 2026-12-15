@@ -216,14 +216,11 @@ fn objects() -> Option<&'static Vec<PathBuf>> {
             ("platform_pictures.c", true),
         ] {
             let obj = dir.join(format!("{file}.o"));
-            let mut cmd = Command::new(&exe);
-            cmd.args(["-std=c11", "-ffp-contract=off", "-c", "-I"])
-                .arg(&c)
-                .args(SAN);
+            let mut flags = SAN.to_vec();
             if strict {
-                cmd.args(["-Wall", "-Wextra", "-Werror", "-pedantic"]);
+                flags.extend(["-Wall", "-Wextra", "-Werror", "-pedantic"]);
             }
-            let o = cmd.arg(c.join(file)).arg("-o").arg(&obj).output().expect("clang");
+            let o = crate::cc::object(&exe, &c.join(file), &flags, &obj);
             assert!(
                 o.status.success() && (!strict || o.stderr.is_empty()),
                 "{file}:\n{}",

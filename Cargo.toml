@@ -111,3 +111,19 @@ opt-level = 3
 # The panel layout's text measuring, which every headless page test runs; it was a tenth of wb-core's test CPU.
 [profile.dev.package.wb-panel]
 opt-level = 3
+
+# The run path of `wb run` and the headless page: most of wb-cli's and wb-core's test time.
+[profile.dev.package.bench-gpu]
+opt-level = 2
+
+[profile.dev.package.bench-wasmi]
+opt-level = 2
+
+[profile.dev.package.wb-run]
+opt-level = 2
+
+[profile.dev.package.wb-ui]
+opt-level = 2
+
+[profile.dev.package.wb-workbench]
+opt-level = 2

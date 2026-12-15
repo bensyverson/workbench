@@ -5,6 +5,8 @@
 #[path = "../../../bench-ir/tests/run_common/mod.rs"]
 mod run_common;
 mod cc;
+#[path = "../cc_cache/mod.rs"]
+mod cc_cache;
 mod clamp;
 mod corpus;
 mod forms;

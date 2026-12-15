@@ -230,14 +230,11 @@ fn driver(flavor: Flavor) -> Option<PathBuf> {
             ("platform_pictures.c", true),
         ] {
             let obj = dir.join(format!("{file}.o"));
-            let mut cmd = Command::new(&exe);
-            cmd.args(["-std=c11", "-ffp-contract=off", "-c", "-I"])
-                .arg(&c)
-                .args(flags);
+            let mut with = flags.to_vec();
             if strict {
-                cmd.args(["-Wall", "-Wextra", "-Werror", "-pedantic"]);
+                with.extend(["-Wall", "-Wextra", "-Werror", "-pedantic"]);
             }
-            let out = cmd.arg(c.join(file)).arg("-o").arg(&obj).output().expect("clang");
+            let out = crate::cc::object(&exe, &c.join(file), &with, &obj);
             assert!(
                 out.status.success() && (!strict || out.stderr.is_empty()),
                 "{file}:\n{}",

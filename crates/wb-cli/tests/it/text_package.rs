@@ -53,7 +53,10 @@ fn every_check_comes_back_empty_on_every_engine() {
     });
 }
 
+// Every code point on every engine: tens of CPU seconds, so prerelease. The gate holds the engines to one
+// another on the sample (`checkSample`) and on the case, fold and search checks above.
 #[test]
+#[ignore = "prerelease"]
 fn the_sweep_gives_one_number_on_every_engine() {
     // The fold over every code point: more steps than a default run's budget allows.
     std::thread::scope(|s| {

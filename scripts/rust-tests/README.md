@@ -17,7 +17,10 @@ Exit 0 when every binary passes, 1 when one fails, 2 on a bad flag, 4 when the t
 
 The run is bound by CPU: about 320 s of test CPU on an M5 Pro (18 cores), 105 s of it wb-core's integration tests and 50 s bench-c's, which compile C (`/usr/bin/time -p <binary>`, one binary at a time, 2026-12-10). On 8 cores it cannot drop below about 40 s, so cutting test CPU still counts. A corpus program that is slow in one harness is slow in every one that runs it: one took 12 s in a single bench-lir test before `RT_CELLS` (`crates/bench-ir/tests/run_common/mod.rs`).
 
+**The C the tests compile is cached.** `crates/bench-c/tests/cc_cache` (used by bench-c's and bench-export's tests) keeps each warning-free build in `target/tmp/cc-cache` under a hash of the compiler's version and every input, so a run compiles only what changed; `WB_CC_CACHE=off` turns it off, and entries over 14 days old are removed. In the gate a sanitized build compiles at `-O0` without `-g` (clang takes about ten times longer over a large generated unit at `-O1` under the sanitizers); `WB_SWEEP=full` compiles as written. On 2026-12-14, warm, the cache cut bench-export's test binary from 784 to about 150 CPU s; a cold run (a new worktree, or a change to the emitted C) still compiles everything.
+
 ## Traps
 
 - **The prerelease Rust leg dies in under a second with "N ignore attributes but M tests found"** → the reader counts every `#[ignore` in a file, a doc comment that quotes the attribute included; reword the comment. (confirmed 2026-12-12)
 - **A `*_not_quadratic` or other timing test fails in the hook but passes alone** → it asserts on wall time without the `timed_` prefix, so it ran beside other binaries. Rename it `timed_<name>`. (confirmed 2026-12-09)
+- **A test binary placed from the cc cache is SIGKILLed now and then** → the cache must copy it into place, never hard-link it (2 of 10 runs failed with links, 0 of 15 with copies). (confirmed 2026-12-14)

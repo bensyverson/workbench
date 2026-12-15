@@ -10,6 +10,8 @@ mod package_common;
 #[path = "../../../bench-rt/tests/common/mod.rs"]
 mod rt_common;
 mod cc;
+#[path = "../../../bench-c/tests/cc_cache/mod.rs"]
+mod cc_cache;
 mod compose;
 mod fixtures;
 mod hash_edges;

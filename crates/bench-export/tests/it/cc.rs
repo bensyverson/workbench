@@ -1,7 +1,8 @@
 //! The C compilers a test can use, and compile-and-run helpers. A compile counts any warning as a failure.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The compiler to use: `WB_CC`, else clang, else a real gcc (on macOS `gcc` is clang). `None` when the
@@ -40,21 +41,36 @@ pub fn scratch(tag: &str) -> PathBuf {
 }
 
 /// Compiles `sources` with `-std=c11 -Wall -Wextra -Werror` and `flags`; the error is the compiler's text.
+/// A sanitized build compiles at `-O0` unless `WB_SWEEP=full`, and a build made before is not made again
+/// (`crate::cc_cache`).
 pub fn compile(exe: &str, sources: &[&Path], out: &Path, flags: &[&str]) -> Result<(), String> {
-    let mut cmd = Command::new(exe);
-    cmd.args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off"])
-        .arg("-I")
-        .arg(c_dir())
-        .args(flags)
-        .arg("-o")
-        .arg(out)
-        .args(sources);
-    let o = cmd.output().map_err(|e| format!("{exe}: {e}"))?;
+    let flags = crate::cc_cache::gate_flags(flags, wb_sweep::Sweep::new().full());
+    let (libs, flags): (Vec<&str>, Vec<&str>) = flags.into_iter().partition(|f| f.starts_with("-l"));
+    let mut args: Vec<OsString> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off", "-I"]
+        .map(OsString::from)
+        .to_vec();
+    args.push(c_dir().into());
+    args.extend(flags.iter().map(OsString::from));
+    args.extend(sources.iter().map(|s| s.as_os_str().to_owned()));
+    let o = crate::cc_cache::compile(&[exe.to_string()], &args, &libs, None, out, &crate::cc_cache::dir())?;
     if o.status.success() && o.stderr.is_empty() {
         Ok(())
     } else {
         Err(String::from_utf8_lossy(&o.stderr).to_string())
     }
+}
+
+/// Compiles one source to an object with `flags` as written (no `-Werror` unless they ask), from the cache
+/// when it was built before. A vendored codec takes seconds under the sanitizers and never changes.
+pub fn object(exe: &str, source: &Path, flags: &[&str], obj: &Path) -> Output {
+    let mut args: Vec<OsString> = ["-std=c11", "-ffp-contract=off", "-c", "-I"]
+        .map(OsString::from)
+        .to_vec();
+    args.push(c_dir().into());
+    args.extend(flags.iter().map(OsString::from));
+    args.push(source.into());
+    crate::cc_cache::compile(&[exe.to_string()], &args, &[], None, obj, &crate::cc_cache::dir())
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Compiles `sources` like [`compile`] and answers the binary's path, but the compile is shared: `key`

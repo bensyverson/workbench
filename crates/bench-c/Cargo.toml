@@ -10,6 +10,7 @@ bench-lir = { path = "../bench-lir" }
 bench-rt = { path = "../bench-rt" }
 
 [dev-dependencies]
+wb-base = { path = "../wb-base" }
 bench-check = { path = "../bench-check" }
 bench-eval = { path = "../bench-eval" }
 bench-ir = { path = "../bench-ir" }

@@ -750,9 +750,9 @@ fn build(
         match w {
             "-O1" => args.extend(fl.flags.iter().map(|s| s.to_string())),
             "-std=c11" => args.extend(["-std=c11", "-Wall", "-Wextra", "-Werror"].map(String::from)),
+            // the cache says where the binary goes
             "-o" => {
                 words.next();
-                args.extend(["-o".to_string(), "bin".to_string()]);
             }
             other if fl.known && LAX.contains(&other) => {
                 // a vendored unit listed in LAX is compiled apart, without warnings (none is listed today)
@@ -797,12 +797,9 @@ fn build(
                 .map(|(_, f)| f.to_string()),
         );
     }
-    let out = Command::new(&fl.cc[0])
-        .args(&fl.cc[1..])
-        .args(&args)
-        .current_dir(&dir)
-        .output()
-        .map_err(|e| format!("{}: {e}", fl.cc[0]))?;
+    let words: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+    let (bin, disk) = (dir.join("bin"), crate::cc_cache::dir());
+    let out = crate::cc_cache::compile(&fl.cc, &words, &[], Some(&dir), Path::new("bin"), &disk)?;
     if !(out.status.success() && out.stderr.is_empty()) {
         return Err(format!(
             "{label} ({}): the folder's cc line fails: {} {}\n{}",
@@ -812,7 +809,6 @@ fn build(
             String::from_utf8_lossy(&out.stderr)
         ));
     }
-    let bin = dir.join("bin");
     cache.lock().expect("cache").insert(key, bin.clone());
     Ok(Built { bin })
 }
@@ -2364,13 +2360,12 @@ fn no_unit_of_any_export_folder_has_a_writable_section() {
                     let i = next.fetch_add(1, Ordering::SeqCst);
                     let Some((label, dir, name)) = work.get(i) else { break };
                     let asm = dir.join(format!("{name}.s"));
-                    let out = Command::new("clang")
-                        .args(["-std=c11", "-O0", "-S", "-w", "-ffp-contract=off", "-I"])
-                        .arg(dir)
-                        .arg(dir.join(name))
-                        .arg("-o")
-                        .arg(&asm)
-                        .output()
+                    let mut args: Vec<std::ffi::OsString> = ["-std=c11", "-O0", "-S", "-w", "-ffp-contract=off", "-I"]
+                        .map(Into::into)
+                        .to_vec();
+                    args.extend([dir.into(), dir.join(name).into()]);
+                    let cache = crate::cc_cache::dir();
+                    let out = crate::cc_cache::compile(&["clang".to_string()], &args, &[], None, &asm, &cache)
                         .expect("clang");
                     if !out.status.success() {
                         failures.lock().expect("f").push(format!(

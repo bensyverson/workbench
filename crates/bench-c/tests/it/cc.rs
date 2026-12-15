@@ -1,6 +1,7 @@
 //! The C compilers a test can use, and a compile that counts any warning as a failure. The engine's own
 //! compiler discovery is a later leaf; this is the tests' minimum.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -62,21 +63,26 @@ pub fn c_dir() -> PathBuf {
 }
 
 /// Compiles `sources` to `out` with `-std=c11 -Wall -Wextra -Werror -ffp-contract=off` and `flags`; the
-/// error is the compiler's own text. `syntax_only` stops after parsing (no output file).
+/// error is the compiler's own text. `syntax_only` stops after parsing (no output file). A sanitized build
+/// compiles at `-O0` unless `WB_SWEEP=full`, and a build made before is not made again (`crate::cc_cache`).
 pub fn compile(cc: &Cc, sources: &[&Path], out: &Path, flags: &[&str]) -> Result<(), String> {
-    let mut cmd = Command::new(cc.exe);
-    cmd.args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off"])
-        .arg("-I")
-        .arg(c_dir())
-        .args(flags);
-    if !flags.contains(&"-fsyntax-only") {
-        cmd.arg("-o").arg(out);
-    }
-    cmd.args(sources);
-    if !flags.contains(&"-fsyntax-only") {
-        cmd.arg("-lm");
-    }
-    let o = cmd.output().map_err(|e| format!("{}: {e}", cc.exe))?;
+    let flags = crate::cc_cache::gate_flags(flags, wb_sweep::Sweep::new().full());
+    let mut args: Vec<OsString> = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off", "-I"]
+        .map(OsString::from)
+        .to_vec();
+    args.push(c_dir().into());
+    args.extend(flags.iter().map(OsString::from));
+    let syntax_only = flags.contains(&"-fsyntax-only");
+    args.extend(sources.iter().map(|s| s.as_os_str().to_owned()));
+    let o = if syntax_only {
+        Command::new(cc.exe)
+            .args(&args)
+            .output()
+            .map_err(|e| format!("{}: {e}", cc.exe))?
+    } else {
+        let words = [cc.exe.to_string()];
+        crate::cc_cache::compile(&words, &args, &["-lm"], None, out, &crate::cc_cache::dir())?
+    };
     if o.status.success() && o.stderr.is_empty() {
         Ok(())
     } else {

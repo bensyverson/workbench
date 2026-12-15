@@ -21,6 +21,7 @@ dependencies = [
  "bench-syntax",
  "bench-wasm",
  "bench-wasmi",
+ "wb-base",
  "wb-sweep",
 ]
 
