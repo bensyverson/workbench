@@ -44,7 +44,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Qwen, session 104
 
-Ten runs, three at once. The memory file `qwen-delegation-experiments` has the detail.
+Eight runs on six tasks, three at once. The memory file `qwen-delegation-experiments` has the detail.
 
 - **New and strong:** an open design from a thin brief (W017); four small fixes in one run; reviewing screenshots (found the panel overflow).
 - **Wrong:** the C review's "confirmed defect" was not one (applying the fix broke replay; I had relayed it as real). Caption "clipping" was misread by Qwen and by me; the fixing run pushed back correctly.
