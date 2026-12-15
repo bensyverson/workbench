@@ -407,6 +407,65 @@ bad!(
     "fn f() -> int {\nvar x: int\nx += 1\nreturn x\n}"
 );
 
+// ---- Late tuple binders: the same rule as a name binder, per component ----
+
+bad!(
+    definite_tuple_read_first_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNED,
+    "fn f() -> int {\nlet (a, b): (int, int)\nreturn a\n}"
+);
+bad!(
+    definite_var_tuple_read_first_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNED,
+    "fn f() -> int {\nvar (a, b): (int, int)\nreturn a\n}"
+);
+bad!(
+    definite_tuple_never_assigned_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNED,
+    "fn f() {\nvar (a, b): (int, int)\n}"
+);
+bad!(
+    definite_tuple_twice_bad,
+    "settle.definite",
+    codes::ASSIGNED_TWICE,
+    "fn f() -> int {\nvar (a, b): (int, int)\na = 1\nb = 2\na = 3\nreturn a + b\n}"
+);
+bad!(
+    definite_tuple_compound_reads_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNED,
+    "fn f() -> int {\nvar (a, b): (int, int)\na += 1\nb = 2\nreturn a + b\n}"
+);
+bad!(
+    definite_tuple_target_bad,
+    "settle.definite",
+    codes::NOT_ASSIGNABLE,
+    "fn f() -> int {\nvar (a, b): (int, int)\na = 1\nb = 2\n(a, b) = (3, 4)\nreturn a + b\n}"
+);
+ok!(
+    definite_let_tuple_assign_ok,
+    "settle.definite",
+    "fn f(b: bool) -> int {\nlet (a, c): (int, int)\nif b { a = 1\n c = 2 } else { a = 3\n c = 4 }\nreturn a + c\n}"
+);
+ok!(
+    definite_var_tuple_branches_ok,
+    "settle.definite",
+    "fn f(n: int) -> int {\nvar (a, b): (int, int)\nif n > 2 { a = 1\n b = 2 } else { a = 3\n b = 4 }\nreturn a + b\n}"
+);
+ok!(
+    definite_tuple_destructure_ok,
+    "settle.definite",
+    "fn f() -> int {\nlet (a, b) = (1, 2)\nreturn a + b\n}"
+);
+ok!(
+    definite_tuple_wildcard_ok,
+    "settle.definite",
+    "fn f() -> int {\nvar (a, _): (int, int)\na = 1\nreturn a\n}"
+);
+
 // ---- [fail.must-mark] and [decide.discard] ----
 
 const FAILS: &str = "fn risky(n: int) -> int fails { if n < 0 { fail(\"neg\") }\nreturn n }\nfn risky_list(n: int) -> [int] fails { return [n] }\nfn check(n: int) fails { if n < 0 { fail(\"neg\") } }\n";

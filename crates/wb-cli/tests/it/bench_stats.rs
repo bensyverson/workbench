@@ -251,11 +251,11 @@ fn a_ui_entry_reports_its_counts_too() {
     );
 }
 
-/// A late tuple's component read before any assignment checks clean (A052 does not see tuple
-/// binders): the tree walker answers null. Kept red — un-ignore to see the lowered engines
-/// disagree (an internal error from the IR verifier), per the review of 1fef26ef.
+/// A late tuple's component read before any assignment is refused (A052, as for a name binder;
+/// leaf IbJsym): the checker's refusal is every engine's answer. This was a red probe of the
+/// review of 1fef26ef, where the tree answered null and the lowered engines internal-errored
+/// (V205 unset-local) on the same checker-legal program.
 #[test]
-#[ignore = "red probe: a late tuple read before assignment internal-errors on every lowered engine; the tree answers null"]
 fn a_late_tuple_read_before_assignment_gives_the_trees_answer() {
     const SOURCE: &str = r#"bench 1
 fn early() -> int {
@@ -265,12 +265,35 @@ fn early() -> int {
 "#;
     let d = dir("bench-stats-tuple-early");
     put(&d.join("f.bench"), SOURCE);
-    // The tree answers `null` and exits 0 today; either fix (the checker refuses the read, or
-    // the lowered engines mirror the tree) must leave every engine with the tree's answer.
     let tree = run(&d, "early", &["--engine", "tree"]);
+    // The settled rule: the checker refuses the read, so no engine runs it (findings on
+    // stdout, the "does not check" line on stderr, exit 1 — probed 2026-12-15).
+    assert_ne!(code(&tree), 0, "{}", all(&tree));
+    assert!(out(&tree).contains("A052"), "{}", all(&tree));
     for engine in ["ir", "lir", "wasm", "c"] {
         let o = run(&d, "early", &["--engine", engine]);
         assert_eq!(code(&o), code(&tree), "{engine}: {}", all(&o));
         assert_eq!(out(&o), out(&tree), "{engine}: {}", all(&o));
+    }
+}
+
+/// A late tuple `let` is assigned once per component (`[settle.definite]`, leaf UcfHXp): the
+/// checker accepts it (it refused with A026 before) and every engine runs it to the same answer.
+#[test]
+fn a_late_tuple_let_is_assigned_once_and_runs_on_every_engine() {
+    const SOURCE: &str = r#"bench 1
+fn pick() -> int {
+  let (a, b): (int, int)
+  a = 1
+  b = 2
+  return a + b
+}
+"#;
+    let d = dir("bench-stats-tuple-let");
+    put(&d.join("f.bench"), SOURCE);
+    for engine in ["tree", "ir", "lir", "wasm", "c"] {
+        let o = run(&d, "pick", &["--engine", engine]);
+        assert_eq!(code(&o), 0, "{engine}: {}", all(&o));
+        assert_eq!(out(&o), "3\n", "{engine}: {}", all(&o));
     }
 }

@@ -297,7 +297,13 @@ impl Cx<'_> {
                     }
                 };
                 for (b, t) in items.iter().zip(item_tys) {
-                    locals.push(self.declare(&b.name, t, kind, mutable, b.span));
+                    let id = self.declare(&b.name, t, kind, mutable, b.span);
+                    // [settle.definite] per component, as for a name binder: a `_` is skipped,
+                    // so it is never read and needs no assignment.
+                    if value.is_none() && b.name != "_" {
+                        self.locals[id.0 as usize].late_init = true;
+                    }
+                    locals.push(id);
                 }
             }
         }
