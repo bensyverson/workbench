@@ -214,6 +214,64 @@ fn help_says_what_the_esp32_platform_is() {
     }
 }
 
+// ---- red probes (reviews of 1c9b2cb6, 2026-12-14; each fails when un-ignored) ----
+
+/// A Program whose input port is named with one of the platform's own words, plus the map and string
+/// machinery the probe below ran. platform_esp32.c's `handle` takes `end` (and `manual`, `auto`,
+/// `seed`, `memory`, `start`, `step`, `text`) before `wb_main_line` sees them, so the chip can
+/// never give an input of one of these names: the line the fixtures' convention names it by (`end`, as
+/// logger_main.c does for `reading`) ends the run instead. Measured on QEMU 2026-12-14: the tree walker
+/// steps twice on two `end` inputs (hashes fdc2ff0f..., 91b61adb...), the chip's record of the same
+/// inputs has no step at all. The export should refuse the name, as it refuses `Decode` and `Encode`.
+const TALLY: &str = "bench 1
+record Hit { key: int }
+record State { hits: [int: int max 4] = [1: 0], n: int = 0, name: String = \"\" }
+pub builder Tally {}
+pub language Tally {
+  fn init(p: Tally) -> State { return State() }
+  fn step(st: inout State, p: Tally, end: [Hit max 1]) {
+    for h in end {
+      st.n += 1
+      st.hits[h.key, default: 0] += 1
+      st.name = st.name + \"x\"
+    }
+  }
+  fn text(st: State, p: Tally) -> String {
+    return \"n {st.n} k1 {st.hits[1, default: 0]} name {st.name}\"
+  }
+}
+pub let tally = Tally()
+";
+
+#[test]
+#[ignore = "red probe: an input port named with a platform word exports, but the chip can never give it"]
+fn a_platform_word_input_port_is_refused() {
+    let dir = scratch("reserved");
+    let file = dir.join("tally.bench");
+    put(&file, TALLY);
+    let (folder, o) = export(&dir, &file, &[]);
+    assert_eq!(
+        code(&o),
+        1,
+        "the export should say the port cannot be given on the chip: {}",
+        all(&o)
+    );
+    assert!(!folder.exists(), "nothing is written for a refused export");
+}
+
+/// guide/topics/native.md's ESP32-C3 section and the export's own refusal point at
+/// `wb check <file> --target esp32-c3` for the file the export takes - a Program file. Measured
+/// 2026-12-14: on logger.bench, game.bench and the Program above it exits 1, "no workbench", because
+/// `wb check` composes workbenches; the export refuses workbenches, so no file makes both guide steps
+/// work. `wb bench check` reads a Program file but has no `--target`.
+#[test]
+#[ignore = "red probe: the check command the docs and the refusal name exits 1 on a Program file"]
+fn the_check_command_the_docs_name_works_on_the_export_s_file() {
+    let file = fixture("logger.bench");
+    let o = wb(None, &["check", file.to_str().expect("utf-8"), "--target", "esp32-c3"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+}
+
 // ---- under QEMU (prerelease) ----
 
 /// One build or QEMU at a time: each is heavy, and the suite runs every test at once.
