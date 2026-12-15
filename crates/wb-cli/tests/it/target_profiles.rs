@@ -368,6 +368,137 @@ fn a_program_whose_constants_cannot_fit_the_esp32_c3_is_refused_r011_and_fits_fu
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
 }
 
+// ---- `wb bench check --target`: the check the ESP32 docs name on the Program file the export takes ----
+
+/// A sensor logger as a Program file (not a workbench): what the export takes and `wb bench check` reads.
+fn program_logger() -> String {
+    [
+        "bench 1",
+        "record State { n: int = 0, readings: [f64 max 64] = [] }",
+        "pub builder Logger {}",
+        "pub language Logger {",
+        "  fn clock(p: Logger) -> Clock { return .tick(seconds: 1.0) }",
+        "  fn init(p: Logger) -> State { return State() }",
+        "  fn step(st: inout State, p: Logger) {",
+        "    st.n += 1",
+        "    if st.readings.count < 64 { st.readings.push(f64(st.n) * 0.5) }",
+        "  }",
+        "  fn text(st: State, p: Logger) -> String { return \"{st.n} readings\" }",
+        "}",
+        "pub let logger = Logger()",
+        "",
+    ]
+    .join("\n")
+}
+
+/// A Program that carries a 160 KB text table as a constant: more than the chip's one block before it
+/// has run a step (as in `export_esp32.rs`).
+fn hoarder_program() -> String {
+    let table = "0123456789abcdef".repeat(10_000);
+    let mut s = String::from("bench 1\n");
+    s.push_str("record State { n: int, table: String }\n");
+    s.push_str("pub builder Hoarder { every: int in 1...10 = 1 }\n");
+    s.push_str("pub language Hoarder {\n");
+    s.push_str(&format!(
+        "  fn init(p: Hoarder) -> State {{ return State(n: 0, table: \"{table}\") }}\n"
+    ));
+    s.push_str("  fn step(st: inout State, p: Hoarder) { st.n += p.every }\n");
+    s.push_str("}\n");
+    s.push_str("pub let hoard = Hoarder()\n");
+    s
+}
+
+fn program_file(tag: &str, text: &str) -> String {
+    let dir = root(tag);
+    let path = dir.join("p.bench");
+    put(&path, text);
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn bench_check_target_passes_a_program_the_profile_accepts() {
+    let file = program_file("bench-check-pass", &program_logger());
+    let o = wb(&["bench", "check", &file, "--target", "esp32-c3"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
+
+#[test]
+fn bench_check_target_refuses_what_the_export_refuses_in_the_same_code() {
+    let dir = root("bench-check-refuse");
+    let path = dir.join("p.bench");
+    put(&path, &hoarder_program());
+    let file = path.to_string_lossy().into_owned();
+    let o = wb(&["bench", "check", &file, "--target", "esp32-c3"]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let text = format!("{}{}", out(&o), err(&o));
+    assert!(text.contains(" R011 ") && text.contains("155648"), "{text}");
+    // the export refuses the same file with the same code
+    let folder = dir.join("folder");
+    let folder = folder.to_string_lossy().into_owned();
+    let e = wb(&["export", "c", &file, "--platform", "esp32-c3", "--out", &folder]);
+    assert_eq!(code(&e), 1, "{}{}", out(&e), err(&e));
+    assert!(
+        format!("{}{}", out(&e), err(&e)).contains(" R011 "),
+        "the export refuses the same file"
+    );
+    assert!(
+        !std::path::Path::new(&folder).exists(),
+        "nothing is written for a refused export"
+    );
+}
+
+#[test]
+fn bench_check_target_refuses_an_unknown_name_with_the_known_ones() {
+    let file = program_file("bench-check-unknown", &program_logger());
+    let o = wb(&["bench", "check", &file, "--target", "esp32"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    let e = err(&o);
+    assert!(e.contains("esp32") && e.contains("full") && e.contains("gpu"), "{e}");
+}
+
+#[test]
+fn bench_check_target_needs_a_value() {
+    let file = program_file("bench-check-no-value", &program_logger());
+    let o = wb(&["bench", "check", &file, "--target"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    let e = err(&o);
+    // a missing value, not an unknown flag: the refusal names what --target wants
+    assert!(e.contains("--target") && !e.contains("not a flag"), "{e}");
+}
+
+#[test]
+fn bench_check_target_on_a_file_that_holds_no_program_is_refused() {
+    let file = program_file(
+        "bench-check-no-program",
+        "bench 1\nrecord Point { x: int, y: int }\nfn mid(p: Point) -> Point { return p }\n",
+    );
+    let o = wb(&["bench", "check", &file, "--target", "esp32-c3"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("Program"), "{}", err(&o));
+}
+
+#[test]
+fn bench_check_target_on_a_file_with_two_programs_is_refused_with_their_names() {
+    let dir = root("bench-check-two");
+    // a workbench file holds its parts and the workbench as Programs; --target checks one Program's
+    // run and says what the file holds rather than picking one
+    // the package modules, as `LOGGER` is: the builder exported, the language pub, no top-level let
+    let one = program_logger()
+        .replace("pub builder", "export builder")
+        .replace("pub let logger = Logger()\n", "");
+    let two = one.replace("Logger", "Twin").replace("logger", "twin");
+    package(&dir, "logger", &one, None);
+    package(&dir, "twin", &two, None);
+    let text = "bench 1\nuse workbench { Workbench }\nuse logger { Logger }\nuse twin { Twin }\nlet a = Logger()\nlet b = Twin()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .show(.state)\n";
+    let path = dir.join("w.bench");
+    put(&path, text);
+    let file = path.to_string_lossy().into_owned();
+    let o = wb(&["bench", "check", &file, "--target", "esp32-c3"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    let e = err(&o);
+    assert!(e.contains("`a`") && e.contains("`b`") && e.contains("`w`"), "{e}");
+}
+
 #[test]
 fn a_promise_is_held_when_the_authors_manifest_only_warns() {
     let dir = root("promise-warned");

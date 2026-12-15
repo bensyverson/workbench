@@ -185,7 +185,7 @@ fn run_esp32(
         say(
             &rows,
             &format!(
-                "`{program}` cannot run on the {PROFILE}: the profile check refuses it (`wb check {} --target {PROFILE}`).\n",
+                "`{program}` cannot run on the {PROFILE}: the profile check refuses it (`wb bench check {} --target {PROFILE}`).\n",
                 a.file
             ),
         );

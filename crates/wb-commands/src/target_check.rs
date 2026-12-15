@@ -99,7 +99,8 @@ impl Targets {
 
 /// The `--target <profile>` check over one Program (a top-level `let`) of a checked source: the findings as `wb check`
 /// prints them, and whether any is an error. For an export to a platform named by its profile, which is refused
-/// what the check refuses. `None` for a profile the kit does not have. `entry` is the checked file's text.
+/// what the check refuses; `wb bench check <file> --target <profile>` runs the same check (`check_parts`) over a
+/// Program file's one Program. `None` for a profile the kit does not have. `entry` is the checked file's text.
 pub fn profile_report(
     c: &Checked,
     host: &dyn Host,

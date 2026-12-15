@@ -86,6 +86,12 @@ pub(crate) fn wb_check_help() -> String {
     WB_CHECK_HELP.replace("@PROFILES@", &profiles.join(", "))
 }
 
+/// `wb bench check --help`, with the kit's profiles listed.
+pub(crate) fn bench_check_help() -> String {
+    let profiles: Vec<&str> = bench_ir::profiles().iter().map(|p| p.name).collect();
+    CHECK_HELP.replace("@PROFILES@", &profiles.join(", "))
+}
+
 const WB_CHECK_HELP: &str = "\
 wb check <file> [--workbench NAME] [--target PROFILE]... [--json]
 
@@ -115,8 +121,8 @@ no workbench, 2 usage (`--workbench` names none of the file's), 4 when the file 
 
 example
   wb check camera.bench
-  wb check logger.bench --target full
-  wb check logger.bench --target esp32-c3
+  wb bench check logger.bench --target full
+  wb bench check logger.bench --target esp32-c3
 ";
 
 pub(crate) const PREVIEW_HELP: &str = "\
@@ -301,8 +307,8 @@ Refused, with the cause named: a finding in the file, a Program with a type or a
 build has no library for, a name that is one of the folder's own files (`hash`, `json`, `wb`, ...), a workbench part with a
 clock or port above.
 --platform esp32-c3: an ESP-IDF project for the ESP32-C3, one Program (default folder `<name>-esp32-c3`). The Program is first
-held to the profile as `wb check --target esp32-c3` holds it, and refused what that refuses (R011: more memory than the chip
-has). The folder has `CMakeLists.txt`, `sdkconfig.defaults`, `run.sh`, a README and `main/` with the generated code and the
+held to the profile as `wb bench check <file> --target esp32-c3` holds it, and refused what that refuses (R011: more memory
+than the chip has). The folder has `CMakeLists.txt`, `sdkconfig.defaults`, `run.sh`, a README and `main/` with the generated code and the
 platform. You write `main/main.c` (turn an input line into gives: `main/wb_esp32.h`); the folder builds without it, and a
 second export leaves it alone. `./run.sh input.txt` builds, runs under QEMU with the lines and leaves `out/console.log`,
 `out/record.json` (`wb bench play <file> --replay out/record.json` checks it) and `out/saved/`. Needs ESP-IDF and
@@ -348,7 +354,10 @@ pub(crate) const BENCH_PRIMER: &str = "\
 wb bench: check, build, run, trace, ir, lir, play, format and fix Bench programs, and say what is at a place.
 
 Read verbs
-  wb bench check <file> [--json] [--deny-warnings]       the findings, or `ok`; exit 1 when there are findings
+  wb bench check <file> [--json] [--deny-warnings] [--target PROFILE]
+                                                         the findings, or `ok`; --target holds the
+                                                         file's Program's run to a profile; exit 1
+                                                         when there are findings
   wb bench at <file> <place> [--json]                    what is at a place (<line>:<col> or a name): its type, range,
                                                          unit, doc, declaration, what fits there, the findings and their edits
   wb bench build <file> [--json]                         build time: run every top-level `let`, then each Program's `check`;
@@ -378,7 +387,7 @@ Run `wb bench check --help`, `wb bench at --help`, `wb bench build --help`, `wb 
 ";
 
 pub(crate) const CHECK_HELP: &str = "\
-wb bench check <file> [--json] [--deny-warnings]
+wb bench check <file> [--json] [--deny-warnings] [--target PROFILE]
 
 Checks a Bench file and every file it `use`s. Read verb: it changes nothing.
 Prints one row per finding (`file:line:col CODE message`, then its tip), or `ok <file>`.
@@ -386,12 +395,19 @@ Errors have codes A and E; warnings (advice, code W) print beside them once the 
 no errors, and do not change the exit code unless you pass --deny-warnings.
 Exit 0 when clean, 1 when there are errors (or warnings with --deny-warnings), 4 when the file
 cannot be read.
+--target PROFILE   holds the file's one Program's run (its clock, init, step and text hooks and all
+                   they call; not its views) to a target profile, the check `wb export c --platform
+                   esp32-c3` runs before it writes: a need the target lacks is an error (R001,
+                   R002, R004, R006, R007), one it emulates a warning (R010), and a profile with
+                   limits refuses a run whose least memory is past a hard limit (R011).
+                   The profiles: @PROFILES@
 --json prints {\"diagnostics\": [...], \"ok\": bool}; a diagnostic with a fix carries `edits`
 (UTF-16 ranges and new text) and `applicability`: \"safe\" keeps the meaning, \"suggested\"
 is a likely intent to confirm. `wb bench fix` applies them.
 
 example
   wb bench check scripts/bench-lang-trial/legs/round7/optics-sonnet/optics.bench
+  wb bench check logger.bench --target esp32-c3
 ";
 
 pub(crate) const BUILD_HELP: &str = "\

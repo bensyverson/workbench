@@ -21,6 +21,7 @@ pub(crate) struct Parsed<'a> {
     pub(crate) cells: Option<u64>,
     engine: Engine,
     out: Option<&'a str>,
+    target: Option<&'a str>,
 }
 
 /// Which interpreter `wb bench run` uses.
@@ -51,6 +52,7 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
         cells: None,
         engine: Engine::Tree,
         out: None,
+        target: None,
     };
     let mut it = args.iter().copied();
     while let Some(a) = it.next() {
@@ -69,6 +71,12 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
             "--json" if matches!(verb, "check" | "build" | "ir" | "lir" | "at" | "run") => p.json = true,
             "--stats" if verb == "run" => p.stats = true,
             "--deny-warnings" if verb == "check" => p.deny_warnings = true,
+            "--target" if verb == "check" => {
+                p.target = Some(
+                    it.next()
+                        .ok_or_else(|| Output::usage("`--target` needs a value. See `wb bench check --help`.\n"))?,
+                );
+            }
             "--steps" if matches!(verb, "run" | "trace") => p.steps = Some(number("--steps")?),
             "--cap" if verb == "trace" => p.cap = Some(number("--cap")?),
             "--depth" if matches!(verb, "run" | "trace") => {
@@ -227,11 +235,11 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         Err(o) => return o,
     };
     if p.help {
-        return Output::ok(help::CHECK_HELP);
+        return Output::ok(help::bench_check_help());
     }
     let [file] = p.words.as_slice() else {
         return Output::usage(
-            "usage: wb bench check <file> [--json] [--deny-warnings]. See `wb bench check --help`.\n",
+            "usage: wb bench check <file> [--json] [--deny-warnings] [--target PROFILE]. See `wb bench check --help`.\n",
         );
     };
     let text = match host.read_entry(file) {
@@ -251,6 +259,40 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     if !lowering.is_empty() {
         c.diagnostics.extend(lowering);
         c.diagnostics.sort_by_key(|d| (d.file.0, d.diagnostic.range.start));
+    }
+    // `--target` holds the file's Program's run to a profile: the same check the esp32 export
+    // runs before it writes, so its findings join the checker's and print and count as they do there.
+    if let Some(name) = p.target
+        && c.ok()
+    {
+        let Some(profile) = bench_ir::profile(name) else {
+            let known: Vec<&str> = bench_ir::profiles().iter().map(|p| p.name).collect();
+            return Output::usage(format!(
+                "`--target {name}`: no such profile. The profiles are: {}.\n",
+                known.join(", ")
+            ));
+        };
+        let programs = programs_of(&c);
+        let list = programs.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+        match programs.as_slice() {
+            [program] => {
+                let t = crate::target_check::check_parts(&c, host, &[program], &[profile]);
+                if !t.diagnostics.is_empty() {
+                    c.diagnostics.extend(t.diagnostics);
+                    c.diagnostics.sort_by_key(|d| (d.file.0, d.diagnostic.range.start));
+                }
+            }
+            [] => {
+                return Output::usage(format!(
+                    "`{file}` holds no Program: `--target` holds one Program's run to a profile.\n"
+                ));
+            }
+            _ => {
+                return Output::usage(format!(
+                    "`{file}` holds more than one Program ({list}): `--target` holds one Program's run to a profile; for a workbench, `wb check {file} --target <profile>` checks its parts.\n"
+                ));
+            }
+        }
     }
     // The book beside the file: its findings count with the checker's.
     // A missing Quick Start is `wb check`'s warning, not this verb's: a file that is no workbench has no book to write.
@@ -293,6 +335,24 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
+/// The Programs the entry file holds, in declaration order: its top-level `let`s whose value is a
+/// language's root. `--target` holds one of them to a profile; a workbench file's parts and
+/// workbench all count, so a file of several says so rather than picking one.
+fn programs_of(c: &Checked) -> Vec<String> {
+    let Some(entry) = c.files.first() else {
+        return Vec::new();
+    };
+    (0..entry.decls.len() as u32)
+        .filter_map(|i| {
+            let d = bench_check::DeclRef {
+                file: FileId(0),
+                index: i,
+            };
+            wb_host::language_of(c, d)?;
+            c.decl_name(d).map(str::to_string)
+        })
+        .collect()
+}
 pub(crate) fn trap_output(c: &Checked, host: &dyn Host, entry: &str, t: &Trap, spent: Option<(u64, u64)>) -> Output {
     let at = place(c, host, entry, t.file, t.span);
     let exit = match t.kind {

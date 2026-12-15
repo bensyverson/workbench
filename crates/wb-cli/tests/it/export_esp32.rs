@@ -336,16 +336,17 @@ fn near_misses_of_the_platform_words_still_export() {
     assert!(folder.join("main/dial.c").is_file(), "the folder is written");
 }
 
-/// guide/topics/native.md's ESP32-C3 section and the export's own refusal point at
-/// `wb check <file> --target esp32-c3` for the file the export takes - a Program file. Measured
-/// 2026-12-14: on logger.bench, game.bench and the Program above it exits 1, "no workbench", because
-/// `wb check` composes workbenches; the export refuses workbenches, so no file makes both guide steps
-/// work. `wb bench check` reads a Program file but has no `--target`.
+/// guide/topics/native.md's ESP32-C3 section and the export's own refusal name the check command for
+/// the file the export takes - a Program file. `wb check` composes workbenches and exits 1 on one, so
+/// the command is `wb bench check <file> --target <profile>`, which reads Program files and holds
+/// their run to the profile the export holds it to.
 #[test]
-#[ignore = "red probe: the check command the docs and the refusal name exits 1 on a Program file"]
 fn the_check_command_the_docs_name_works_on_the_export_s_file() {
     let file = fixture("logger.bench");
-    let o = wb(None, &["check", file.to_str().expect("utf-8"), "--target", "esp32-c3"]);
+    let o = wb(
+        None,
+        &["bench", "check", file.to_str().expect("utf-8"), "--target", "esp32-c3"],
+    );
     assert_eq!(code(&o), 0, "{}", all(&o));
 }
 

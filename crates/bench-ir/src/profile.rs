@@ -164,7 +164,8 @@ pub fn check_memory(profile: &Profile, bytes: u64, site: SrcSpan) -> Option<Prof
             profile.subject, limit.bytes
         ),
         tip: "Make the state smaller (a smaller `max` on its lists, fewer fields) or the Program's constants fewer: \
-              `wb check --target` prints what the run needs."
+              `wb check --target` prints what the run needs (on a Program file, \
+              `wb bench check <file> --target`)."
             .to_string(),
     })
 }
