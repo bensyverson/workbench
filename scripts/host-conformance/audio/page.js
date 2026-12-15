@@ -36,6 +36,29 @@ let under = 0;
 const said = [];
 let tapped = null;
 let resumeError = "";
+let tapError = "";
+let tapReady = Promise.resolve();
+
+// The tap's recorder: an AudioWorklet runs on the audio thread, copies each quantum it is handed and posts it back,
+// so a main-thread stall can only delay its delivery, never lose a sample. A ScriptProcessorNode tap cannot make that
+// promise: WebKit drops whole 256-sample buffers when the main thread is slow (leaf TLAd5y, measured under load), which
+// reads as a corrupted stream in what the page played.
+const TAP_SOURCE = [
+  "class WbAudioTap extends AudioWorkletProcessor {",
+  "  process(inputs, outputs) {",
+  "    const inp = inputs[0];",
+  "    if (inp && inp.length) {",
+  "      const ch = [];",
+  "      for (let c = 0; c < inp.length; c++) ch.push(inp[c].slice());",
+  "      this.port.postMessage({ ch });",
+  "    }",
+  "    const out = outputs[0];",
+  "    if (out && out.length) for (let c = 0; c < out.length; c++) out[c].fill(0);",
+  "    return true;",
+  "  }",
+  "}",
+  'registerProcessor("wb-audio-tap", WbAudioTap);',
+].join("\\n");
 
 function TapContext(options) {
   const ctx = new RealContext(options);
@@ -43,13 +66,33 @@ function TapContext(options) {
   gain.channelCount = P.fed.channels;
   gain.channelCountMode = "explicit";
   gain.channelInterpretation = "discrete";
-  const sp = ctx.createScriptProcessor(256, P.fed.channels, P.fed.channels);
-  sp.onaudioprocess = (e) => {
-    for (let c = 0; c < P.fed.channels; c++) captured[c].push(new Float32Array(e.inputBuffer.getChannelData(c)));
-  };
-  gain.connect(sp);
-  sp.connect(ctx.destination);
   const worklet = ctx.audioWorklet;
+  const realDestination = ctx.destination;
+  // The recorder goes in through the real audioWorklet, not the wrapped one below: the product must see no module load
+  // in the scheduler variant, and the tap is not part of the product's path.
+  tapReady = worklet
+    ? worklet
+        .addModule("data:text/javascript," + encodeURIComponent(TAP_SOURCE))
+        .then(() => {
+          const tap = new window.AudioWorkletNode(ctx, "wb-audio-tap", {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [P.fed.channels],
+            channelCount: P.fed.channels,
+            channelCountMode: "explicit",
+            channelInterpretation: "discrete",
+          });
+          tap.port.onmessage = (e) => {
+            const m = e.data;
+            for (let c = 0; c < m.ch.length; c++) captured[c].push(m.ch[c]);
+          };
+          gain.connect(tap);
+          tap.connect(realDestination);
+        })
+        .catch((e) => {
+          tapError = String(e && e.name) + ": " + String(e && e.message);
+        })
+    : Promise.resolve((tapError = "this browser has no audioWorklet: the tap cannot run"));
   const realResume = ctx.resume.bind(ctx);
   Object.defineProperty(ctx, "destination", { value: gain });
   Object.defineProperty(ctx, "audioWorklet", {
@@ -82,6 +125,9 @@ const env = {
   setTimer: (f, ms) => setTimeout(f, ms),
   clearTimer: (h) => clearTimeout(h),
   pull: async (n) => {
+    // No block is fed until the tap is connected, so the first sound can never precede the capture: a late tap would
+    // start mid-tone, and the comparison would read the lead-in as the signal.
+    await tapReady;
     for (let i = 0; i < n && next < sequence.length; i++, next++) if (next !== P.drop) audio.blocks(P.fed.channels, P.fed.block, sequence[next].slice());
   },
   underruns: (total) => { under = total; },
@@ -117,6 +163,10 @@ while (performance.now() - t0 < P.waitMs + lasts + 500) {
   if (tapped && tapped.state !== "running" && performance.now() - t0 > P.waitMs) break;
   if (next >= sequence.length && captured[0].reduce((n, c) => n + c.length, 0) >= total + P.fed.rate * 0.5) break;
 }
+// A grace wait: WebKit stops rendering the graph once its sound is over (an AudioWorklet tap does not keep it going,
+// as a ScriptProcessorNode would), so the capture ends at the sound's last quantum; give the tap's last postMessages,
+// queued while the main thread was busy, time to arrive before the page answers.
+await waitFor(300);
 const flat = (chunks) => {
   const out = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
   let at = 0;
@@ -141,6 +191,7 @@ done(JSON.stringify({
   resumeError,
   modules,
   said,
+  tapError,
   underruns: under,
   blocksFed: next,
   capturedSamples: captured[0].reduce((n, c) => n + c.length, 0),
