@@ -24,6 +24,7 @@ mod dmg;
 mod dmg_audio;
 mod export;
 mod export_esp32;
+mod export_macos;
 mod fix;
 mod format;
 mod gpu;

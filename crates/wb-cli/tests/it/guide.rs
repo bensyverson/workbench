@@ -203,7 +203,9 @@ const TOPIC_BUDGET: usize = 2_500;
 // line for `wb bench at`, the verb that answers what a name is instead of a guess.
 // 8,300 since 2026-12-14 (leaf xCjBMA): `topics/native.md`, the largest topic page, had two tokens to spare and gained
 // the ESP32-C3 export (three sentences; the rest is `wb help export` and the folder's README).
-const FIRST_READ_BUDGET: usize = 8_300;
+// 8,700 since 2026-12-15 (leaf lEwTFu): `topics/native.md`, still the largest topic page, gained the macOS app (one
+// paragraph; the flags and the seams are `wb help export`, wb_macos.h and the folder's README).
+const FIRST_READ_BUDGET: usize = 8_700;
 
 fn tokens(path: &Path) -> usize {
     let text = std::fs::read(path).expect("read guide page");

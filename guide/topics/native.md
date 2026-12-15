@@ -67,11 +67,14 @@ Set `wb_options.record` to a sink (`int (*)(void *ctx, const char *text, size_t 
 
 `wb bench check <file>.bench --target esp32-c3`, then `wb export c <file>.bench --platform esp32-c3 --out <dir>`: an ESP-IDF project. Write only `<dir>/main/main.c` (input lines to gives); `<dir>/README` says how, `./run.sh input.txt` runs it under QEMU, and `wb bench play <file>.bench --replay <dir>/out/record.json` checks the record.
 
+## As a Mac app
+
+`wb export c <file>.bench --platform macos --out <dir>`: the folder above plus a window, for one Program. Write only `<dir>/main.c`, every seam optional (the folder builds and opens a window without it): `wb_macos_draw(run, canvas)` fills the RGBA picture from the state (`wb_canvas_resize` resizes it), `wb_macos_key` and `wb_macos_pointer` give input, `wb_macos_setup` names the window; `wb_macos.h` says each, and they run between steps on the run's thread. The clock paces the run; File inputs are in the File menu and take a drop. An agent runs `./<name> --headless --frames <n> --record rec.json --shot last.png` (no window server needed), then `wb bench play <file>.bench --replay rec.json`; a trap's place is on stderr, exit 1. No Controls panel, audio or bundle yet; a `to:` Control is not in an app. `<dir>/README` has the flags.
+
 ## Refused, so write the Program without
 
 - an audio output; a `.tick` or `.frame` part in a composed workbench (only `.demand` parts run); a `WallTime` in a part, or a port per declared name;
 - a port record holding a list, a map, a set, `Bytes` or a recursive type; a `Blob` or `File` in a port record;
-- a Program that decodes or encodes pictures cannot be recorded;
 - a Program named `hash`, `json`, `wb`, `main` or another file of the folder;
 - an input port named with a platform line word.
 

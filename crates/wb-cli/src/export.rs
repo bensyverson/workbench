@@ -10,18 +10,20 @@ use bench_child::CEngine;
 use bench_eval::{Budget, Program};
 use bench_export::esp32::{PROFILE, export_esp32};
 use bench_export::export::{FLAGS, Folder, Target, export_c};
+use bench_export::macos::{PLATFORM as MACOS, export_macos};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use wb_commands::{Exit, run_cli};
 
-const USAGE: &str = "usage: wb export c <file.bench> [--program <name> | --workbench <name>] [--out <dir>] [--budgets keep|strip] [--platform cli|esp32-c3] [--build]. See `wb export c --help`.\n";
+const USAGE: &str = "usage: wb export c <file.bench> [--program <name> | --workbench <name>] [--out <dir>] [--budgets keep|strip] [--platform cli|esp32-c3|macos] [--build]. See `wb export c --help`.\n";
 
 /// What the folder is built for, named by its profile (`cli`: the command-line host of this machine).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Platform {
     Cli,
     Esp32C3,
+    Macos,
 }
 
 struct Args<'a> {
@@ -61,12 +63,13 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
                 }
             }
             "--platform" => {
-                a.platform = match value(w, "`cli` or `esp32-c3`")? {
+                a.platform = match value(w, "`cli`, `esp32-c3` or `macos`")? {
                     "cli" => Platform::Cli,
                     PROFILE => Platform::Esp32C3,
+                    MACOS => Platform::Macos,
                     other => {
                         return Err(format!(
-                            "`--platform {other}` is not a platform of this export: `cli` and `esp32-c3` exist. {USAGE}"
+                            "`--platform {other}` is not a platform of this export: `cli`, `esp32-c3` and `macos` exist. {USAGE}"
                         ));
                     }
                 }
@@ -90,6 +93,18 @@ fn parse(args: &[String]) -> Result<Args<'_>, String> {
         if a.build {
             return Err(format!(
                 "`--build` compiles with this machine's C compiler; an esp32-c3 folder builds and runs with its own `./run.sh`. {USAGE}"
+            ));
+        }
+    }
+    if a.platform == Platform::Macos {
+        if a.workbench.is_some() {
+            return Err(format!(
+                "`--platform macos` exports one Program, not a workbench: name it with `--program`. {USAGE}"
+            ));
+        }
+        if a.build {
+            return Err(format!(
+                "`--build` compiles each source to an object with the C compiler `wb run --engine c` finds; a macos folder builds with its own printed line (it has an Objective-C file and frameworks). {USAGE}"
             ));
         }
     }
@@ -205,6 +220,39 @@ fn run_esp32(
     say(
         &format!(
             "wrote {} files to {}\nwrite {}/main/main.c to give the Program's inputs (the folder builds without it), then, from inside {}:\n  {}\n",
+            folder.files.len(),
+            dir.display(),
+            dir.display(),
+            dir.display(),
+            folder.cc
+        ),
+        "",
+    );
+    0
+}
+
+/// The macOS export: one Program, written as a folder that builds into a window app (no profile check: the Mac has the
+/// memory and the compiler).
+fn run_macos(a: &Args<'_>, ck: &bench_check::Checked, built: &mut Program<'_>, chosen: &Chosen) -> i32 {
+    let Chosen::Program(program) = chosen else {
+        return refuse(
+            Exit::Usage,
+            format!("`--platform macos` exports one Program, not a workbench: name it with `--program`. {USAGE}"),
+        );
+    };
+    let folder = match export_macos(ck, built, program, a.budgets) {
+        Ok(f) => f,
+        Err(e) => return refuse(Exit::No, format!("{e}\n")),
+    };
+    let dir: PathBuf = a
+        .out
+        .map_or_else(|| PathBuf::from(format!("{program}-{MACOS}")), PathBuf::from);
+    if let Err(why) = write_folder(&folder, &dir) {
+        return refuse(Exit::Env, why);
+    }
+    say(
+        &format!(
+            "wrote {} files to {}\nwrite {}/main.c to draw the Program's state and give its input (the folder builds without it), then, from inside {}:\n  {}\n",
             folder.files.len(),
             dir.display(),
             dir.display(),
@@ -371,6 +419,9 @@ pub fn run(args: &[String], host: &DiskHost) -> i32 {
     };
     if a.platform == Platform::Esp32C3 {
         return run_esp32(&a, &ck, &mut built, &chosen, host, &text);
+    }
+    if a.platform == Platform::Macos {
+        return run_macos(&a, &ck, &mut built, &chosen);
     }
     let composed;
     let (target, name) = match &chosen {

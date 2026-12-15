@@ -11,6 +11,7 @@ pub mod export;
 pub mod header;
 pub mod host;
 pub mod json;
+pub mod macos;
 pub mod platform;
 pub mod ports;
 pub mod record;

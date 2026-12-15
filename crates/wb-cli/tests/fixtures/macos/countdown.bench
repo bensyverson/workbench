@@ -1,0 +1,20 @@
+bench 1
+
+record State { n: int = 0, per: int = 0 }
+
+pub builder Countdown {}
+
+/// A counter that divides by the steps left: it traps when none are.
+pub language Countdown {
+  fn clock(p: Countdown) -> Clock { return .tick(seconds: 0.02) }
+  fn init(p: Countdown) -> State { return State() }
+  fn step(st: inout State, p: Countdown) {
+    st.n += 1
+    st.per = 1000 / (6 - st.n)
+  }
+  fn text(st: State, p: Countdown) -> String {
+    return "n {st.n} per {st.per}"
+  }
+}
+
+pub let countdown = Countdown()

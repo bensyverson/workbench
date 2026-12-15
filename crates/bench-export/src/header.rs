@@ -21,6 +21,7 @@ mod text;
 
 pub use ctypes::{CTy, Gen, Param, Proto, Touch};
 pub use names::Scope;
+pub(crate) use ports::port_label;
 pub use stub::Stub;
 
 use bench_check::Checked;

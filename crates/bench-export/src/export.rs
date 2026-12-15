@@ -10,7 +10,7 @@
 
 use crate::compose::compose;
 use crate::platform;
-use crate::session::session;
+use crate::session::{Session, session};
 use bench_c::Budgets;
 use bench_check::Checked;
 use bench_eval::Program as EvalProgram;
@@ -105,11 +105,23 @@ pub fn export_c(
     target: Target<'_>,
     budgets: Budgets,
 ) -> Result<Folder, ExportError> {
+    export_with_session(ck, eval, target, budgets).map(|(folder, _)| folder)
+}
+
+/// [`export_c`], and the Program's [`Session`] when the target is one (a platform that adds to the folder reads its
+/// facts and header from it instead of building it twice).
+pub(crate) fn export_with_session(
+    ck: &Checked,
+    eval: &mut EvalProgram<'_>,
+    target: Target<'_>,
+    budgets: Budgets,
+) -> Result<(Folder, Option<Session>), ExportError> {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut sources: Vec<String> = Vec::new();
     let put = |files: &mut Vec<(String, Vec<u8>)>, name: &str, bytes: &[u8]| {
         files.push((name.to_string(), bytes.to_vec()));
     };
+    let mut kept: Option<Session> = None;
     let (name, math, programs): (String, bool, Vec<String>) = match target {
         Target::Program(program) => {
             check_name("the Program", program)?;
@@ -118,7 +130,9 @@ pub fn export_c(
             put(&mut files, &format!("{program}.h"), s.header.text.as_bytes());
             put(&mut files, &format!("{program}.c"), s.c.as_bytes());
             sources.push(format!("{program}.c"));
-            (program.to_string(), !s.math.is_empty(), vec![program.to_string()])
+            let math = !s.math.is_empty();
+            kept = Some(s);
+            (program.to_string(), math, vec![program.to_string()])
         }
         Target::Workbench(composed) => {
             let w = &composed.workbench;
@@ -190,13 +204,16 @@ pub fn export_c(
     let cc = cc_line(&name, &sources);
     let readme = readme(&name, &target, &files, &cc, pictures, budgets);
     put(&mut files, "README", readme.as_bytes());
-    Ok(Folder {
-        name,
-        files,
-        sources,
-        cc,
-        pictures,
-    })
+    Ok((
+        Folder {
+            name,
+            files,
+            sources,
+            cc,
+            pictures,
+        },
+        kept,
+    ))
 }
 
 /// The one line that builds the folder with the person's `main.c` into `<name>`.

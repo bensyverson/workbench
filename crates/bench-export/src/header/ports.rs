@@ -15,7 +15,7 @@ const BLOB_ARG: &str = "const wb_Blob *";
 const BLOB_CAPS: &str = "\nA file over 134217728 bytes (128 MiB) answers WB_REFUSED, as does one that would take the files this run has been given past 268435456 bytes (256 MiB) together; `options.note` hears why (N028).";
 
 /// The `///` of the step's parameter for port `index`, else the label of the Control of that name.
-pub(super) fn port_label(ck: &Checked, lang: &Language, index: usize, port: &Port) -> Option<String> {
+pub(crate) fn port_label(ck: &Checked, lang: &Language, index: usize, port: &Port) -> Option<String> {
     let file = ck.file(lang.info.decl.file);
     if let (Some(Decl::Language { hooks, .. }), Some(step)) = (
         file.parsed.file.decls.get(lang.info.decl.index as usize),
