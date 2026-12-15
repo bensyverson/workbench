@@ -34,7 +34,7 @@ pub use query::SliderInfo;
 pub(super) const PAGE_POINTER: u32 = 0;
 
 use crate::drawn_on::{DrawnOn, Inputs};
-use crate::live_host::{Cache, RunHost};
+use crate::live_host::{Cache, RunHost, with_control_step};
 use crate::live_render::{draw, draw_panel, show};
 use crate::model::diff;
 use crate::nodes::Nodes;
@@ -1241,7 +1241,8 @@ impl<'a> Inner<'a> {
         let grip = (pe.phase == Phase::Down)
             .then(|| grip_at(&self.view, pe.target, &|g| read_move(&ck, g).ok()))
             .flatten()
-            .map(|(_, m)| m);
+            // a Control's `step` snaps the drag as the Control's slider would, when the gesture declares none
+            .map(|(_, m)| with_control_step(m, &self.controls));
         let extent = self.extent();
         let viewport = self.seen.take().map(|s| viewport_of(&s));
         let mut host = RunHost {

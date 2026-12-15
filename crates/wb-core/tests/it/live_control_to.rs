@@ -172,3 +172,61 @@ fn a_drag_of_a_control_is_one_input_in_the_status_count_and_its_landing_adds_non
     live.retext(&text.replace(".size(3)", ".size(4)")).expect("lands");
     assert!(after(&live).contains("count: 2"), "{}", after(&live));
 }
+
+/// A Grip on the Control's target snaps as the Control's slider would (leaf GwDf1a): the raw 1.248 commits as
+/// 1.25, the step's multiple, not the pointer's number.
+#[test]
+fn a_grip_on_a_controls_target_snaps_to_the_controls_step() {
+    let source = SOURCE
+        .replace(
+            "use view { Node, View, el, text }",
+            "use view { Node, View, Extent, el, text, grip }",
+        )
+        .replace(
+            "pub let dev = Dev().n(1.0).size(3)",
+            "pub let dev = Dev().n(1.0).size(3)\n\nframe dial: 2",
+        )
+        .replace(
+            "  fn readout(st: State, p: Dev, v: View) -> Node { return el(.div, .(), [text(\"gain {p.n:.2}\")]) }\n}",
+            "  fn readout(st: State, p: Dev, v: View) -> Node { return el(.div, .(), [text(\"gain {p.n:.2}\")]) }\n\n  frame dial(st: State, p: Dev) -> Extent { return Extent(min: vec2(0.0, 0.0), max: vec2(4.0, 1.0)) }\n\n  /// Dial\n  /// The handle to drag; a release writes the gain into the file.\n  fn dial(st: State, p: Dev, v: View) -> Node @ dial {\n    return el(.svg, .(), [el(.circle, .(at: vec2(p.n, 0.5), r: 0.1, fill: .ink(of: .good), on: grip(.length(to: p.n, axis: vec2(1.0, 0.0)))), [])])\n  }\n}",
+        );
+    let mut live = Live::open("dev.bench", &source).expect("opens").expect("has views");
+    let shown = live.show(index_of(&live, "dial"));
+    let handle = shown
+        .iter()
+        .find_map(|p| match p {
+            Patch::Listen { id, event: e } if *e == event::POINTER_DOWN => Some(*id),
+            _ => None,
+        })
+        .expect("the dial's handle");
+    let pointer = |kind: u32, at: f32| Event {
+        node: handle,
+        target: handle,
+        kind,
+        mods: 0,
+        pointer: 1,
+        x: at,
+        y: 500.0,
+        box_w: 1000.0,
+        box_h: 1000.0,
+        value: String::new(),
+        under: vec![],
+    };
+    // the extent is 0...4 over the 1000 px box, so 250 px is one unit: the press at 250 and the move to 312
+    // give the raw 1.248 from the 1.0 the file holds
+    let base = live.in_force();
+    live.event(&pointer(event::POINTER_DOWN, 250.0));
+    live.event(&pointer(event::POINTER_MOVE, 312.0));
+    live.tick();
+    let up = live.event(&pointer(event::POINTER_UP, 312.0));
+    let commit = up.commit.expect("a release commits");
+    let units: Vec<u16> = base.encode_utf16().collect();
+    let mut after_units = units[..commit.start as usize].to_vec();
+    after_units.extend_from_slice(&commit.text);
+    after_units.extend_from_slice(&units[(commit.start + commit.del) as usize..]);
+    let after = String::from_utf16(&after_units).expect("text");
+    assert!(
+        after.contains(".n(1.25)"),
+        "the raw 1.248 snaps to the Control's step 0.25: {after}"
+    );
+}

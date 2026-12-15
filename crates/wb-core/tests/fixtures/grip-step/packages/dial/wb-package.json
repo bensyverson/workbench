@@ -1,0 +1,9 @@
+{
+  "name": "dial",
+  "version": "1.0.0",
+  "description": "One number a handle drags and a Control with a step plays.",
+  "modules": ["dial.bench"],
+  "files": {
+    "dial.bench": "sha256-Yllee1xLoFZDAH5QUlDDf/Xe25mjwEU7ngfMB85AmEU="
+  }
+}

@@ -12,8 +12,9 @@ use std::collections::BTreeMap;
 use wb_base::Edit;
 use wb_run::Phase;
 use wb_run::Run;
+use wb_ui::controls::Control;
 use wb_ui::grip_math::Bounds;
-use wb_ui::grip_target::target_bounds;
+use wb_ui::grip_target::{GripMove, target_bounds};
 use wb_ui::grips::{Basis, FileEdit, GripHost, Refusal, Standing, apply_edits};
 
 /// What a Grip host needs of the run that holds the Program: the text and package files in force, a build of a text it
@@ -492,6 +493,39 @@ impl GripHost for RunHost<'_, '_> {
             .with_files(&base.version, &changed)
             .ok_or_else(|| refused(&changed[0].0))?;
         Ok(Basis { text, version })
+    }
+}
+
+/// The move's `step` from the Controls naming its targets, when they carry one and the gesture declares none: a
+/// number Control's slider snaps its target to the Control's step (`[control.kinds]`), so a Grip on the same place
+/// snaps as the slider would — the drag's own rounding (`grip_math::round_number`, the slider's one) does it once
+/// the move carries the step. A translate Grip has two targets and the move carries the one step for both, so the
+/// step applies only when every target is named by a Control and every Control naming a target carries that same
+/// step: a step on one axis alone, or two axes' disagreeing, leaves the move alone rather than snapping both. The
+/// gesture's own `step:` wins.
+pub(crate) fn with_control_step(mv: GripMove, controls: &[Control]) -> GripMove {
+    if mv.step.is_some() {
+        return mv;
+    }
+    let names = |c: &Control, target: &str| {
+        c.to.as_deref() == Some(target) || c.instances.iter().flatten().any(|i| i.to.as_deref() == Some(target))
+    };
+    // Every target must be named, and every Control naming a target must carry the one step: the namers' steps
+    // that disagree, or a target no Control names, or a namer with no step, leave the move alone.
+    let mut step: Option<f64> = None;
+    for target in &mv.targets {
+        let steps: Vec<Option<f64>> = controls.iter().filter(|c| names(c, target)).map(|c| c.step()).collect();
+        let Some(s) = steps.first().copied().flatten() else {
+            return mv;
+        };
+        if !steps.iter().all(|x| *x == Some(s)) || step.is_some_and(|prev| prev != s) {
+            return mv;
+        }
+        step = Some(s);
+    }
+    match step {
+        Some(step) => GripMove { step: Some(step), ..mv },
+        None => mv,
     }
 }
 

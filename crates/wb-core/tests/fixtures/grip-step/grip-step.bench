@@ -1,0 +1,15 @@
+bench 1
+use workbench { Workbench }
+use dial { Dial }
+
+// One number a handle drags and a Control with a `step` plays, on a page with no top-level params.
+let dial = Dial()
+  .size(4.0)
+
+pub let page = Workbench()
+  .part(dial)
+  .clock(.none)
+  .show(.row(items: [
+    (3, dial.view.strip),
+    (2, .controls),
+  ]))

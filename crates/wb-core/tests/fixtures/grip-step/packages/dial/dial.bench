@@ -1,0 +1,54 @@
+bench 1
+
+// The `dial` package of the Grip-step tests (leaf GwDf1a): one number a person drags a handle for, which a Control
+// with a `step` also plays. Not a game: no clock, no input.
+use view { Node, View, Extent, el, grip }
+
+export builder Dial {
+  size: f64 in 0...10 = 4.0,
+}
+
+record State {
+  size: f64,
+}
+
+pub language Dial {
+  fn clock(p: Dial) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Dial) -> State {
+    return State(size: p.size)
+  }
+
+  fn step(st: inout State, p: Dial) {
+    st.size = p.size
+  }
+
+  fn text(st: State, p: Dial) -> String {
+    return "{p.name}: {st.size}"
+  }
+}
+
+/// The strip, in the field's own units, x along it.
+frame strip: 2
+
+pub ui Dial {
+  /// The strip, in the field's own units, x along it.
+  frame strip(st: State, p: Dial) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(10.0, 10.0))
+  }
+
+  /// Strip
+  /// The handle to drag; a release writes the size into the file.
+  fn strip(st: State, p: Dial, v: View) -> Node @ strip {
+    let kids: [Node] = [
+      el(.rect, .(x: 0.0, y: 4.0, width: 10.0, height: 2.0, fill: .ink(of: .paper), stroke: .ink(of: .hair), strokeWidth: 0.2), []),
+      el(.circle, .(at: vec2(p.size, 5.0), r: 1.0, fill: .ink(of: .good), on: grip(.length(to: p.size, axis: vec2(1.0, 0.0)))), []),
+    ]
+    return el(.svg, .(), kids)
+  }
+
+  /// Size
+  control size = .number(to: (p) => p.size, step: 2.0)
+}

@@ -10,7 +10,7 @@
 
 use super::{Inner, Owned, Version};
 use crate::live::viewport_of;
-use crate::live_host::{Cache, HostRun, RunHost};
+use crate::live_host::{Cache, HostRun, RunHost, with_control_step};
 use bench_check::SourceProvider;
 use bench_eval::CheckedRef;
 use std::borrow::Cow;
@@ -312,7 +312,8 @@ impl<'a> Inner<'a> {
         let grip = (pe.phase == Phase::Down)
             .then(|| grip_at(self.layers[at.0][at.1].view(), pe.target, &|g| read_move(&ck, g).ok()))
             .flatten()
-            .map(|(_, m)| m);
+            // a Control's `step` snaps the drag as the Control's slider would, when the gesture declares none
+            .map(|(_, m)| with_control_step(m, self.part_controls.as_ref().map_or(&[], |pc| pc.controls())));
         let extent = self.layers[at.0][at.1].extent();
         let viewport = self.seen.take().map(|s| viewport_of(&s));
         if pe.phase == Phase::Down {

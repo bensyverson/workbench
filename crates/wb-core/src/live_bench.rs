@@ -43,6 +43,7 @@ use wb_run::{
     CompilerRef, Composed, Driver, EngineKind, HashEvery, Pacing, RunError, RunOptions, Source, StateFate, Taken,
     WorkbenchRun,
 };
+use wb_ui::controls::Kind;
 use wb_ui::drag_desk::DragDesk;
 use wb_ui::grip_desk::GripDesk;
 use wb_ui::grips::Basis;
@@ -1237,9 +1238,12 @@ impl<'a> Inner<'a> {
             };
             let pane = self.nodes.el(host, "div", &[("class", class)]);
             match shows {
-                Shows::Sliders => self.slider_form(pane),
+                Shows::Sliders => self.slider_form(pane, false),
                 Shows::Controls => {
-                    self.slider_form(pane);
+                    // a Controls form answers the empty slider list: the page does not say "no sliders" above it
+                    let declared = PartControls::declared(&self.cache, &self.composed).0;
+                    let controls = declared.iter().any(|c| !matches!(c.kind, Kind::Record));
+                    self.slider_form(pane, controls);
                     self.controls_form(pane);
                 }
                 Shows::Layers(specs) => self.layer_boxes(slot, pane, specs),
@@ -1266,8 +1270,8 @@ impl<'a> Inner<'a> {
         out
     }
 
-    fn slider_form(&mut self, pane: u32) {
-        if self.sliders.is_empty() {
+    fn slider_form(&mut self, pane: u32, with_controls: bool) {
+        if self.sliders.is_empty() && !with_controls {
             self.nodes
                 .el_text(pane, "p", &[("class", "wb-stopped")], "This workbench has no sliders.");
         }
