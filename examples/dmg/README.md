@@ -8,6 +8,7 @@ The founding example rewritten in Bench: a workbench for small games under a han
 | `mole.wbrun` | its acceptance script for `wb run` (a miss, the bot) |
 | `snake.bench` | Coil, a snake game: the body lives in the background tile map (`setTile`/`tileAt`) since the screen allows only 40 sprites; the head and the berry are the only two sprites; arrows steer, a step runs every ten frames, the berry grows it, the wall ring or its own body ends it, Enter plays again; a bot toggle plays; original art |
 | `snake.wbrun` | its acceptance script for `wb run` (eating, the bot) |
+| `book/quick-start.md` | the Quick Start for both games: play, press, bot, palette, seed, the package's source. Its links name nothing of either game's file, since both entries read this one folder (see the Traps) |
 | `packages/dmg/` | the package: `types.bench` (names, records, rules, `value`, `random`, `emit`, `setTile`), `dmg.bench` (the `Dmg` builder, the run, the `ui` block: `pad`, `auto` and `palette` Controls, the `screen` and on-screen `buttons` views), `paint.bench` (the picture), `font.bench` (the 5 by 7 font, ASCII 32 to 90) |
 
 ## Play it
@@ -63,6 +64,8 @@ At most 40 sprites; a run that adds a forty-first stops with a trap. A scan line
 `cargo test -p wb-cli --test it dmg::` (`crates/wb-cli/tests/it/dmg.rs`): the game checks with `--deny-warnings` and previews; a hit scores, a miss does not; five misses end it and Start plays again; the shipped script passes; Coil checks and previews, is driven headlessly through a steer, a meal, a growth, a death on the wall ring and a restart, and its bot eats within the first frames; a twelve-sprite line's panel counts (`busiest=12 dropped=2`, the game's own ink count `12`) are checked against hand-computed numbers; the compiled engines (`wasm`, `lir`) run it, asserted by `engine.used`, with the tree walker's state hash; Programs of the package's own place 10, 11 and 41 sprites and read the pixels of `shot`: the eleventh on a line is dropped, the lower index is the one kept, a hidden sprite is not counted, 40 is the most.
 
 ## Traps
+
+- **A book link that names `mole.bench` (`reveal`, `edit`) is M002 under `snake.bench`, and the other way round** → both entries read `book/` here, so keep its links to `game`, the Controls and `game.seed`; a per-game book needs the games in folders of their own. (confirmed 2026-12-15)
 
 - **`expect text=<program> has="<line>\n"` fails on the text's last line** → the final newline is not part of the text the run reads; keep a line you assert on off the end (the `budget` line is second for this). (confirmed 2026-12-15)
 - **`wb bench check` says K006 after you edit the package** → run `wb package hash examples/dmg/packages/dmg`. (confirmed 2026-12-15)

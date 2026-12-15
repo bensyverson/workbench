@@ -1,6 +1,6 @@
 # examples/gallery: the published gallery
 
-The gallery lists seventeen Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer`, `habit-tracker` and `photo-filter` are the stage 2 dogfood's best legs, `reaction-diffusion` is stage 1's). **The published index still shows the first five:** the other twelve artifacts are private or not yet published until their owner shares them. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, console clean).
+The gallery lists eighteen Bench workbenches, each its own artifact, behind one index page (Ben's trim, 2026-12-08; `chip8`, `csv-explorer`, `habit-tracker` and `photo-filter` are the stage 2 dogfood's best legs, `reaction-diffusion` is stage 1's). **The published index still shows the first five:** the other twelve artifacts are private or not yet published until their owner shares them. `gallery.json` is the manifest: `{name, title, about, path, artifact}`, where `path` is the Bench file `wb bundle` takes and `artifact` is the URL of that entry's published page. `shots/<name>.png` is each entry's headless screenshot (1600x1000, `sleepy shot`, console clean).
 
 | Entry | Source | Shows |
 |---|---|---|
@@ -20,6 +20,7 @@ The gallery lists seventeen Bench workbenches, each its own artifact, behind one
 | `sequencer-studio` | [`examples/sequencer-studio/`](../sequencer-studio/) | Two rooms of bouncing shapes play notes where they strike, a piano roll writes them down and a small synth plays them: launch, remove and tune shapes, snap the roll to a scale. Spec: [`sequencer-studio/COMPLETE.md`](sequencer-studio/COMPLETE.md). |
 | `survey` | [`examples/survey/`](../survey/) | Three packages as one picture: a rover you drive over a ground of samples, a tally in the corner (the earlier JS survey) |
 | `virtual-camera` | [`examples/virtual-camera/`](../virtual-camera/) | A lens you turn and a scene photographed through it, computed in Bench at 128 by 96: tap to focus, drag the shapes on the top view. Spec: [`virtual-camera/COMPLETE.md`](virtual-camera/COMPLETE.md) |
+| `dmg` | [`examples/dmg/`](../dmg/) | A handheld console's screen (160 by 144, four shades, 40 sprites) and a game written as pictures in text and rules: whack-a-mole, with the Quick Start beside the screen and the editor ([compared with the JavaScript original](../../project/2026-12-15-dmg-book-compare.md)). `snake.bench` (Coil) is the same package's second game and has no entry of its own. The artifact URL is empty until it is published |
 | `designed-camera` | [`examples/designed-camera/`](../designed-camera/) | Lens Bench's traced lens photographs the virtual camera's scene. Its two packages are links to the ones in `lens-bench` and `virtual-camera` |
 
 ## Serving it

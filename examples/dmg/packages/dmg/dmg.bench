@@ -1,6 +1,6 @@
 bench 1
 
-use view { Node, View, image, el, text, hold }
+use view { Node, View, Extent, image, el, text, hold }
 use "types.bench" { World, Sprite, Signal, Pad, Button, Palette, Rule, Patch, Caption, Art, Var, Event, value, setTile }
 use "paint.bench" { Frame, paint }
 
@@ -254,7 +254,16 @@ pub language Dmg {
   }
 }
 
+frame dot: unit
+frame lcd: 2 in dot
+
 pub ui Dmg {
+  page = .row(items: [
+    (5, .column(items: [(1, .pane(view: screen)), (1, .pane(view: buttons))])),
+    (6, .editor),
+    (2, .controls),
+  ])
+
   /// Buttons
   /// The arrows, X (a), Z (b) and Enter (start), or a gamepad's d-pad, A, B and Start.
   control pad = .buttons(
@@ -270,8 +279,12 @@ pub ui Dmg {
 
   /// Screen
   /// The game, 160 by 144 pixels.
-  fn screen(st: State, p: Dmg, v: View) -> Node {
-    return image(160, 144, st.pixels)
+  fn screen(st: State, p: Dmg, v: View) -> Node @ lcd {
+    return el(.svg, .(), [image(160, 144, st.pixels)])
+  }
+
+  frame lcd(st: State, p: Dmg) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(160.0, 144.0))
   }
 
   /// Pad
