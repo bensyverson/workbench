@@ -5,6 +5,7 @@
 mod at;
 mod bench_out;
 mod bench_stats;
+mod blob_cap_routes;
 mod book;
 mod build;
 mod bundle;

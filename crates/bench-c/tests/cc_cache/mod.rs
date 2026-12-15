@@ -59,6 +59,20 @@ fn add_folder(key: &mut Vec<u8>, folder: &Path) {
     }
 }
 
+/// The variables a C compiler reads that change its output, which the key holds beside its arguments.
+const COMPILER_ENV: &[&str] = &[
+    "CC",
+    "CFLAGS",
+    "CPPFLAGS",
+    "CPATH",
+    "C_INCLUDE_PATH",
+    "CPLUS_INCLUDE_PATH",
+    "OBJC_INCLUDE_PATH",
+    "LIBRARY_PATH",
+    "SDKROOT",
+    "MACOSX_DEPLOYMENT_TARGET",
+];
+
 /// The key of a build: the compiler and every argument, with a file argument read for its bytes (and for
 /// what sits beside it) and a folder argument for its sources. Paths are left out, so the same build in
 /// another scratch folder has the same key.
@@ -99,6 +113,17 @@ fn key_of(
     }
     for l in libs {
         add(&mut key, l.as_bytes());
+    }
+    // The environment the compiler reads changes what it builds (`CPATH` adds an include folder,
+    // `SDKROOT` picks the system headers), so a value, or its absence, is part of the key.
+    for var in COMPILER_ENV {
+        add(&mut key, var.as_bytes());
+        add(
+            &mut key,
+            std::env::var_os(var)
+                .as_deref()
+                .map_or(&[][..], |v| v.as_encoded_bytes()),
+        );
     }
     Ok(wb_base::sha256_hex(&key))
 }

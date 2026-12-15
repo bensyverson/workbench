@@ -4,6 +4,7 @@
 #[macro_use]
 #[path = "../../../bench-ir/tests/run_common/mod.rs"]
 mod run_common;
+mod cache_key_probes;
 mod cc;
 #[path = "../cc_cache/mod.rs"]
 mod cc_cache;
