@@ -1,0 +1,4 @@
+SHORTFALL s92: 2026-12-10-handoff-session-92.md says 8 runs; rows written 5; missing: unknown (the findings doc's table lists only q91view, q91run, q91help, q91docs, q91mem)
+SHORTFALL s99: 2026-12-12-handoff-session-99.md says 9 runs; rows written 11; missing: none (nine named runs, plus a separate row for each of the two resumes, qwen-tie and qwen-platform)
+SHORTFALL s102: 2026-12-12-handoff-session-102.md says 10 runs; rows written 11; missing: none (qwen-hit has two rows, the lost first run and the restart; the second memory-killed run is not identifiable)
+SHORTFALL s104: 2026-12-14-handoff-session-104.md says 8 runs on six tasks; rows written 7; missing: unknown (rows cover five tasks: vision review, W017, four fixes, C review x2, page CSS fix x2)

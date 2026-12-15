@@ -1,0 +1,4 @@
+SHORTFALL s92: 2026-12-10-handoff-session-92.md says 8 runs; rows written 5; missing: unknown (the findings table names five runs; the handoff's commit table names no others)
+SHORTFALL s99: 2026-12-12-handoff-session-99.md says 9 runs; rows written 11; missing: none (the rows exceed the stated count by the two resumes, qwen-tie and qwen-platform, which the count appears to leave out)
+SHORTFALL s102: 2026-12-12-handoff-session-102.md says 10 runs; rows written 8; missing: unknown (the second run that died of "macOS is short of memory" is unnamed, and the restarts from scratch are not named)
+OK s104: 8 rows

@@ -1,0 +1,4 @@
+SHORTFALL s92: 2026-12-10-handoff-session-92.md says 8 runs; rows written 5; missing: unknown
+SHORTFALL s99: 2026-12-12-handoff-session-99.md says 9 runs; rows written 11; missing: none (rows exceed the stated 9: the resumes of qwen-tie and qwen-platform are own rows, and the blind header draft qwen-csvhdr is a row)
+SHORTFALL s102: 2026-12-12-handoff-session-102.md says 10 runs; rows written 9; missing: unknown (likely the unnamed gpu-parity run behind 5a401698, "Qwen medium"; the second run that died of "macOS is short of memory" and its restart are also unnamed)
+OK s104: 8 rows
