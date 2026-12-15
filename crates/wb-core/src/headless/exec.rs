@@ -205,13 +205,23 @@ fn now(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
 fn record(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
     let path = cmd.get("file").unwrap_or("").to_owned();
     let text = match (host.run.live(), host.run.bench()) {
-        (Some(l), _) => l.record().to_text(),
-        (None, Some(b)) => b.record().to_text(),
+        (Some(l), _) => l.record().file_text(),
+        (None, Some(b)) => b.record().file_text(),
         (None, None) => {
             return Status::error(
                 NO_RUN,
                 "there is no run to record",
                 "run `diagnostics` to see why the file did not open a run",
+            );
+        }
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(why) => {
+            return Status::error(
+                crate::files::CAP_CODE,
+                format!("the record is not written: {why}"),
+                "record a run that takes fewer or smaller files",
             );
         }
     };

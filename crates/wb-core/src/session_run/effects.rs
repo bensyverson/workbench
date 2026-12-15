@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
 use wb_abi::{Frame, Patch, Request};
 use wb_base::Value;
-use wb_host::{Capability, MOST_PIXELS, PictureFormat};
+use wb_host::{Capability, MOST_PIXELS, PictureFormat, header_size};
 use wb_run::{Answered, Asked, Outcome, Refusal};
 
 /// The tags of the files a step saves start here, apart from the tags of an action's files.
@@ -150,6 +150,10 @@ impl SessionRun {
         };
         // a `fit` below 0 asks for no scaling, as 0 does
         let fit = asked.request.get("fit").and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u32;
+        // judged from the header, so a picture that is too large is never given to a decoder that would allocate it
+        if header_size(&bytes).is_some_and(|(w, h)| wb_run::blobs::decode_too_large(w, h, fit)) {
+            return self.effects.answer(asked, Outcome::Refused(Refusal::TooLarge));
+        }
         self.picture(asked, |tag| Request::Decode {
             bytes: bytes.to_vec(),
             fit,

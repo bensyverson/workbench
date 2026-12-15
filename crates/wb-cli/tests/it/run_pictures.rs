@@ -338,3 +338,26 @@ fn a_picture_whose_bytes_do_not_match_its_size_is_not_encoded() {
         "pick input=source path=in.png\ncontrol name=go\nexpect text=photo has=\"failed \"\n",
     );
 }
+
+/// Each of two 32-megapixel pictures is one blob's cap exactly and answers `.done`; with their files they pass what one
+/// record may carry, so the record is not written (`[host.blob-cap]`).
+#[test]
+#[ignore = "prerelease"]
+fn a_record_of_two_pictures_at_the_cap_is_refused_when_it_is_written() {
+    // without the invert loop, which would run past the step budget at this size
+    let program = FILTER.replace("rgba[i * 4] = 255 - rgba[i * 4]", "break");
+    assert_ne!(program, FILTER);
+    let dir = Dir::new("record-cap", &program);
+    for (name, color) in [("a.png", 1), ("b.png", 2)] {
+        let pixels = vec![color; 8192 * 4096];
+        dir.put(name, &png_of(8192, 4096, png::ColorType::Grayscale, &pixels));
+    }
+    let o = dir.run(
+        &[],
+        "pick input=source path=a.png\npick input=source path=b.png\nrecord file=r.json\n",
+    );
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert_ne!(o.status.code(), Some(0), "{said}");
+    assert!(said.contains("N028") && said.contains("268435456"), "{said}");
+    assert!(!dir.0.join("r.json").exists(), "no record is left behind");
+}

@@ -20,6 +20,7 @@ mod branch_release_verify;
 mod commit;
 mod console_lines;
 mod debugger;
+mod decode_cap;
 mod demo;
 mod dock;
 mod dock_model;

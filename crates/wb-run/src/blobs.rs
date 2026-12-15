@@ -90,6 +90,13 @@ pub fn picture_refusal(width: u32, height: u32) -> Option<String> {
     refusal(picture_bytes(width, height), BlobCaps::DEFAULT)
 }
 
+/// Whether a `Decode` of a `width` x `height` picture at `fit` is `.tooLarge`, known before it is decoded: the source
+/// is past [`wb_host::MOST_PIXELS`], or what it would answer is past one blob's cap.
+pub fn decode_too_large(width: u32, height: u32, fit: u32) -> bool {
+    let (w, h) = wb_host::fitted(width, height, fit);
+    u64::from(width) * u64::from(height) > wb_host::MOST_PIXELS || picture_refusal(w, h).is_some()
+}
+
 /// Why blobs of `sizes` (new ones) may not join the `held` bytes a record already carries (N028): one over the blob cap,
 /// or all of them past the record's cap. `None` when they may.
 pub fn refusal_with(held: u64, sizes: &[u64], caps: BlobCaps) -> Option<String> {
@@ -100,6 +107,26 @@ pub fn refusal_with(held: u64, sizes: &[u64], caps: BlobCaps) -> Option<String> 
     (total > caps.record).then(|| {
         format!(
             "{total} bytes of blobs would be in the record (it holds {held} already), over the cap of {} bytes for all of a record's blobs",
+            caps.record
+        )
+    })
+}
+
+/// Why a record of `inputs` may not be written (N028): a blob over the blob cap, or all of them over the record's, either
+/// of which [`read_json`] would refuse; `None` when it may.
+pub(crate) fn record_refusal(inputs: &[Input], caps: BlobCaps) -> Option<String> {
+    let mut hashes = BTreeSet::new();
+    for input in inputs {
+        held_hashes(&input.json_value(), &mut hashes);
+    }
+    let sizes: Vec<u64> = hashes.iter().filter_map(|h| blob::size(h)).map(|n| n as u64).collect();
+    if let Some(why) = sizes.iter().find_map(|&s| refusal(s, caps)) {
+        return Some(why);
+    }
+    let total: u64 = sizes.iter().sum();
+    (total > caps.record).then(|| {
+        format!(
+            "the record's blobs are {total} bytes together, over the cap of {} bytes for all of a record's blobs",
             caps.record
         )
     })

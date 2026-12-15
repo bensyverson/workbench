@@ -1,8 +1,9 @@
 // The browser's picture codecs for a step's `Decode` and `Encode` (bench/HOST.md `[host.decode]`). The pixels go through a
 // canvas, which keeps colors premultiplied by alpha: a partly clear pixel may come back rounded. Opaque pixels are exact.
 import { PICTURE_FORMAT, PICTURE_OUTCOME } from "./abi.js";
+import { MAX_BLOB_BYTES } from "./files.js";
 
-/** The most pixels a picture may have (`wb_host::MOST_PIXELS`). */
+/** The most pixels a picture may have, encoded or as a decode's source (`wb_host::MOST_PIXELS`). */
 const MOST_PIXELS = 1 << 26;
 
 /**
@@ -62,8 +63,9 @@ export async function decodePicture(bytes, fit, env = globalThis) {
     return failed(`not a picture this browser reads: ${words(e)}`);
   }
   try {
-    if (bitmap.width * bitmap.height > MOST_PIXELS) return tooLarge();
     const [width, height] = fitted(bitmap.width, bitmap.height, fit);
+    // before the canvas and the pixels are allocated; the core has already judged a PNG or JPEG by its header
+    if (bitmap.width * bitmap.height > MOST_PIXELS || width * height * 4 > MAX_BLOB_BYTES) return tooLarge();
     const { context } = canvas(env, width, height);
     context.drawImage(bitmap, 0, 0, width, height);
     const { data } = context.getImageData(0, 0, width, height);

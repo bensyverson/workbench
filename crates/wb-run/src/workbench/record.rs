@@ -129,6 +129,20 @@ impl WorkbenchRecord {
         out
     }
 
+    /// [`to_text`](Self::to_text) for a file that is to be read back: refused, with why (N028), when its blobs pass a
+    /// cap (bench/HOST.md `[host.blob-cap]`).
+    pub fn file_text(&self) -> Result<String, String> {
+        self.file_text_within(crate::blobs::BlobCaps::DEFAULT)
+    }
+
+    /// [`file_text`](Self::file_text) under `caps`.
+    pub fn file_text_within(&self, caps: crate::blobs::BlobCaps) -> Result<String, String> {
+        match crate::blobs::record_refusal(&self.inputs, caps) {
+            Some(why) => Err(why),
+            None => Ok(self.to_text()),
+        }
+    }
+
     /// The record as canonical JSON text, a newline after it.
     pub fn to_text(&self) -> String {
         canonical(&self.to_json()) + "\n"

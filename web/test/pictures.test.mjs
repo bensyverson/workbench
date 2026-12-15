@@ -80,6 +80,19 @@ test("a picture past the pixel limit is too large, and bytes that are no picture
   assert.equal((await decodePicture(Uint8Array.of(1), 0, /** @type {any} */ ({}))).outcome, PICTURE_OUTCOME.FAILED);
 });
 
+test("a picture whose answer passes one blob (128 MiB of pixels) makes no canvas, and one fit shrinks is done", async () => {
+  const over = browser({ size: [8192, 4097] });
+  assert.equal((await decodePicture(Uint8Array.of(1), 0, over.env)).outcome, PICTURE_OUTCOME.TOO_LARGE);
+  assert.ok(!over.log.some((l) => l[0] === "canvas"), "no canvas is made for it");
+  assert.deepEqual(over.log.at(-1), ["close"]);
+  const shrunk = browser({ size: [8192, 4097] });
+  assert.equal((await decodePicture(Uint8Array.of(1), 4, shrunk.env)).outcome, PICTURE_OUTCOME.DONE);
+  // exactly one blob is let through to the canvas (this fake canvas holds no pixels worth reading)
+  const at = browser({ size: [8192, 4096] });
+  at.env.OffscreenCanvas.prototype.getContext = () => ({ drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(4) }) });
+  assert.equal((await decodePicture(Uint8Array.of(1), 0, at.env)).outcome, PICTURE_OUTCOME.DONE);
+});
+
 test("an encode puts the pixels on a canvas and asks for the format and the quality", async () => {
   const { env, log } = browser();
   const rgba = Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8);

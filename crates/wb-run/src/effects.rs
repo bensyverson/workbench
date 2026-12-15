@@ -98,8 +98,11 @@ impl Outcome {
         Outcome::Decoded { width, height, rgba }
     }
 
-    /// An encoded file's bytes, held.
+    /// An encoded file's bytes, held; a file past one blob's cap is refused and held nowhere, as a picture is.
     pub fn encoded(bytes: Vec<u8>) -> Outcome {
+        if crate::blobs::refusal(bytes.len() as u64, crate::blobs::BlobCaps::DEFAULT).is_some() {
+            return Outcome::Refused(Refusal::TooLarge);
+        }
         Outcome::Encoded {
             bytes: blob::put(bytes).0,
         }

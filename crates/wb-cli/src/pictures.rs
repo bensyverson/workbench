@@ -3,6 +3,7 @@
 
 use std::io::Cursor;
 use wb_host::{MOST_PIXELS, Picture, PictureCodecs, PictureError, PictureFormat, fitted};
+use wb_run::blobs::decode_too_large;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
@@ -36,9 +37,9 @@ fn guarded<T>(work: impl FnOnce() -> Result<T, PictureError>) -> Result<T, Pictu
 
 fn decoded(bytes: &[u8], fit: u32) -> Result<Picture, PictureError> {
     if bytes.starts_with(PNG_MAGIC) {
-        Ok(scaled(decode_png(bytes)?, fit))
+        Ok(scaled(decode_png(bytes, fit)?, fit))
     } else if bytes.starts_with(JPEG_MAGIC) {
-        let (picture, orientation) = decode_jpeg(bytes)?;
+        let (picture, orientation) = decode_jpeg(bytes, fit)?;
         Ok(oriented(scaled(picture, fit), orientation))
     } else {
         Err(PictureError::Failed(
@@ -47,26 +48,28 @@ fn decoded(bytes: &[u8], fit: u32) -> Result<Picture, PictureError> {
     }
 }
 
-fn small_enough(width: usize, height: usize) -> Result<(), PictureError> {
-    match (width as u64).checked_mul(height as u64) {
-        Some(n) if n <= MOST_PIXELS => Ok(()),
-        _ => Err(PictureError::TooLarge),
+/// Refused before the pixels are allocated: a source, or an answer at `fit`, that is too large (`[host.blob-cap]`).
+fn small_enough(width: usize, height: usize, fit: u32) -> Result<(), PictureError> {
+    let side = |n: usize| u32::try_from(n).map_err(|_| PictureError::TooLarge);
+    if decode_too_large(side(width)?, side(height)?, fit) {
+        return Err(PictureError::TooLarge);
     }
+    Ok(())
 }
 
 fn unreadable(kind: &str, why: impl std::fmt::Debug) -> PictureError {
     PictureError::Failed(format!("not a readable {kind}: {why:?}"))
 }
 
-fn decode_png(bytes: &[u8]) -> Result<Picture, PictureError> {
+fn decode_png(bytes: &[u8], fit: u32) -> Result<Picture, PictureError> {
     let bad = |e: png::DecodingError| unreadable("PNG", e);
-    // the pixel limit is checked from the header, before a frame is allocated
+    // the size limits are checked from the header, before a frame is allocated
     let limits = png::Limits {
         bytes: MOST_PIXELS as usize * 8,
     };
     let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), limits);
     let header = decoder.read_header_info().map_err(bad)?;
-    small_enough(header.width as usize, header.height as usize)?;
+    small_enough(header.width as usize, header.height as usize, fit)?;
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(bad)?;
     let size = reader.output_buffer_size().ok_or(PictureError::TooLarge)?;
@@ -98,7 +101,7 @@ fn decode_png(bytes: &[u8]) -> Result<Picture, PictureError> {
 }
 
 /// The picture as stored, and the EXIF orientation (1 to 8) it is to be shown by.
-fn decode_jpeg(bytes: &[u8]) -> Result<(Picture, u16), PictureError> {
+fn decode_jpeg(bytes: &[u8], fit: u32) -> Result<(Picture, u16), PictureError> {
     let bad = |e: zune_jpeg::errors::DecodeErrors| unreadable("JPEG", e);
     let options = DecoderOptions::default()
         .set_max_width(usize::from(u16::MAX))
@@ -108,7 +111,7 @@ fn decode_jpeg(bytes: &[u8]) -> Result<(Picture, u16), PictureError> {
     let mut decoder = JpegDecoder::new_with_options(Cursor::new(bytes), options);
     decoder.decode_headers().map_err(bad)?;
     let (width, height) = decoder.dimensions().ok_or_else(|| unreadable("JPEG", "no size"))?;
-    small_enough(width, height)?;
+    small_enough(width, height, fit)?;
     let rgb = decoder.decode().map_err(bad)?;
     if rgb.len() != width * height * 3 {
         return Err(unreadable("JPEG", "a color space `wb` does not read"));
@@ -319,6 +322,31 @@ mod tests {
             let first = &p.rgba[..4];
             assert_eq!(first[3], 255, "{kind:?}: {first:?}");
             assert!(p.rgba.chunks(4).all(|px| px == first), "{kind:?}: {:?}", &p.rgba[..16]);
+        }
+    }
+
+    /// A PNG claiming `width` x `height`, its data cut off after the header: a decoder that goes past the size check
+    /// fails on it.
+    fn header_only(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let encoder = png::Encoder::new(&mut bytes, width, height);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_chunk(png::chunk::IDAT, &[0x78, 0x01]).unwrap();
+        drop(writer);
+        bytes
+    }
+
+    #[test]
+    fn an_answer_past_one_blob_is_too_large_from_the_header_alone() {
+        let decode = |w, h, fit| Codecs.decode(&header_only(w, h), fit);
+        assert_eq!(decode(8192, 4097, 0), Err(PictureError::TooLarge));
+        // at one blob, and past it but shrunk by `fit`, the size is let through and the data is what fails
+        for (w, h, fit) in [(8192, 4096, 0), (8192, 4097, 100)] {
+            let got = decode(w, h, fit);
+            assert!(
+                matches!(got, Err(PictureError::Failed(_))),
+                "{w}x{h} fit {fit}: {got:?}"
+            );
         }
     }
 

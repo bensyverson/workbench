@@ -106,6 +106,6 @@ pub const CODES: &[Code] = &[
     },
     error(
         N028,
-        "A file or blob over the cap: one blob over 128 MiB, or the blobs of one record over 256 MiB together; nothing is held or played (`[host.blob-cap]`)",
+        "A file or blob over the cap: one blob over 128 MiB, or the blobs of one record over 256 MiB together; nothing is held or played, and a record past either is not written (`[host.blob-cap]`)",
     ),
 ];
