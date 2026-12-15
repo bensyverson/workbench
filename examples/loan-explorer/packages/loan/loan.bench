@@ -1,0 +1,296 @@
+bench 1
+
+// The loan package: a payoff explorer. The Program is a loan — principal, rate, term, extra
+// payment, biweekly or not — and the run works out the month-by-month schedule, draws the
+// balance curve, and tabulates every year.
+
+use view { Node, View, Box, Extent, Gives, el, text, col, heading, table, gridRow, label, edit }
+
+/// One year of the schedule: what the year cost and what is left.
+export record YearRow {
+  year: int,
+  paid: f64,
+  interest: f64,
+  principal: f64,
+  balance: f64,
+}
+
+/// The root builder: each field is a step of the chain a Program writes.
+export builder Loan {
+  /// The amount borrowed, in dollars.
+  principal: f64 in 1000...1500000 = 350000.0,
+  /// The annual interest rate, in percent.
+  rate: f64 in 0...15 = 6.5,
+  /// The term of the loan, in years.
+  years: int in 1...40 = 30,
+  /// A payment above the scheduled one, every month.
+  extra: f64 in 0...2000 = 0.0,
+  /// Pay half the monthly amount every two weeks instead of once a month.
+  biweekly: bool = false,
+  /// A fixed monthly payment; none (the default) means the scheduled one that pays the loan off in its term.
+  payment: f64?,
+}
+
+/// What a Program can get wrong, beyond what the types refuse.
+union Problem {
+  noCover(at: Site),
+}
+
+/// What the run remembers: the whole schedule, computed from the Program.
+record State {
+  out payment: f64 = 0.0,
+  out interest: f64 = 0.0,
+  out months: int = 0,
+  paidOff: bool = true,
+  balance: [f64] = [],
+  rows: [YearRow] = [],
+}
+
+fn monthlyRate(p: Loan) -> f64 {
+  return p.rate / 100.0 / 12.0
+}
+
+/// The scheduled payment that pays the loan off in its term: P·r·f / (f − 1), with f = (1 + r)^months.
+pub fn scheduledPayment(principal: f64, r: f64, months: int) -> f64 {
+  if r <= 0.0 {
+    return principal / f64(months)
+  }
+  var f = 1.0
+  for i in 0 ..< months {
+    f *= 1.0 + r
+  }
+  return principal * r * f / (f - 1.0)
+}
+
+/// The amount actually paid each month: the base payment (scheduled or fixed), boosted for
+/// biweekly, plus the extra.
+pub fn monthlyTotal(p: Loan, base: f64) -> f64 {
+  let boost = if p.biweekly { 26.0 / 12.0 } else { 1.0 }
+  return base * boost + p.extra
+}
+
+fn pad3(v: int) -> String {
+  if v < 10 {
+    return "00{v}"
+  }
+  if v < 100 {
+    return "0{v}"
+  }
+  return "{v}"
+}
+
+/// Whole numbers with thousands separators, by repeated division: 350000 -> "350,000".
+pub fn group3(v: int) -> String {
+  if v < 1000 {
+    return "{v}"
+  }
+  return group3(v / 1000) + "," + pad3(v % 1000)
+}
+
+/// Whole dollars with separators: 1472.31 -> "1,472".
+pub fn money(v: f64) -> String {
+  return group3(int(v.floor()))
+}
+
+/// The whole schedule from the Program: the balance after every month, and a row per year.
+/// A payment that does not cover the interest grows the balance; the run says so.
+pub fn simulate(p: Loan) -> State {
+  var st = State()
+  let scheduled = scheduledPayment(p.principal, monthlyRate(p), p.years * 12)
+  st.payment = p.payment ?? scheduled
+  let e = monthlyTotal(p, st.payment)
+  let r = monthlyRate(p)
+  let term = p.years * 12
+  var bal = p.principal
+  var totalInterest = 0.0
+  var yearPaid = 0.0
+  var yearInterest = 0.0
+  var yearPrincipal = 0.0
+  var payoff = 0
+  st.balance.push(bal)
+  for m in 0 ..< term {
+    if bal > 0.0 {
+      let interest = bal * r
+      var principalPaid = e - interest
+      if principalPaid > bal {
+        principalPaid = bal
+      }
+      bal -= principalPaid
+      totalInterest += interest
+      yearPaid += interest + principalPaid
+      yearInterest += interest
+      yearPrincipal += principalPaid
+      st.balance.push(bal)
+      if bal <= 0.0 {
+        payoff = m + 1
+        st.rows.push(YearRow(year: (payoff + 11) / 12, paid: yearPaid, interest: yearInterest, principal: yearPrincipal, balance: 0.0))
+        yearPaid = 0.0
+        yearInterest = 0.0
+        yearPrincipal = 0.0
+      } else if (m + 1) % 12 == 0 {
+        st.rows.push(YearRow(year: (m + 1) / 12, paid: yearPaid, interest: yearInterest, principal: yearPrincipal, balance: bal))
+        yearPaid = 0.0
+        yearInterest = 0.0
+        yearPrincipal = 0.0
+      }
+    }
+  }
+  st.paidOff = payoff > 0
+  st.interest = totalInterest
+  st.months = payoff
+  return st
+}
+
+pub language Loan {
+  fn check(p: Loan) -> [Problem] {
+    var found: [Problem] = []
+    let r = monthlyRate(p)
+    if r > 0.0 {
+      let e = monthlyTotal(p, p.payment ?? scheduledPayment(p.principal, r, p.years * 12))
+      if e <= p.principal * r {
+        found.push(.noCover(at: site(p.principal)))
+      }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .noCover(at) => Report(level: .warning, message: "the monthly payment does not cover the interest", tip: "the balance grows every month: raise the payment, the extra, or the biweekly boost", at: at)
+    }
+  }
+
+  fn clock(p: Loan) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Loan) -> State {
+    return simulate(p)
+  }
+
+  fn text(st: State, p: Loan) -> String {
+    if st.paidOff {
+      return "{money(st.payment)}/month, paid off in {st.months / 12} years {st.months % 12} months, {money(st.interest)} interest"
+    }
+    return "{money(st.payment)}/month does not cover the interest: the balance grows and the loan never ends"
+  }
+}
+
+frame chart: 2
+
+pub ui Loan {
+  page = .row(items: [(2, .editor), (4, .column(items: [(3, .pane(view: chart)), (2, .pane(view: byYear))])), (1, .controls)])
+
+  /// Principal
+  control principal = .number(to: (p) => p.principal, step: 5000.0, unit: "$")
+  /// Rate
+  control rate = .number(to: (p) => p.rate, step: 0.05, unit: "%")
+  /// Years
+  control years = .number(to: (p) => p.years)
+  /// Extra each month
+  control extra = .number(to: (p) => p.extra, step: 25.0, unit: "$")
+  /// Biweekly
+  control biweekly = .toggle(to: (p) => p.biweekly)
+  /// Fixed payment
+  control payment = .number(to: (p) => p.payment, step: 50.0, unit: "$")
+
+  frame chart(st: State, p: Loan) -> Extent {
+    let span = f64(max(st.balance.count, 2))
+    var top = p.principal
+    for b in st.balance {
+      if b > top {
+        top = b
+      }
+    }
+    return Extent(min: vec2(-0.06 * span, -0.1 * top), max: vec2(span * 1.02, top * 1.08), y: .up)
+  }
+
+  /// Balance
+  /// The balance after every month, in dollars; the dot marks the payoff.
+  fn chart(st: State, p: Loan, v: View) -> Node @ chart {
+    let span = f64(max(st.balance.count, 2))
+    var top = p.principal
+    for b in st.balance {
+      if b > top {
+        top = b
+      }
+    }
+    var pts: [vec2] = []
+    for (i, b) in st.balance.indexed() {
+      pts.push(vec2(f64(i), b))
+    }
+    var marks: [Node] = [
+      el(.line, .(x1: 0.0, y1: 0.0, x2: span, y2: 0.0, stroke: .ink(of: .dim), strokeWidth: 1.0), []),
+      el(.line, .(x1: 0.0, y1: 0.0, x2: 0.0, y2: top, stroke: .ink(of: .dim), strokeWidth: 1.0), []),
+      el(.polyline, .(points: pts, stroke: .ink(of: .accent), strokeWidth: 2.0, fill: .noPaint), []),
+      el(.text, .(at: vec2(0.0, 0.0), dx: 6.0, dy: -8.0, fontSize: 11.0, fill: .ink(of: .ink)), [text(money(p.principal))]),
+    ]
+    let xStep = if p.years >= 12 { 60 } else { 12 }
+    let ticks = (p.years * 12) / xStep
+    for k in 1 ..< ticks {
+      let m = xStep * k
+      if f64(m) <= span {
+        marks.push(el(.line, .(x1: f64(m), y1: 0.0, x2: f64(m), y2: -0.02 * top, stroke: .ink(of: .dim), strokeWidth: 1.0), []))
+        marks.push(el(.text, .(at: vec2(f64(m), 0.0), dx: -12.0, dy: 26.0, fontSize: 10.0, fill: .ink(of: .dim)), [text("{m / 12}y")]))
+      }
+    }
+    for k in 1 ..< 4 {
+      let y = top * f64(k) / 3.0
+      marks.push(el(.line, .(x1: 0.0, y1: y, x2: span, y2: y, stroke: .ink(of: .dim), strokeWidth: 0.5, dash: [2.0, 4.0]), []))
+      marks.push(el(.text, .(at: vec2(0.0, y), dx: -46.0, dy: 4.0, fontSize: 10.0, fill: .ink(of: .dim)), [text("{y / 1000.0:.0}k")]))
+    }
+    if st.paidOff {
+      marks.push(el(.circle, .(at: vec2(f64(st.months), 0.0), r: 5.0, fill: .ink(of: .ink)), []))
+      marks.push(el(.text, .(at: vec2(f64(st.months), 0.0), dx: 8.0, dy: -10.0, fontSize: 11.0, fill: .ink(of: .ink)), [text("paid off")]))
+    }
+    return el(.svg, .(), marks)
+  }
+
+  /// Reset
+  /// Back to the standard 350k loan, in one Undo step.
+  action reset(st: State, p: Loan) -> Gives {
+    return .edits(changes: [
+      edit(p.principal, 350000.0),
+      edit(p.rate, 6.5),
+      edit(p.years, 30),
+      edit(p.extra, 0.0),
+      edit(p.biweekly, false),
+      edit(p.payment, none),
+    ])
+  }
+
+  /// Year by year
+  fn byYear(st: State, p: Loan, v: View) -> Box {
+    let note = if st.paidOff {
+      "{money(st.payment)}/mo · {st.months / 12}y {st.months % 12}m · {money(st.interest)} interest"
+    } else {
+      "{money(st.payment)}/mo · never pays off"
+    }
+    let rows = st.rows.map((r) => gridRow(.(background: .paper), [
+      label("{r.year}", .()),
+      label(money(r.interest), .()),
+      label(money(r.principal), .()),
+      label(money(r.balance), .()),
+    ]))
+    return col(.(gap: 8.0, pad: 8.0, height: .fill(weight: 1.0)), [
+      heading("The schedule", note),
+      col(.(gap: 0.0, pad: 0.0, scroll: true, height: .fill(weight: 1.0)), [
+        table([("year", .px(n: 40.0)), ("interest", .px(n: 72.0)), ("principal", .px(n: 72.0)), ("balance", .fill(weight: 1.0))], rows, "no schedule yet"),
+      ]),
+    ])
+  }
+
+  preview standard() -> (State, Loan) {
+    return (simulate(Loan()), Loan())
+  }
+
+  preview fastPayoff() -> (State, Loan) {
+    let p = Loan().principal(250000.0).rate(4.5).years(30).extra(300.0).biweekly(true)
+    return (simulate(p), p)
+  }
+
+  preview grows() -> (State, Loan) {
+    let p = Loan().principal(100000.0).rate(12.0).years(10).extra(0.0).payment(500.0)
+    return (simulate(p), p)
+  }
+}

@@ -1,0 +1,18 @@
+# The loan explorer's proof: read the default loan, change it, expect the payoff to move.
+names
+# The default 350k at 6.5% for 30 years pays off in 360 months at 2,212.24 a month.
+expect out=months value=360
+expect out=payment within=0.01 value=2212.24
+# A higher rate means a higher scheduled payment.
+set path=first.rate value=8.5
+expect out=payment above=2600 below=2800
+# A large extra shortens the loan.
+set path=first.extra value=500
+expect out=months below=300
+# Biweekly pay (26 half-payments) shortens it further.
+set path=first.biweekly value=true
+expect out=months below=250
+# The Run pane's Reset button exists and presses (its edits do not land headlessly —
+# see the friction log; the page commits them through its own run pane).
+action name=reset
+diagnostics

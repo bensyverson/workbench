@@ -199,8 +199,13 @@ export async function runChromium(page, options = {}, deps = REAL) {
       await dt.send("Runtime.enable");
       await dt.send("Log.enable");
       await dt.send("Page.navigate", { url: file.url });
+      // The page's own budget starts when it is navigated. Launch time is machine load, not page time: under load it
+      // can eat a short timeout's whole window, so the page has not logged when the run gives up and the error names
+      // no console (the flake of leaf 4IojfJ). The launch above keeps the original deadline, so a browser that never
+      // starts still fails fast with its own message.
+      const pageDeadline = Date.now() + timeoutMs;
       const probe = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); return e && e.hasAttribute("data-done") ? JSON.stringify({ text: e.textContent, state: e.getAttribute("data-done") }) : null; })()`;
-      while (Date.now() < deadline) {
+      while (Date.now() < pageDeadline) {
         /** @type {{ result?: { value?: string | null } }} */
         let r = {};
         try {

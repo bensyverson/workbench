@@ -1,0 +1,9 @@
+{
+  "name": "loan",
+  "version": "0.1.0",
+  "description": "A loan payoff explorer: the balance curve, headline numbers and a year-by-year table, all computed from a loan written as numbers.",
+  "modules": ["loan.bench"],
+  "files": {
+    "loan.bench": "sha256-zJxm8C7/bxF+Cy/US8vIYg+f09W2ndUtTvJVC7k3V6o="
+  }
+}

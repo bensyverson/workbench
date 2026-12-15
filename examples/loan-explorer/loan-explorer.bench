@@ -1,0 +1,23 @@
+bench 1
+use loan { Loan }
+
+// The loan explorer: a loan written as a few numbers, and the whole payoff drawn from them.
+// Move a slider and the balance curve, the headline and the year-by-year table all move with it.
+
+/// A first home: 30 years at today's typical rate, paid as scheduled.
+pub let first = Loan()
+  .principal(350000.0)
+  .rate(6.5)
+  .years(30)
+  .extra(0.0)
+  .biweekly(false)
+  .payment(none)
+
+/// The same loan, paid hard: $400 extra a month and biweekly pay cut it to 7 years.
+pub let payoff = Loan()
+  .principal(350000.0)
+  .rate(6.5)
+  .years(30)
+  .extra(400.0)
+  .biweekly(true)
+  .payment(none)

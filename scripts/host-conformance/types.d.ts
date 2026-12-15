@@ -27,7 +27,7 @@ export interface PageRun {
 export interface RunOptions {
   /** The element the page writes into; a single compound selector. Default `#result`. */
   selector?: string;
-  /** Wall-clock ceiling for load plus the page's own work. Default 30000. */
+  /** The page's own budget: from its navigation to marking the selector done. The launch is bounded by the same ceiling, separately, so the launch cannot eat the page's window. Default 30000. */
   timeoutMs?: number;
   /** The browser binary: sleepy's path, or a Chromium-family binary (default: `WB_CHROME`, else Brave, else Chrome). */
   binary?: string;

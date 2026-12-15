@@ -5,17 +5,23 @@ import { consoleLineOf, findChromium, runChromium } from "../chromium.js";
 
 /**
  * Fakes for the browser process and the DevTools socket. `answers` is what Runtime.evaluate says, one per poll, the last one repeated;
- * `events` are protocol events the socket sends when the page navigates.
- * @param {{ answers: (string | null)[], events?: object[], exitAtLaunch?: number, noTarget?: boolean }} script
+ * `events` are protocol events the socket sends when the page navigates. `portMisses` are the first
+ * port polls that answer nothing (a slow launch, ~100 ms each); `eventDelayMs` delays the events after the
+ * navigation (a page that logs a moment after it commits).
+ * @param {{ answers: (string | null)[], events?: object[], exitAtLaunch?: number, noTarget?: boolean, portMisses?: number, eventDelayMs?: number }} script
  */
 function fakes(script) {
   /** @type {{ spawned: { args: string[], killed: string[] }[], sent: { method: string, params: any }[], closed: number }} */
   const log = { spawned: [], sent: [], closed: 0 };
   let polls = 0;
   let launches = 0;
+  let portPolls = 0;
   const deps = {
     exists: () => true,
-    portOf: () => (launches > (script.exitAtLaunch ?? 0) ? 9222 : null), // a launch that dies never writes its port
+    portOf: () => {
+      if (++portPolls <= (script.portMisses ?? 0)) return null; // a slow launch: the port file is not there yet
+      return launches > (script.exitAtLaunch ?? 0) ? 9222 : null; // a launch that dies never writes its port
+    },
     spawn: (/** @type {string} */ _bin, /** @type {string[]} */ args) => {
       const child = Object.assign(new EventEmitter(), { kill: (/** @type {string} */ sig) => { rec.killed.push(sig); setImmediate(() => child.emit("exit", null, sig)); return true; } });
       const rec = { args, killed: /** @type {string[]} */ ([]) };
@@ -35,7 +41,8 @@ function fakes(script) {
         log.sent.push({ method: msg.method, params: msg.params });
         const reply = (/** @type {object} */ result) => setImmediate(() => this.onmessage({ data: JSON.stringify({ id: msg.id, result }) }));
         if (msg.method === "Page.navigate") {
-          for (const e of script.events ?? []) setImmediate(() => this.onmessage({ data: JSON.stringify(e) }));
+          const deliver = script.eventDelayMs ? (/** @type {() => void} */ f) => setTimeout(f, script.eventDelayMs) : setImmediate;
+          for (const e of script.events ?? []) deliver(() => this.onmessage({ data: JSON.stringify(e) }));
           reply({});
         } else if (msg.method === "Runtime.evaluate") {
           const a = script.answers[Math.min(polls++, script.answers.length - 1)];
@@ -107,6 +114,18 @@ test("the browser is killed and the socket closed after a run, and after a timeo
 test("a timeout names the console errors seen, which is usually why a page never finished", async () => {
   const { deps } = fakes({ answers: [null], events: [{ method: "Runtime.consoleAPICalled", params: { type: "error", args: [{ value: "no such module" }] } }] });
   await assert.rejects(runChromium(html, { binary: "/fake/chrome", timeoutMs: 300 }, deps), /error: no such module/);
+});
+
+test("a slow launch does not eat the page's window: the timeout still names the page's console", async () => {
+  // The historic flake under load: the launch consumed the timeout's whole window, so the page had not
+  // logged yet when the run gave up and the error named no console. The page's window starts at the navigation.
+  const { deps } = fakes({
+    answers: [null],
+    events: [{ method: "Runtime.consoleAPICalled", params: { type: "error", args: [{ value: "stuck here" }] } }],
+    portMisses: 4,
+    eventDelayMs: 800,
+  });
+  await assert.rejects(runChromium(html, { binary: "/fake/chrome", timeoutMs: 1000 }, deps), /error: stuck here/);
 });
 
 test("a launch that dies at once is retried on another port; three deaths throw", async () => {
