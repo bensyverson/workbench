@@ -1709,5 +1709,7 @@ fn opening_a_zeroed_gibibyte_with_the_flag_touches_only_the_pages_it_writes() {
     let plain = rss_after_open(&rig, gib, false);
     eprintln!("peak resident after open of 1 GiB: flagged {flagged} bytes, unflagged {plain} bytes");
     assert!(flagged < 32 << 20, "flagged: {flagged} bytes resident");
-    assert!(plain >= gib, "unflagged: {plain} bytes resident (the clear)");
+    // the clear touches every page, but under memory pressure the OS compresses some before the peak is read
+    // (916 MB seen of 1 GiB on a loaded machine), so the bound is half, which is still far from the flagged run's 2 MiB
+    assert!(plain >= gib / 2, "unflagged: {plain} bytes resident (the clear)");
 }

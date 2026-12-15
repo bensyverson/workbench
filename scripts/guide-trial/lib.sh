@@ -12,7 +12,8 @@ main_checkout() {
   if [ -n "$common" ]; then dirname "$common"; else echo "$trial_repo"; fi
 }
 
-main_wb() { echo "$(main_checkout)/target/release/wb"; }
+# $WB_BIN names the wb to use instead (a worktree has none; the main checkout's release build can lag its source: the macOS tasks need one that knows `--platform macos`).
+main_wb() { echo "${WB_BIN:-$(main_checkout)/target/release/wb}"; }
 main_wasm() { echo "$(main_checkout)/target/wasm32-unknown-unknown/release/wb_wasm.wasm"; }
 
 # The arm: a (the help up front), b (dream code first) or e (end to end: nothing pre-placed, the leg installs the release), from $ARM, default a.
@@ -38,11 +39,15 @@ is_tool() { [ -f "$trial_here/tasks/$1.tool" ]; }
 # leg the folder `wb export c` writes from that file, with the source hidden; it delivers main.c, no page.
 is_native() { [ -f "$trial_here/tasks/$1.native" ]; }
 native_source() { sed -n 1p "$trial_here/tasks/$1.native"; }
+# A native task whose third line is `macos <program>` is a Mac app: `wb export c --platform macos --program <program>`.
+is_macos() { is_native "$1" && [ "$(sed -n 3p "$trial_here/tasks/$1.native" | cut -d' ' -f1)" = macos ]; }
+macos_program() { sed -n 3p "$trial_here/tasks/$1.native" | cut -d' ' -f2; }
 
 # The arm's LEG-NOTE: the fixed paragraph after the request. A headless or native task has one of its own.
 leg_note() { # leg_note <task>
   if is_headless "${1:-}"; then echo "$trial_here/LEG-NOTE-headless.md"; return; fi
   if is_tool "${1:-}"; then echo "$trial_here/LEG-NOTE-tool.md"; return; fi
+  if is_macos "${1:-}"; then echo "$trial_here/LEG-NOTE-macos.md"; return; fi
   if is_native "${1:-}"; then echo "$trial_here/LEG-NOTE-native.md"; return; fi
   case "$(trial_arm)" in b) echo "$trial_here/LEG-NOTE-b.md" ;; e) echo "$trial_here/LEG-NOTE-e.md" ;; *) echo "$trial_here/LEG-NOTE.md" ;; esac
 }

@@ -3,7 +3,7 @@
 # makes it) and bin/wb (a wrapper over the main checkout's release binary). Prints the folder.
 # Usage: setup.sh <task> <model>      Refuses a folder that already exists.
 # Env:   WB_TRIAL_DIR (the run's folder, default $HOME/wb-trials/<date>), LEG_DIR (this leg's folder),
-#        GUIDE_DIR (passed to assemble.sh), WB_MAIN (the main checkout), ARM (a, the default; b: dream code first;
+#        GUIDE_DIR (passed to assemble.sh), WB_MAIN (the main checkout), WB_BIN (the wb to export with, instead of its release build), ARM (a, the default; b: dream code first;
 #        or e: nothing pre-placed, GitHub's hosts reachable, the leg installs the release; recorded in the run folder's arm.txt and part of the default trial folder's name).
 #        For haiku and sonnet also writes the run folder's settings.json (the Claude Code sandbox).
 set -eu
@@ -27,9 +27,15 @@ if is_native "$task"; then
   wbbin="$(main_wb)"
   [ -x "$wbbin" ] || { rmdir "$leg"; echo "no $wbbin: scripts/release-wb/build.sh in the main checkout"; exit 2; }
   src="$trial_repo/$(native_source "$task")"
-  "$wbbin" export c "$src" --out "$leg" > /dev/null || { rm -rf "$leg"; echo "wb export c $src failed"; exit 2; }
+  if is_macos "$task"; then
+    "$wbbin" export c "$src" --platform macos --program "$(macos_program "$task")" --out "$leg" > /dev/null || { rm -rf "$leg"; echo "wb export c --platform macos $src failed"; exit 2; }
+  else
+    "$wbbin" export c "$src" --out "$leg" > /dev/null || { rm -rf "$leg"; echo "wb export c $src failed"; exit 2; }
+  fi
   if ! node "$here/native/hidden.js" "$leg" "$(dirname "$src")" >&2; then rm -rf "$leg"; echo "the exported folder holds the Program's source: not a blind leg"; exit 2; fi
   if [ "$task" = csvx ]; then node "$here/native/gen-sample.js" "$leg/sample.csv"; fi
+  if [ "$task" = photo-mac ]; then node "$here/native/gen-photo.js" "$leg/sample.png"; fi
+  if [ "$task" = chip8-mac ]; then cp "$here/native/sample.ch8" "$leg/sample.ch8"; fi
 fi
 if [ "$(trial_arm)" != e ] && ! is_native "$task"; then
 wbbin="$(main_wb)"

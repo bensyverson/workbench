@@ -54,7 +54,9 @@ step() { # step <PASS|FAIL> <text>
 # A native leg delivers main.c and REPORT.md, no Bench: native/check.js builds and runs it (a lib.sh is_native task).
 if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = native ]; then
   [ -f "$leg/REPORT.md" ] && step PASS "REPORT.md exists" || step FAIL "REPORT.md missing"
-  nout="$(node "$here/native/check.js" "$leg" "$wb" "$(cat "$leg.run/native.txt")" "$trial_repo" "$leg.run" 2>&1)" || true
+  checker=check.js
+  is_macos "$(cat "$leg.run/native.txt")" && checker=check-macos.js
+  nout="$(node "$here/native/$checker" "$leg" "$wb" "$(cat "$leg.run/native.txt")" "$trial_repo" "$leg.run" 2>&1)" || true
   while IFS= read -r line; do
     case "$line" in
       PASS\ *) step PASS "${line#PASS }" ;;

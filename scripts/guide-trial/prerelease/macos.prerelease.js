@@ -1,0 +1,73 @@
+// check.sh's macOS native steps against a real `wb` and Apple's clang (each builds the exported folder, runs it headless and
+// replays its record on the tree and c engines: a minute a leg with a debug wb). A reference main.c per task (test/fixtures)
+// passes every step; a main.c that draws nothing, paints nothing or writes key code fails the step it should and no other.
+// `wb` is $WB_BIN, else the main checkout's release build; it must know `--platform macos` (a stale release does not: skipped).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
+const common = spawnSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).stdout.trim();
+const wb = process.env.WB_BIN ?? join(process.env.WB_MAIN ?? dirname(common), "target/release/wb");
+const knowsMacos = existsSync(wb) && spawnSync(wb, ["export", "c", "--help"], { encoding: "utf8" }).stdout.includes("macos");
+const skip = (process.platform !== "darwin" && "needs macOS") || (!knowsMacos && `${wb} is missing or has no --platform macos: set WB_BIN`) || (spawnSync("sh", ["-c", "command -v cc"]).status !== 0 && "no cc");
+
+const leg = (/** @type {string} */ task, /** @type {string} */ main) => {
+  const trial = realpathSync(mkdtempSync(join(tmpdir(), "guide-trial-macos-e2e-")));
+  const env = { ...process.env, WB_TRIAL_DIR: trial, WB_BIN: wb };
+  const s = spawnSync("bash", [join(dir, "setup.sh"), task, "sonnet"], { env, encoding: "utf8" });
+  assert.equal(s.status, 0, s.stdout + s.stderr);
+  const l = join(trial, `${task}-sonnet`);
+  writeFileSync(join(l, "REPORT.md"), "# report\n");
+  if (main.endsWith(".c")) copyFileSync(main, join(l, "main.c"));
+  else writeFileSync(join(l, "main.c"), main);
+  const r = spawnSync("bash", [join(dir, "check.sh"), l], { env, encoding: "utf8" });
+  return { r, log: readFileSync(`${l}.run/check.txt`, "utf8") };
+};
+
+const BLANK = '#include "wb_macos.h"\nvoid wb_macos_setup(wb_macos_config *c) { c->width = 64; c->height = 32; }\n';
+
+for (const task of ["photo-mac", "chip8-mac", "reaction-mac"]) {
+  test(`${task}: the reference main.c passes every macOS step`, { skip, timeout: 900000 }, () => {
+    const { r, log } = leg(task, join(dir, `test/fixtures/${task}-main.c`));
+    assert.equal(r.status, 0, log);
+    assert.doesNotMatch(log, /^FAIL/m);
+    assert.match(log, /PASS the leg's record replays on tree/);
+    assert.match(log, /PASS the leg's record replays on c/);
+  });
+
+  test(`${task}: a main.c that draws nothing builds clean and fails the picture`, { skip, timeout: 900000 }, () => {
+    const { r, log } = leg(task, BLANK);
+    assert.equal(r.status, 1, log);
+    assert.match(log, /PASS main\.c compiles with -Wall -Wextra -Werror/);
+    assert.match(log, /PASS the printed cc line builds main\.c/);
+    assert.match(log, /FAIL /);
+  });
+}
+
+test("reaction-mac: a main.c that draws the dish but takes no pointer fails the paint step alone", { skip, timeout: 900000 }, () => {
+  const ref = readFileSync(join(dir, "test/fixtures/reaction-mac-main.c"), "utf8");
+  const noPointer = ref.slice(0, ref.indexOf("wb_status wb_macos_pointer"));
+  const { r, log } = leg("reaction-mac", noPointer);
+  assert.equal(r.status, 1, log);
+  assert.match(log, /FAIL a drag on the dish changes the picture/);
+  assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
+});
+
+test("chip8-mac: a main.c with a key function fails the no-key-code step alone", { skip, timeout: 900000 }, () => {
+  const ref = readFileSync(join(dir, "test/fixtures/chip8-mac-main.c"), "utf8");
+  const { r, log } = leg("chip8-mac", `${ref}\nwb_status wb_macos_key(wb_app_run *run, const wb_key *key) { (void)run; (void)key; return WB_OK; }\n`);
+  assert.equal(r.status, 1, log);
+  assert.match(log, /FAIL main\.c writes no key code/);
+  assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
+});
+
+test("a main.c with a warning fails the -Wall -Wextra -Werror step", { skip, timeout: 900000 }, () => {
+  const { r, log } = leg("chip8-mac", '#include "wb_macos.h"\nvoid wb_macos_setup(wb_macos_config *c) { int unused; c->width = 64; }\n');
+  assert.equal(r.status, 1, log);
+  assert.match(log, /FAIL main\.c under -Wall -Wextra -Werror/);
+});

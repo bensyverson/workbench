@@ -1,0 +1,178 @@
+// The mechanical checks of a macOS native leg (tasks/<task>.native whose third line is `macos <program>`): the leg's
+// main.c builds under -Wall -Wextra -Werror, the folder's printed cc line builds it, the app runs headless on the
+// task's sample and its shot (a PNG) is the right picture, and the record of its run replays on the tree and c engines.
+// A separate file from check.js because nothing else is shared: there is no text to compare with `wb run`, the output
+// is a picture, and the build needs macOS. Prints `PASS <text>` / `FAIL <text>` lines for check.sh; exit 1 when any failed.
+// Usage: node check-macos.js <leg> <wb> <task> <repo> <run dir>      (<task>: photo-mac, chip8-mac or reaction-mac)
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { decodePng, differing, palette } from "./png.js";
+
+const [leg, wb, task, repo, runDir] = process.argv.slice(2);
+const here = dirname(fileURLToPath(import.meta.url));
+const [source] = readFileSync(join(here, "..", "tasks", `${task}.native`), "utf8").trim().split("\n");
+const bench = join(repo, /** @type {string} */ (source));
+const cc = process.env.WB_CC || "cc";
+const scratch = join(runDir, "macos");
+rmSync(scratch, { recursive: true, force: true });
+mkdirSync(scratch, { recursive: true });
+let failed = 0;
+
+const say = (/** @type {boolean} */ ok, /** @type {string} */ text) => {
+  if (!ok) failed++;
+  console.log(`${ok ? "PASS" : "FAIL"} ${text.replace(/\s+/g, " ").slice(0, 400)}`);
+  return ok;
+};
+const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, /** @type {object} */ opts = {}) =>
+  spawnSync(cmd, args, { cwd: leg, encoding: "utf8", timeout: 180000, ...opts });
+const tail = (/** @type {import("node:child_process").SpawnSyncReturns<string>} */ r) => `${r.stdout}${r.stderr}`.trim().split("\n").slice(0, 4).join(" ");
+const stop = () => process.exit(failed ? 1 : 0);
+
+if (process.platform !== "darwin") {
+  say(false, "a macOS leg builds with Cocoa: this machine is not a Mac");
+  stop();
+}
+
+// 0. No Bench source in the folder (setup.sh refuses one; a leg could still have written some).
+const hidden = spawnSync("node", [join(here, "hidden.js"), leg, dirname(bench)], { encoding: "utf8" });
+say(hidden.status === 0, hidden.status === 0 ? hidden.stdout.trim() : `the folder holds the Program's source: ${hidden.stdout.trim()}`);
+
+// 1. main.c, warning-free; the folder's printed cc line builds it.
+if (!say(existsSync(join(leg, "main.c")), "main.c exists")) stop();
+const main = readFileSync(join(leg, "main.c"), "utf8");
+const printed = readFileSync(join(leg, "README"), "utf8").split("\n").find((l) => /^\s+cc /.test(l));
+if (!say(Boolean(printed), "the folder's README prints a cc line")) stop();
+const words = /** @type {string} */ (printed).trim().split(/\s+/);
+const outAt = words.indexOf("-o");
+const flags = words.slice(1, outAt);
+const w = run(cc, [...flags, "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "main.c"]);
+say(w.status === 0, w.status === 0 ? "main.c compiles with -Wall -Wextra -Werror" : `main.c under -Wall -Wextra -Werror: ${tail(w)}`);
+const bin = join(scratch, "leg");
+const linked = (/** @type {string[]} */ mains, /** @type {string} */ out) => {
+  const args = words.slice(1).flatMap((a) => (a === "main.c" ? mains : [a]));
+  args[args.indexOf("-o") + 1] = out;
+  return args;
+};
+const b = run(cc, linked(["main.c"], bin));
+say(b.status === 0, b.status === 0 ? "the printed cc line builds main.c" : `the printed cc line: ${tail(b)}`);
+if (b.status !== 0) stop();
+
+// The task: how the app runs (headless, fast, on the sample, with a few of the panel's own actions) and what its shot must be.
+const sample = (/** @type {string} */ f) => join(leg, f);
+const shotOf = (/** @type {string} */ name) => join(scratch, `${name}.png`);
+const common = (/** @type {string} */ name) => ["--headless", "--fast", "--record", join(scratch, `${name}.json`), "--shot", shotOf(name)];
+const near = (/** @type {number} */ a, /** @type {number} */ b, tol = 0.03) => Math.abs(a - b) <= tol * b;
+
+/** @type {(img: ReturnType<typeof decodePng>) => [boolean, string][]} */
+let judgeShot;
+/** @type {string[]} */
+let args;
+/** @type {() => void} */
+let extra = () => {};
+const name = task.replace(/-mac$/, "");
+if (task === "photo-mac") {
+  const saves = join(scratch, "saves");
+  mkdirSync(saves, { recursive: true });
+  // The picture is 480 by 320 (gen-photo.js); the panel's brightness, contrast and gray make the result differ from the original.
+  args = [...common(name), "--open", sample("sample.png"), "--saves", saves, "--frames", "60", "--do", "5:brightness=40", "--do", "8:contrast=-20", "--do", "10:gray=true", "--do", "12:save"];
+  judgeShot = (img) => {
+    const half = Math.floor(img.width / 2);
+    const left = palette({ ...img, width: img.width, height: img.height });
+    return [
+      [img.width > img.height, `the shot is wider than tall (${img.width}x${img.height})`],
+      [near(img.width / img.height, 960 / 320), `the shot's aspect is two 3:2 pictures side by side (${(img.width / img.height).toFixed(2)}, 3.00 wanted)`],
+      [left.colors > 50, `the shot holds a picture (${left.colors} colors)`],
+      [differing(img, [0, 0, half, img.height], half) > 0.1, `the two halves differ (${(differing(img, [0, 0, half, img.height], half) * 100).toFixed(0)}% of the pixels; gray and brightness are applied to the right one)`],
+    ];
+  };
+  extra = () => say(existsSync(join(saves, "sample-edited.png")), "the app's Save wrote sample-edited.png, named after the original");
+} else if (task === "chip8-mac") {
+  args = [...common(name), "--open", sample("sample.ch8"), "--frames", "180"];
+  judgeShot = (img) => {
+    const p = palette(img);
+    return [
+      [near(img.width / img.height, 2, 0.01), `the shot is 2:1, the 64x32 screen or a scale of it (${img.width}x${img.height})`],
+      [p.colors >= 2, `the screen has lit and dark pixels (${p.colors} colors)`],
+      [p.commonShare < 0.99, `some pixels are lit after the ROM runs (${((1 - p.commonShare) * 100).toFixed(2)}% not the common color)`],
+    ];
+  };
+  extra = () => {
+    const code = main.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    say(!/\bwb_macos_key\s*\(/.test(code), "main.c writes no key code (the hex pad is the generated panel's)");
+  };
+} else {
+  args = [...common(name), "--frames", "300"];
+  judgeShot = (img) => {
+    const p = palette(img);
+    return [
+      [near(img.width / img.height, 1, 0.01), `the shot is square, the 256 by 256 dish or a scale of it (${img.width}x${img.height})`],
+      [p.colors > 8 && p.commonShare < 0.98, `the dish is not uniform (${p.colors} colors, the most common ${(p.commonShare * 100).toFixed(1)}%)`],
+    ];
+  };
+}
+
+const record = (/** @type {string} */ n) => (existsSync(join(scratch, `${n}.json`)) ? join(scratch, `${n}.json`) : "");
+let lastRecord = "";
+const ran = run(bin, args);
+say(ran.status === 0, ran.status === 0 ? `the app runs headless (exit 0)` : `the app run exit ${ran.status}: ${tail(ran)}`);
+const shot = shotOf(name);
+if (!say(existsSync(shot), "the run wrote its shot")) stop();
+/** @type {ReturnType<typeof decodePng>} */
+let img;
+try {
+  img = decodePng(readFileSync(shot));
+} catch (e) {
+  say(false, `the shot is not a PNG this check reads: ${/** @type {Error} */ (e).message}`);
+  stop();
+  throw e;
+}
+for (const [ok, text] of judgeShot(img)) say(ok, text);
+extra();
+lastRecord = record(name) || lastRecord;
+
+// The reaction-diffusion leg paints with the pointer; a headless run has no pointer, so a driver (pointer-driver.c) stands
+// where the platform would and presses, drags and lets go on the dish while the app runs: main.c's own pointer code answers.
+if (task === "reaction-mac") {
+  const driver = join(here, "pointer-driver.c");
+  const objs = [join(scratch, "main-paint.o"), join(scratch, "driver.o")];
+  const m = run(cc, [...flags, "-include", join(here, "pointer-shim.h"), "-I", leg, "-c", "main.c", "-o", objs[0]]);
+  const d = m.status === 0 ? run(cc, [...flags, "-I", leg, "-c", driver, "-o", objs[1]]) : m;
+  const exe = join(scratch, "leg-paint");
+  const l = d.status === 0 ? run(cc, linked(objs, exe)) : d;
+  say(l.status === 0, l.status === 0 ? "main.c builds again with the pointer driver (for the paint step)" : `the pointer driver build: ${tail(l)}`);
+  if (l.status === 0) {
+    const painted = run(exe, common("painted").concat(["--frames", "300"]));
+    say(painted.status === 0, painted.status === 0 ? "the painted run ends with exit 0" : `the painted run exit ${painted.status}: ${tail(painted)}`);
+    if (existsSync(shotOf("painted"))) {
+      const after = decodePng(readFileSync(shotOf("painted")));
+      const same = after.width === img.width && after.height === img.height;
+      const moved = same ? differing({ width: img.width * 2, channels: img.channels, data: pair(img, after) }, [0, 0, img.width, img.height], img.width) : 0;
+      say(same && moved > 0.002, same ? `a drag on the dish changes the picture (${(moved * 100).toFixed(2)}% of the pixels differ from the unpainted run)` : "the painted shot's size differs from the unpainted run's");
+    } else say(false, "the painted run wrote no shot");
+    lastRecord = record("painted") || lastRecord;
+  }
+}
+
+// The record of the leg's own run replays on the tree and on c: exit 0.
+if (!lastRecord) say(false, "no record: the run wrote none");
+else {
+  for (const engine of ["tree", "c"]) {
+    const r = spawnSync(wb, ["bench", "play", bench, "--replay", lastRecord, "--engine", engine], { encoding: "utf8", timeout: 300000 });
+    say(r.status === 0, r.status === 0 ? `the leg's record replays on ${engine} (exit 0)` : `replay on ${engine} exit ${r.status}: ${tail(r)}`);
+  }
+}
+writeFileSync(join(scratch, "done.txt"), "ok\n");
+stop();
+
+/** Two same-size images side by side, rows interleaved, so `differing` can compare them as halves of one. */
+function pair(/** @type {ReturnType<typeof decodePng>} */ a, /** @type {ReturnType<typeof decodePng>} */ c) {
+  const stride = a.width * a.channels;
+  const out = new Uint8Array(stride * 2 * a.height);
+  for (let y = 0; y < a.height; y++) {
+    out.set(a.data.subarray(y * stride, (y + 1) * stride), y * stride * 2);
+    out.set(c.data.subarray(y * stride, (y + 1) * stride), y * stride * 2 + stride);
+  }
+  return out;
+}
