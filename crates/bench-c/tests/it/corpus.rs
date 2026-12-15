@@ -223,6 +223,7 @@ const BUDGET_TRAPPED: &[&str] = &[
     "files::L46",
     "engine::L85",
     "rev48_probes::L148",
+    "stack_reuse::L87",
 ];
 
 /// Every `stride`th program as a stripped build: where the kept run stayed in budget, it ends the
@@ -284,7 +285,7 @@ fn run_stripped_parity(stride: usize) {
     println!("{} programs agree stripped under [\"-O0\"]", picked.len());
 }
 
-/// The four runaway recursions of [`BUDGET_TRAPPED`], stripped on a stack that holds the frame
+/// The five runaway recursions of [`BUDGET_TRAPPED`], stripped on a stack that holds the frame
 /// ceiling: they end in a `depth` trap (the ceiling, as design decision D4 keeps it), not a crash.
 #[test]
 fn stripped_runaway_recursion_traps_depth_on_a_big_stack() {
@@ -303,7 +304,7 @@ fn stripped_runaway_recursion_traps_depth_on_a_big_stack() {
         }
         n += 1;
     }
-    assert_eq!(n, 4, "the four runaway recursions");
+    assert_eq!(n, 5, "the five runaway recursions");
 }
 
 #[test]
