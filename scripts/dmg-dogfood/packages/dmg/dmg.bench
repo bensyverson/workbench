@@ -1,0 +1,266 @@
+bench 1
+
+use view { Node, View, image }
+use "types.bench" { World, Sprite, Signal, Pad, Button, Rule, Patch, Caption, Art, Var, Event, value, setTile }
+use "paint.bench" { paint }
+
+// The dmg draft: the builder a Program chains, then the run (init, one step a frame, the text a
+// script reads) and the screen.
+
+/// The root builder: each field is a step a Program writes.
+export builder Dmg {
+  /// Chooses the random numbers a run draws.
+  seed: int = 1,
+  /// Rows of `.` (clear) and `0` (lightest) to `3` (darkest), one character a pixel.
+  art: [Art: [String] max 64],
+  /// A number and its first value.
+  var: [Var: int],
+  /// A list of numbers, empty at the start.
+  list: [new Var],
+  sprite: [Sprite max 40],
+  tile: [Patch max 64],
+  caption: [Caption max 32],
+  rule: [Rule max 64],
+  /// Plays for the person when the bot toggle is on.
+  bot: ((World) -> Pad)?,
+}
+
+union Problem { artRows(art: String, at: Site), tileSize(at: Site) }
+
+record Toggle { value: bool }
+
+record State { world: World, auto: bool = false, pixels: Bytes }
+
+fn rowsOk(rows: [String]) -> bool {
+  if rows.count == 0 { return false }
+  let width = rows[0].chars.count
+  if width == 0 { return false }
+  return rows.all((r) => r.chars.count == width && r.chars.all((c) => c == '.' || (c.code >= 48 && c.code <= 51)))
+}
+
+fn tileSized(rows: [String]) -> bool {
+  return rows.count == 8 && rows.all((r) => r.chars.count == 8)
+}
+
+fn start(p: Dmg) -> World {
+  var w = World()
+  for (v, first) in p.var { w.vars[v] = first }
+  for s in p.sprite { w.sprites.push(s) }
+  for t in p.tile {
+    for dy in 0 ..< t.rows {
+      for dx in 0 ..< t.cols { setTile(&w, t.col + dx, t.row + dy, t.art) }
+    }
+  }
+  return w
+}
+
+fn list(p: Pad) -> [bool] {
+  return [p.up, p.down, p.left, p.right, p.a, p.b, p.start]
+}
+
+let BUTTONS: [Button] = [.up, .down, .left, .right, .a, .b, .start]
+
+/// Take `now` as the buttons held, and run the press rules for each that went down.
+fn hear(w: inout World, p: Dmg, now: Pad) {
+  let before = list(w.held)
+  let after = list(now)
+  w.held = now
+  for (i, button) in BUTTONS.indexed() {
+    if after[i] && !before[i] {
+      for r in p.rule {
+        match r {
+          .press(button: want, run) => {
+            if want == button { w = run(w) }
+          }
+          .begin => {}
+          .frame => {}
+          .every => {}
+          .on => {}
+          .expire => {}
+        }
+      }
+    }
+  }
+}
+
+fn turn(w: inout World, p: Dmg) {
+  for r in p.rule {
+    match r {
+      .begin => {}
+      .frame(run) => { w = run(w) }
+      .every(frames, run) => {
+        if (w.frame + 1) % frames == 0 { w = run(w) }
+      }
+      .press => {}
+      .on => {}
+      .expire => {}
+    }
+  }
+}
+
+fn age(w: inout World, p: Dmg) {
+  var i = 0
+  while i < w.sprites.count {
+    if w.sprites[i].shown && w.sprites[i].ttl > 0 {
+      w.sprites[i].ttl -= 1
+      if w.sprites[i].ttl == 0 {
+        w.sprites[i].shown = false
+        for r in p.rule {
+          match r {
+            .expire(run) => { w = run(w, i) }
+            .begin => {}
+            .frame => {}
+            .every => {}
+            .press => {}
+            .on => {}
+          }
+        }
+      }
+    }
+    i += 1
+  }
+}
+
+/// Hand each event to its `.on` rules, in the order sent. An event sent by a rule here is handled
+/// too; past 64 a frame the rest are dropped.
+fn deliver(w: inout World, p: Dmg) {
+  var done = 0
+  while w.events.count > 0 && done < 64 {
+    let s = w.events.removeFirst()
+    done += 1
+    for r in p.rule {
+      match r {
+        .begin => {}
+        .on(event, run) => {
+          if event == s.event { w = run(w, s.at) }
+        }
+        .frame => {}
+        .every => {}
+        .press => {}
+        .expire => {}
+      }
+    }
+  }
+  w.events = []
+}
+
+/// The builder's world, then the `begin` rules.
+fn open(p: Dmg, seed: u32, held: Pad) -> World {
+  var w = start(p)
+  w.seed = seed
+  w.held = held
+  for r in p.rule {
+    match r {
+      .begin(run) => { w = run(w) }
+      .frame => {}
+      .every => {}
+      .press => {}
+      .on => {}
+      .expire => {}
+    }
+  }
+  return w
+}
+
+fn advance(st: inout State, p: Dmg, pads: [Pad]) {
+  if st.auto && p.bot != none {
+    let held = p.bot(st.world)
+    hear(&st.world, p, held)
+  } else {
+    for now in pads { hear(&st.world, p, now) }
+  }
+  turn(&st.world, p)
+  age(&st.world, p)
+  deliver(&st.world, p)
+  st.world.frame += 1
+  if st.world.restart {
+    let seed = st.world.seed
+    let held = st.world.held
+    st.world = open(p, seed, held)
+  }
+}
+
+pub language Dmg {
+  fn check(p: Dmg) -> [Problem] {
+    var found: [Problem] = []
+    for (a, rows) in p.art {
+      if !rowsOk(rows) { found.push(.artRows(art: "{a}", at: site(p.art[a]))) }
+    }
+    for (i, t) in p.tile.indexed() {
+      let rows = p.art[t.art]
+      if !tileSized(rows) { found.push(.tileSize(at: site(p.tile[i]))) }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .artRows(art, at) => Report(
+        message: "art {art} is not rows of one width made of . 0 1 2 3",
+        tip: "give every row the same number of characters",
+        at: at,
+      )
+      .tileSize(at) => Report(
+        message: "a background tile takes an art of 8 rows of 8 characters",
+        tip: "give it an 8 by 8 art, or place it with .sprite",
+        at: at,
+      )
+    }
+  }
+
+  fn clock(p: Dmg) -> Clock {
+    return .tick(seconds: 1.0 / 60.0)
+  }
+
+  fn init(p: Dmg) -> State {
+    let w = open(p, u32(max(1, p.seed)), Pad())
+    return State(world: w, pixels: paint(p.art, p.caption, w))
+  }
+
+  /// `pad` is what the person holds; `auto` turns the bot on.
+  fn step(st: inout State, p: Dmg, pad: [Pad max 16], auto: [Toggle last 1]) {
+    for t in auto { st.auto = t.value }
+    advance(&st, p, pad)
+    st.pixels = paint(p.art, p.caption, st.world)
+  }
+
+  fn text(st: State, p: Dmg) -> String {
+    let w = st.world
+    var lines: [String] = ["frame {w.frame}"]
+    for v in w.vars.keys { lines.push("{v}={value(w, v)}") }
+    for v in w.lists.keys {
+      let items = w.lists[v] ?? []
+      lines.push("{v}=[{items.map((n) => "{n}").join(" ")}]")
+    }
+    for (i, s) in w.sprites.indexed() {
+      if s.shown { lines.push("sprite {i} {s.art} {s.x},{s.y}") }
+    }
+    var cells: [Art: int] = [Art: int]()
+    for art in w.tiles.values { cells[art, default: 0] += 1 }
+    for (art, n) in cells { lines.push("tiles {art}={n}") }
+    for c in p.caption {
+      match c {
+        .text(col, row, say) => { lines.push("text {col},{row} {say(w)}") }
+      }
+    }
+    return lines.join("\n") + "\n"
+  }
+}
+
+pub ui Dmg {
+  /// Buttons
+  control pad = .buttons(keys: [[.arrowUp], [.arrowDown], [.arrowLeft], [.arrowRight], [.keyX], [.keyZ], [.enter]])
+
+  /// Bot plays
+  control auto = .toggle()
+
+  /// Screen
+  /// The game, 160 by 144 pixels.
+  fn screen(st: State, p: Dmg, v: View) -> Node {
+    return image(160, 144, st.pixels)
+  }
+
+  preview blank() -> (State, Dmg) {
+    return (State(world: World(), pixels: Bytes(count: 160 * 144 * 4)), Dmg())
+  }
+}

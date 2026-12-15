@@ -1,0 +1,19 @@
+# tiles: a 20-wide floor, and one moving cell on row 2 (the one before it is blanked)
+wait for=0.5
+expect text=game has="tiles wall=21\n"
+expect state=world.lists has="\"trail\",[0,1,2]"
+# held buttons count one a frame: a tap is held for two frames
+control name=pad press=a
+wait for=0.1
+expect state=world.vars has="\"held\",2"
+# a rule makes a sprite, writes sprite data, and sends an event that sends another
+control name=pad press=b
+wait for=0.05
+expect state=world.vars has="\"chain\",107"
+expect text=game has="chain data 4"
+expect text=game has="sprite 1 seed"
+# its ttl runs out: the sprite is hidden and the expire rules run
+wait for=1
+expect state=world.sprites[1].shown value=false
+expect state=world.vars has="\"gone\",1"
+diagnostics

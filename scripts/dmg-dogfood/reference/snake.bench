@@ -1,0 +1,81 @@
+bench 1
+
+use dmg { Dmg, World, random, setTile, tileAt, value }
+
+// Snake on a 20 by 17 grid under a score line. The body is in the background and, in order, in a list.
+
+fn grid(col: int, row: int) -> int {
+  return row * 20 + col
+}
+
+pub let game = Dmg()
+  .art(skin, ["33333333", "32222223", "32222223", "32222223", "32222223", "32222223", "32222223", "33333333"])
+  .art(food, ["........", "...33...", "..3223..", ".322223.", ".322223.", "..3223..", "...33...", "........"])
+  .var(score, 0)
+  .var(dead, 0)
+  .var(dir, 1)
+  .var(last, 1)
+  .list(body)
+  .begin((w) => {
+    var next = w
+    for i in 0 ..< 3 {
+      next.lists[body, default: []].push(grid(6 + i, 9))
+      setTile(&next, 6 + i, 9, skin)
+    }
+    setTile(&next, 12, 5, food)
+    return next
+  })
+  .press(button: .up, run: (w) => {
+    var next = w
+    if value(w, last) != 2 { next.vars[dir] = 0 }
+    return next
+  })
+  .press(button: .right, run: (w) => {
+    var next = w
+    if value(w, last) != 3 { next.vars[dir] = 1 }
+    return next
+  })
+  .press(button: .down, run: (w) => {
+    var next = w
+    if value(w, last) != 0 { next.vars[dir] = 2 }
+    return next
+  })
+  .press(button: .left, run: (w) => {
+    var next = w
+    if value(w, last) != 1 { next.vars[dir] = 3 }
+    return next
+  })
+  .press(button: .start, run: (w) => {
+    var next = w
+    next.restart = value(w, dead) == 1
+    return next
+  })
+  .every(frames: 12, run: (w) => {
+    let items = w.lists[body] ?? []
+    if value(w, dead) == 1 || items.count == 0 { return w }
+    var next = w
+    let head = items[items.count - 1]
+    let d = value(w, dir)
+    let col = head % 20 + (if d == 1 { 1 } else if d == 3 { -1 } else { 0 })
+    let row = head / 20 + (if d == 2 { 1 } else if d == 0 { -1 } else { 0 })
+    next.vars[last] = d
+    let ate = tileAt(w, col, row) == food
+    if col < 0 || col >= 20 || row < 1 || row >= 18 || tileAt(w, col, row) == skin {
+      next.vars[dead] = 1
+      return next
+    }
+    next.lists[body, default: []].push(grid(col, row))
+    setTile(&next, col, row, skin)
+    if ate {
+      next.vars[score, default: 0] += 1
+      var at = random(&next, 340) + 20
+      while next.tiles[at] != none { at = random(&next, 340) + 20 }
+      next.tiles[at] = food
+    } else {
+      let tail = next.lists[body, default: []].removeFirst()
+      next.tiles.remove(tail)
+    }
+    return next
+  })
+  .text(col: 0, row: 0, say: (w) => "SCORE {value(w, score)}")
+  .text(col: 5, row: 8, say: (w) => if value(w, dead) == 1 { "GAME OVER" } else { "" })

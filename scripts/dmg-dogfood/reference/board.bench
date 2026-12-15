@@ -1,0 +1,84 @@
+bench 1
+
+use dmg { Dmg, World, value }
+
+// Four machines on a status board: one faults every five seconds, A clears the selected one.
+
+fn name(i: int) -> String {
+  return ["PRESS", "LATHE", "MILL", "OVEN"][i]
+}
+
+fn line(w: World, i: int, bad: int, sel: int) -> String {
+  let mark = if sel == i { ">" } else { " " }
+  let state = if bad == 1 { "FAULT" } else { "OK" }
+  return "{mark}{name(i)}  {state}"
+}
+
+fn clockText(frame: int) -> String {
+  let s = frame / 60
+  let mm = if s / 60 < 10 { "0{s / 60}" } else { "{s / 60}" }
+  let ss = if s % 60 < 10 { "0{s % 60}" } else { "{s % 60}" }
+  return "{mm}:{ss}"
+}
+
+fn count(w: World, a: int, b: int, c: int, d: int) -> int {
+  return a + b + c + d
+}
+
+pub let game = Dmg()
+  .var(selected, 0)
+  .var(faults, 0)
+  .var(f0, 0)
+  .var(f1, 0)
+  .var(f2, 0)
+  .var(f3, 0)
+  .var(next, 0)
+  .every(frames: 300, run: (w) => {
+    var out = w
+    let i = value(w, next)
+    if i == 0 {
+      out.vars[f0] = 1
+    } else if i == 1 {
+      out.vars[f1] = 1
+    } else if i == 2 {
+      out.vars[f2] = 1
+    } else {
+      out.vars[f3] = 1
+    }
+    out.vars[next] = (i + 1) % 4
+    return out
+  })
+  .press(button: .down, run: (w) => {
+    var out = w
+    out.vars[selected] = (value(w, selected) + 1) % 4
+    return out
+  })
+  .press(button: .up, run: (w) => {
+    var out = w
+    out.vars[selected] = (value(w, selected) + 3) % 4
+    return out
+  })
+  .press(button: .a, run: (w) => {
+    var out = w
+    let s = value(w, selected)
+    if s == 0 {
+      out.vars[f0] = 0
+    } else if s == 1 {
+      out.vars[f1] = 0
+    } else if s == 2 {
+      out.vars[f2] = 0
+    } else {
+      out.vars[f3] = 0
+    }
+    return out
+  })
+  .frame((w) => {
+    var out = w
+    out.vars[faults] = count(w, value(w, f0), value(w, f1), value(w, f2), value(w, f3))
+    return out
+  })
+  .text(col: 1, row: 1, say: (w) => "WORKSHOP {clockText(w.frame)}")
+  .text(col: 1, row: 4, say: (w) => line(w, 0, value(w, f0), value(w, selected)))
+  .text(col: 1, row: 6, say: (w) => line(w, 1, value(w, f1), value(w, selected)))
+  .text(col: 1, row: 8, say: (w) => line(w, 2, value(w, f2), value(w, selected)))
+  .text(col: 1, row: 10, say: (w) => line(w, 3, value(w, f3), value(w, selected)))

@@ -1,0 +1,63 @@
+bench 1
+
+use "types.bench" { World, Caption, Art }
+use "font.bench" { FONT }
+
+// Draws a world as 160 by 144 pixels of RGBA: the background tiles, then the sprites in list
+// order, then the text. Enough to run a draft; no per-line sprite limit.
+
+/// The four shades, lightest first, as 0xAABBGGRR.
+let SHADES: [u32] = [0xFFD0F8E0, 0xFF70C088, 0xFF566834, 0xFF201808]
+
+fn shadeOf(c: Char) -> int? {
+  let i = c.code - 48
+  return if i >= 0 && i <= 3 { i } else { none }
+}
+
+fn dot(px: inout Bytes, x: int, y: int, shade: int) {
+  if x >= 0 && x < 160 && y >= 0 && y < 144 { px.setU32le((y * 160 + x) * 4, SHADES[shade]) }
+}
+
+fn blit(px: inout Bytes, rows: [String], x: int, y: int) {
+  for (dy, row) in rows.indexed() {
+    for (dx, c) in row.chars.indexed() {
+      let s = shadeOf(c) ?? -1
+      if s >= 0 { dot(&px, x + dx, y + dy, s) }
+    }
+  }
+}
+
+/// One character in the 8 by 8 cell at `col`, `row`: paper, then the glyph in the darkest shade.
+fn glyph(px: inout Bytes, c: Char, col: int, row: int) {
+  var code = c.code
+  if code >= 97 && code <= 122 { code -= 32 }
+  if code < 32 || code > 90 { code = 63 }
+  for dy in 0 ..< 8 {
+    for dx in 0 ..< 8 { dot(&px, col * 8 + dx, row * 8 + dy, 0) }
+  }
+  for dx in 0 ..< 5 {
+    let bits = FONT[(code - 32) * 5 + dx]
+    for dy in 0 ..< 7 {
+      if (bits >> dy) & 1 == 1 { dot(&px, col * 8 + dx + 1, row * 8 + dy, 3) }
+    }
+  }
+}
+
+pub fn paint(arts: [Art: [String]], captions: [Caption], w: World) -> Bytes {
+  var px = Bytes(count: 160 * 144 * 4)
+  for i in 0 ..< 160 * 144 { px.setU32le(i * 4, SHADES[0]) }
+  for (cell, art) in w.tiles { blit(&px, arts[art] ?? [], (cell % 20) * 8, (cell / 20) * 8) }
+  for s in w.sprites {
+    if s.shown { blit(&px, arts[s.art] ?? [], s.x, s.y) }
+  }
+  for c in captions {
+    match c {
+      .text(col, row, say) => {
+        for (i, ch) in say(w).chars.indexed() {
+          if col + i < 20 { glyph(&px, ch, col + i, row) }
+        }
+      }
+    }
+  }
+  return px
+}

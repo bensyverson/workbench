@@ -1,0 +1,53 @@
+bench 1
+
+use dmg { Dmg, Sprite, emit, random, setTile, tileAt, value }
+
+// Exercises what mole.bench does not: background tiles, lists, numbers on a sprite, a sprite made by
+// a rule, ttl and expire, an event that sends another, held buttons.
+
+pub let game = Dmg()
+  .art(wall, ["33333333", "32222223", "32222223", "32222223", "32222223", "32222223", "32222223", "33333333"])
+  .art(seed, ["........", "........", "...33...", "..3333..", "..3333..", "...33...", "........", "........"])
+  .var(chain, 0)
+  .var(held, 0)
+  .var(gone, 0)
+  .list(trail)
+  .tile(art: wall, col: 0, row: 17, cols: 20)
+  .sprite(art: seed, x: 80, y: 64, data: [chain: 3])
+  .every(frames: 10, run: (w) => {
+    var next = w
+    let col = value(w, chain) % 20
+    setTile(&next, col, 2, wall)
+    if tileAt(next, col, 2) == wall && col > 0 { setTile(&next, col - 1, 2, none) }
+    next.lists[trail, default: []].push(col)
+    next.vars[chain] = col + 1
+    return next
+  })
+  .press(button: .b, run: (w) => {
+    var next = w
+    next.sprites.push(Sprite(art: seed, x: 10 * random(&next, 4), y: 100, ttl: 30))
+    next.sprites[0].data[chain, default: 0] += 1
+    emit(&next, first)
+    return next
+  })
+  .frame((w) => {
+    var next = w
+    if w.held.a { next.vars[held, default: 0] += 1 }
+    return next
+  })
+  .expire((w, i) => {
+    var next = w
+    next.vars[gone, default: 0] += 1
+    return next
+  })
+  .on(first, run: (w, at) => {
+    var next = w
+    emit(&next, second, 7)
+    return next
+  })
+  .on(second, run: (w, at) => {
+    var next = w
+    next.vars[chain] = 100 + at
+    return next
+  })
+  .text(col: 0, row: 0, say: (w) => "chain data {w.sprites[0].data[chain] ?? 0}")

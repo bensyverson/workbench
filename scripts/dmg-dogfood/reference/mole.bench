@@ -1,0 +1,188 @@
+bench 1
+
+use dmg { Dmg, Pad, emit, random, value }
+
+// Whack-a-mole, hand-written against the draft. Never shown to a leg.
+// Nine holes; the arrows move the cursor, A whacks. A mole that is hit scores; one that hides
+// by itself, or a whack on an empty hole, is a miss. Five misses end the game; Start restarts.
+// Sprites: 0-8 the holes, 9-17 the moles over them, 18 the cursor.
+
+pub let game = Dmg()
+  .seed(7)
+  .art(
+    hole,
+    [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      ".....222222.....",
+      "...2233333322...",
+      "..233333333332..",
+      "..233333333332..",
+      "...2233333322...",
+      ".....222222.....",
+    ],
+  )
+  .art(
+    mole,
+    [
+      "................",
+      "................",
+      ".....333333.....",
+      "....32222223....",
+      "...3222222223...",
+      "...3203223023...",
+      "...3233223323...",
+      "...3222222223...",
+      "...3222112223...",
+      "...3221111223...",
+      "...3222332223...",
+      "...3222222223...",
+      "....33333333....",
+      "................",
+      "................",
+      "................",
+    ],
+  )
+  .art(
+    cursor,
+    [
+      "3333........3333",
+      "3..............3",
+      "3..............3",
+      "3..............3",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "3..............3",
+      "3..............3",
+      "3..............3",
+      "3333........3333",
+    ],
+  )
+  .var(score, 0)
+  .var(misses, 0)
+  .var(at, 4)
+  .var(over, 0)
+  .sprite(art: hole, x: 32, y: 24)
+  .sprite(art: hole, x: 72, y: 24)
+  .sprite(art: hole, x: 112, y: 24)
+  .sprite(art: hole, x: 32, y: 64)
+  .sprite(art: hole, x: 72, y: 64)
+  .sprite(art: hole, x: 112, y: 64)
+  .sprite(art: hole, x: 32, y: 104)
+  .sprite(art: hole, x: 72, y: 104)
+  .sprite(art: hole, x: 112, y: 104)
+  .sprite(art: mole, x: 32, y: 24, shown: false)
+  .sprite(art: mole, x: 72, y: 24, shown: false)
+  .sprite(art: mole, x: 112, y: 24, shown: false)
+  .sprite(art: mole, x: 32, y: 64, shown: false)
+  .sprite(art: mole, x: 72, y: 64, shown: false)
+  .sprite(art: mole, x: 112, y: 64, shown: false)
+  .sprite(art: mole, x: 32, y: 104, shown: false)
+  .sprite(art: mole, x: 72, y: 104, shown: false)
+  .sprite(art: mole, x: 112, y: 104, shown: false)
+  .sprite(art: cursor, x: 72, y: 64)
+  .every(frames: 45, run: (w) => {
+    if value(w, over) == 1 { return w }
+    var next = w
+    let i = 9 + random(&next, 9)
+    next.sprites[i].shown = true
+    next.sprites[i].ttl = 60
+    return next
+  })
+  .press(button: .left, run: (w) => {
+    var next = w
+    if value(w, at) % 3 > 0 { next.vars[at] = value(w, at) - 1 }
+    return next
+  })
+  .press(button: .right, run: (w) => {
+    var next = w
+    if value(w, at) % 3 < 2 { next.vars[at] = value(w, at) + 1 }
+    return next
+  })
+  .press(button: .up, run: (w) => {
+    var next = w
+    if value(w, at) >= 3 { next.vars[at] = value(w, at) - 3 }
+    return next
+  })
+  .press(button: .down, run: (w) => {
+    var next = w
+    if value(w, at) < 6 { next.vars[at] = value(w, at) + 3 }
+    return next
+  })
+  .press(button: .a, run: (w) => {
+    if value(w, over) == 1 { return w }
+    var next = w
+    let i = 9 + value(w, at)
+    if next.sprites[i].shown {
+      next.sprites[i].shown = false
+      next.sprites[i].ttl = 0
+      emit(&next, hit, i)
+    } else {
+      emit(&next, miss)
+    }
+    return next
+  })
+  .press(button: .start, run: (w) => {
+    var next = w
+    next.restart = value(w, over) == 1
+    return next
+  })
+  .frame((w) => {
+    var next = w
+    next.sprites[18].x = 32 + 40 * (value(w, at) % 3)
+    next.sprites[18].y = 24 + 40 * (value(w, at) / 3)
+    return next
+  })
+  .expire((w, i) => {
+    var next = w
+    emit(&next, miss, i)
+    return next
+  })
+  .on(hit, run: (w, i) => {
+    var next = w
+    next.vars[score, default: 0] += 1
+    return next
+  })
+  .on(miss, run: (w, i) => {
+    var next = w
+    next.vars[misses, default: 0] += 1
+    if value(next, misses) >= 5 {
+      next.vars[over] = 1
+      for j in 9 ..< 18 {
+        next.sprites[j].shown = false
+        next.sprites[j].ttl = 0
+      }
+    }
+    return next
+  })
+  .text(col: 1, row: 0, say: (w) => "SCORE {value(w, score)}  MISS {value(w, misses)}")
+  .text(col: 5, row: 1, say: (w) => if value(w, over) == 1 { "GAME OVER" } else { "" })
+  .bot((w) => {
+    var goal = value(w, at)
+    for i in 0 ..< 9 {
+      if w.sprites[9 + i].shown {
+        goal = i
+        break
+      }
+    }
+    let col = value(w, at) % 3
+    let row = value(w, at) / 3
+    let tick = w.frame % 4 < 2
+    if goal % 3 != col { return Pad(left: tick && goal % 3 < col, right: tick && goal % 3 > col) }
+    if goal / 3 != row { return Pad(up: tick && goal / 3 < row, down: tick && goal / 3 > row) }
+    return Pad(a: tick && w.sprites[9 + goal].shown)
+  })

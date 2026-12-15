@@ -1,0 +1,19 @@
+# Acceptance for tasks/mole.md: an empty whack is a miss, five misses end the game, Start restarts.
+@0.1 control name=pad press=a
+wait for=0.1
+expect text=game has="misses=1\n"
+expect text=game has="score=0\n"
+expect text=game lacks="GAME OVER"
+wait for=30
+expect text=game has="misses=5\n"
+expect text=game has="GAME OVER"
+control name=pad press=a
+wait for=0.2
+expect text=game has="misses=5\n"
+expect text=game has="score=0\n"
+control name=pad press=start
+wait for=0.2
+expect text=game has="misses=0\n"
+expect text=game has="score=0\n"
+expect text=game lacks="GAME OVER"
+diagnostics

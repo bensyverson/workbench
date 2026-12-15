@@ -1,0 +1,17 @@
+# Acceptance for tasks/snake.md: it dies against a wall when nobody steers, Start restarts, a turn is taken.
+wait for=0.1
+expect text=game has="dead=0\n"
+expect text=game has="score=0\n"
+expect text=game lacks="GAME OVER"
+wait for=10
+expect text=game has="dead=1\n"
+expect text=game has="GAME OVER"
+control name=pad press=start
+wait for=0.1
+expect text=game has="dead=0\n"
+expect text=game has="score=0\n"
+expect text=game lacks="GAME OVER"
+control name=pad press=up
+wait for=0.5
+expect text=game has="dead=0\n"
+diagnostics

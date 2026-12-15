@@ -1,0 +1,23 @@
+# Acceptance for tasks/board.md: one machine faults every five seconds; A clears the selected one only.
+wait for=0.2
+expect text=game has="selected=0\n"
+expect text=game has="faults=0\n"
+wait for=5
+expect text=game has="faults=1\n"
+expect text=game has="FAULT"
+control name=pad press=down
+wait for=0.1
+expect text=game has="selected=1\n"
+control name=pad press=a
+wait for=0.1
+expect text=game has="faults=1\n"
+control name=pad press=up
+wait for=0.1
+expect text=game has="selected=0\n"
+control name=pad press=a
+wait for=0.1
+expect text=game has="faults=0\n"
+wait for=10
+expect text=game has="faults=2\n"
+expect text=game has="00:15"
+diagnostics
