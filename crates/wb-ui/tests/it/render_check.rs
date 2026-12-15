@@ -186,3 +186,54 @@ fn whether_a_value_builds_is_judged_once_for_each_text_target_and_value() {
     assert_eq!(judge.builds(), 3);
     assert_eq!(asked, 3);
 }
+
+/// A package whose view returns a `surface`: a workbench's panes ask the GPU for no program, so the workbench
+/// check says the surface draws nothing (W017, `[gpu.surface-workbench]`); the plain check, of a Program run
+/// alone whose page draws it, says nothing.
+const SHADED: &str = "bench 1
+use view { Node, View, el, surface }
+record Voice { tick: int }
+pub builder Fm { level: [f64] }
+pub language Fm {
+  fn init(p: Fm) -> Voice { return Voice(tick: 0) }
+}
+pub ui Fm {
+  /// A picture the GPU draws when a Program runs alone.
+  fn shaded(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [surface((uv) => vec4f(uv.x, uv.y, 0.0, 1.0), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0))])
+  }
+}
+fn make_st() -> Voice { return Voice(tick: 0) }
+pub let a = Fm().level(5.0)
+";
+
+#[test]
+fn a_workbench_check_says_a_surfaces_view_draws_nothing_and_the_plain_check_does_not() {
+    let c = check_source(SHADED);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = Program::build(&c, Budget::default()).expect("builds").program;
+    let program = p.program_value("a").cloned().expect("a");
+    let Ok(Outcome::Value(state)) = p.call("make_st", vec![]) else {
+        panic!("make_st")
+    };
+    let s = vec![Situation {
+        name: "make_st".into(),
+        state,
+        program,
+    }];
+    let plain = RenderCheck::new().check(&c, &mut p, [0; 32], root(&c), &s, None);
+    assert!(
+        !plain.iter().any(|f| f.finding.code == "W017"),
+        "a Program run alone draws its surface: {plain:#?}"
+    );
+    let workbench = RenderCheck::for_workbench().check(&c, &mut p, [0; 32], root(&c), &s, None);
+    let found: Vec<&Found> = workbench.iter().filter(|f| f.view == "shaded").collect();
+    assert_eq!(found.len(), 1, "{workbench:#?}");
+    assert_eq!(found[0].finding.code, "W017");
+    assert!(found[0].finding.message.contains("workbench"), "{:?}", found[0]);
+    assert!(
+        found[0].finding.fix.contains("image"),
+        "the tip names the way out: {:?}",
+        found[0]
+    );
+}

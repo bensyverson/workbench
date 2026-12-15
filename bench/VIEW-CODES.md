@@ -13,6 +13,7 @@
 | W013 | a warning: a view's drags can send more than 2,000 records, so the check judged a sample |
 | W015 | a warning: a `transform` that turns an element that takes a gesture (on it, above it or inside it) by an angle that is not a multiple of 90 degrees; the page points through it, `wb run` cannot |
 | W016 | an `image` node the page cannot draw (`[image.size]`): `rgba` not `width * height * 4` bytes long, a width or height under 0, a side over 32,767 pixels, or more than 16,777,216 pixels; it draws nothing |
+| W017 | a `surface` in a workbench file's view: a workbench's panes ask the GPU for no program, so it draws nothing there (`[gpu.surface-workbench]`); `wb check` says so, and an `image` node is the way out |
 | G002 | a prop the box does not take (`[panel.props]`) |
 | G003 | numbers that disagree (`max` at or under `min`, a meter's value outside them, `maxLines` above 1 without `wrap`); a wrong type is the checker's |
 | G005 | `scroll` on a box with no height (`[panel.sizes]`) |

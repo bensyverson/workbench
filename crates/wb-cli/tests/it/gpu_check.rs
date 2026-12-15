@@ -184,3 +184,53 @@ fn a_shader_the_page_refuses_for_its_uniforms_fails_bench_check_and_check() {
     assert_eq!(code(&o), 1, "{}", out(&o));
     assert!(out(&o).contains(" R008 "), "{}", out(&o));
 }
+
+/// A workbench whose part's view returns a `surface` (`SHADE_SURFACE`) or a plain view (`SHADE_PLAIN`): a
+/// workbench pane asks the GPU for no program, so a surface in a workbench view draws nothing, and `wb check`
+/// says so (W017) — the same view in a Program run alone does draw it. The clean control is the plain view.
+const PIX_HEAD: &str = "bench 1\nuse view { Node, View, el, text, surface }\n\nexport builder Pix { }\n\nrecord State { n: int }\n\npub language Pix {\n  fn clock(p: Pix) -> Clock {\n    return .demand\n  }\n  fn init(p: Pix) -> State {\n    return State(n: 0)\n  }\n  fn step(st: inout State, p: Pix) {\n    st.n += 1\n  }\n  fn text(st: State, p: Pix) -> String {\n    return \"shade {st.n}\"\n  }\n}\n\npub ui Pix {\n  fn pic(st: State, p: Pix, v: View) -> Node {\n";
+
+fn pix_surface() -> String {
+    format!(
+        "{PIX_HEAD}    return el(.div, .(), [\n      surface((uv) => vec4f(uv.x, uv.y, 0.0, 1.0), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),\n    ])\n  }}\n}}\n"
+    )
+}
+
+fn pix_plain() -> String {
+    format!("{PIX_HEAD}    return el(.div, .(), [el(.span, .(), [text(\"shade\")])])\n  }}\n}}\n")
+}
+
+/// The workbench file over a `packages/pix/` whose `pic` view is `pic`.
+fn surface_workbench(test: &str, pic: &str) -> PathBuf {
+    let d = dir(test);
+    let pkg = d.join("packages/pix");
+    std::fs::create_dir_all(&pkg).expect("mkdir");
+    std::fs::write(pkg.join("pix.bench"), pic).expect("write");
+    let manifest = format!(
+        "{{\"name\": \"pix\", \"version\": \"1.0.0\", \"modules\": [\"pix.bench\"], \"files\": {{\"pix.bench\": \"{}\"}}}}",
+        hash_bytes(pic.as_bytes())
+    );
+    std::fs::write(pkg.join("wb-package.json"), manifest).expect("write");
+    std::fs::write(
+        d.join("pix.bench"),
+        "bench 1\nuse workbench { Workbench }\nuse pix { Pix }\n\nlet thing = Pix()\n\npub let w = Workbench()\n  .part(thing)\n  .show(.row(items: [(1, thing)]))\n",
+    )
+    .expect("write");
+    d
+}
+
+#[test]
+fn a_surface_in_a_workbench_views_view_is_refused_by_check_and_a_plain_one_is_quiet() {
+    let d = surface_workbench("surface-wb", &pix_surface());
+    let o = wb(&d, &["check", "pix.bench"]);
+    assert_eq!(code(&o), 1, "{}", out(&o));
+    let text = out(&o);
+    assert!(text.contains(" W017 "), "{text}");
+    assert!(text.contains("image"), "the tip names the way out: {text}");
+    assert!(text.contains("pic"), "the finding names the view: {text}");
+    // the clean control: the same file whose view holds no surface checks quiet
+    let clean = surface_workbench("surface-wb-clean", &pix_plain());
+    let o = wb(&clean, &["check", "pix.bench"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), String::from_utf8_lossy(&o.stderr));
+    assert!(!out(&o).contains("W017"), "{}", out(&o));
+}

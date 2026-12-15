@@ -12,7 +12,7 @@
 use crate::check_bind::{check_binds, never_writes, unwritable};
 use crate::check_drag::check_drags;
 use crate::controls::Control;
-use crate::findings::{Finding, unhittable_transforms};
+use crate::findings::{Finding, unhittable_transforms, visit_surfaces};
 use crate::lower::Options;
 use crate::measure::{Measurer, PANEL_FACE};
 use crate::node::GestureKind;
@@ -53,6 +53,9 @@ pub struct Found {
 pub struct RenderCheck {
     cache: HashMap<[u8; 32], Vec<Found>>,
     renders: usize,
+    /// The views are drawn in a workbench's panes, which ask the GPU for no program: a surface in a view is
+    /// said (W017, `[gpu.surface-workbench]`), for it draws nothing there.
+    workbench: bool,
 }
 
 /// The W001 a trap or a run error is.
@@ -76,6 +79,16 @@ fn hash_of(ck: &Checked, ty: bench_check::TyId, v: &Val) -> [u8; 32] {
 impl RenderCheck {
     pub fn new() -> RenderCheck {
         RenderCheck::default()
+    }
+
+    /// The check of a workbench file's parts: their views are drawn in the workbench's panes, which ask the GPU
+    /// for no program, so a surface in a view draws nothing and is said (W017). A Program run alone on the page
+    /// draws its surfaces, and the check [`RenderCheck::new`] makes of it says nothing.
+    pub fn for_workbench() -> RenderCheck {
+        RenderCheck {
+            workbench: true,
+            ..Default::default()
+        }
     }
 
     /// How many views and panels this check has rendered: a recheck of an unchanged text adds none.
@@ -125,7 +138,7 @@ impl RenderCheck {
                     Some(f) => f.clone(),
                     None => {
                         self.renders += 1;
-                        let f = run_one(ck, program, &items, item, s, cell);
+                        let f = run_one(ck, program, &items, item, s, cell, self.workbench);
                         self.cache.insert(key, f.clone());
                         f
                     }
@@ -160,6 +173,7 @@ fn run_one(
     item: &UiItem,
     s: &Situation,
     cell: (f64, f64),
+    workbench: bool,
 ) -> Vec<Found> {
     let (file, span) = place(ck, item);
     let name = item.entry.name.clone();
@@ -246,6 +260,17 @@ fn run_one(
         )),
     }
     out.extend(unhittable_transforms(&node).into_iter().map(found));
+    // a workbench's panes ask the GPU for no program (`[gpu.surface-workbench]`), so a surface here draws
+    // nothing: the check says so, where the page shows a blank canvas
+    if workbench {
+        visit_surfaces(&node, &mut |_| {
+            out.push(say(
+                "W017",
+                "a surface in a workbench's view draws nothing: a workbench's panes ask the GPU for no program".into(),
+                "compute the picture's pixels in the Program and show them with `image(<w>, <h>, <rgba>)`, which a workbench's panes draw",
+            ));
+        });
+    }
     if let Val::Record(r) = &s.program {
         out.extend(check_binds(ck, &view, program, r.decl).into_iter().map(found));
     }

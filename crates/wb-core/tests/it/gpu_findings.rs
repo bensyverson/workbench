@@ -59,6 +59,8 @@ fn a_refused_surface_is_found_at_the_lambda_with_its_r_code() {
     assert!((f.end as usize) <= bad.len());
     // the good file says nothing of its surface
     assert!(open().findings().iter().all(|d| !d.code.starts_with('R')));
+    // nor does the render check of a Program run alone, whose page draws its surface (W017 is the workbench's)
+    assert!(open().findings().iter().all(|d| d.code != "W017"));
 }
 
 #[test]

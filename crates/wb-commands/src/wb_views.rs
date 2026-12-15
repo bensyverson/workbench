@@ -99,7 +99,9 @@ pub(crate) fn render_findings(c: &Checked, record: &Composed) -> Vec<FileDiagnos
         return Vec::new();
     };
     let text = text_hash(c);
-    let mut check = RenderCheck::new();
+    // the parts' views are drawn in the workbench's panes, which ask the GPU for no program: a surface in one
+    // draws nothing, and the check says so (`[gpu.surface-workbench]`, W017)
+    let mut check = RenderCheck::for_workbench();
     let mut out: Vec<FileDiagnostic> = Vec::new();
     for part in &record.parts {
         out.extend(part_findings(c, &mut built.program, &mut check, text, &part.name));
