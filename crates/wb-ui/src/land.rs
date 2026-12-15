@@ -49,6 +49,83 @@ struct Ctx<'a, 'o> {
     extent: &'a Extent,
     lifted: Vec<DomNode>,
     findings: Vec<Finding>,
+    /// Each lifted `.text`, as the overlap check reads it.
+    texts: Vec<Label>,
+}
+
+/// The smallest pane a view is judged in (`[land.overlap]`): a frame fitted in a square this many pixels on a side.
+const SMALLEST_PANE_PX: f64 = 240.0;
+/// SVG's own font size, for a `.text` that names none.
+const DEFAULT_FONT_PX: f64 = 16.0;
+/// The monospace bound's width of a glyph, as a fraction of the font size (the CLI's measure, `Measurer::monospace`).
+const GLYPH_EM: f64 = 0.6;
+
+/// A lifted `.text` at the smallest pane: where its origin falls in pixels, and how large its string is.
+struct Label {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    /// 0 for a text that starts at its origin, 0.5 for one centered on it, 1 for one that ends there.
+    shift: f64,
+    words: String,
+}
+
+impl Label {
+    fn read(e: &crate::node::Element, at: [f64; 2], extent: &Extent) -> Label {
+        let num = |name: &str| match e.attrs.get(name) {
+            Some(Value::Num(n)) => *n,
+            _ => 0.0,
+        };
+        let size = match e.attrs.get("fontSize") {
+            Some(Value::Num(n)) if *n > 0.0 => *n,
+            _ => DEFAULT_FONT_PX,
+        };
+        let (w, h) = (extent.max[0] - extent.min[0], extent.max[1] - extent.min[1]);
+        let (sx, sy) = match extent.fit {
+            Fit::Uniform => {
+                let s = SMALLEST_PANE_PX / w.max(h);
+                (s, s)
+            }
+            Fit::Stretch => (SMALLEST_PANE_PX / w, SMALLEST_PANE_PX / h),
+        };
+        let words: String = e
+            .kids
+            .iter()
+            .filter_map(|k| match k {
+                Node::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        Label {
+            x: (at[0] - extent.min[0]) * sx + num("dx"),
+            // down the screen, whichever way the frame's y runs
+            y: if extent.y_up {
+                extent.max[1] - at[1]
+            } else {
+                at[1] - extent.min[1]
+            } * sy
+                + num("dy"),
+            width: words.chars().count() as f64 * GLYPH_EM * size,
+            height: size,
+            shift: match e.attrs.get("anchor") {
+                Some(Value::Member(m)) if m == "middle" => 0.5,
+                Some(Value::Member(m)) if m == "end" => 1.0,
+                _ => 0.0,
+            },
+            words,
+        }
+    }
+
+    /// Whether the two strings' boxes (the baseline at the origin, the string above it) cross.
+    fn crosses(&self, o: &Label) -> bool {
+        let span = |l: &Label| (l.x - l.shift * l.width, l.x - l.shift * l.width + l.width);
+        let (a, b) = (span(self), span(o));
+        // y runs the same way in both, so the order of the pair does not matter
+        let rows = (self.y - self.height, self.y);
+        let others = (o.y - o.height, o.y);
+        a.0 < b.1 && b.0 < a.1 && rows.0 < others.1 && others.0 < rows.1
+    }
 }
 
 /// Lands `root` in `extent`. With no extent, or one with no area, nothing lands: the tree is the page's
@@ -105,6 +182,7 @@ pub fn land(root: &Node, extent: Option<&Extent>, opts: &Options) -> Landed {
         extent,
         lifted: Vec::new(),
         findings,
+        texts: Vec::new(),
     };
     if framed.attrs.get("width").is_some() || framed.attrs.get("height").is_some() {
         cx.findings.push(Finding::w007(
@@ -127,6 +205,7 @@ pub fn land(root: &Node, extent: Option<&Extent>, opts: &Options) -> Landed {
     }
     let mut around: Vec<Holder> = Vec::new();
     let geometry = cx.geometry(&framed.kids, &mut around);
+    cx.overlaps();
     let e = cx.extent;
     let (w, h) = (e.max[0] - e.min[0], e.max[1] - e.min[1]);
     let top = if e.y_up { -e.max[1] } else { e.min[1] };
@@ -199,6 +278,9 @@ impl Ctx<'_, '_> {
                         }
                     });
                 }
+                if e.tag.name() == "text" {
+                    self.texts.push(Label::read(e, *p, self.extent));
+                }
                 let held = self.lw.node(k);
                 self.lift(held, *p, around);
                 continue;
@@ -224,6 +306,23 @@ impl Ctx<'_, '_> {
             out.push(shell);
         }
         out
+    }
+
+    /// Says each pair of lifted texts that cross at the smallest pane (`[land.overlap]`).
+    fn overlaps(&mut self) {
+        for (i, a) in self.texts.iter().enumerate() {
+            for b in &self.texts[i + 1..] {
+                if a.crosses(b) {
+                    self.findings.push(Finding::w019(
+                        format!(
+                            "the texts \"{}\" and \"{}\" overlap in a pane {SMALLEST_PANE_PX} px across: their `at` points are frame units apart and their text is pixels high",
+                            a.words, b.words
+                        ),
+                        "give them one `at` and space them in pixels with `dx` and `dy`, so no scale moves them together",
+                    ));
+                }
+            }
+        }
     }
 
     /// A surface in the geometry: its canvas in a `foreignObject` of a pixel layer, sized as the rectangle is of the box

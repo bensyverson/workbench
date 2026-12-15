@@ -42,6 +42,19 @@ test("a view's box keeps the frame's 2 : 1 only for a framed (svg) view; an HTML
   assert.match(css, /\.wb-view-pane \.wb-view:has\(svg\[wb-layer="frame"\]\)\s*\{[^}]*aspect-ratio:\s*2 \/ 1/);
 });
 
+test("a uniform frame's box fills its pane instead of keeping the 2 : 1, in a bare pane and in a wrapped one (leaf yhCfpP)", () => {
+  // the 2 : 1 box is a stretched frame's; a uniform frame fits its own proportions inside the box (`wb-fit="uniform"` on its root), so a
+  // box of 2 : 1 left a 160 by 144 screen 260 px tall in a 606 px pane. The percent height is definite only in a pane with a height.
+  const own = css.match(/\.wb-view-pane \.wb-view:has\(svg\[wb-fit="uniform"\]\)\s*\{([^}]*)\}/);
+  assert.ok(own, "a rule for the box of a uniform frame");
+  assert.match(own[1], /height:\s*100%/);
+  assert.ok(css.indexOf(own[0]) > css.indexOf('.wb-view:has(svg[wb-layer="frame"]) { aspect-ratio'), "after the 2 : 1 rule, so it wins");
+  // in a wrapper (a composed page's pane) the grid's row and column must be definite for the percent to resolve, and must not grow with the box
+  const wrapped = css.match(/\.wb-view-pane > \.wb-bench-pane:has\(> \.wb-view svg\[wb-fit="uniform"\]\)\s*\{([^}]*)\}/);
+  assert.ok(wrapped, "a rule for the wrapper of a uniform frame");
+  assert.match(wrapped[1], /grid-template:\s*minmax\(0, 1fr\) \/ minmax\(0, 1fr\)/);
+});
+
 test("tabs that do not fit one row wrap, so no scrollbar can cover or cut a title", () => {
   const tabs = css.match(/\.wb-tabs\s*\{([^}]*)\}/);
   assert.ok(tabs, "a .wb-tabs rule");

@@ -348,7 +348,9 @@ fn alt_is_read_from_the_modifiers() {
 
 #[test]
 fn the_render_check_finds_a_text_with_no_place_in_a_framed_view() {
-    assert!(open().findings().is_empty(), "{:?}", open().findings());
+    // no error: the lens cross-section's close surface numbers are W019, a warning (`[land.overlap]`), at the smallest pane
+    let errors = |l: &Live| l.findings().iter().filter(|d| d.code != "W019").count();
+    assert_eq!(errors(&open()), 0, "{:?}", open().findings());
     let bad = LENS.replace("el(.text, .(at: vec2(x0, s.semi), dy: -6.0,", "el(.text, .(dy: -6.0,");
     assert_ne!(bad, LENS);
     let live = Live::open("lens.bench", &bad).expect("opens").expect("views");

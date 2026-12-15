@@ -480,3 +480,104 @@ fn rev77a_a_very_tall_uniform_drawings_proportions_are_not_rounded_to_nothing() 
         "wb-aspect is {aspect}: the page skips its fit and keeps percents"
     );
 }
+
+fn label(x: f64, y: f64, dy: f64, size: f64, s: &str) -> Node {
+    Node::el(
+        "text",
+        vec![("at", at(x, y)), ("dy", num(dy)), ("fontSize", num(size))],
+        vec![Node::text(s)],
+    )
+}
+
+fn overlaps(kids: Vec<Node>, e: &Extent) -> Vec<String> {
+    landed(&Node::el("svg", vec![], kids), Some(e)).1
+}
+
+#[test]
+fn two_labels_closer_in_frame_units_than_their_text_is_high_at_the_smallest_pane_are_a_finding() {
+    // a picture and a caption 4 units under it in a 100 by 100 frame: 4 * 2.4 = 9.6 px apart at a 240 px pane, under a 12 px line
+    let e = extent([0.0, 0.0], [100.0, 100.0]);
+    let found = overlaps(
+        vec![
+            label(1.0, 96.0, 0.0, 12.0, "picture"),
+            label(1.0, 100.0, 0.0, 12.0, "caption"),
+        ],
+        &e,
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("W019 "), "{found:?}");
+    assert!(
+        found[0].contains("overlap") && found[0].contains("picture") && found[0].contains("caption"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn labels_spaced_in_pixels_from_one_anchor_or_far_apart_in_the_frame_are_not() {
+    let e = extent([0.0, 0.0], [100.0, 100.0]);
+    // one anchor, a px step: clear at every scale
+    assert!(
+        overlaps(
+            vec![
+                label(1.0, 96.0, 0.0, 12.0, "picture"),
+                label(1.0, 96.0, 14.0, 12.0, "caption")
+            ],
+            &e
+        )
+        .is_empty()
+    );
+    // 30 units apart: 72 px at the smallest pane
+    assert!(
+        overlaps(
+            vec![label(1.0, 10.0, 0.0, 12.0, "top"), label(1.0, 40.0, 0.0, 12.0, "lower")],
+            &e
+        )
+        .is_empty()
+    );
+    // side by side on one line, far enough apart for their words
+    assert!(
+        overlaps(
+            vec![
+                label(1.0, 50.0, 0.0, 12.0, "left"),
+                label(60.0, 50.0, 0.0, 12.0, "right")
+            ],
+            &e
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_second_reader_a_table_of_cells_in_frame_rows_is_judged_the_same_way() {
+    // a data table drawn in a frame of 30 rows: 8 px a row at the smallest pane, under a 12 px cell
+    let e = extent([0.0, 0.0], [200.0, 30.0]);
+    let rows = |step_px: bool| -> Vec<Node> {
+        (0..30)
+            .map(|i| {
+                let (y, dy) = if step_px {
+                    (0.0, 16.0 * f64::from(i))
+                } else {
+                    (f64::from(i), 0.0)
+                };
+                label(2.0, y, dy, 12.0, &format!("row {i}"))
+            })
+            .collect()
+    };
+    assert!(!overlaps(rows(false), &e).is_empty(), "rows in frame units overlap");
+    assert!(overlaps(rows(true), &e).is_empty(), "rows stepped in pixels do not");
+}
+
+#[test]
+fn an_overlap_is_said_once_per_pair_and_a_pair_across_a_stretched_frame_is_judged_per_axis() {
+    // a plot 1000 wide by 10 tall, stretched to a 240 px pane: x is 0.24 px a unit, y 24
+    let e = extent([0.0, 0.0], [1000.0, 10.0]);
+    let found = overlaps(
+        vec![
+            label(0.0, 5.0, 0.0, 12.0, "a"),
+            label(10.0, 5.0, 0.0, 12.0, "b"),
+            label(500.0, 5.0, 0.0, 12.0, "c"),
+        ],
+        &e,
+    );
+    assert_eq!(found.len(), 1, "only a and b are 2.4 px apart across: {found:?}");
+}

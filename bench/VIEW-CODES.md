@@ -14,6 +14,7 @@
 | W015 | a warning: a `transform` that turns an element that takes a gesture (on it, above it or inside it) by an angle that is not a multiple of 90 degrees; the page points through it, `wb run` cannot |
 | W016 | an `image` node the page cannot draw (`[image.size]`): `rgba` not `width * height * 4` bytes long, a width or height under 0, a side over 32,767 pixels, or more than 16,777,216 pixels; it draws nothing |
 | W017 | a `surface` in a workbench file's view: a workbench's panes ask the GPU for no program, so it draws nothing there (`[gpu.surface-workbench]`); `wb check` says so, and an `image` node is the way out |
+| W019 | a warning: two lifted `.text` elements that cross in a pane 240 px across (`[land.overlap]`): their `at` points are frame units apart and their text is pixels high; one `at` and a `dy` or `dx` in pixels clears it at every scale |
 | G002 | a prop the box does not take (`[panel.props]`) |
 | G003 | numbers that disagree (`max` at or under `min`, a meter's value outside them, `maxLines` above 1 without `wrap`); a wrong type is the checker's |
 | G005 | `scroll` on a box with no height (`[panel.sizes]`) |

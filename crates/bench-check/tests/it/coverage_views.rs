@@ -78,6 +78,10 @@ const EXEMPT: &[(&str, &str)] = &[
     ("land.extent", "wb-ui keeps the extent while a pointer is held"),
     ("land.mirror", "stacks (leaf `4jWnye`)"),
     (
+        "land.overlap",
+        "W019: two lifted texts that cross in a 240 px pane, the render check's (wb-ui land.rs)",
+    ),
+    (
         "gesture.delivered",
         "run time: every record sent is delivered (wb-ui, wb-run)",
     ),

@@ -195,6 +195,10 @@ h2.wb-section-title { margin: 0 0 6px; }
 /* A framed view's svg is sized 100% by 100%, so its box needs a height of its own; any other view (a table, text) is as tall as its content. A taller
    pane centers the 2 : 1 box (the pane's one wrapper takes the spare height; the box keeps its shape, as a stretched one would squash a drawing) rather than leaving it empty below. */
 .wb-view-pane .wb-view:has(svg[wb-layer="frame"]) { aspect-ratio: 2 / 1; }
+/* A uniform frame (`frame <F>: <dims> in <unit>`, `wb-fit="uniform"` on its root) keeps its own proportions inside the box, so the box takes the whole pane and the
+   drawing is fitted in it; the 2 : 1 above is only the box of a pane with no height of its own (a one-column dock), where the `height: 100%` is not definite. */
+.wb-view-pane .wb-view:has(svg[wb-fit="uniform"]) { height: 100%; }
+.wb-view-pane > .wb-bench-pane:has(> .wb-view svg[wb-fit="uniform"]) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .wb-view-pane > .wb-bench-pane:has(> .wb-view svg[wb-layer="frame"]) { flex: 1 1 auto; display: grid; align-content: center; min-height: 0; }
 
 /* The controls form, one for the generated `controls` view and a composed page's `.controls` pane: a grid of rows, each a label, its

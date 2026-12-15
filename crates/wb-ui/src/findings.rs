@@ -15,15 +15,24 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// A code the table of VIEW-CODES.md calls a warning (W013, W015); every other is an error.
+    /// A code the table of VIEW-CODES.md calls a warning (W013, W015, W019); every other is an error.
     pub fn is_warning(&self) -> bool {
-        matches!(self.code, "W013" | "W015")
+        matches!(self.code, "W013" | "W015" | "W019")
     }
 
     /// An image the page cannot draw (`[image.size]`).
     pub fn w016(message: impl Into<String>, fix: impl Into<String>) -> Finding {
         Finding {
             code: "W016",
+            message: message.into(),
+            fix: fix.into(),
+        }
+    }
+
+    /// Two lifted texts that cross in the smallest pane (`[land.overlap]`, a warning).
+    pub fn w019(message: impl Into<String>, fix: impl Into<String>) -> Finding {
+        Finding {
+            code: "W019",
             message: message.into(),
             fix: fix.into(),
         }
