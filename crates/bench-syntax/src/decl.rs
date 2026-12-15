@@ -279,10 +279,12 @@ impl Parser<'_> {
                 let name = self.expect_ident("an enum name")?.text.to_string();
                 self.expect_p("{")?;
                 let members = self.list("}", |p| {
+                    let doc = p.tok().doc.as_ref().map(|d| d.to_string());
                     let m = p.expect_name("a member name")?;
                     Ok(EnumMember {
                         span: p.span_from(m.start),
                         name: m.text.to_string(),
+                        doc,
                     })
                 })?;
                 Ok(Decl::Enum {
@@ -884,6 +886,7 @@ impl Parser<'_> {
         let name = self.expect_ident("a union name")?.text.to_string();
         self.expect_p("{")?;
         let cases = self.list("}", |p| {
+            let doc = p.tok().doc.as_ref().map(|d| d.to_string());
             let c = p.expect_name("a case name")?;
             let mut fields: Vec<Field> = Vec::new();
             if p.is_p("(") {
@@ -895,6 +898,7 @@ impl Parser<'_> {
                 span: p.span_from(c.start),
                 name: c.text.to_string(),
                 fields,
+                doc,
             })
         })?;
         Ok(Decl::Union {

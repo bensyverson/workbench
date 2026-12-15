@@ -383,6 +383,67 @@ pub let b = B()
     compiles(&h);
 }
 
+/// A `///` on an enum member or a union case reaches the header, on the constant that names it;
+/// a member of an enum the header never emits (nothing uses it) is simply not emitted, doc and all.
+/// A union the header emits is one in the state or an output: an event input's union becomes one
+/// give per case, with no typedef of its own.
+#[test]
+fn member_and_case_docs_reach_the_header() {
+    let src = r#"
+enum Mode {
+  /// Off: nothing moves.
+  off,
+  low
+}
+union Cmd {
+  /// Go somewhere.
+  go(x: f64),
+  /// Stop here.
+  stop
+}
+enum Unused {
+  /// Never emitted: nothing uses this enum.
+  x
+}
+union Ping {
+  /// Never written: an event input's union becomes gives, with no typedef.
+  here,
+  there
+}
+record State { n: int = 0, cmd: Cmd = .stop }
+pub builder B { x: int = 0 }
+pub language B {
+  fn init(p: B) -> State { return State() }
+  fn step(st: inout State, p: B, t: Time, mode: Mode, pings: [Ping max 2]) {
+    st.n += 1
+  }
+}
+pub let b = B()
+"#;
+    let h = ok(&mut Fixture::source("docs", src));
+    let t = &h.text;
+    for want in [
+        "Off: nothing moves.",
+        "Go somewhere.",
+        "Stop here.",
+        "Mode_off",
+        "Mode_low",
+        "Cmd_go",
+        "Cmd_stop",
+    ] {
+        assert!(t.contains(want), "{want} in\n{t}");
+    }
+    assert!(
+        !t.contains("Unused") && !t.contains("Never emitted"),
+        "an enum nothing uses is not emitted, doc and all:\n{t}"
+    );
+    assert!(
+        !t.contains("Never written"),
+        "an event input's union has no typedef, so a case's /// is not written:\n{t}"
+    );
+    compiles(&h);
+}
+
 /// A `.file` Control's accept list reaches the header, so a caller learns from it which files the give takes.
 #[test]
 fn a_file_port_names_what_it_accepts() {

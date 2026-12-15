@@ -561,6 +561,8 @@ pub struct Field {
 pub struct EnumMember {
     pub span: Span,
     pub name: String,
+    /// The `///` lines above the member: a port's description (`[port.doc]`).
+    pub doc: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -568,6 +570,8 @@ pub struct UnionCase {
     pub span: Span,
     pub name: String,
     pub fields: Vec<Field>,
+    /// The `///` lines above the case: a port's description (`[port.doc]`).
+    pub doc: Option<String>,
 }
 
 /// What every declaration has in front of its keyword.

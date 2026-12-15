@@ -248,6 +248,33 @@ fn docs_ride_on_parameters_and_fields() {
     roundtrips("record State {\n/// The level.\nout level: f64 = 0.0 }");
 }
 
+// The `///` above an enum member or a union case rides on it, as it does on a field; a stray one
+// (a blank line between it and the member) does not, because the lexer drops it there too.
+#[test]
+fn docs_ride_on_members_and_cases() {
+    let p = ok(
+        "enum E {\n/// The first.\na, /// Not a doc: it follows a token on its line.\nb,\n/// Stray: a blank line follows.\n\nc\n}\nunion U {\n/// Goes.\ngo(x: f64),\nstop\n}",
+    );
+    let Decl::Enum { members, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    assert_eq!(members[0].doc.as_deref(), Some("The first."));
+    assert_eq!(members[1].doc, None); // the `///` after `a,` follows a token: not a doc
+    assert_eq!(members[2].doc, None); // a blank line between: the lexer dropped it
+    let Decl::Union { cases, .. } = &p.file.decls[1] else {
+        panic!()
+    };
+    assert_eq!(cases[0].doc.as_deref(), Some("Goes."));
+    assert_eq!(cases[1].doc, None);
+    // The formatter keeps the doc lines: the formatted file still carries them, and parses and
+    // formats again to itself.
+    let body = "enum E {\n/// The first.\na,\nb\n}\nunion U {\n/// Goes.\ngo(x: f64),\nstop\n}";
+    let out = format(&format!("bench 1\n{body}\n")).unwrap_or_else(|e| panic!("{body:?} did not format: {e:?}"));
+    assert!(out.contains("/// The first."), "{out}");
+    assert!(out.contains("/// Goes."), "{out}");
+    roundtrips(body);
+}
+
 // `[host.persist]`: `persist` marks a field, with `out` in either order for the checker to refuse; it stays a name.
 #[test]
 fn persist_marks_a_field_and_stays_a_name() {

@@ -335,7 +335,7 @@ pub language <B> {
 - **Per-case limits** (`[port.case-max]`). In `[<Union> max <n>, <case> max <m>, ...]` each `<case> max <m>` limits one case of the union to `<m>` records a step, inside the same brackets as every Bench limit; a case it does not name is held only by the total. Each is refused unless the name is a case of the union, it is named once, `1 <= <m> <= <n>`, and `<m>` is a literal or a constant like `<n>`. `<case> max <m>` is written only in an event input's type (a `step` parameter that is a list of a union): a plain record list, a `last <n>` list, an event output, a value input and every other type refuse it, and `<n>` is still required. The limit belongs to the port, not the union, so another port or the state may use the same union with other limits or none (`[decide.event-overflow]`).
 - **[port.out]** A **value output** is a field of the state marked `out`, and like any field it may have a default: `record <State> { out <port>: <T>, <field>: <T> }`. Whatever the field holds after a step is the output, and `init` gives its first value.
 - **[port.out-path]** **An output that reads deeper** names a path in the state instead of holding a copy: `out <port> = <field>.<field>`, its type the path's.
-- **[port.doc]** A `///` doc comment on a parameter or a field is the port's description, shown to people.
+- **[port.doc]** A `///` doc comment on a parameter, a field, an enum member or a union case is the port's description, shown to people.
 - **[port.shape]** **Records on a port are matched by shape.** Two packages connect when the records have the same fields with the same types, whatever each package calls its record (`[settle.port-shape]`). Inside a module, a record is its name, as in the core.
 
 ### A port per declared name

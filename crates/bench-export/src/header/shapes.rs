@@ -108,8 +108,9 @@ impl Gen<'_> {
         for m in &members {
             constants.push(self.global(&format!("{name}_{m}"))?);
         }
+        let docs: Vec<Option<String>> = (0..members.len()).map(|i| self.member_doc(d, i)).collect();
         let mut text = self.doc_of(d);
-        text.push_str(&format!("typedef enum {c} {{ {} }} {c};\n", constants.join(", ")));
+        text.push_str(&self.enum_typedef(&c, &constants, &docs));
         self.defs.push(text);
         self.enum_consts.insert(c, constants.clone());
         self.touches.push(Touch::Enum { constants });
@@ -133,6 +134,30 @@ impl Gen<'_> {
             _ => return None,
         };
         fields.get(i)?.doc.clone()
+    }
+
+    /// The `///` above member `i` of an enum or above case `i` of a union.
+    pub(super) fn member_doc(&self, d: DeclRef, i: usize) -> Option<String> {
+        let decl = self.ck.file(d.file).parsed.file.decls.get(d.index as usize)?;
+        match decl {
+            Decl::Enum { members, .. } => members.get(i)?.doc.clone(),
+            Decl::Union { cases, .. } => cases.get(i)?.doc.clone(),
+            _ => None,
+        }
+    }
+
+    /// A `typedef enum` of the constants: one per line, the doc above or beside each, once any
+    /// member carries one; the one line it was before when none does.
+    fn enum_typedef(&self, c: &str, constants: &[String], docs: &[Option<String>]) -> String {
+        if !docs.iter().any(Option::is_some) {
+            return format!("typedef enum {c} {{ {} }} {c};\n", constants.join(", "));
+        }
+        let mut body = String::new();
+        for (i, k) in constants.iter().enumerate() {
+            let comma = if i + 1 < constants.len() { "," } else { "" };
+            body.push_str(&self.member_text("  ", &format!("{k}{comma}"), docs[i].clone(), Vec::new()));
+        }
+        format!("typedef enum {c} {{\n{body}}} {c};\n")
     }
 
     /// The notes a field carries beyond its type: what `out`, `persist` and `keep` mean, a held param,
@@ -165,15 +190,10 @@ impl Gen<'_> {
         notes
     }
 
-    /// One member line (or several, with its comment above).
-    pub(super) fn member_text(
-        &self,
-        indent: &str,
-        ty: &str,
-        name: &str,
-        doc: Option<String>,
-        notes: Vec<String>,
-    ) -> String {
+    /// One member line (or several, with its comment above): `line` is the member as it is
+    /// written — a record field `double x;` or an enum constant `C_off,` — and the doc and the
+    /// notes go above it or beside it.
+    pub(super) fn member_text(&self, indent: &str, line: &str, doc: Option<String>, notes: Vec<String>) -> String {
         let mut parts: Vec<String> = Vec::new();
         if let Some(d) = doc {
             parts.push(d.trim().to_string());
@@ -181,12 +201,12 @@ impl Gen<'_> {
         parts.extend(notes);
         let text = parts.join("\n");
         if text.is_empty() {
-            return format!("{indent}{ty} {name};\n");
+            return format!("{indent}{line}\n");
         }
         if !text.contains('\n') && text.len() <= 60 {
-            return format!("{indent}{ty} {name}; /* {} */\n", text.replace("*/", "* /"));
+            return format!("{indent}{line} /* {} */\n", text.replace("*/", "* /"));
         }
-        format!("{}{indent}{ty} {name};\n", comment(indent, &text))
+        format!("{}{indent}{line}\n", comment(indent, &text))
     }
 
     pub(super) fn record(&mut self, d: DeclRef) -> Res<CTy> {
@@ -246,7 +266,12 @@ impl Gen<'_> {
             };
             let member = scope.member(&f.name)?;
             let notes = self.field_notes(d, i, f.ty);
-            body.push_str(&self.member_text("  ", &fty.c, &member, self.field_doc(d, None, i), notes));
+            body.push_str(&self.member_text(
+                "  ",
+                &format!("{} {};", fty.c, member),
+                self.field_doc(d, None, i),
+                notes,
+            ));
             members.push(member);
         }
         if body.is_empty() {
@@ -361,11 +386,13 @@ impl Gen<'_> {
             arms.push_str(&format!("    struct {{{body} }} {arm};\n"));
         }
         let mut text = decl.map(|d| self.doc_of(d)).unwrap_or_default();
-        text.push_str(&format!(
-            "/* A union: `is` says the case, and the member of that name holds its fields. */\n\
-             typedef enum {tag} {{ {} }} {tag};\ntypedef struct {c} {{\n  {tag} is;\n",
-            consts.join(", ")
-        ));
+        let docs: Vec<Option<String>> = match decl {
+            Some(d) => cases.iter().enumerate().map(|(ci, _)| self.member_doc(d, ci)).collect(),
+            None => vec![None; cases.len()],
+        };
+        text.push_str("/* A union: `is` says the case, and the member of that name holds its fields. */\n");
+        text.push_str(&self.enum_typedef(&tag, &consts, &docs));
+        text.push_str(&format!("typedef struct {c} {{\n  {tag} is;\n"));
         if !arms.is_empty() {
             text.push_str(&format!("  union {{\n{arms}  }};\n"));
         }
