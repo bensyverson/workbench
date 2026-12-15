@@ -45,7 +45,7 @@ export function createFiles(doc, { idOf, give, say }) {
   const read = async (node, control, files) => {
     const list = Array.from(files);
     if (!list.length) return;
-    // the sizes come first, so a file over a cap is never copied into the page's memory
+    // the sizes come first, so a file over a cap is never copied into the page's memory. This pre-check sees only this pick's files, not blobs a run already holds; the core's refusal_with (held plus new) is what refuses a record past the cap for all of it.
     const sizes = list.map((f) => f.size);
     const big = list.find((f) => f.size > MAX_BLOB_BYTES);
     if (big) {

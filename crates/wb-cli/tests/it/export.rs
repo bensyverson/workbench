@@ -2,8 +2,11 @@
 //! through a `main.c` of the test's own, and each refusal names its cause. The folders' contents beyond what the verb
 //! decides (the header, the run, the platform) are bench-export's own tests.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use crate::cc_cache;
 
 fn wb(dir: Option<&Path>, args: &[&str]) -> Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_wb"));
@@ -95,24 +98,36 @@ fn printed_cc(o: &Output) -> String {
 /// The printed line, run word for word from inside the folder with `clang` for `cc`: no `-I`, no `-W` flag of ours. A
 /// warning is a failure. Answers the binary's path.
 fn build_printed(dir: &Path, line: &str) -> PathBuf {
+    build_printed_in(dir, line, &cc_cache::dir())
+}
+
+/// As [`build_printed`], with the compile kept in `cache` (`crate::cc_cache`, as bench-c's and bench-export's tests
+/// keep theirs): the key holds the sources' bytes and the compile-affecting environment, so the same bytes run no
+/// compiler and a changed source does. The printed `-o <name>` is the build's output, not an argument: the cache
+/// places `-o` itself.
+fn build_printed_in(dir: &Path, line: &str, cache: &Path) -> PathBuf {
     let words: Vec<&str> = line.split_whitespace().collect();
     assert_eq!(words[0], "cc");
     assert!(!words.iter().any(|w| w.starts_with("-I")), "no -I: {line}");
     for flag in ["-std=c11", "-O1", "-ffp-contract=off", "-lm"] {
         assert!(words.contains(&flag), "{flag} in {line}");
     }
-    let o = Command::new("clang")
-        .args(&words[1..])
-        .current_dir(dir)
-        .output()
-        .expect("clang");
+    let at = words.iter().position(|w| *w == "-o").expect("-o");
+    let name = words[at + 1];
+    let args: Vec<OsString> = words
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 0 && *i != at && *i != at + 1)
+        .map(|(_, w)| OsString::from(w))
+        .collect();
+    let o = cc_cache::compile(&["clang".to_string()], &args, &[], Some(dir), Path::new(name), cache)
+        .expect("the cache runs clang");
     assert!(
         o.status.success() && o.stderr.is_empty(),
         "the printed line `{line}` did not build clean:\n{}",
         err(&o)
     );
-    let at = words.iter().position(|w| *w == "-o").expect("-o");
-    dir.join(words[at + 1])
+    dir.join(name)
 }
 
 /// A `main.c` that opens a run on the CLI platform's host, steps it a few times, closes it and prints each status; with
@@ -362,6 +377,51 @@ fn a_stripped_build_says_so_in_the_readme_and_the_default_does_not() {
         !std::fs::read_to_string(dir2.join("README"))
             .expect("README")
             .contains("--budgets strip")
+    );
+}
+
+/// The cached build (leaf g69ajT): the same bytes run no compiler, and a changed source misses the cache and builds
+/// anew. The cache is one of the test's own, so no parallel test's entries are counted.
+#[test]
+fn the_cached_build_runs_the_compiler_only_when_a_source_changes() {
+    if !has_clang() {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wb-export-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&cache);
+    let (dir, o) = export("cachetest", &[&example("csv-explorer/program.bench")]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let header = std::fs::read_to_string(dir.join("csv.h")).expect("header");
+    std::fs::write(dir.join("main.c"), main_c("csv", &header, 3, true)).expect("main.c");
+    let line = printed_cc(&o);
+    // the entries of a cache: every kept build but the half-written ones of a compile in flight
+    let entries = || {
+        std::fs::read_dir(&cache)
+            .expect("cache dir")
+            .flatten()
+            .filter(|e| !e.file_name().to_str().is_some_and(|n| n.starts_with("new-")))
+            .count()
+    };
+    let first = build_printed_in(&dir, &line, &cache);
+    assert_eq!(entries(), 1, "a fresh build is kept");
+    let first_bytes = std::fs::read(&first).expect("read first");
+    let again = build_printed_in(&dir, &line, &cache);
+    assert_eq!(entries(), 1, "the same bytes run no compiler");
+    assert_eq!(
+        std::fs::read(&again).expect("read again"),
+        first_bytes,
+        "the same binary"
+    );
+    // a changed source is a new key: the cache misses, and the new build is kept beside the old
+    let main = std::fs::read_to_string(dir.join("main.c")).expect("read main.c");
+    std::fs::write(dir.join("main.c"), main.replace("step %d", "step %d!")).expect("write main.c");
+    let changed = build_printed_in(&dir, &line, &cache);
+    assert_eq!(entries(), 2, "a changed source misses the cache");
+    // the builds land at the printed name, so the first one's bytes are held above, not re-read
+    assert!(
+        std::fs::read(&changed).expect("read changed") != first_bytes,
+        "the changed source builds a binary of its own"
     );
 }
 

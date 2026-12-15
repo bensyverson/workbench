@@ -13,6 +13,8 @@ mod bundle_core;
 mod bundle_loader;
 mod bytes_file;
 mod c_engine;
+#[path = "../../../bench-c/tests/cc_cache/mod.rs"]
+mod cc_cache;
 mod cli;
 mod core_stamp;
 mod csv_package;
@@ -40,6 +42,7 @@ mod play;
 mod play_input;
 mod png_package;
 mod preview;
+mod record_caps;
 mod regex_package;
 mod release_paths;
 mod render_check;
