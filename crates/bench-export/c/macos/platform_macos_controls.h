@@ -97,6 +97,8 @@ wb_status wbc_release(wb_app_run *run);
 /* After each wake that stepped (and once the run opens): reads every `shows:` and tells the panel what changed. */
 void wbc_after_step(wb_app_run *run);
 
+#define WBC_MAX_FIELDS 16 /* the most fields of a Control the platform gives: the generator leaves out one with more */
+
 /* The `--do` actions, on the run thread: see platform_macos_run.c's head. False, with the reason in `err`, for an
  * action that is no Control's; `*status` is then the give's. */
 bool wbc_do(wb_app_run *run, const char *action, wb_status *status, char *err, size_t cap);

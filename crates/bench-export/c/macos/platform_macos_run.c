@@ -5,7 +5,8 @@
  *
  * THE FLAGS (`<name> --help` says them too)
  *   --headless          no window and no window server: the run, the record and --shot still work
- *   --frames <n>        end after n steps: the run is closed, the record whole, the shot written
+ *   --frames <n>        end after n steps: the run is closed, the record whole, the shot written (a --headless run of a
+ *                       demand-clock Program, which steps only when given something, ends when nothing is left to give)
  *   --fast              step as fast as the Program runs, not at its clock (with --frames)
  *   --record <path>     the run's record, for `wb bench play <file>.bench --replay <path>`
  *   --shot <path>       the last canvas as a PNG when the run ends
@@ -26,11 +27,14 @@
  *                         release                 lets go of everything held, as a lost focus does
  *   --shown             print what the Controls show when the run ends, one line: `<name>: shown focal=70 ...`
  *
+ * A SIGINT or SIGTERM ends the run as a quit does (the record whole, the shot written): the exit is 128 + the signal.
  * EXIT: 0 the run ended (frames reached, or quit), 1 the Program trapped, 2 usage or a failure of the platform,
  * 3 no window server (without --headless). */
 #include <errno.h>
 #include <inttypes.h>
 #include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +46,7 @@
 #include "wb_cli.h"
 
 #define QUEUE_MAX 1024
+#define QUEUE_KEEP 64 /* room only a `keep` event may use: a let-go is never dropped before a press */
 #define CATCH_UP_NS (1000000000ull / 15) /* the page's cap: past it the app runs slow and does not skip */
 #define DEFAULT_MEMORY ((size_t)1 << 30)
 #define RUN_STACK ((size_t)256 << 20) /* holds bench-c's frame ceiling (its README: the host gives the thread the stack) */
@@ -89,17 +94,19 @@ static bool number(const char *text, int64_t *out) {
 static bool size_of(const char *text, size_t *out) {
   char *end;
   unsigned long long v;
+  int shift = 0;
   errno = 0;
   v = strtoull(text, &end, 10);
   if (errno != 0 || end == text) return false;
   switch (*end) {
     case 0: break;
-    case 'k': case 'K': v <<= 10; end++; break;
-    case 'm': case 'M': v <<= 20; end++; break;
-    case 'g': case 'G': v <<= 30; end++; break;
+    case 'k': case 'K': shift = 10; end++; break;
+    case 'm': case 'M': shift = 20; end++; break;
+    case 'g': case 'G': shift = 30; end++; break;
     default: return false;
   }
-  if (*end != 0 || v == 0) return false;
+  if (*end != 0 || v == 0 || v > (unsigned long long)SIZE_MAX >> shift) return false;
+  v <<= shift;
   *out = (size_t)v;
   return true;
 }
@@ -174,6 +181,14 @@ bool wb_plat_parse(int argc, char **argv) {
       wb_plat_arg.open = w;
     }
   }
+  for (i = 0; i < wb_plat_arg.n_todo; i++) {
+    const struct wb_do *d = &wb_plat_arg.todo[i];
+    if (wb_plat_arg.frames && d->step >= wb_plat_arg.frames) {
+      fprintf(stderr, "%s: `--do %" PRId64 ":%s` is made after step %" PRId64 ", and `--frames %" PRId64 "` ends the run first\n",
+              WB_APP_NAME, d->step, d->action, d->step, wb_plat_arg.frames);
+      return false;
+    }
+  }
   if (wb_plat_arg.fast && wb_plat_arg.frames == 0) {
     fprintf(stderr, "%s: `--fast` needs `--frames <n>`: it would never stop\n", WB_APP_NAME);
     return false;
@@ -197,23 +212,62 @@ static struct {
   uint32_t canvas_w, canvas_h;
   bool ended;
   int exit_code;
+  bool quit_posted; /* a Quit was posted: never lost to a full queue */
 } S = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER};
 
+/* An event that will never run: what it owns is freed. */
+static void discard_event(const wb_event *e) {
+  if (e->kind == WB_EVENT_FILE) free(e->path);
+  else if (e->kind == WB_EVENT_ACTION && e->discard) e->discard(e->arg);
+}
+
+/* The place of the last queued action with `ev`'s coalesce key, or the queue's length. Under the lock. */
+static size_t find_coalescible(const wb_event *ev) {
+  size_t i;
+  for (i = S.queued; i > 0; i--)
+    if (S.queue[i - 1].kind == WB_EVENT_ACTION && S.queue[i - 1].coalesce == ev->coalesce) return i - 1;
+  return S.queued;
+}
+
 void wb_plat_post(const wb_event *ev) {
+  size_t i;
   pthread_mutex_lock(&S.lock);
-  /* a pointer move replaces the move that waits last: the run takes the newest */
-  if (ev->kind == WB_EVENT_POINTER && ev->pointer.kind == WB_POINTER_MOVE && S.queued > 0 &&
-      S.queue[S.queued - 1].kind == WB_EVENT_POINTER && S.queue[S.queued - 1].pointer.kind == WB_POINTER_MOVE) {
+  if (ev->kind == WB_EVENT_QUIT) {
+    S.quit_posted = true; /* a flag, not a queue slot: a full queue cannot lose it */
+  } else if (ev->kind == WB_EVENT_POINTER && ev->pointer.kind == WB_POINTER_MOVE && S.queued > 0 &&
+             S.queue[S.queued - 1].kind == WB_EVENT_POINTER && S.queue[S.queued - 1].pointer.kind == WB_POINTER_MOVE) {
+    /* a pointer move replaces the move that waits last: the run takes the newest */
     S.queue[S.queued - 1] = *ev;
-  } else if (S.queued < QUEUE_MAX) {
+  } else if (ev->kind == WB_EVENT_ACTION && ev->coalesce != 0 && (i = find_coalescible(ev)) < S.queued) {
+    /* a slider's newest value replaces the one still waiting (a drag posts faster than a slow step runs) */
+    discard_event(&S.queue[i]);
+    S.queue[i] = *ev;
+  } else if (S.queued < (ev->keep ? QUEUE_MAX : QUEUE_MAX - QUEUE_KEEP)) {
     S.queue[S.queued++] = *ev;
   } else {
     if (!S.full_said) fprintf(stderr, "%s: the run is %d events behind: dropping input\n", WB_APP_NAME, QUEUE_MAX);
     S.full_said = true;
-    if (ev->kind == WB_EVENT_FILE) free(ev->path);
+    discard_event(ev);
   }
   pthread_cond_signal(&S.wake);
   pthread_mutex_unlock(&S.lock);
+}
+
+/* ---- signals ---- */
+
+static volatile sig_atomic_t Signalled;
+
+void wb_plat_signalled(int sig) { Signalled = sig; }
+
+static void on_signal(int sig) { Signalled = sig; }
+
+void wb_plat_install_signals(void) {
+  struct sigaction sa;
+  memset(&sa, 0, sizeof sa);
+  sa.sa_handler = on_signal;
+  sigemptyset(&sa.sa_mask);
+  sigaction(SIGINT, &sa, NULL);
+  sigaction(SIGTERM, &sa, NULL);
 }
 
 bool wb_plat_take_frame(wb_frame *out) {
@@ -334,7 +388,9 @@ void wb_plat_trapped(void) {
   say_trap();
   close_run();
   R.exit_code = 1;
-  if (wb_plat_arg.frames) R.quit = true; /* an agent's run ends at a trap; a person's window stays on the picture */
+  /* an agent's run (--frames, --headless: no one is there to close it) ends at a trap; a person's window stays on the
+   * picture */
+  if (wb_plat_arg.frames || wb_plat_arg.headless) R.quit = true;
 }
 
 static int record_sink(void *ctx, const char *text, size_t len) {
@@ -462,17 +518,22 @@ wb_status wb_plat_key(wb_app_run *run, const wb_key *key) {
 static bool drain(void) {
   static wb_event batch[QUEUE_MAX];
   size_t n, i;
+  bool quit;
   pthread_mutex_lock(&S.lock);
   n = S.queued;
   memcpy(batch, S.queue, n * sizeof *batch);
   S.queued = 0;
+  quit = S.quit_posted;
   pthread_mutex_unlock(&S.lock);
+  if (Signalled != 0) {
+    quit = true;
+    if (R.exit_code == 0) R.exit_code = 128 + (int)Signalled;
+  }
   for (i = 0; i < n; i++) {
     wb_event *e = &batch[i];
     wb_status s = WB_OK;
-    if (e->kind == WB_EVENT_QUIT) R.quit = true;
     if (!R.run || R.quit) {
-      if (e->kind == WB_EVENT_FILE) free(e->path);
+      discard_event(e);
       continue; /* a closed run takes nothing; a quit takes nothing more */
     }
     switch (e->kind) {
@@ -487,25 +548,25 @@ static bool drain(void) {
     }
     if (s == WB_TRAPPED) wb_plat_trapped();
   }
-  return n > 0;
+  /* the events that came before a Quit or a signal are made first, then the run ends */
+  if (quit) R.quit = true;
+  return n > 0 || quit;
 }
 
-/* Waits for an event or the deadline (0: for an event alone). */
+/* Waits for an event or the deadline (0: for an event alone, and a signal or a Quit). */
 static void wait_for(uint64_t deadline_ns) {
   pthread_mutex_lock(&S.lock);
-  while (S.queued == 0) {
+  while (S.queued == 0 && !S.quit_posted && Signalled == 0) {
+    uint64_t left = 100000000ull; /* a signal cannot wake the wait: it is looked for every tenth of a second */
+    struct timespec rel;
     if (deadline_ns) {
       uint64_t t = now_ns();
-      struct timespec rel;
-      uint64_t left;
       if (t >= deadline_ns) break;
-      left = deadline_ns - t;
-      rel.tv_sec = (time_t)(left / 1000000000ull);
-      rel.tv_nsec = (long)(left % 1000000000ull);
-      if (pthread_cond_timedwait_relative_np(&S.wake, &S.lock, &rel) != 0) break;
-    } else {
-      pthread_cond_wait(&S.wake, &S.lock);
+      if (deadline_ns - t < left) left = deadline_ns - t;
     }
+    rel.tv_sec = 0;
+    rel.tv_nsec = (long)left;
+    if (pthread_cond_timedwait_relative_np(&S.wake, &S.lock, &rel) != 0 && deadline_ns && now_ns() >= deadline_ns) break;
   }
   pthread_mutex_unlock(&S.lock);
 }
@@ -573,7 +634,8 @@ static bool open_run(void) {
     return false;
   }
   R.host = *wb_cli_host(R.cli);
-  if (!wb_plat_arg.saves && !wb_plat_arg.headless) R.host.save = save_panel;
+  /* a panel waits for a person: an agent's run (--headless, --frames) has none, and its saves are refused */
+  if (!wb_plat_arg.saves && !wb_plat_arg.headless && !wb_plat_arg.frames) R.host.save = save_panel;
 #if WB_APP_PICTURES
   R.host.decode = wbp_decode;
   R.host.encode = wbp_encode;
@@ -647,6 +709,15 @@ static void inject(void) {
   }
 }
 
+/* True when the queue is empty and no Quit or signal waits: with no window, nothing can give the run more. */
+static bool nothing_will_come(void) {
+  bool none;
+  pthread_mutex_lock(&S.lock);
+  none = S.queued == 0 && !S.quit_posted && Signalled == 0;
+  pthread_mutex_unlock(&S.lock);
+  return none;
+}
+
 /* The loop: events, then the steps due, then a draw when any ran, then a wait. */
 static void loop(void) {
   uint64_t due = now_ns();
@@ -679,6 +750,9 @@ static void loop(void) {
             if (wb_plat_arg.frames && (int64_t)R.steps >= wb_plat_arg.frames) break;
             drain();
             t = now_ns();
+            /* too far behind to catch up inside the cap: the picture goes up now, and the top of the loop re-clamps
+             * and counts it, so a Program slower than its clock draws once a step and never freezes the window */
+            if (t > due + CATCH_UP_NS) break;
           }
         }
       } else if (events || more) {
@@ -701,6 +775,17 @@ static void loop(void) {
     if (WB_APP_TICK && R.run && WB_APP_HAS_STEP) {
       if (!wb_plat_arg.fast) wait_for(due);
     } else if (!more) {
+      if (wb_plat_arg.headless && wb_plat_arg.frames && nothing_will_come()) {
+        /* an agent's run with no window: no one will give the Program anything, so its frames will not come */
+        fprintf(stderr, "%s: the Program is on a demand clock and has nothing to step: `--frames %" PRId64 "` ends the run after %" PRIu64 " steps\n",
+                WB_APP_NAME, wb_plat_arg.frames, R.steps);
+        if (next_todo < wb_plat_arg.n_todo) {
+          fprintf(stderr, "%s: `--do %" PRId64 ":%s` was never made: the Program did not reach step %" PRId64 "\n", WB_APP_NAME,
+                  wb_plat_arg.todo[next_todo].step, wb_plat_arg.todo[next_todo].action, wb_plat_arg.todo[next_todo].step);
+          if (R.exit_code == 0) R.exit_code = 2;
+        }
+        break;
+      }
       wait_for(0);
     }
   }
@@ -740,6 +825,7 @@ static void *run_main(void *arg) {
 bool wb_plat_start(void) {
   pthread_attr_t attr;
   int err;
+  if (wb_plat_arg.headless) wb_plat_install_signals(); /* a window's run gets its signals through Cocoa (platform_macos.m) */
   pthread_attr_init(&attr);
   pthread_attr_setstacksize(&attr, RUN_STACK);
   err = pthread_create(&S.thread, &attr, run_main, NULL);

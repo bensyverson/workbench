@@ -33,6 +33,9 @@ typedef struct wb_plat_args {
   int n_todo;
 } wb_plat_args;
 
+/* Which --headless runs install the signal handlers (windowed runs route them through Cocoa to a Quit). */
+void wb_plat_install_signals(void);
+
 extern wb_plat_args wb_plat_arg;
 extern wb_macos_config wb_plat_config;
 
@@ -48,10 +51,18 @@ typedef struct wb_event {
   int file;                                /* FILE: the index into wb_app_file_at, or -1 for the first that accepts it */
   wb_status (*action)(wb_app_run *run, void *arg); /* ACTION: run between steps, on the run thread; it frees `arg` */
   void *arg;
+  void (*discard)(void *arg);              /* ACTION: frees `arg` for an action that will never run (dropped, or replaced) */
+  int coalesce;                            /* ACTION: nonzero: replaces the action still waiting with the same key */
+  bool keep;                               /* never dropped for want of room: a let-go (key up, pointer up, a hold's end) */
 } wb_event;
 
-/* Queues `ev` for the run thread (a pointer move replaces a move still waiting). Thread safe. */
+/* Queues `ev` for the run thread (a pointer move replaces a move still waiting, an action replaces one with its
+ * `coalesce` key). Thread safe. A Quit is never dropped; a `keep` event has room the others do not. */
 void wb_plat_post(const wb_event *ev);
+
+/* A signal (SIGINT, SIGTERM) asks the run to end as a Quit does: the record is whole, the shot written. Async-signal
+ * safe. The exit code is 128 + the signal. */
+void wb_plat_signalled(int sig);
 
 /* ---- what the Controls engine asks of the run (platform_macos_run.c) ---- */
 

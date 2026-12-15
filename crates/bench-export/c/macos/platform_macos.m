@@ -10,6 +10,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -53,6 +54,10 @@ static void free_pixels(void *info, const void *data, size_t size) {
   struct { uint16_t code; uint32_t character; } _held[32];
   int _nheld;
   int _buttons;
+  /* where the pointer last was and with what, for the up a lost focus makes of a button still down */
+  NSPoint _lastPoint;
+  BOOL _lastInside;
+  uint32_t _lastMods;
 }
 
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -135,6 +140,10 @@ static void free_pixels(void *info, const void *data, size_t size) {
   NSPoint p = [self canvasPoint:[self convertPoint:e.locationInWindow fromView:nil] inside:&inside];
   wb_event ev = {.kind = WB_EVENT_POINTER};
   ev.pointer = (wb_pointer){kind, button, p.x, p.y, inside, modifiers_of(e.modifierFlags)};
+  _lastPoint = p;
+  _lastInside = inside;
+  _lastMods = ev.pointer.modifiers;
+  ev.keep = kind == WB_POINTER_UP;
   wb_plat_post(&ev);
 }
 
@@ -152,6 +161,7 @@ static void free_pixels(void *info, const void *data, size_t size) {
 - (void)postKey:(uint16_t)code character:(uint32_t)character down:(BOOL)down repeat:(BOOL)repeat modifiers:(uint32_t)mods {
   wb_event ev = {.kind = WB_EVENT_KEY};
   ev.key = (wb_key){code, character, down, repeat, mods};
+  ev.keep = !down; /* a key up is never dropped: its down was taken */
   wb_plat_post(&ev);
 }
 
@@ -194,13 +204,14 @@ static void free_pixels(void *info, const void *data, size_t size) {
     _nheld--;
     [self postKey:_held[_nheld].code character:_held[_nheld].character down:NO repeat:NO modifiers:0];
   }
-  if (_buttons) {
+  for (int b = 0; b < 3; b++) {
+    if (!(_buttons & (1 << b))) continue;
     wb_event ev = {.kind = WB_EVENT_POINTER};
-    BOOL inside = NO;
-    ev.pointer = (wb_pointer){WB_POINTER_UP, 0, 0, 0, inside, 0};
+    ev.pointer = (wb_pointer){WB_POINTER_UP, b, _lastPoint.x, _lastPoint.y, _lastInside, _lastMods};
+    ev.keep = true;
     wb_plat_post(&ev);
-    _buttons = 0;
   }
+  _buttons = 0;
 }
 
 - (BOOL)resignFirstResponder {
@@ -300,6 +311,8 @@ static NSArray<UTType *> *types_of(const wb_app_file *f) {
   Terminating = YES;
   wb_event ev = {.kind = WB_EVENT_QUIT};
   wb_plat_post(&ev);
+  /* a sheet (the save panel, an alert) the run thread may be waiting on is cancelled: a Quit waits for no one */
+  if (Window.attachedSheet) [Window endSheet:Window.attachedSheet returnCode:NSModalResponseCancel];
   return NSTerminateLater;
 }
 
@@ -322,6 +335,23 @@ static NSMenu *menu_of(NSString *title) {
   NSMenu *m = [[NSMenu alloc] initWithTitle:title];
   m.autoenablesItems = YES;
   return m;
+}
+
+/* SIGINT and SIGTERM end the run as a Quit does, through the same close (the record whole, the shot written). */
+static void route_signals(void) {
+  static dispatch_source_t sources[2];
+  const int sigs[2] = {SIGINT, SIGTERM};
+  int i;
+  for (i = 0; i < 2; i++) {
+    int sig = sigs[i];
+    signal(sig, SIG_IGN);
+    sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, (uintptr_t)sig, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(sources[i], ^{
+      wb_plat_signalled(sig);
+      [NSApp terminate:nil];
+    });
+    dispatch_resume(sources[i]);
+  }
 }
 
 static void make_menu(WBApp *delegate) {
@@ -409,6 +439,10 @@ int wb_plat_ui_save_path(const char *name, char **path) {
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
   NSString *file = [NSString stringWithUTF8String:name];
   dispatch_async(dispatch_get_main_queue(), ^{
+    if (Terminating) { /* the app is quitting: nothing to ask */
+      dispatch_semaphore_signal(done);
+      return;
+    }
     NSSavePanel *panel = [NSSavePanel savePanel];
     panel.nameFieldStringValue = file;
     panel.canCreateDirectories = YES;
@@ -480,6 +514,7 @@ int main(int argc, char **argv) {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     make_menu(delegate);
     make_window(delegate);
+    route_signals();
     if (!wb_plat_start()) return 2;
     [NSApp activate];
     [NSApp run];

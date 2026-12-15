@@ -13,6 +13,14 @@ use wb_ui::controls::{Control, Field, FieldDecl, FieldTy, Kind};
 use wb_ui::keys::{KeyTarget, declared_key_map};
 use wb_ui::render_check::program_controls;
 
+/// The most fields of a Control the platform gives (`WBC_MAX_FIELDS` in `platform_macos_controls.h`): a record, or a
+/// buttons Control, with more is left out, for the platform's value arrays hold no more.
+const MAX_FIELDS: usize = 16;
+
+/// The most held places (every button and trigger of every Control) the platform tracks (`MAX_HELD` in
+/// `platform_macos_controls.c`): a Control that would pass it is left out.
+const MAX_PLACES: usize = 1024;
+
 /// A Control the app's panel does not draw, and why.
 pub struct Omitted {
     pub name: String,
@@ -128,6 +136,12 @@ fn why_not(c: &Control, protos: &[Proto], give: &str) -> Option<String> {
     }
     let value =
         |want: fn(&FieldTy) -> bool| c.schema.field("value").is_some_and(|f| want(&f.ty)) && c.schema.fields.len() == 1;
+    if c.schema.fields.len() > MAX_FIELDS {
+        return Some(format!(
+            "its record has {} fields and the panel gives at most {MAX_FIELDS}",
+            c.schema.fields.len()
+        ));
+    }
     let kind_ok = match &c.kind {
         Kind::Number { .. } => {
             c.schema
@@ -141,7 +155,14 @@ fn why_not(c: &Control, protos: &[Proto], give: &str) -> Option<String> {
         Kind::Text { .. } => value(|t| matches!(t, FieldTy::Str)),
         Kind::Record => c.schema.fields.iter().all(|f| ftype(&f.ty).is_some()),
         Kind::Buttons { .. } => c.schema.fields.iter().all(|f| matches!(f.ty, FieldTy::Bool)),
-        Kind::Triggers { .. } => c.schema.fields.len() == 3,
+        Kind::Triggers { .. } => {
+            // the platform gives (place: whole or f64, on: bool, pressure: f64 or whole) and fills both forms
+            let ty = |i: usize| c.schema.fields.get(i).map(|f| &f.ty);
+            c.schema.fields.len() == 3
+                && matches!(ty(0), Some(FieldTy::Int { .. } | FieldTy::F64 { .. }))
+                && matches!(ty(1), Some(FieldTy::Bool))
+                && matches!(ty(2), Some(FieldTy::Int { .. } | FieldTy::F64 { .. }))
+        }
         Kind::File { .. } => true,
         Kind::Vector | Kind::Color | Kind::Pick | Kind::Points { .. } => {
             return Some(format!("the panel has no `.{}` widget yet", c.kind.name()));
@@ -167,13 +188,26 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
         .unwrap_or_default();
     let mut included: Vec<Control> = Vec::new();
     let mut omitted = Vec::new();
+    let mut places = 0usize;
     for c in all {
         let give = format!("{program}_give_{}", c.name);
+        let held = match &c.kind {
+            Kind::Buttons { .. } => c.schema.fields.len(),
+            Kind::Triggers { count, .. } => *count,
+            _ => 0,
+        };
         let why = why_not(&c, protos, &give).or_else(|| {
             matches!(c.kind, Kind::File { .. })
                 .then(|| (!files.iter().any(|f| f.port == c.name)).then(|| "no File input of that name".to_string()))
                 .flatten()
         });
+        let why = why.or_else(|| {
+            (places + held > MAX_PLACES)
+                .then(|| format!("it holds {held} places and the panel tracks at most {MAX_PLACES} in all"))
+        });
+        if why.is_none() {
+            places += held;
+        }
         match why {
             Some(why) => omitted.push(Omitted {
                 name: c.name.clone(),
@@ -264,7 +298,7 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
                 FieldTy::Bool => format!("o->b = {expr};"),
                 FieldTy::Member(_) => format!("o->member = (int){expr};"),
                 _ => format!(
-                    "{{\n    wb_text t = {program}_String_text(run, {expr});\n    size_t n = t.len < cap ? t.len : cap - 1;\n    memcpy(text, t.utf8, n);\n    text[n] = 0;\n    o->str = text;\n  }}"
+                    "{{\n    wb_text t = {program}_String_text(run, {expr});\n    size_t n = t.len < cap ? t.len : cap - 1;\n    while (n > 0 && n < t.len && (((unsigned char)t.utf8[n]) & 0xC0) == 0x80) n--; /* cut at a character */\n    memcpy(text, t.utf8, n);\n    text[n] = 0;\n    o->str = text;\n  }}"
                 ),
             };
             let _ = writeln!(

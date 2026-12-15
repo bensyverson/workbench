@@ -399,6 +399,8 @@ The keys a Control binds never reach main.c's `wb_macos_key`.
   --headless          no window and no window server: the run, the record and --shot still work (a test in a session
                       with no login uses it; without it the app exits 3 and says there is no window server)
   --frames <n>        end after n steps: the run is closed, the record whole, the shot written, a timing line printed
+                      (--headless on a demand clock, which steps only when given something: it ends when nothing is left
+                      to give; a `--do` at step n or later is refused at startup, exit 2)
   --fast              with --frames: step as fast as the Program runs, not at its clock
   --record <path>     the run's record: `wb bench play <file>.bench --replay <path>` replays it on the tree, wasm and c
   --shot <path>       the last canvas as a PNG, when the run ends
@@ -417,7 +419,8 @@ The keys a Control binds never reach main.c's `wb_macos_key`.
   --shown             print what the Controls show when the run ends: `<name>: shown brightness=40 gray=false ...`
 
 Exit: 0 the run ended, 1 the Program trapped (kind, file, line, column and function are on stderr, the record is whole
-and replays to the same trap), 2 a flag or the platform failed, 3 no window server.
+and replays to the same trap), 2 a flag or the platform failed, 3 no window server, 128 + n a signal (SIGINT, SIGTERM:
+the run ends as a quit does, the record whole and the shot written).
 
 A trap in a window shows an alert and leaves the last picture on the canvas; with --frames the run ends there.
 

@@ -35,6 +35,7 @@ mod host_uses;
 mod json_package;
 mod kit_packages;
 mod lowering_all;
+mod macos_robustness;
 mod metronome;
 mod package_hash;
 mod packages;

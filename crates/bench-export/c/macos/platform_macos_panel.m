@@ -19,7 +19,7 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
-static NSString *text_of(const char *s) { return s ? [NSString stringWithUTF8String:s] : @""; }
+static NSString *text_of(const char *s) { return (s ? [NSString stringWithUTF8String:s] : nil) ?: @""; }
 
 /* ---- the widgets of one Control ---- */
 
@@ -163,12 +163,12 @@ static NSString *number_text(const wbc_control *k, double v) {
 - (void)sent:(NSButton *)b {
   WBRow *row = self.rows[(NSUInteger)b.tag];
   const wbc_control *k = &wbc_controls[row.control];
-  wbc_value a[16];
-  const char *keep[16] = {0};
+  wbc_value a[WBC_MAX_FIELDS];
+  const char *keep[WBC_MAX_FIELDS] = {0};
   NSMutableArray<NSString *> *texts = [NSMutableArray array];
   int f;
   memset(a, 0, sizeof a);
-  for (f = 0; f < k->n_fields && f < 16; f++) {
+  for (f = 0; f < k->n_fields && f < WBC_MAX_FIELDS; f++) {
     const wbc_field *fd = &k->fields[f];
     NSControl *w = row.fields[(NSUInteger)f];
     switch (fd->type) {

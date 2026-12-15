@@ -13,6 +13,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,9 +22,9 @@
 #include "platform_macos_controls.h"
 
 #define MAX_SOURCES 8
-#define MAX_HELD 128
+#define MAX_HELD 1024 /* the generator leaves out a Control that would overflow it (controls.rs MAX_PLACES) */
 #define POINTER_SOURCE 1000
-#define MAX_ARGS 16
+#define MAX_ARGS WBC_MAX_FIELDS /* a Control with more fields is not in the table (controls.rs MAX_FIELDS) */
 
 void (*wbc_ui_changed)(void);
 
@@ -59,7 +60,7 @@ static int key_named(const char *code) {
 /* ---- what each Control shows ---- */
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static bool ready;
+static atomic_bool ready; /* published after the tables are built: main reads them once it sees it */
 static int *base;         /* the first of a Control's values in `cur` */
 static wbc_value *cur;
 static char **cur_text;   /* by value: the text of a string field, malloc'd */
@@ -68,7 +69,7 @@ static int total;
 
 static void setup(void) {
   int c, f, n = 0;
-  if (ready) return;
+  if (atomic_load_explicit(&ready, memory_order_acquire)) return;
   base = calloc((size_t)wbc_control_count + 1, sizeof *base);
   serial = calloc((size_t)wbc_control_count + 1, sizeof *serial);
   for (c = 0; c < wbc_control_count; c++) {
@@ -87,12 +88,12 @@ static void setup(void) {
         cur[base[c] + f].str = NULL;
       }
     }
-  ready = true;
+  atomic_store_explicit(&ready, true, memory_order_release);
 }
 
 static bool differs(const wbc_field *fd, const wbc_value *a, const wbc_value *b, const char *text_b, const char *text_a) {
   switch (fd->type) {
-    case WBC_F_NUM: return a->num != b->num;
+    case WBC_F_NUM: return a->num != b->num && !(isnan(a->num) && isnan(b->num)); /* NaN shown twice is no change */
     case WBC_F_INT: return a->i != b->i;
     case WBC_F_BOOL: return a->b != b->b;
     case WBC_F_MEMBER: return a->member != b->member;
@@ -103,6 +104,18 @@ static bool differs(const wbc_field *fd, const wbc_value *a, const wbc_value *b,
 
 static void changed(void) {
   if (wbc_ui_changed) wbc_ui_changed();
+}
+
+/* Copies `src` to `dst` (`cap` bytes) cut at a character, not in one: the page's text is UTF-8. */
+static void copy_text(char *dst, size_t cap, const char *src) {
+  size_t n = strlen(src);
+  if (cap == 0) return;
+  if (n > cap - 1) {
+    n = cap - 1;
+    while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
+  }
+  memcpy(dst, src, n);
+  dst[n] = 0;
 }
 
 /* Stores `v` as what Control `c`'s field `f` shows; true when that moved it. */
@@ -127,14 +140,14 @@ static bool store(int c, int f, const wbc_value *v, const char *text) {
 
 bool wbc_shown(int control, int field, wbc_value *out, uint64_t *ser, char *text, size_t cap) {
   int at;
-  if (!ready || control < 0 || control >= wbc_control_count || field < 0 || field >= wbc_controls[control].n_fields)
+  if (!atomic_load_explicit(&ready, memory_order_acquire) || control < 0 || control >= wbc_control_count || field < 0 || field >= wbc_controls[control].n_fields)
     return false;
   at = base[control] + field;
   pthread_mutex_lock(&lock);
   *out = cur[at];
   *ser = serial[control];
   if (cur_text[at] && cap) {
-    snprintf(text, cap, "%s", cur_text[at]);
+    copy_text(text, cap, cur_text[at]);
     out->str = text;
   }
   pthread_mutex_unlock(&lock);
@@ -216,6 +229,7 @@ static wb_status give_trigger(wb_app_run *run, int c, int place, bool on) {
   v[0].num = (double)v[0].i;
   v[1].b = on;
   v[2].num = 1.0;
+  v[2].i = 1; /* the third value as a number or as a whole number */
   return k->give(run, v);
 }
 
@@ -238,11 +252,12 @@ static wb_status hold_change(wb_app_run *run, int c, wbc_target target, int inde
 wb_status wbc_release(wb_app_run *run) {
   int i, c;
   wb_status s = WB_OK;
-  bool buttons_done[64] = {false};
+  bool *buttons_done = calloc((size_t)wbc_control_count + 1, sizeof *buttons_done);
+  if (!buttons_done) return WB_OK;
   /* each held button's Control one record, each held trigger one off; then nothing is held */
   for (i = 0; i < nheld; i++) {
     if (H[i].n == 0) continue;
-    if (H[i].target == WBC_T_BUTTON && H[i].control < 64) buttons_done[H[i].control] = true;
+    if (H[i].target == WBC_T_BUTTON) buttons_done[H[i].control] = true;
   }
   for (i = 0; i < nheld; i++) {
     if (H[i].n > 0 && H[i].target == WBC_T_TRIGGER) {
@@ -252,9 +267,10 @@ wb_status wbc_release(wb_app_run *run) {
   }
   for (i = 0; i < nheld; i++)
     if (H[i].target == WBC_T_BUTTON) H[i].n = 0;
-  for (c = 0; c < wbc_control_count && c < 64; c++)
+  for (c = 0; c < wbc_control_count; c++)
     if (buttons_done[c] && s == WB_OK) s = give_buttons(run, c);
   for (i = 0; i < nheld; i++) H[i].n = 0;
+  free(buttons_done);
   return s;
 }
 
@@ -352,6 +368,14 @@ typedef struct send_arg {
   char *text[MAX_ARGS];
 } send_arg;
 
+static void discard_act(void *p) {
+  send_arg *a = p;
+  int f;
+  if (!a) return;
+  for (f = 0; f < MAX_ARGS; f++) free(a->text[f]);
+  free(a);
+}
+
 static wb_status act(wb_app_run *run, void *p) {
   send_arg *a = p;
   wb_status s;
@@ -366,14 +390,13 @@ static wb_status act(wb_app_run *run, void *p) {
       if (a->text[f]) a->args[f].str = a->text[f];
     s = send(run, a->control, a->args);
   }
-  for (f = 0; f < MAX_ARGS; f++) free(a->text[f]);
-  free(a);
+  discard_act(a);
   return s;
 }
 
 void wbc_post_send(int control, const wbc_value *args) {
   send_arg *a = calloc(1, sizeof *a);
-  wb_event ev = {.kind = WB_EVENT_ACTION, .action = act};
+  wb_event ev = {.kind = WB_EVENT_ACTION, .action = act, .discard = discard_act};
   int f;
   if (!a || control < 0 || control >= wbc_control_count) {
     free(a);
@@ -385,12 +408,14 @@ void wbc_post_send(int control, const wbc_value *args) {
     if (wbc_controls[control].fields[f].type == WBC_F_STR) a->text[f] = strdup(args[f].str ? args[f].str : "");
   }
   ev.arg = a;
+  /* a number's newest value replaces one still waiting: a drag outruns a slow step, and only the last counts */
+  if (wbc_controls[control].kind == WBC_NUMBER) ev.coalesce = control + 1;
   wb_plat_post(&ev);
 }
 
 void wbc_post_hold(int control, int place, bool on) {
   send_arg *a = calloc(1, sizeof *a);
-  wb_event ev = {.kind = WB_EVENT_ACTION, .action = act};
+  wb_event ev = {.kind = WB_EVENT_ACTION, .action = act, .discard = discard_act, .keep = !on};
   if (!a) return;
   a->control = control;
   a->place = place;
