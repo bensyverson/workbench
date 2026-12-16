@@ -71,10 +71,15 @@ impl<'a> Run<'a> {
         if let Some(f) = bench_ir::verify(&ir).first() {
             return Err(format!("the lowered program does not verify: {f}"));
         }
-        let p = bench_ir::interp::Interp::new(&ir)
+        let built = bench_ir::interp::Interp::new(&ir)
             .map_err(|e| format!("{e:?}"))?
             .program_value()
             .ok_or("the lowered program holds no Program value")?;
+        let p = if self.cur.applied.is_empty() {
+            built
+        } else {
+            self.builder()
+        };
         let state = || {
             self.cur
                 .engine
@@ -135,7 +140,7 @@ impl<'a> Run<'a> {
                 return Err("the run makes no step at its next instant: nothing wakes the demand Program".into());
             }
         }
-        let dt = self.hashes.last().map_or(0.0, |prev| t.as_f64() - prev.t.as_f64());
+        let dt = self.stepped_at.map_or(0.0, |last| t.as_f64() - last.as_f64());
         self.ports_at(t, dt, &mut queues, &values, &mut dropped)
             .map_err(|e| e.message)
     }

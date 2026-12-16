@@ -15,6 +15,7 @@ mod path;
 mod place;
 mod site;
 mod stmt;
+mod target;
 mod ui;
 mod writeback;
 
@@ -27,6 +28,7 @@ pub use bench_rt::{fmt, value};
 pub use build::{BuildError, Built, HookRun, Level, Problem, find_programs};
 pub use build_count::builds_on_this_thread;
 pub use held::{CheckedRef, HeldProgram};
+pub use target::TargetError;
 pub use ui::{ControlDecl, ControlTarget, LabelTrap, PageTree, UiItem};
 pub use writeback::{Literal, WriteRefusal, Written, join_inserts};
 

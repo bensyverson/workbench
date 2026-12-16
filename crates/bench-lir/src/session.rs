@@ -49,6 +49,8 @@ pub trait HookSession {
     fn set_state(&mut self, state: &Val) -> bool;
     /// [`Resident::hash`].
     fn hash(&self, ck: &Checked, ty: TyId) -> Result<[u8; 32], String>;
+    /// [`Resident::set_builder`].
+    fn set_builder(&mut self, p: &Val) -> bool;
     /// [`Resident::set_param`].
     fn set_param(&mut self, id: ParamId, value: &Val) -> bool;
     /// Why the backend itself failed (a process that crashed or stopped answering), when the last
@@ -187,6 +189,9 @@ pub struct Resident {
     /// Whether `init` has put a state in the home.
     has_state: bool,
     p_home: u32,
+    p_ty: TypeId,
+    /// Scratch the size of `p`, made when `p` is first written again.
+    p_spare: Option<u32>,
     /// Scratch the size of a state, where `set_state` writes before it lets go of the old one.
     spare: u32,
     block: u32,
@@ -322,6 +327,8 @@ impl Resident {
             state_home,
             has_state: false,
             p_home,
+            p_ty,
+            p_spare: None,
             spare,
             block: h.block(),
             lays,
@@ -400,6 +407,28 @@ impl Resident {
         self.copy(h, from, to, size);
         self.has_state = true;
         true
+    }
+
+    /// Puts `p` in its home for every later call, as [`set_state`](Self::set_state) puts a state: written aside,
+    /// then the old value let go of. False when it could not be written, and the session is then discarded.
+    pub fn set_builder<H: ResidentHost>(&mut self, h: &mut H, p: &Val) -> bool {
+        if self.discarded {
+            return false;
+        }
+        let size = self.size_of(self.p_ty);
+        let spare = match self.p_spare {
+            Some(at) => Some(at),
+            None => h.chunk(size.max(1)),
+        };
+        let written = spare.filter(|&at| codec(&self.ir).write(h, self.p_ty, p, at).is_some());
+        let Some(spare) = written else {
+            self.discard(h);
+            return false;
+        };
+        self.p_spare = Some(spare);
+        let home = self.p_home;
+        self.release(h, self.p_ty, home);
+        self.copy(h, spare, home, size).is_some()
     }
 
     /// sha256 of the state's canonical binary form, read from the home by the layout reader

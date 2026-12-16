@@ -33,6 +33,8 @@ pub const N026: &str = "N026";
 pub const N027: &str = "N027";
 /// A file or a blob over the cap: one blob over `blobs::MAX_BLOB_BYTES`, or a record's blobs over `MAX_RECORD_BLOB_BYTES`.
 pub const N028: &str = "N028";
+/// A target entry the run does not apply live: the clock reads it, or a constant needs the Program's `let`.
+pub const N029: &str = "N029";
 
 /// Every code this crate gives; the README's Codes table is this list.
 pub const CODES: &[Code] = &[
@@ -55,12 +57,12 @@ pub const CODES: &[Code] = &[
     ),
     error(
         N008,
-        "A param input whose value does not fit the param: not a number, not whole for a `Param<int>`, or outside its `in:` range",
+        "A param or target input whose value does not fit: for a param, not a number, not whole for a `Param<int>`, or outside its `in:` range; for a target, not a value of the place's type",
     ),
     error(N009, "No Program of that name in the checked files"),
     error(
         N011,
-        "An input naming no input of the Program's `step`, or of another kind (an event to a value input, a value to an event input, any input to an output, `t` or `rng`), or no param",
+        "An input naming no input of the Program's `step`, or of another kind (an event to a value input, a value to an event input, any input to an output, `t` or `rng`), or no param, or a target that names no place of the builder or a `Param`",
     ),
     error(N012, "An input whose value does not read as the input's type"),
     error(
@@ -108,4 +110,9 @@ pub const CODES: &[Code] = &[
         N028,
         "A file or blob over the cap: one blob over 128 MiB, or the blobs of one record over 256 MiB together; nothing is held or played, and a record past either is not written (`[host.blob-cap]`)",
     ),
+    Code {
+        code: N029,
+        severity: Severity::Warning,
+        title: "A note, not a refusal: a target entry is not applied, since the Program cannot take it live: the clock reads it, or a constant needs the Program's `let`",
+    },
 ];

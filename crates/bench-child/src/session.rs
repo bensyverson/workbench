@@ -39,6 +39,9 @@ impl HookSession for ChildSession {
     fn hash(&self, ck: &Checked, ty: TyId) -> Result<[u8; 32], String> {
         self.res.hash(&self.mem, ck, ty)
     }
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.res.set_builder(&mut self.mem, p) && self.mem.sync().is_some()
+    }
     fn set_param(&mut self, id: ParamId, value: &Val) -> bool {
         self.res.set_param(id, value)
     }

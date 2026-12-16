@@ -169,7 +169,7 @@ impl<'a> Run<'a> {
 
     pub(super) fn no_input(&self, input: &Input, kind: &str) -> RunError {
         let names: Vec<String> = match input.kind {
-            InputKind::Rebuild | InputKind::Frame => Vec::new(),
+            InputKind::Rebuild | InputKind::Frame | InputKind::Target => Vec::new(),
             InputKind::Param => self.cur.lang.params.iter().map(|p| p.name.clone()).collect(),
             InputKind::Value => self
                 .cur

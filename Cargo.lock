@@ -610,6 +610,7 @@ dependencies = [
  "bench-rt",
  "bench-syntax",
  "bench-wasm",
+ "bench-wasmi",
  "wb-base",
  "wb-host",
  "wb-sweep",

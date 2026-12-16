@@ -151,7 +151,7 @@ impl<'a> WorkbenchRun<'a> {
                     self.switches.insert(at, (input.t, plan));
                 }
             }
-            InputKind::Event | InputKind::Value => {
+            InputKind::Event | InputKind::Value | InputKind::Target => {
                 if let Ok((p, address)) = self.address(input) {
                     let mut forwarded = input.clone();
                     forwarded.name = address;
@@ -235,6 +235,18 @@ impl<'a> WorkbenchRun<'a> {
         self.standing_refusal(input)?;
         match input.kind {
             InputKind::Frame | InputKind::Rebuild => Ok(()),
+            InputKind::Target => {
+                let (p, address) = self.address(input)?;
+                let mut forwarded = input.clone();
+                forwarded.name = address;
+                match self.parts[p].refusal(&forwarded) {
+                    Some(e) => Err(RunError {
+                        message: format!("part `{}`: {}", self.names[p], e.message),
+                        ..e
+                    }),
+                    None => Ok(()),
+                }
+            }
             InputKind::Param => {
                 for r in self.readers(&input.name) {
                     if let Some(e) = self.parts[r].refusal(input) {
@@ -278,6 +290,7 @@ impl<'a> WorkbenchRun<'a> {
                     self.pacing.as_str()
                 ),
             )),
+            InputKind::Target => Ok(()),
             InputKind::Rebuild => Err(refuse(
                 N011,
                 "a rebuild goes in with its composed record: `rebuild_at` or `rebuild_now`",

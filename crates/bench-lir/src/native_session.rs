@@ -107,6 +107,9 @@ impl crate::session::HookSession for LirSession {
     fn hash(&self, ck: &Checked, ty: TyId) -> Result<[u8; 32], String> {
         LirSession::hash(self, ck, ty)
     }
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.with_host(|res, h| res.set_builder(h, p))
+    }
     fn set_param(&mut self, id: ParamId, value: &Val) -> bool {
         LirSession::set_param(self, id, value)
     }

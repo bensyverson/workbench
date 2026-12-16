@@ -237,7 +237,8 @@ demand parts run; `.display` runs headless on the nominal grid. Time is exact se
   {"format": "wb-run-log", "program": "<workbench>", "seed": 0, "inputs": [
     {"T": "1/2", "kind": "event", "name": "<part>.<event input, or a union port's case>", "value": {<the record's fields>}},
     {"T": "1/1", "kind": "value", "name": "<part>.<value input>", "value": <json>},
-    {"T": "2/1", "kind": "param", "name": "<slider>", "value": <number>} ]}
+    {"T": "2/1", "kind": "param", "name": "<slider>", "value": <number>},
+    {"T": "3/1", "kind": "target", "name": "<part>.<builder place>", "value": <json>} ]}
 An input a wire feeds is refused (exit 1, N011, naming the wire), as is a slider a param wire feeds; a
 port per declared name is addressed `<part>.<port>.<name>`. With no log, a file of one workbench plays
 it; with several, pass --workbench <name> (and --seed N, default 0). The log holds both when there is one.
@@ -545,7 +546,10 @@ A `.tick(seconds:)` clock steps at every multiple of its period from 0, `.frame`
   {"format": "wb-run-log", "program": "<Program name>", "seed": 0, "inputs": [
     {"T": "1/2", "kind": "event", "name": "<event input, or a union port's case>", "value": {<the record's fields>}},
     {"T": "1/1", "kind": "value", "name": "<value input>", "value": <json>},
-    {"T": "2/1", "kind": "param", "name": "<top-level param>", "value": <number>} ]}
+    {"T": "2/1", "kind": "param", "name": "<top-level param>", "value": <number>},
+    {"T": "3/1", "kind": "target", "name": "<builder place>", "value": <json>} ]}
+A target sets one place of the Program's builder from T on (`<field>`, `<list>[<i>].<field>`, as a
+Control's `to:` names it): a tick or frame run keeps its state, a demand run runs `init` again.
 "T" is text, `"<n>/<d>"` or a whole number such as `"2"`, not a JSON number. A union case with no
 fields takes `null`. An input is checked as it is logged: one the Program does not take, or whose value
 does not read as its type, is exit 1 with the code and the inputs the Program takes.

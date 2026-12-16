@@ -8,6 +8,8 @@
 2. **The page keeps logging a rebuild for a `to:` move.** It does not switch to the new entry. On the page the move really does edit the source: the editor shows it, it can be undone, and the file is saved with it. The `rebuild` entry carries that text. The new `target` entry is for hosts that have no text (exported apps). `wb bench play` and `wb play` read both kinds, and a property test holds the two to the same states. **Recommended.** Pick "one entry for every host" if you would rather a page record and an app record be written alike, so a page record could drive an app. Then the page needs a second path (a target entry when the value is live, a rebuild when it is not), and a rebuild would have to drop the targets it overrides.
 3. **Top-level params become live in the app too**, under the same ruling: a slider that needs no Control is the most parameter-like thing a Program has. The composition already writes param slots live (`<w>_slider_<name>`). **Recommended.** Pick "`to:` only" to keep the ruling to its exact words. Params would then stay constants in an app.
 
+The three forks are taken as recommended. The paper dogfood (below, "Dogfood findings") changed none of them. It did change how an adjust takes effect: section 1's instants, and section 6's apply-at-once and `<p>_step`.
+
 ## The goal, and what today does
 
 The goal to judge by: **a person's change to a parameter takes effect in the running app and replays identically on every engine, and a Bench author changes nothing.**
@@ -45,8 +47,9 @@ What the legs met: feed, kill, speed and brush (the dish) and CHIP-8's speed are
 A `target` entry stamped T sets the builder's value at the entry's path, starting at T: it applies before the step at T, as a `rebuild` or `param` entry does. Then, by clock:
 
 - **Tick, frame or audio clock:** the state stands, and the step at T and every step after it read the new builder. A field that only `init` reads (the dish's `seed`) changes nothing until the Program starts over by its own means (the dish's `sowing` idiom). The page behaves the same.
-- **Demand clock:** `init` runs again on the new builder, with the `keep` and `persist` fields of the old state carried, as `install` carries them. The new state has read no held value input, so the run is due and steps when the Program has a `step`. The hash of the new `init` state is a mark in `rebuildInits`, with one `rebuildParams` entry beside it so the two lists keep their invariant. An init-only Program (the loan explorer, epidemic) has no step to hash, so the change shows in the record through that mark. Several target entries at one instant apply in log order, and `init` runs once after the last of them (it is a pure function of the builder and the carried fields, so this equals running it once per entry).
-- **A trap in that `init` stops the run at T,** as a trap in a step does: a target entry is a run input, not an edit. A C run cannot recover from a trapped hook (README: "The run is discarded"), so wb-run follows C here, not the page. The page refuses an edit whose rebuild fails, but the page logs no target entries, so the two never meet.
+- **Demand clock:** `init` runs again on the new builder, with the `keep` and `persist` fields of the old state carried, as `install` carries them. Then `step` runs only if the run would be woken without the entry (a held value input the new state has not read, records waiting), which is `install`'s rule, so the oracle property holds. Several target entries at one instant apply in log order, and `init` runs once after the last of them (it is a pure function of the builder and the carried fields, so this equals running it once per entry).
+- **An instant that takes a target entry is an instant, step hook or not.** A target entry makes a demand Program due, and the instant that takes it runs, on the demand grid as any instant does (a millisecond apart, the first a millisecond in, so the first is T = `1/1000`). It keeps a `hashes` entry: the state after the re-init (and the step, when one ran). This holds for an init-only Program too (the loan explorer, epidemic): there an instant is "take the entries, run `init` again", and the run's step count, `--do` and `--frames` count these instants (section 8). It replaces the first draft's mark in `rebuildInits`: the dogfood found that an init-only Program had no call that ran an instant (finding 1), and an instant that exists on every engine is simpler than a second kind of mark.
+- **A trap in that `init` stops the run at T,** as a trap in a step does: a target entry is a run input, not an edit. The call that ran the instant reports it (`<p>_step` answers `WB_TRAPPED`; `<p>_trap` names `init`'s site), and the record writes `stopped`. A C run cannot recover from a trapped hook (README: "The run is discarded"), so wb-run follows C here, not the page. The page refuses an edit whose rebuild fails, but the page logs no target entries, so the two never meet.
 - **The value stays in force through a later rebuild** (a hand-made log that mixes the two kinds), as a set param does ("a param the run set survives a rebuild"). It is dropped, with a note, when the rebuilt Program no longer has the path or the value no longer fits. Pick "a rebuild drops every target" instead if the page ever logs target entries for values it also writes into the text, because there the text is the whole truth.
 - **Rewind** restores the targets in force from the checkpoint, beside `set_params`.
 
@@ -106,16 +109,17 @@ The value is checked as an event record's field is: its range, whole for an `int
 The generated header gains one function for each live `to:` Control, named for the Control (its name is its own, `[control.to]`), plus one for each top-level param that no such Control targets:
 
 ```
-wb_status <p>_adjust_<control>(<p>_run *run, <T> value);              /* f64 or int64_t, bool, the enum, const char *, a vector */
+wb_status <p>_adjust_<control>(<p>_run *run, <T> value);              /* <T> as the header writes the target's type: double, int32_t for an `int`, bool, the enum, const char *, a vector */
 wb_status <p>_adjust_<control>(<p>_run *run, bool has, <T> value);    /* an optional target: has = false is auto (none) */
 wb_status <p>_adjust_<control>(<p>_run *run, const <p>_vec2 *pts, uint32_t count);  /* .points */
 ```
 
 - **The verb is `adjust`**, Ben's word. `set` is taken by value inputs (`<p>_set_<port>`), and `param` is a Bench type with its own meaning. The naming rule claims the prefix, and a clash gets `_2`.
-- **It behaves like a give:** checked, then queued (it changes nothing at once), and stamped by the step that takes it. It makes a demand Program due. It is logged once per instant: the last value given before that step. Its header comment names the target's path, its range, its unit, and what the clock does with it ("from the next instant; this Program runs on demand, so `init` runs again").
-- **What it does at the step** (`c/session.c`): it calls a **writer the export lowers**, one for each target. The export makes a Bench function `{ var q = p; q.<path> = v; return q }` and lowers it through bench-c with the unit, so copy-on-write and reference counts are the lowering's, not hand-written C. The run then swaps `p`'s home and releases the old `p`. On demand it runs `init` again and copies the `keep` and `persist` fields of the old state into the new one, with a carry function lowered the same way. A `Param` target writes the param's slot, as the composition's slider does.
-- **Reading:** `<p>_builder(run)` already returns the builder. It shows the value in force (the old one until the step that takes the adjust).
-- **`main.c` may call** `<p>_adjust_*` from any seam, on the run thread, as it calls gives. `wb_macos.h` then says what the findings' theme 7 deferred: a seam does not call `<p>_step`. Nothing new goes into `wb_macos.h`: `main.c` uses the Program's header.
+- **It changes the builder at once, and the run at the next instant.** An adjust is checked against the target's type (a value outside it answers `WB_REFUSED` and changes nothing), then written into `p` right away. So `<p>_builder(run)` and the next adjust both see it, and "+10 per press" counts every press. What the value does to the state (the next step reads it; on demand `init` runs again) waits for the next instant, which the adjust makes due on a demand Program. It is logged at that instant, once per target, with the value in force then, as a value input's set is ("a value input set more than once before one step is logged once, at the value the step reads"). Adjusts of different targets made in one seam call land at the same instant. Between the adjust and that instant, `<p>_text` reads the new builder over the old state. The first draft queued the value and left `<p>_builder` on the old one, and all three dogfood legs then dropped or worked around presses (finding 2). Its header comment names the target's path, its range, its unit and what the clock does with it ("this Program runs on demand, so `init` runs again at the next instant").
+- **`<p>_step` exists for every Program with a live target.** It runs the next instant and answers `WB_OK` when one ran. For an init-only Program, an instant only takes the adjusts and runs `init` again, and with nothing adjusted the call answers `WB_IDLE`. A trap in that `init` is answered here (`WB_TRAPPED`, then `<p>_trap`). Without it, a CLI or ESP32 `main.c` had no call that applied an adjust to the loan explorer (finding 1). The platforms' "has a step" switch (`WB_APP_HAS_STEP`) is then true for such a Program.
+- **What the writer is** (`c/session.c`): a **writer the export lowers**, one for each target. The export makes a Bench function `{ var q = p; q.<path> = v; return q }` and lowers it through bench-c with the unit, so copy-on-write and reference counts are the lowering's, not hand-written C. The adjust swaps `p`'s home and releases the old `p`. At a demand instant the run runs `init` again and copies the `keep` and `persist` fields of the old state into the new one, with a carry function lowered the same way. A `Param` target writes the param's slot, as the composition's slider does.
+- **`main.c` may call** `<p>_adjust_*` and `<p>_builder` from any seam, on the run thread, as it calls gives. **The seam's `run` is the Program's run:** `wb_app.h` already says `typedef <p>_run wb_app_run;`, and the shipped `wb_macos.h` and README must say so in words at the top ("`wb_app_run` is your Program's `<p>_run`: pass `run` to the header's functions as it is, with no cast"), because every leg guessed a cast (finding 3). `wb_macos.h` also says what the findings' theme 7 deferred: a seam does not call `<p>_step`. Nothing else goes into `wb_macos.h`: `main.c` uses the Program's header.
+- **No range constants.** The range is in the adjust's header comment, and a value past it is refused. A `main.c` that steps by a delta stops one step short of the end (2995 + 10 is refused, not clamped to 3000). Passed over: `<P>_<CONTROL>_LO`/`_HI` macros (one leg asked for them). Pick them if a rerun leg hard-codes a range wrongly.
 - **Memory:** `<P>_MEMORY_MIN` becomes the largest of `open` plus the first step, measured at the built values and at each live target's extremes, one target at a time. The header's comment names the target that set it (the loan explorer's `years` sets the schedule's length, epidemic's `days` its lists). A run that outgrows its buffer traps `memory`, the loud path that already exists.
 - **Every platform gets it,** since it lives in the header: macOS (below), the CLI platform, and ESP32, where `main.c`'s line seam may call it. No platform code changes outside macOS.
 
@@ -127,10 +131,15 @@ wb_status <p>_adjust_<control>(<p>_run *run, const <p>_vec2 *pts, uint32_t count
 - `.toggle`: a checkbox. `.choice`: a pop-up, with `label:` titles. `.text`: a text field.
 - **An optional target gets an "auto" checkbox after its field**, as `[control.auto]` draws it on the page: checked while the target is `none`. Checking it sends `none`. Unchecking it sends what the field shows (the `shows:` value when there is one, else the field's last value or the range's first). Moving the field turns auto off. `wbc_value` gains a `none` flag, and `wbc_control` gains `optional`.
 - `.vector`, `.color`, `.pick` and `.points` have no widget yet, as now. Their adjust functions exist, and the README lists them under "Adjustable, not drawn". Targets that are not live are listed under "Not adjustable", with the reason.
+- **The README lists the keys the Controls bind**, by their `KeyboardEvent.code` names, next to the rule that a bound key never reaches `wb_macos_key`. Four of six key legs could not tell whether their keys were free.
 
 ### 8. The headless `--do` form
 
-**Unchanged:** `--do <steps run>:<control>=<value>`. A `to:` Control's name is its own, so `--do 30:feed=0.03`, `--do 2:biweekly=true`, `--do 2:align=ragged`, `--do 3:payment=none` (Bench's word for auto; the panel's checkbox says "auto"). Text takes the rest of the line. `--shown` prints `to:` Controls and params with the others. Points and vectors are not spelled in `--do` in this slice: `main.c` can call their functions, and the README says so.
+**The form is unchanged:** `--do <instants run>:<control>=<value>`. A `to:` Control's name is its own, so `--do 30:feed=0.03`, `--do 2:biweekly=true`, `--do 2:align=ragged`, `--do 3:payment=none` (Bench's word for auto; the panel's checkbox says "auto"). Text takes the rest of the line. Points and vectors are not spelled in `--do` in this slice: `main.c` can call their functions, and the README says so.
+
+- **What `n` counts.** `n` is the number of instants that have run. `0` is before the first, after `open`'s `init`, which is no instant. On a demand Program, an instant is one that something made due, including one that only took an adjust (section 1). `--frames <n>` ends the run after `n` instants. A headless demand run ends only by `--frames` (or when nothing will come, as today), and the README says so where it describes `--headless`, not only under `--frames`. The loan legs could not tell what a step meant for a Program with no step.
+- **What the record's `T` is** on demand: the instant's time, a millisecond apart, the first at `1/1000`. The README shows a whole small record (opening, `hashes`, `log` with a `target` entry, `T`), because no leg could say what else a record holds.
+- **`--shown`** prints one line: `<app>: shown <control>=<value> …`, every Control with a value in declaration order, `to:` Controls and params with the others. Each value is written as the record writes it: a number in the JSON codec's shortest form that reads back as the same double (`1500000`, `6.5`, `0.0301`, never `1.5e+06`), an `int` as digits, `true`/`false`, a member by its name, text as a JSON string. Auto is written `none`, the word `--do` takes.
 
 ### 9. The page and `wb play`
 
@@ -140,7 +149,7 @@ wb_status <p>_adjust_<control>(<p>_run *run, const <p>_vec2 *pts, uint32_t count
 
 ## Tests that hold the meaning
 
-- **The oracle property** (wb-run, a seeded sweep, `wb-sweep`): for each target the page can write back, a log with `target(t, a, v)` and the same log with `rebuild(t, text with a's literal set to v)` give **the same state hash after every instant** and the same `text`. It runs on the dish (frame clock, state kept), the loan explorer (demand, init-only, an optional, a toggle, an int) and one nested-record target (grotesk's `look.zoom`), on `tree`, `lir`, `wasm` and `c`. A demand Program's init marks must agree too.
+- **The oracle property** (wb-run, a seeded sweep, `wb-sweep`): for each target the page can write back, a log with `target(t, a, v)` and the same log with `rebuild(t, text with a's literal set to v)` give **the same state hash after every instant** and the same `text`. It runs on the dish (frame clock, state kept), the loan explorer (demand, init-only, an optional, a toggle, an int) and one nested-record target (grotesk's `look.zoom`), on `tree`, `lir`, `wasm` and `c`. On demand, the state after the target entry's instant is compared with the state after the rebuild lands.
 - **Parity through the folder** (`bench-export` `parity.rs`): `calls_of` draws adjust calls, as it draws gives, sets and sliders. So every exported target in the corpus is played against wb-run's run of the same `target` entries, at every step's hash and text.
 - **The record:** an app run with adjusts replays with `wb bench play --replay` on tree, wasm and c. A changed value in a target entry diverges at its instant (N005).
 
@@ -149,13 +158,13 @@ wb_status <p>_adjust_<control>(<p>_run *run, const <p>_vec2 *pts, uint32_t count
 `examples/loan-explorer`, a non-founding, non-game workbench, read against every section above:
 
 - **Shape.** Two Programs (`first`, `payoff`) of one builder, `Loan`. The clock is `.demand` and there is **no `step`**: `init` is `simulate(p)`. It has six `to:` Controls: `principal` (`f64` 1000 to 1500000, step 5000, `$`), `rate` (`%`, step 0.05), `years` (`int` 1 to 40), `extra`, `biweekly` (`.toggle`), and `payment: f64?` (unranged, optional, no `shows:`).
-- **Meaning (section 1).** Moving `rate` in the app queues an adjust. The next wake runs `init` again on the new builder, and the record holds a `target` entry and one init mark. Under the other reading (question 1), the explorer would never change. That is why question 1 is a fork, not a detail.
+- **Meaning (section 1).** Moving `rate` in the app writes the builder at once and makes the run due. The instant that follows runs `init` again on the new builder, and the record holds a `target` entry and that instant's hash. Under the other reading (question 1), the explorer would never change. That is why question 1 is a fork, not a detail.
 - **Liveness (section 2).** The clock is a constant `.demand`, and no constant reads `first`, so all six are live.
 - **Key paths (section 3).** All plain fields. `payment` exercises `null` and back.
-- **API (section 6).** `first_adjust_principal(run, double)`, `first_adjust_years(run, int64_t)`, `first_adjust_biweekly(run, bool)`, `first_adjust_payment(run, bool has, double)`. `first_builder(run)` reads them. `years` drives `MEMORY_MIN` (`simulate` pushes a `balance` entry per month of the term: up to 481 at 40 years, against 361 at the built 30).
+- **API (section 6).** `first_adjust_principal(run, double)`, `first_adjust_years(run, int32_t)`, `first_adjust_biweekly(run, bool)`, `first_adjust_payment(run, bool has, double)`, and `first_step(run)`, which the header now declares though the Program has no `step`. `first_builder(run)` reads the values at once. `years` drives `MEMORY_MIN` (`simulate` pushes a `balance` entry per month of the term: up to 481 at 40 years, against 361 at the built 30).
 - **Panel (section 7).** Five sliders or fields and a checkbox. `payment` is a number field with a stepper of 50 and an auto checkbox, because it has no range.
-- **Headless (section 8).** `./first --headless --frames 4 --do 1:years=15 --do 2:payment=1800 --do 3:payment=none --record r.json --shown`, then `wb bench play loan-explorer.bench --program first --replay r.json` on tree, wasm and c.
-- **What it found in the design.** The unranged slider, the init-only hash (hence the init marks), and the demand meaning. The dish alone would have found none of them.
+- **Headless (section 8).** `./first --headless --frames 3 --do 0:years=15 --do 1:payment=1800 --do 2:payment=none --record r.json --shown`. Its three target entries are at T `1/1000`, `2/1000` and `3/1000`, and it ends with `first: shown principal=350000 rate=6.5 years=15 extra=0 biweekly=false payment=none`. Then `wb bench play loan-explorer.bench --program first --replay r.json` on tree, wasm and c.
+- **What it found in the design.** The unranged slider, the demand meaning, and (in the dogfood) that an init-only Program needs instants and a `<p>_step` before an adjust can land at all. The dish alone would have found none of them.
 
 The dish (frame clock, state kept, the `sowing` idiom) and CHIP-8 (a tick clock, `speed` as an `int` with step 10 and unit `/s`) are the founding legs' readers, and both are served: C-S's duty cycle and R-S's memory write each become one adjust call.
 
@@ -173,7 +182,9 @@ The dish (frame clock, state kept, the `sowing` idiom) and CHIP-8 (a tick clock,
 - **Named by address, not by Control:** the record survives a renamed Control, and a Grip or `bind` could log the same entry. Pick Control names if a record must name what a person touched.
 - **The writer lowered at export, not a hand-written C path writer:** the lowering already owns copy-on-write. Pick the hand-written writer (offsets from the descriptor table, copy-on-write by hand) if synthesizing a function into the export's build proves awkward: for example, if `q.<map>[<name>].<field> = v` is refused by the checker, which is the first thing the build leaf probes.
 - **wb-run updates `p` as a `Val` and moves it into the engine** (a `set_builder` beside `set_state`), not by running the lowered writer. That is cheaper inside wb-run, and the folder's parity test holds the two together. Pick the lowered writer everywhere if the two ever disagree on a case the parity test cannot reach.
-- **Coalesced to one entry per Control per instant,** commits only (no `phase`): the app has no gesture count to keep. Pick previews and commits if an app record is ever shown in the page's timeline.
+- **Coalesced to one entry per target per instant,** commits only (no `phase`): the app has no gesture count to keep. Pick previews and commits if an app record is ever shown in the page's timeline.
+- **An adjust writes the builder at once.** Passed over: a `<p>_builder` that overlays the queued values (two builders to explain, and a list target's handle cannot be overlaid), and an `<p>_adjust_by_<control>` call (one more function per Control, and the record would still log the absolute value). Pick the overlay if writing `p` between instants proves unsafe for some hook a seam may call.
+- **Every Program with a live target has instants and a `<p>_step`.** Passed over: applying an adjust inside the call on an init-only Program (it would run `init` outside any instant, so the record could not stamp it), and a separate `<p>_apply` (a second verb for "run the next instant").
 - **The verb `adjust`.** Pick `tune` or `param` if Ben prefers one: it is a rename.
 
 ## Not in this design
@@ -182,100 +193,98 @@ The dish (frame clock, state kept, the `sowing` idiom) and CHIP-8 (a tick clock,
 - **The page's record loader** (still parked, 2026-12-12), and the page drawing an app's record.
 - **MIDI and gamepad bindings** of a `to:` Control (stage 7).
 
-## Dogfood before the design freezes
+## Dogfood findings (paper round, 2026-12-16)
 
-A paper round. Nothing is built, so the legs write against draft text. Blind legs: Sonnet, Haiku, and a Qwen through `pi-run.sh` (per the ledger rule), never Opus. Each leg gets what earlier trial arms got: a START.md, an API.md that is the draft header excerpt plus the README's new "Parameters" section (sections 6 to 8 above, written as the header would say them, with placeholders, not this doc), the task, the rules, and a `check.sh` that greps.
+A paper round run before the design froze: nothing was built, so the legs wrote against draft text. Sonnet, Haiku and a Qwen (pi) each did all three tasks: CHIP-8 speed keys in `main.c` (game), dish presets on keys 1 to 5 (non-game), and the loan explorer's `--do` line with the predicted record and `--shown` (non-game, demand). Legs and reports: `/private/tmp/claude-501/s/871361986210/scratchpad/dog/leg-{sonnet,haiku,qwen}/<task>/REPORT.md` (scratch, so not durable). Difficulty (1 to 5), Sonnet/Haiku/Qwen: CHIP-8 2/3/2, dish 1/2/2, loan 2/4/3. The coordinator ran the legs, and their trial metrics are its to report.
 
-- **CHIP-8 (game):** make `-` and `=` lower and raise speed by 10 in `main.c`.
-- **Dish (non-game):** make keys 1 to 5 set feed and kill to five presets.
-- **Loan explorer (non-game, demand):** write the `--do` sequence that sets a 15-year term, then a fixed 1800 payment, then auto again. Predict the record's entries and what `--shown` prints after each step.
+| # | Finding | Legs | Change |
+|---|---|---|---|
+| 1 | An init-only demand Program had no `<p>_step` in its header, and the platform's step loop does nothing without one (`WB_APP_HAS_STEP`). So no call applied a queued adjust, the step count never left 0, and `--do 1:` was never reached. All three loan legs could not say what `n` or `T` meant. | found writing the legs; loan ×3 | Every Program with a live target has instants and `<p>_step` (sections 1, 6, 8). The init mark in `rebuildInits` is retired in favor of the instant's hash. |
+| 2 | `<p>_builder` showed the old value until the next instant, and only the last queued adjust counted, so "+10 per press" dropped presses. | CHIP-8 ×3 | An adjust writes the builder at once and is logged at the instant with the value in force (section 6). The pending getter and adjust-by were passed over. |
+| 3 | No documented way from `wb_app_run` to `<p>_run`: every leg guessed a cast. The shipped `wb_app.h` already has the typedef. The legs' folders lacked it, which is a gap in the harness, but the README and `wb_macos.h` must still say it in words. | all 6 key legs | Section 6. The rerun gives legs the real folder. |
+| 4 | How `--shown` prints `none`, large numbers and decimals (`%g` gives `1.5e+06`). | loan ×3 | The record's number form, `none` for auto (section 8). |
+| 5 | A trap in a demand re-init with no step: which call reports it. | coordinator | `<p>_step` (section 1). |
+| 6 | An `int` is `int32_t` in real headers (`header/ctypes.rs`), not `int64_t`. | coordinator | Section 6 and the second reader. |
+| 7 | Which keys the Controls bind is not listed, so legs could not tell whether their keys were free. | 4 of 6 key legs | Section 7: the README lists them. |
+| 8 | "Works like a give" misled: gives queue in order, while adjusts keep only the last. | Sonnet CHIP-8 | It is now likened to a value input's set (section 6). |
+| 9 | Whether adjusts of two targets in one seam call share an instant. | dish ×3 | Yes, stated (section 6). |
+| 10 | Whether a headless demand run ends without `--frames`, and what else a record holds. | loan ×3 | The README says it where it describes `--headless`, and shows a whole small record (section 8). |
+| 11 | Clamp or refuse at the range's end; range constants. | CHIP-8 ×3 | It refuses, with no constants (section 6; macros passed over). |
 
-`check.sh` checks that `main.c` calls `<p>_adjust_*`, never `<p>_step`, and never casts `run`, and that the `--do` lines parse. Each leg reports its difficulty (1 to 5), what it had to guess, and the trial metrics (tokens in and out, wb calls ok and errored, wall). Questions to read the reports against: did a leg find `adjust` without being told; did it expect the value to show at once rather than at the next step; did the loan leg predict that `init` runs again; did anyone spell auto as `auto`; did anyone reach for `<p>_builder` to read back. Whatever changes the design, change it, then freeze. Gang it with any other pending macOS doc changes (the findings' themes 2 to 4) into one run.
+Not this design's, passed on: legs matched keys by `character` or by `code` without guidance (a `wb_macos.h` line on which to use for a printed key), and the README calls the app both `<name>` and `<app>`.
+
+What held: every leg found `adjust` unprompted. No leg called `<p>_step` from a seam or wrote run memory. Every loan leg spelled auto `none` and predicted `null` in the record. Two of three loan legs had the record's `name` right.
 
 ## Build plan
 
-Not imported. Import under `p6EXn9` once Ben has read "Needs Ben's eyes" (`job import --parent p6EXn9 project/2026-12-16-live-to-controls-design.md`).
+Not imported. Import under `p6EXn9` (`job import --parent p6EXn9 project/2026-12-16-live-to-controls-design.md`). The paper dogfood is done (above), so the first draft's `paper` leaf is gone.
 
 ```yaml
 tasks:
-  - title: "Paper dogfood of live to: Controls: three blind legs on the draft API"
-    ref: paper
-    desc: |
-      Why: the target entry and `<p>_adjust_*` are an API agents will write against, and the repo rule is to dogfood a design before freezing it (AGENTS.md, Local rulings). Design: project/2026-12-16-live-to-controls-design.md, "Dogfood before the design freezes".
-
-      What: three blind paper legs (Sonnet, Haiku, and a Qwen through /Users/ben/git/localmodels/scripts/pi-run.sh), each given START.md, an API.md drafted from the design's sections 6 to 8 as the header and README would word them (placeholders, not examples), a task, the rules and a grep check.sh. Tasks: CHIP-8 speed keys in main.c; dish presets on keys 1 to 5; loan explorer's --do sequence, with predicted record entries and --shown lines. A findings doc names each place a leg guessed or was misled, and the design doc is changed in place for whatever the legs show.
-
-      Already decided: blind legs are Sonnet plus at least one Haiku, never Opus; Qwen runs go through the ledger. Gang with the macOS findings' pending doc themes if they are ready.
-
-      Out of scope: building anything.
-    criteria:
-      - "A dated findings doc in project/ with each leg's difficulty, guesses and trial metrics (tokens in and out, wb calls ok and errored, wall)"
-      - "The design doc corrected in place for every finding that changes the API, or a line saying none did"
-      - "pi-ledger.py pending prints nothing for the Qwen leg"
-
   - title: "wb-run: the target entry, applied live on every engine"
     ref: entry
-    blockedBy: [paper]
     desc: |
-      Why: an exported app has no source text, so a person's move of a `to:` Control must be a run input the record can replay on tree, ir, lir, wasm and c (Ben, 2026-12-16: to: Controls are adjustable in an app). Design, with the options passed over: project/2026-12-16-live-to-controls-design.md, sections 1 to 3, 5 and 9, and "Tests that hold the meaning".
+      Why: an exported app has no source text, so a person's move of a `to:` Control must be a run input the record can replay on tree, ir, lir, wasm and c (Ben, 2026-12-16: to: Controls are adjustable in an app). Design, with the options passed over and a paper dogfood's findings: project/2026-12-16-live-to-controls-design.md, sections 1 to 3, 5 and 9, and "Tests that hold the meaning".
 
-      What: `InputKind::Target` ("target"), `name` the target's address without the Program's name (`feed`, `seed[2].r`, a part's prefixed `<part>.`), `value` bench-rt's JSON of the target's type. Applied at its stamp before that instant's step: the builder is updated at the path as a Val and moved into the engine (a `set_builder` beside `set_state`). On a clocked Program the state stands. On demand, init runs again with keep and persist fields carried as `install` carries them, one init mark per landed change in rebuildInits (and rebuildParams beside it), and the run is due. A trap in that init stops the run. Targets in force live in checkpoints and survive a rebuild while they still read. `Run::target_liveness` decides: not live when the clock's result moves (checked per entry, a new N-code, dropped with a note) or when a constant depends on the Program's let (from the constants' dependency order). WorkbenchRun routes `<part>.<address>`. VIEWS.md `[control.to]` gains the sentence on what a target entry means; crates/wb-run/README.md's record format and Codes.
+      What: `InputKind::Target` ("target"), `name` the target's address without the Program's name (`feed`, `seed[2].r`, a part's prefixed `<part>.`), `value` bench-rt's JSON of the target's type. Applied at its stamp before that instant's step: the builder is updated at the path as a Val and moved into the engine (a `set_builder` beside `set_state`). On a clocked Program the state stands. On demand, init runs again with keep and persist fields carried as `install` carries them, and `step` runs only if the run would be woken without the entry. An instant that takes a target entry is an instant even for a Program with no `step`, on the demand grid (1 ms apart, the first at 1/1000), and keeps a `hashes` entry. A trap in that init stops the run. Targets in force live in checkpoints and survive a rebuild while they still read. `Run::target_liveness` decides: not live when the clock's result moves (checked per entry, a new N-code, dropped with a note) or when a constant depends on the Program's let (from the constants' dependency order). WorkbenchRun routes `<part>.<address>`. VIEWS.md `[control.to]` gains the sentence on what a target entry means; crates/wb-run/README.md's record format and Codes.
 
-      Already decided: the meaning is the page's edit of that one literal (clocked: state kept; demand: init again), held by a property test; the page keeps logging rebuild entries; Param targets use the existing `param` entry; no version key, an older wb refuses the kind by name.
+      Already decided: the meaning is the page's edit of that one literal (clocked: state kept; demand: init again), held by a property test; the page keeps logging rebuild entries; Param targets use the existing `param` entry; no version key, an older wb refuses the kind by name; no rebuildInits mark for a target entry (the instant's hash replaces it).
 
-      Seams: crates/wb-run/src/log.rs, run/input.rs, run/param.rs (pattern), run/rebuild.rs (`install`'s carrying), run/epoch.rs, run/timeline.rs (checkpoints), engine.rs (each engine's `set_builder`), workbench.rs, codes.rs.
+      Seams: crates/wb-run/src/log.rs, run/input.rs, run/instant.rs (an instant for a stepless Program), run/param.rs (pattern), run/rebuild.rs (`install`'s carrying and its wake rule), run/epoch.rs, run/timeline.rs (checkpoints), engine.rs (each engine's `set_builder`), workbench.rs, codes.rs.
 
       Open (the builder's call): where the Val path update lives (bench-eval is the likely home); the N-code's number.
 
-      Risks: the demand init mark must keep `rebuild_inits` and `rebuild_params` the same length; a hash a replay compares in a new place may move an existing test's first message (explain if so).
-
       Second reader (non-game): the loan explorer (demand, init-only, an optional, a toggle, an int).
     criteria:
-      - "For each target the page can write back, a log with a target entry and the same log with the rebuild of that literal give the same state hash after every instant and the same text, on tree, lir, wasm and c: the dish, the loan explorer and grotesk's look.zoom (a seeded sweep test, its extremes plus a sample)"
+      - "For each target the page can write back, a log with a target entry and the same log with the rebuild of that literal give the same state after the entry and after every step, and the same text, on tree, lir, wasm and c: the dish, the loan explorer and grotesk's look.zoom (a seeded sweep test, its extremes plus a sample)"
+      - "A target entry on the loan explorer (no step) makes an instant at 1/1000 with a hashes entry whose state is init's on the new builder (a test)"
       - "A target the clock reads is refused per entry with the new code and a note; a Program whose constant reads its let reports every target not live (tests)"
       - "A record written before this change reads and writes back byte for byte, and an older-format reader's error names `target` (tests)"
       - "A trap in a demand re-init stops the run at the entry's instant and the record replays to it (a test)"
       - "Rewind across a target entry restores the value in force (a test)"
 
-  - title: "bench-export: <p>_adjust_<control>, the lowered writer, and the C record's target entries"
+  - title: "bench-export: <p>_adjust_<control>, <p>_step for every adjustable Program, and the C record's target entries"
     ref: cadjust
     blockedBy: [entry]
     desc: |
-      Why: the C run must apply the same entry wb-run applies, and main.c and the platforms need one function per parameter. Design: project/2026-12-16-live-to-controls-design.md, sections 2, 5 and 6.
+      Why: the C run must apply the same entry wb-run applies, and main.c and every platform need one function per parameter and one call that runs the instant that takes it. Design: project/2026-12-16-live-to-controls-design.md, sections 1, 2, 5 and 6, and "Dogfood findings" 1, 2, 3, 5, 6.
 
-      What: the header declares `<p>_adjust_<control>` for each live `to:` Control and each top-level param no such Control targets (an optional target takes `has`; points take a pointer and a count), checked like a give, queued, stamped by the step that takes it, logged once per instant as a target (or param) entry, making a demand Program due. At the step, the export's lowered writer (`{ var q = p; q.<path> = v; return q }`, made at export and lowered with the unit) replaces p; on demand, init runs again and a lowered carry function copies keep and persist fields; a param target writes its slot as the composition's slider does. MEMORY_MIN is measured at each live target's extremes too, and the header names the target that set it. The C record writes `params`. `wb export c` prints one line per target that is not live, with the reason from `Run::target_liveness`. The composition gets `<w>_adjust_<part>_<control>`, and `<w>_slider_<name>` is renamed `<w>_adjust_<name>`.
+      What: the header declares `<p>_adjust_<control>` for each live `to:` Control and each top-level param no such Control targets (the target's type as the header writes it, `int32_t` for an `int`; an optional target takes `has`; points take a pointer and a count). An adjust is checked, written into p at once through the export's lowered writer (`{ var q = p; q.<path> = v; return q }`, lowered with the unit), and makes a demand Program due. It is logged at the next instant once per target, with the value in force, as a target (or param) entry. `<p>_step` is declared for every Program with a live target: on an init-only Program it takes the adjusts, runs init again (a lowered carry function copies keep and persist fields) and answers WB_OK, or WB_IDLE with nothing adjusted, and WB_TRAPPED for a trap in that init. `wb_app.h`'s `WB_APP_HAS_STEP` follows. MEMORY_MIN is measured at each live target's extremes too, and the header names the target that set it. The C record writes `params`. `wb export c` prints one line per target that is not live, with the reason from `Run::target_liveness`. The composition gets `<w>_adjust_<part>_<control>`, and `<w>_slider_<name>` is renamed `<w>_adjust_<name>`. The header and README say in words that `wb_app_run` is `<p>_run`.
 
-      Already decided: the verb `adjust`; one function per Control (by its own name); no refusal at export, only omission with a reason; values outside the target's type answer WB_REFUSED and are never logged.
+      Already decided: the verb `adjust`; one function per Control (by its own name); applied to the builder at once, to the state at the next instant; no range constants (a value outside the range answers WB_REFUSED and is never logged); no refusal at export, only omission with a reason.
 
-      Seams: src/header/ (api, names: claim `adjust`), src/session.rs and c/session.c, c/record.c, src/compose/ and c/compose_part.c, src/export.rs (the printed lines), tests/it/parity.rs (`calls_of` draws adjust calls), tests/it/record.rs, tests/it/memory.rs, header goldens (WB_BLESS=1, read the diff), README "The run object", "The record", "The composition".
+      Seams: src/header/ (api, names: claim `adjust`), src/session.rs and c/session.c, c/record.c, src/macos.rs (`wb_app.h`), src/compose/ and c/compose_part.c, src/export.rs (the printed lines), tests/it/parity.rs (`calls_of` draws adjust calls), tests/it/record.rs, tests/it/memory.rs, header goldens (WB_BLESS=1, read the diff), README "The run object", "The record", "The composition".
 
       Open (the builder's call): probe first whether the checker takes `q.<map>[<name>].<field> = v`; if not, fall back to a hand-written path writer for map targets and say so in the README.
 
-      Risks: copy-on-write of p's blocks shared with the constants image; the snapshot's p must be released like any other block.
+      Risks: copy-on-write of p's blocks shared with the constants image; the snapshot's p must be released like any other block; `<p>_text` between an adjust and the next instant reads the new builder over the old state (documented, not a defect).
 
       Second reader (non-game): the loan explorer's `first`, beside the dish and CHIP-8.
     criteria:
-      - "Every exported target of the parity corpus agrees with wb-run's run of the same entries at every step's hash and text, including adjust calls (parity.rs, default suite sample, prerelease in full)"
+      - "Every exported target of the parity corpus agrees with wb-run's run of the same entries at every instant's hash and text, including adjust calls (parity.rs, default suite sample, prerelease in full)"
+      - "Two adjusts of +10 made before one instant move the builder by 20, read back by <p>_builder at once, and the record logs one entry with the final value (a test)"
+      - "The loan explorer's CLI folder applies an adjust through first_step, which answers WB_OK once and WB_IDLE after (a test)"
       - "An app run of the loan explorer, dish and CHIP-8 with adjusts writes a record that wb bench play --replay accepts on tree, wasm and c (prerelease test)"
       - "A value outside the target's range answers WB_REFUSED and logs nothing (a test)"
       - "MEMORY_MIN covers the loan explorer at years = 40 (memory.rs bisection)"
       - "The composition's renamed slider passes compose.rs unchanged in behavior"
 
-  - title: "macOS: live to: Controls in the panel, --do and --shown"
+  - title: "macOS: live to: Controls in the panel, --do, --shown and the README"
     ref: panel
     blockedBy: [cadjust]
     desc: |
-      Why: the person's knob. Six of six CHIP-8 and reaction legs needed it (project/2026-12-16-macos-legs-findings.md, theme 1). Design: project/2026-12-16-live-to-controls-design.md, sections 7 and 8.
+      Why: the person's knob. Six of six CHIP-8 and reaction legs needed it (project/2026-12-16-macos-legs-findings.md, theme 1). Design: project/2026-12-16-live-to-controls-design.md, sections 7 and 8, and "Dogfood findings" 1, 3, 4, 7, 10.
 
-      What: `controls_<name>.c` rows for live `to:` Controls and params, give thunk the adjust, read thunk `<p>_builder(run).<path>`; a slider for a ranged number, a number field with a stepper for an unranged one, a checkbox, a pop-up, a text field; an auto checkbox after an optional target's field (page rules, VIEWS.md `[control.auto]`); `--do <n>:<control>=<value>` with `none` for auto; `--shown` prints them. README sections "Adjustable, not drawn" and "Not adjustable" with reasons; the "fixed for good" wording stays only for targets that are not live. wb_macos.h says a seam does not call `<p>_step`.
+      What: `controls_<name>.c` rows for live `to:` Controls and params, give thunk the adjust, read thunk `<p>_builder(run).<path>`; a slider for a ranged number, a number field with a stepper for an unranged one, a checkbox, a pop-up, a text field; an auto checkbox after an optional target's field (page rules, VIEWS.md `[control.auto]`). `--do <n>:<control>=<value>` with `none` for auto, `n` counting instants run (an init-only demand Program's instants included). `--shown` writes values in the record's number form (no exponent for 1500000), `none` for auto, members by name, text as a JSON string. README: "Adjustable, not drawn" and "Not adjustable" with reasons; the keys the Controls bind; `wb_app_run` is `<p>_run`; a headless demand run ends by `--frames`; a whole small record as an example. The "fixed for good" wording stays only for targets that are not live. wb_macos.h says a seam does not call `<p>_step`, and that `run` is the Program's run.
 
       Seams: src/macos/controls.rs, c/macos/platform_macos_controls.{h,c} (`wbc_value` gains `none`, `wbc_control` gains `optional`), platform_macos_panel.m, platform_macos_run.c, the folder README, crates/wb-cli/tests/it/export_macos.rs and its rig (tests/fixtures/macos/rig.bench gains a to: Control of each drawn kind and an optional).
 
       Second reader (non-game): the loan explorer's six Controls, including the unranged optional `payment`.
     criteria:
       - "The rig's to: Controls play by --do and show by --shown, and the record replays on tree, wasm and c (export_macos.rs, quick)"
+      - "`./first --headless --frames 3 --do 0:years=15 --do 1:payment=1800 --do 2:payment=none --shown` prints `payment=none` and `principal=350000`, and its record holds three target entries at 1/1000, 2/1000 and 3/1000 (a test)"
       - "A window screenshot of the dish and the loan explorer shows the to: Controls in the panel (the leaf's report)"
-      - "Moving a to: Control from main.c moves its widget after the next step (a test reading --shown)"
+      - "Moving a to: Control from main.c moves its widget (a test reading --shown)"
 
   - title: "Dual review of the target entry and the C adjust path"
     ref: review
@@ -283,7 +292,7 @@ tasks:
     desc: |
       Why: a record format change and a public C API are consequential (AGENTS.md: dual review, Sonnet and Qwen at high thinking, one brief with a "what must never happen" list and a failing probe first). Design: project/2026-12-16-live-to-controls-design.md.
 
-      What must never happen: an app record that replays "ok" though the app applied a value differently; an old record that replays differently; a target entry applied to a stale builder after a rebuild that dropped its path; a refused value logged; a shared block written in place by the C writer.
+      What must never happen: an app record that replays "ok" though the app applied a value differently; an old record that replays differently; a target entry applied to a stale builder after a rebuild that dropped its path; a refused value logged; a shared block written in place by the C writer; an adjust that never reaches an instant (a stepless Program, a headless run).
 
       What: two independent reviews of `entry` and `cadjust` on one brief; one fixer takes the union, each item tagged by finder; the ledger notes record each reviewer's unique finds and misses.
     criteria:
@@ -296,8 +305,8 @@ tasks:
     desc: |
       Why: the findings doc said themes 1 and 2 are large enough to rerun those legs; this closes the live-to: slice with evidence. Design: project/2026-12-16-live-to-controls-design.md; harness: scripts/guide-trial (LEG-NOTE-macos.md, check-macos.js).
 
-      What: the CHIP-8 and reaction tasks again, plus a loan explorer task (non-game, demand: an app showing the payoff curve with the six parameters), each by Sonnet, Haiku and a Qwen through pi-run.sh; trial metrics on every leg; findings in a dated doc.
+      What: the CHIP-8 and reaction tasks again, plus a loan explorer task (non-game, demand: an app showing the payoff curve with the six parameters), each by Sonnet, Haiku and a Qwen through pi-run.sh, on the real exported folders (wb_app.h and the Program's header included: the paper round's folders lacked them, and every leg guessed a cast); trial metrics on every leg; findings in a dated doc.
     criteria:
-      - "No leg writes run memory or duty-cycles pause to change a parameter, and every leg's record replays on tree and c (check-macos.js, the findings doc)"
+      - "No leg writes run memory, casts run, or duty-cycles pause to change a parameter, and every leg's record replays on tree and c (check-macos.js, the findings doc)"
       - "Trial metrics for every leg (tokens in and out, wb calls ok and errored, wall) in the findings doc"
 ```

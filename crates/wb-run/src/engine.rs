@@ -96,6 +96,8 @@ pub(crate) trait Hooks<'a> {
     fn set_state(&mut self, state: Val) -> bool;
     /// Sets a top-level param's live value for every later call (`Engine::set_param`).
     fn set_param(&mut self, build: &mut Program<'_>, id: ParamId, value: Val) -> bool;
+    /// The `p` of every later call (a target's write). False when the engine could not write it.
+    fn set_builder(&mut self, p: &Val) -> bool;
     /// What the last hook call counted.
     fn counts(&self) -> Counts;
 }
@@ -282,6 +284,11 @@ impl<'a> Hooks<'a> for TreeHooks<'a> {
         Engine::set_param(build, id, value)
     }
 
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.p = p.clone();
+        true
+    }
+
     fn counts(&self) -> Counts {
         self.counts
     }
@@ -397,6 +404,11 @@ impl<'a> Hooks<'a> for IrHooks<'a> {
         done
     }
 
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.p = p.clone();
+        true
+    }
+
     fn counts(&self) -> Counts {
         self.counts
     }
@@ -421,6 +433,8 @@ struct ResidentHooks<'a> {
     since: std::cell::RefCell<Since>,
     /// The live params set so far, written into a session made again.
     params: Vec<(ParamId, Val)>,
+    /// The `p` set since the session's lowering, written into a session made again.
+    builder: Option<Val>,
     budget: Budget,
     counts: Counts,
 }
@@ -477,6 +491,7 @@ impl<'a> ResidentHooks<'a> {
             session: std::cell::RefCell::new(session),
             since: Default::default(),
             params: Vec::new(),
+            builder: None,
             budget,
             counts: Counts::default(),
         })
@@ -520,6 +535,11 @@ impl<'a> ResidentHooks<'a> {
         let mut session = open_session(self.backend, self.ir.clone(), &hooks)?;
         for (id, v) in &self.params {
             session.set_param(*id, v);
+        }
+        if let Some(p) = &self.builder
+            && !session.set_builder(p)
+        {
+            return Err("the engine could not write the Program's value".to_string());
         }
         Ok(session)
     }
@@ -659,6 +679,15 @@ impl<'a> Hooks<'a> for ResidentHooks<'a> {
         done
     }
 
+    fn set_builder(&mut self, p: &Val) -> bool {
+        // the steps kept for making the state again ran on the value before: the state now is the new base
+        self.state();
+        self.builder = Some(p.clone());
+        let session = self.session.get_mut();
+        // a session gone is made again, with this value, when a state is written
+        session.discarded() || session.failure().is_some() || session.set_builder(p)
+    }
+
     fn counts(&self) -> Counts {
         self.counts
     }
@@ -678,6 +707,7 @@ struct WasmHooks<'a> {
     depth: u32,
     id: bench_wasm::session::SessionId,
     params: Vec<(ParamId, Val)>,
+    builder: Option<Val>,
     budget: Budget,
     counts: Counts,
 }
@@ -712,6 +742,7 @@ impl<'a> WasmHooks<'a> {
             depth: budget.depth,
             id,
             params: Vec::new(),
+            builder: None,
             budget,
             counts: Counts::default(),
         })
@@ -747,7 +778,7 @@ impl<'a> WasmHooks<'a> {
         for (p, v) in &self.params {
             k.session_set_param(id, *p, v);
         }
-        true
+        self.builder.as_ref().is_none_or(|p| k.session_set_builder(id, p))
     }
 }
 
@@ -832,6 +863,12 @@ impl<'a> Hooks<'a> for WasmHooks<'a> {
             self.params.push((id, value));
         }
         done
+    }
+
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.builder = Some(p.clone());
+        let discarded = self.compiler.borrow().session_discarded(self.id);
+        discarded || self.compiler.borrow_mut().session_set_builder(self.id, p)
     }
 
     fn counts(&self) -> Counts {

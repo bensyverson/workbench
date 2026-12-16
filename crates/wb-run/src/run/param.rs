@@ -98,6 +98,7 @@ impl<'a> Run<'a> {
             && t.epoch == self.cur.id
             && t.text.is_none()
             && t.set == set
+            && t.targets == self.targets
         {
             return t.tried;
         }
@@ -133,6 +134,7 @@ impl<'a> Run<'a> {
             // the build in force is of this text: it read the params with no values given
             Given {
                 params: Some(&self.cur.base_params),
+                targets: &self.targets,
                 ..Given::default()
             },
         ) {
@@ -173,6 +175,7 @@ impl<'a> Run<'a> {
             text: None,
             version: String::new(),
             set,
+            targets: self.targets.clone(),
             tried,
         });
         result

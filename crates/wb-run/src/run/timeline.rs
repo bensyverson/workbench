@@ -207,6 +207,8 @@ pub(super) struct Checkpoint {
     /// The build in force (`Epoch::id`).
     epoch: usize,
     set_params: std::collections::BTreeMap<String, f64>,
+    targets: super::target::Targets,
+    stepped_at: Option<Seconds>,
     build_events: usize,
     rebuild_inits: usize,
     rebuild_params: usize,
@@ -264,6 +266,8 @@ impl<'a> Run<'a> {
             at,
             epoch: self.cur.id,
             set_params: self.set_params.clone(),
+            targets: self.targets.clone(),
+            stepped_at: self.stepped_at,
             build_events: self.build_events.len(),
             rebuild_inits: self.rebuild_inits.len(),
             rebuild_params: self.rebuild_params.len(),
@@ -359,7 +363,10 @@ impl<'a> Run<'a> {
         self.budget_sum = bytes;
         self.switch_to(self.checkpoints[i].epoch);
         self.prune_parked();
+        self.targets.clone_from(&self.checkpoints[i].targets);
+        self.sync_targets(self.checkpoints[i].at.unwrap_or(Seconds::ZERO));
         let cp = &self.checkpoints[i];
+        self.stepped_at = cp.stepped_at;
         let written = self.cur.engine.set_state(cp.state.clone());
         self.rng = cp.rng;
         self.queues = cp.queues.clone();

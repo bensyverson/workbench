@@ -66,6 +66,9 @@ pub enum InputKind {
     Value,
     /// A top-level param's value from its stamp on (`[param.id]`).
     Param,
+    /// A value for one place in the Program's builder from its stamp on (`[control.to]`): what a host with no text to
+    /// edit logs where the page rebuilds. `name` is the place's address without the Program's name.
+    Target,
     /// A new entry text for the Program, whole, as the input's value (a string): the Program is
     /// built again from it between instants (the retired JS run module's `rebuild` input, for one Program).
     Rebuild,
@@ -82,6 +85,7 @@ impl InputKind {
             InputKind::Event => "event",
             InputKind::Value => "value",
             InputKind::Param => "param",
+            InputKind::Target => "target",
         }
     }
 
@@ -90,6 +94,7 @@ impl InputKind {
             "event" => InputKind::Event,
             "value" => InputKind::Value,
             "param" => InputKind::Param,
+            "target" => InputKind::Target,
             "rebuild" => InputKind::Rebuild,
             "frame" => InputKind::Frame,
             _ => return None,
@@ -135,7 +140,7 @@ pub fn committed_through(log: &[Input], t: Seconds) -> usize {
 pub struct Input {
     pub t: Seconds,
     pub kind: InputKind,
-    /// The event input (or a union port's case), the value input, or the param.
+    /// The event input (or a union port's case), the value input, the param, or a target's address.
     pub name: String,
     /// What the input carries: JSON, or a rebuild's entry text held shared.
     pub payload: Payload,
@@ -236,6 +241,17 @@ impl Input {
         }
     }
 
+    /// The builder's value at the address `name` from `t` on, as bench-rt's JSON of the place's type.
+    pub fn target(t: Seconds, name: &str, value: Value) -> Input {
+        Input {
+            t,
+            kind: InputKind::Target,
+            name: name.to_string(),
+            payload: Payload::Value(value),
+            phase: Phase::Commit,
+        }
+    }
+
     /// The entry's JSON: a commit writes no `phase`, so a record written before phases and one with only commits
     /// are the same bytes.
     pub(crate) fn to_json(&self) -> Value {
@@ -258,7 +274,7 @@ impl Input {
                 .ok_or_else(|| format!("{at}.{k}: expected a string"))
         };
         let kind = InputKind::parse(text("kind")?)
-            .ok_or_else(|| format!("{at}.kind: expected event, value, param, rebuild or frame"))?;
+            .ok_or_else(|| format!("{at}.kind: expected event, value, param, target, rebuild or frame"))?;
         let value = j.get("value").cloned().unwrap_or(Value::Null);
         // a rebuild's text is held shared, not as the value
         let payload = match (kind, value.as_str()) {

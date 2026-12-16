@@ -38,6 +38,11 @@ pub(super) struct Epoch<'a> {
     /// The params as the build of the same checked text with no param values given reads them (names, kinds,
     /// ranges): what a later build of this text with values reads them from (`Given::params`).
     pub base_params: Vec<crate::ports::ParamInfo>,
+    /// The Program's value as the build made it.
+    pub base: Val,
+    /// The value the engine calls the hooks with: `base` with the targets `applied` in it.
+    pub builder: Val,
+    pub applied: super::target::Targets,
 }
 
 impl Epoch<'_> {
@@ -75,6 +80,8 @@ pub(super) struct Fresh<'a> {
     pub epoch: Epoch<'a>,
     pub hash: [u8; 32],
     pub misfit: Vec<(String, String)>,
+    /// The targets this build does not take (address, code, message): it was built without them.
+    pub lost: Vec<(String, &'static str, String)>,
 }
 
 /// The hash of a state record's type: sha256 of its schema, the version-independent description the
@@ -206,6 +213,8 @@ pub(super) struct Given<'g> {
     /// The params as a build with no param values read them (an epoch's `base_params`): a build with values
     /// then makes no build without them to read the params' names and ranges.
     pub params: Option<&'g [crate::ports::ParamInfo]>,
+    /// The targets in force, which go into the builder before `init`.
+    pub targets: &'g [(String, wb_base::Value)],
 }
 
 /// Builds the checked program with the params in `set` (name and value) taking the values given, finds
@@ -307,30 +316,10 @@ pub(super) fn build_epoch<'a>(
     }
     // A first state made on this build (the same files, the same budget, no param overrides) is the state `init` would
     // give: it is put in force instead, when the engine takes it and hashes it as it was made.
-    let given = given
-        .first
-        .filter(|_| overrides.is_empty())
-        .and_then(|f| f.state_for(&ck, budget, state_ty));
-    let tried = given.is_some();
-    let taken =
-        given.and_then(|(state, hash)| (engine.set_state(state) && engine.hash().ok() == Some(hash)).then_some(hash));
-    if tried && taken.is_none() {
-        // A write that did not take may have discarded a compiled session: `init` runs on hooks made afresh.
-        engine = program
-            .with(|p| hooks_for(kind, compiler, c, &ck, p, name, &hooks, budget, state_ty))
-            .0;
-    }
-    let hash = match taken {
-        Some(hash) => hash,
-        None => {
-            crate::first::counted();
-            program
-                .with(|p| engine.init(p))
-                .map_err(|f| fault_error(&ck, f, None, "`init`"))?;
-            engine.hash().map_err(|why| hash_error(why, None))?
-        }
-    };
-    let epoch = Epoch {
+    let base = program
+        .with(|p| p.program_value(name).cloned())
+        .ok_or_else(|| refuse(N009, format!("no Program `{name}`")))?;
+    let mut epoch = Epoch {
         id: 0,
         ck,
         program,
@@ -343,11 +332,60 @@ pub(super) fn build_epoch<'a>(
         build: None,
         text: None,
         base_params,
+        builder: base.clone(),
+        base,
+        applied: Vec::new(),
+    };
+    let mut lost = Vec::new();
+    for (address, value) in given.targets {
+        match super::target::live(&epoch, name, epoch.clock, &epoch.builder, address, value) {
+            Ok(next) => {
+                epoch.builder = next;
+                epoch.applied.push((address.clone(), value.clone()));
+            }
+            Err(r) => {
+                let (code, message) = r.said(address, value);
+                lost.push((address.clone(), code, message));
+            }
+        }
+    }
+    if !epoch.applied.is_empty() && !epoch.engine.set_builder(&epoch.builder) {
+        return Err(refuse(N004, "the engine could not take the Program's value"));
+    }
+    // A first state was made on the builder as built.
+    let given = given
+        .first
+        .filter(|_| overrides.is_empty() && epoch.applied.is_empty())
+        .and_then(|f| f.state_for(&epoch.ck, budget, state_ty));
+    let tried = given.is_some();
+    let taken = given.and_then(|(state, hash)| {
+        (epoch.engine.set_state(state) && epoch.engine.hash().ok() == Some(hash)).then_some(hash)
+    });
+    if tried && taken.is_none() {
+        // A write that did not take may have discarded a compiled session: `init` runs on hooks made afresh.
+        let ck = &epoch.ck;
+        epoch.engine = epoch
+            .program
+            .with(|p| hooks_for(kind, compiler, c, ck, p, name, &hooks, budget, state_ty))
+            .0;
+    }
+    let hash = match taken {
+        Some(hash) => hash,
+        None => {
+            crate::first::counted();
+            let engine = &mut epoch.engine;
+            epoch
+                .program
+                .with(|p| engine.init(p))
+                .map_err(|f| fault_error(&epoch.ck, f, None, "`init`"))?;
+            epoch.engine.hash().map_err(|why| hash_error(why, None))?
+        }
     };
     Ok(Fresh {
         epoch,
         hash,
         misfit: misfits,
+        lost,
     })
 }
 

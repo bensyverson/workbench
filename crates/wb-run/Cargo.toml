@@ -23,6 +23,8 @@ wb-workbench = { path = "../wb-workbench" }
 wb-sweep = { path = "../wb-sweep" }
 # The C engine the parity suites hold against the others (it needs a C compiler on the machine).
 bench-child = { path = "../bench-child" }
+# The compiled engine a native run plays `EngineKind::Wasm` on.
+bench-wasmi = { path = "../bench-wasmi" }
 
 [lints]
 workspace = true

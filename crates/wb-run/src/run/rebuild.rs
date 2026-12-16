@@ -54,6 +54,7 @@ pub(super) struct Trial<'a> {
     /// The version of the files the text was tried against.
     pub(super) version: String,
     pub(super) set: Vec<(String, f64)>,
+    pub(super) targets: super::target::Targets,
     pub(super) tried: Tried<'a>,
 }
 
@@ -352,6 +353,7 @@ impl<'a> Run<'a> {
             text: text.cloned(),
             version: version.to_string(),
             set: self.set_list(),
+            targets: self.targets.clone(),
             tried,
         });
     }
@@ -364,6 +366,7 @@ impl<'a> Run<'a> {
             && t.text.as_ref() == Some(text)
             && t.version == version
             && t.set == set
+            && t.targets == self.targets
         {
             return t.tried;
         }
@@ -402,6 +405,7 @@ impl<'a> Run<'a> {
             set,
             Given {
                 first: shared.first.get(&self.name),
+                targets: &self.targets,
                 ..Given::default()
             },
         ) {
@@ -422,6 +426,7 @@ impl<'a> Run<'a> {
             InputKind::Rebuild => self.apply_rebuild(i, t, &input),
             InputKind::Param => self.apply_param(i, t, &input),
             InputKind::Frame => self.apply_frame(&input),
+            InputKind::Target => self.apply_target(i, t, &input),
             InputKind::Event | InputKind::Value => {
                 if self.log[i].via == Via::Forwarded
                     && let Some(e) = self.wired_refusal(&input.name)
@@ -529,6 +534,7 @@ impl<'a> Run<'a> {
             mut epoch,
             misfit,
             mut hash,
+            lost: unread,
         } = fresh;
         // `init`'s state takes over the `keep` fields of the state it replaces (`[host.keep]`)
         if fate == StateFate::Init {
@@ -573,6 +579,12 @@ impl<'a> Run<'a> {
                 Some(name),
             );
         }
+        for (address, code, message) in unread {
+            self.targets.retain(|(a, _)| *a != address);
+            self.note(code, t, message, Some(address));
+        }
+        // `init` ran on every target in force
+        self.retarget = false;
         let n = epoch.lang.ports.len();
         let mut queues = vec![VecDeque::new(); n];
         let mut values = vec![None; n];
@@ -690,7 +702,7 @@ impl<'a> Run<'a> {
             super::Clock::Audio { .. } if carried => self.tick,
             super::Clock::Tick(_) | super::Clock::Audio { .. } => epoch.clock.period().map_or(0, |p| t.grid_index(p)),
             super::Clock::Frame if self.pacing == super::Pacing::Display => {
-                i64::from(!(self.hashes.is_empty() && t == Seconds::ZERO))
+                i64::from(!(self.stepped_at.is_none() && t == Seconds::ZERO))
             }
             super::Clock::Frame => t.grid_index(nominal_frame()),
             super::Clock::Demand => 0,

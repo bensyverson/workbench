@@ -120,6 +120,12 @@ Each is reported to the integrator; a ruling can overturn one.
 - **A rebuild restarts a stopped run** (the retired JS run module: "a rebuild that changes its build restarts it"): it makes an instant even when stopped.
 - **An unchanged key leaves `edited()` as it was.** The text is the same, so there is nothing to put in force.
 
+## Targets (`run/target.rs`)
+
+- **A `target` entry sets one place of the builder from its stamp on** (`Input::target(t, "<place>", <json>)`; `{"T", "kind": "target", "name", "value"}` in the record, no `phase` and no version key: an older reader refuses the kind by name). It is what a host with no text logs where the page rebuilds (VIEWS.md `[control.to]`); [the design](../../project/2026-12-16-live-to-controls-design.md). A clocked Program keeps its state. A demand Program runs `init` again once per instant, after every entry stamped by it, carrying `keep` and `persist`, and steps only if a rebuild would have (held values unread, records waiting). An instant that takes one is an instant for a Program with no `step` too, and keeps a `hashes` entry with its hash whatever `HashEvery` says. Such an entry is no step: `dt` is from the last step.
+- **Liveness.** A target is dropped with N029 when the clock would move with it or a constant needs the Program's `let`. `Run::target_liveness(place)` asks ahead, reading the clock at the extremes of the place's type (the clock is judged again per entry, so a miss is loud). `Run::builder()` is the value the hooks get.
+- **Targets in force** live in checkpoints, go into a rebuilt Program's builder before `init`, and are dropped with a note (N011, N008) when it no longer takes them. In a composed run a target is `<part>.<place>`.
+
 ## Requests and outcomes (leaf `w84dDN`)
 
 `src/effects.rs`, `src/run/effects.rs`; bench/HOST.md `[host.effect]`. The run does no I/O: the host performs.
@@ -251,7 +257,7 @@ The run calls `clock`, `init`, `step` and `text` through `Hooks`, a trait it own
 | N004 | a hook stopped with what is not a trap (the interpreter's internal error, a kit bug), a state that does not encode (the run stops there), or a state a trapped step lost that stepping again could not restore |
 | N005 | a replay diverged: a param's value at the start (or, by hash, after a rebuild; named, with both values), a state hash, an instant, the inputs an instant applied, the count of steps, or where the run stopped; in a workbench replay, a part's `init` hash, an instant's stamp, the parts that stepped in it or their hashes, or where a part stopped |
 | N006 | the clock is not one: a tick of zero, a negative or non-finite number, or under a microsecond |
-| N008 | a param input's value does not fit the param, or a rebuild's record refuses a param value already set (noted, not applied) |
+| N008 | a param input's value does not fit the param (or a target's value is not of its place's type), or a rebuild's record refuses a param value already set (noted, not applied) |
 | N009 | no Program of that name; in a workbench's log, no part of that name |
 | N011 | an input naming no input of that kind (an event to a value input, anything to an output, `t` or `rng`, no such param); in a workbench's log, an input or slider a wire feeds, or a frame or rebuild |
 | N012 | an input's value does not read as the input's type; noted, not refused, for what a wire delivered (a name the consumer did not declare) |
@@ -266,6 +272,7 @@ The run calls `clock`, `init`, `step` and `text` through `Hooks`, a trait it own
 | N026 | a call the Program uses (a capability of the `host` package that answers mid-step) that the place does not offer, at the start of a run (`RunOptions::offers`, a `wb_host::Offers`; `None` offers everything): the run is refused, naming the capability and where it is offered (`[host.refuse-up-front]`, bench/HOST.md). It is decided after the build, so an `init` trap is reported first. No capability of stage 2 is a call, so the tests give the decision a test table (`tests/it/host_offers.rs`); a missing input or effect starts the run (the page's Run anyway is `wb-core`'s) |
 | N027 | a warning: a kept `persist` value is not its field's shape now, so it is dropped and the field keeps what `init` gave (`[host.persist]`) |
 | N028 | a file or blob over the cap (`blobs::MAX_BLOB_BYTES`, 128 MiB), or the blobs of one record over `MAX_RECORD_BLOB_BYTES` (256 MiB) together: a record past either is not written (`file_text`; `to_text` and `to_json` judge nothing), and a file is refused at the pick (`wb-core`'s `files::refused`, held bytes from `blobs::recorded_bytes`), when a record is read (`blobs::read_json`, which judges each blob's size from its base64 text before decoding it and holds every blob or none), and at a `Decode` or `Encode` answer (`Outcome::decoded`, `Outcome::encoded`; nothing past the cap is held; `blobs::decode_too_large` judges a `Decode` before it is performed); the message names the size and the cap (`[host.blob-cap]`, bench/HOST.md) |
+| N029 | a note, not a refusal: a `target` entry the Program cannot take live (its clock reads the place, or a constant needs the Program's `let`); the entry is dropped |
 
 N keeps the retired JS run module's numbers where the meaning carries over; N021 on are new (the retired JS run module's last is N020); the retired JS run module's N010 has no case here and is not given.
 

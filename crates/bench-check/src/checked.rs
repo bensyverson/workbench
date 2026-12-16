@@ -617,6 +617,9 @@ pub struct Checked {
     /// Constants of every file in an order that computes each after the constants it needs
     /// (through the functions it calls); empty when there is a cycle.
     pub const_order: Vec<DeclRef>,
+    /// Each constant's and `file` declaration's own needs, through the functions it calls: the edges
+    /// `const_order` is sorted by.
+    pub const_needs: wb_base::OrderedMap<DeclRef, Vec<DeclRef>>,
     /// Sorted by file, then start offset. Includes the parser's findings for each file.
     pub diagnostics: Vec<FileDiagnostic>,
     /// Each builder's steps, one per field in field order (`[builder.decl]`).

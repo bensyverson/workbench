@@ -37,8 +37,11 @@ impl<'a> Run<'a> {
             .map(|&i| &self.log[i].input)
             .find(|i| i.kind == InputKind::Rebuild);
         let rebuild = rebuild.map(|i| i.t);
-        let own = if self.stopped.is_some() || self.cur.lang.step.is_none() {
+        let own = if self.stopped.is_some() {
             None
+        } else if self.cur.lang.step.is_none() {
+            // nothing but a target makes an instant of a Program with no `step`
+            self.next_pending(|k| k == InputKind::Target)
         } else {
             match self.cur.clock {
                 Clock::Tick(_) | Clock::Audio { .. } => self.grid_at(),
@@ -80,6 +83,9 @@ impl<'a> Run<'a> {
             Clock::Frame if self.pacing == Pacing::Display => self
                 .later
                 .first_of(|k| matches!(k, InputKind::Frame | InputKind::Rebuild)),
+            _ if self.cur.lang.step.is_none() => self
+                .later
+                .first_of(|k| matches!(k, InputKind::Rebuild | InputKind::Target)),
             _ => self.later.first_of(|k| k == InputKind::Rebuild),
         };
         let next = match (self.next_instant(), held) {
@@ -126,6 +132,7 @@ impl<'a> Run<'a> {
         // The inputs stamped by `t` apply first, in stamp order, then log order.
         let due = self.pending.partition_point(|&i| self.log[i].input.t <= t);
         let applied: Vec<usize> = self.pending.drain(..due).collect();
+        let targeted = applied.iter().any(|&i| self.log[i].input.kind == InputKind::Target);
         for &i in &applied {
             self.apply(i, t);
         }
@@ -147,15 +154,44 @@ impl<'a> Run<'a> {
         if self.carry_at.is_some_and(|c| c <= t) {
             self.carry_at = None;
         }
-        if self.stopped.is_none()
+        if std::mem::take(&mut self.retarget) && self.stopped.is_none() {
+            self.retargeted(t)?;
+        }
+        let steps = self.stopped.is_none()
             && self.cur.lang.step.is_some()
             && (on_grid
                 || (self.cur.clock == Clock::Demand
-                    && (at_zero || self.woken(t, self.params_changed, &self.queues, &self.values))))
-        {
-            self.run_step(t, applied)?;
+                    && (at_zero || self.woken(t, self.params_changed, &self.queues, &self.values))));
+        if steps {
+            self.run_step(t, applied.clone())?;
+        }
+        if targeted && self.stopped.is_none() {
+            self.keep_target_instant(t, steps, applied)?;
         }
         self.checkpoint_at(t)?;
+        Ok(())
+    }
+
+    /// An instant that took a target is an instant of the record whether or not it stepped, and keeps the state's
+    /// hash, as a rebuild's does.
+    fn keep_target_instant(&mut self, t: Seconds, stepped: bool, applied: Vec<usize>) -> Result<(), RunError> {
+        if stepped {
+            return self.seal_or_stop(t);
+        }
+        let hashes = self.hash_plan.is_none() || self.hashes_step(self.hashes.len());
+        let hash = match hashes.then(|| self.cur.engine.hash()).transpose() {
+            Ok(h) => h,
+            Err(why) => {
+                let e = hash_error(why, Some(t));
+                self.stopped = Some(e.clone());
+                return Err(e);
+            }
+        };
+        self.hashes.push(StepHash {
+            t,
+            hash,
+            inputs: applied,
+        });
         Ok(())
     }
 
@@ -184,10 +220,7 @@ impl<'a> Run<'a> {
     }
 
     pub(super) fn run_step(&mut self, t: Seconds, applied: Vec<usize>) -> Result<(), RunError> {
-        let dt = match self.hashes.last() {
-            Some(prev) => t.as_f64() - prev.t.as_f64(),
-            None => 0.0,
-        };
+        let dt = self.stepped_at.map_or(0.0, |last| t.as_f64() - last.as_f64());
         let mut queues = std::mem::take(&mut self.queues);
         let mut dropped = std::mem::take(&mut self.dropped);
         let made = self.ports_at(t, dt, &mut queues, &self.values, &mut dropped);
@@ -282,6 +315,7 @@ impl<'a> Run<'a> {
             hash: h,
             inputs: applied,
         });
+        self.stepped_at = Some(t);
         // Records past a max wait for the next step (`[decide.event-overflow]`); on a demand clock
         // that step is a millisecond later, so none waits for an input that may never come.
         let waiting = self.cur.lang.ports.iter().enumerate().any(|(i, p)| {

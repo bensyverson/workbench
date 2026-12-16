@@ -18,6 +18,8 @@ pub mod log_kind {
     pub const PARAM: u32 = 3;
     pub const REBUILD: u32 = 4;
     pub const FRAME: u32 = 5;
+    /// Read back from a record only: the page rebuilds where an app logs a target.
+    pub const TARGET: u32 = 6;
 }
 
 fn kind_of(k: InputKind) -> u32 {
@@ -27,6 +29,7 @@ fn kind_of(k: InputKind) -> u32 {
         InputKind::Param => log_kind::PARAM,
         InputKind::Rebuild => log_kind::REBUILD,
         InputKind::Frame => log_kind::FRAME,
+        InputKind::Target => log_kind::TARGET,
     }
 }
 
@@ -114,6 +117,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         log_kind::VALUE => InputKind::Value,
         log_kind::PARAM => InputKind::Param,
         log_kind::FRAME => InputKind::Frame,
+        log_kind::TARGET => InputKind::Target,
         log_kind::REBUILD => {
             let edit = j.get("edit").ok_or("a rebuild entry has no edit")?;
             let num = |k: &str| edit.get(k).and_then(Value::as_f64).map(|x| x as usize);

@@ -32,6 +32,7 @@ mod read;
 mod rebuild;
 mod redo;
 mod seal;
+mod target;
 #[cfg(test)]
 mod tests;
 pub(crate) mod timeline;
@@ -48,6 +49,7 @@ pub(crate) use kept::store_entry;
 pub use rebuild::Note;
 pub(crate) use rebuild::SharedCheck;
 use redo::Redo;
+pub use target::{Liveness, NotLive};
 pub(crate) use timeline::CHECKPOINT_BUDGET;
 pub use timeline::Later;
 use timeline::{Checkpoint, History};
@@ -278,6 +280,12 @@ pub struct Run<'a> {
     params_changed: bool,
     /// The params an input set, by name: what a rebuild builds with.
     set_params: BTreeMap<String, f64>,
+    /// The targets in force (`run/target.rs`).
+    targets: target::Targets,
+    /// A target took its place at the instant being run: the state follows once every input of it is in.
+    retarget: bool,
+    /// The last step's instant: an instant that took a target may have made no step.
+    stepped_at: Option<Seconds>,
     dropped: Vec<u64>,
     last_instant: Option<Seconds>,
     /// The next grid instant's index, for a tick or frame clock.
@@ -450,6 +458,9 @@ impl<'a> Run<'a> {
             read: vec![None; n],
             params_changed: false,
             set_params: BTreeMap::new(),
+            targets: Vec::new(),
+            retarget: false,
+            stepped_at: None,
             dropped: vec![0; n],
             last_instant: None,
             tick: 0,
@@ -561,6 +572,7 @@ impl<'a> Run<'a> {
             InputKind::Value if kept::is_store(input) => self.check_store(input).map(|()| (0, Val::Unit)),
             InputKind::Value => self.value_input(input),
             InputKind::Param => self.param_input(input),
+            InputKind::Target => self.check_target(input),
             InputKind::Frame if self.pacing == Pacing::Display => Ok((0, Val::Unit)),
             InputKind::Frame => Err(refuse(
                 N011,

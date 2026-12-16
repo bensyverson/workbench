@@ -41,6 +41,9 @@ impl<'a> Hooks<'a> for FailingHash<'a> {
     fn set_param(&mut self, build: &mut bench_eval::Program<'_>, id: ParamId, value: Val) -> bool {
         self.inner().set_param(build, id, value)
     }
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.inner().set_builder(p)
+    }
     fn counts(&self) -> Counts {
         self.inner.as_ref().map_or(Counts::default(), |i| i.counts())
     }
@@ -407,6 +410,9 @@ impl<'a> Hooks<'a> for FailingRestore<'a> {
     fn set_param(&mut self, build: &mut bench_eval::Program<'_>, id: ParamId, value: Val) -> bool {
         self.inner().set_param(build, id, value)
     }
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.inner().set_builder(p)
+    }
     fn counts(&self) -> Counts {
         self.inner.as_ref().map_or(Counts::default(), |i| i.counts())
     }
@@ -498,6 +504,9 @@ impl<'a> Hooks<'a> for LosesState<'a> {
     }
     fn set_param(&mut self, build: &mut bench_eval::Program<'_>, id: ParamId, value: Val) -> bool {
         self.inner().set_param(build, id, value)
+    }
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.inner().set_builder(p)
     }
     fn counts(&self) -> Counts {
         self.inner.as_ref().map_or(Counts::default(), |i| i.counts())
@@ -592,6 +601,9 @@ impl<'a> Hooks<'a> for SealFails<'a> {
     }
     fn set_param(&mut self, build: &mut bench_eval::Program<'_>, id: ParamId, value: Val) -> bool {
         self.inner.as_mut().expect("an engine").set_param(build, id, value)
+    }
+    fn set_builder(&mut self, p: &Val) -> bool {
+        self.inner.as_mut().expect("an engine").set_builder(p)
     }
     fn counts(&self) -> Counts {
         self.inner.as_ref().map_or(Counts::default(), |i| i.counts())

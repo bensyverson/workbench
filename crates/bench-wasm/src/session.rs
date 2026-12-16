@@ -297,6 +297,37 @@ impl Compiler {
         done
     }
 
+    /// The `p` of every later call of the session. False when it could not be written, which discards the session.
+    pub fn session_set_builder(&mut self, id: SessionId, p: &Val) -> bool {
+        if !self.sessions.get(&id.0).is_none_or(|l| l.res.discarded()) && !self.bring_in(id.0) {
+            return false;
+        }
+        let Some(live) = self.sessions.get_mut(&id.0) else {
+            return false;
+        };
+        let Some(m) = self.cache.get(&live.key) else {
+            return false;
+        };
+        self.backend.region_select(live.region);
+        let mut host = WasmHost {
+            b: self.backend.as_mut(),
+            first: m.first,
+            entries: m.entries,
+            block: m.block,
+        };
+        let was_discarded = live.res.discarded();
+        let done = live.res.set_builder(&mut host, p);
+        self.backend.region_select(0);
+        if live.res.discarded() && !was_discarded {
+            self.backend.region_free(live.region);
+            let key = live.key.clone();
+            if let Some(m) = self.cache.get_mut(&key).filter(|m| m.session == Some(id.0)) {
+                m.session = None;
+            }
+        }
+        done
+    }
+
     /// sha256 of the state's canonical binary form, read from the module's memory by the layout
     /// reader; `ty` is the state's type in `ck`.
     pub fn session_hash(&self, id: SessionId, ck: &Checked, ty: TyId) -> Result<[u8; 32], String> {

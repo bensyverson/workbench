@@ -106,7 +106,7 @@ pub fn join_inserts(edits: &[Edit]) -> Vec<Edit> {
 }
 
 /// One part of an address.
-enum Seg {
+pub(crate) enum Seg {
     Field(String),
     Key(String),
     /// A quoted key: text, never a list position.
@@ -114,7 +114,7 @@ enum Seg {
 }
 
 /// `<program>.<field>[<key>].<field>` as `(program, segments)`.
-fn parse_address(address: &str) -> Option<(&str, Vec<Seg>)> {
+pub(crate) fn parse_address(address: &str) -> Option<(&str, Vec<Seg>)> {
     let end = address.find(['.', '[']).unwrap_or(address.len());
     let (program, mut rest) = (&address[..end], &address[end..]);
     let mut segs = Vec::new();
@@ -794,7 +794,7 @@ impl<'a> Program<'a> {
     /// builder or record, an index as the key it names (a whole number is a list position, any
     /// other text a map's name), and whether the last is a key of a map step, whose call is
     /// `.<field>(<name>, <value>)`. `None` when a field is not one the type has.
-    fn projections(&self, root: &Val, segs: &[Seg]) -> Option<Projected> {
+    pub(crate) fn projections(&self, root: &Val, segs: &[Seg]) -> Option<Projected> {
         let ck = self.m.ck;
         let Val::Record(r) = root else { return None };
         let mut decl: Option<DeclRef> = Some(r.decl);

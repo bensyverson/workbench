@@ -147,13 +147,13 @@ pub fn check_with_core(entry_path: &str, entry_text: &str, provider: &dyn Source
     modparams::check_param_names(&src, &mut sema);
     modpartial::check_partial_builder(&src, &mut sema);
     recur::check_polymorphic_recursion(&mut sema);
-    let const_order = decls::const_order(&src, &mut sema);
+    let (const_order, const_needs) = decls::const_order(&src, &mut sema);
     let language_frames = sema
         .languages
         .iter()
         .map(|l| (l.decl, handles::part_frames(&src, l)))
         .collect();
-    let mut checked = assemble(src, sema, diags, core_file, const_order, language_frames);
+    let mut checked = assemble(src, sema, diags, core_file, (const_order, const_needs), language_frames);
     flow::run(&mut checked);
     advice::run(&mut checked);
     checked
@@ -169,7 +169,7 @@ fn assemble(
     sema: Sema,
     mut diags: Vec<FileDiagnostic>,
     core_file: FileId,
-    const_order: Vec<DeclRef>,
+    (const_order, const_needs): (Vec<DeclRef>, wb_base::OrderedMap<DeclRef, Vec<DeclRef>>),
     language_frames: wb_base::OrderedMap<DeclRef, Vec<String>>,
 ) -> Checked {
     let Sema {
@@ -238,6 +238,7 @@ fn assemble(
         types,
         core_file,
         const_order,
+        const_needs,
         diagnostics: unique,
         builders,
         languages,

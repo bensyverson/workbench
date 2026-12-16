@@ -711,7 +711,7 @@ fn held_decls(sema: &Sema, ty: TyId, out: &mut Vec<DeclRef>) {
 
 /// Orders the constants and the `file` declarations so each comes after the ones it needs, through
 /// the functions it calls (and, for a file, the field defaults of its type). A cycle is refused.
-pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> Vec<DeclRef> {
+pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> (Vec<DeclRef>, OrderedMap<DeclRef, Vec<DeclRef>>) {
     let mut consts: Vec<DeclRef> = Vec::new();
     for (fi, f) in src.files.iter().enumerate() {
         if FileId(fi as u32) == sema.core_file {
@@ -801,9 +801,9 @@ pub(crate) fn const_order(src: &Sources, sema: &mut Sema) -> Vec<DeclRef> {
         }
     }
     if cyclic {
-        return Vec::new();
+        return (Vec::new(), needs);
     }
-    order
+    (order, needs)
 }
 
 /// The builder a chain `<B>().<step>(...)...` starts with, found by its syntax alone.

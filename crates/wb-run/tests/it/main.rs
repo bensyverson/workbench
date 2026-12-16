@@ -86,6 +86,7 @@ mod seams;
 mod seconds;
 mod slow_example;
 mod state_path;
+mod target;
 mod text80_record_bytes;
 mod timeline;
 mod wall_clock;
