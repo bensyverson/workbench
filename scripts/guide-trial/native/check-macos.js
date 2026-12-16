@@ -51,12 +51,12 @@ const flags = words.slice(1, outAt);
 const w = run(cc, [...flags, "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "main.c"]);
 say(w.status === 0, w.status === 0 ? "main.c compiles with -Wall -Wextra -Werror" : `main.c under -Wall -Wextra -Werror: ${tail(w)}`);
 const bin = join(scratch, "leg");
-const linked = (/** @type {string[]} */ mains, /** @type {string} */ out) => {
-  const args = words.slice(1).flatMap((a) => (a === "main.c" ? mains : [a]));
+const linked = (/** @type {string} */ main, /** @type {string} */ out) => {
+  const args = words.slice(1).map((a) => (a === "main.c" ? main : a));
   args[args.indexOf("-o") + 1] = out;
   return args;
 };
-const b = run(cc, linked(["main.c"], bin));
+const b = run(cc, linked("main.c", bin));
 say(b.status === 0, b.status === 0 ? "the printed cc line builds main.c" : `the printed cc line: ${tail(b)}`);
 if (b.status !== 0) stop();
 
@@ -70,12 +70,12 @@ const read = (/** @type {string} */ path) => decodePng(readFileSync(path));
 function reference(/** @type {string[]} */ how) {
   const exe = join(scratch, "reference");
   const fixture = join(here, "..", "test", "fixtures", `${task}-main.c`);
-  const b = run(cc, linked([fixture], exe).concat(["-I", leg]));
+  const b = run(cc, linked(fixture, exe).concat(["-I", leg]));
   const r = b.status === 0 ? run(exe, ["--headless", "--fast", "--shot", shotOf("reference"), ...how]) : b;
   if (say(r.status === 0 && existsSync(shotOf("reference")), r.status === 0 ? "the reference app drew the picture to look for" : `the reference app: ${tail(r)}`)) return read(shotOf("reference"));
   return stop();
 }
-/** Where the dish stands in the leg's shot, for the pointer driver and the painted comparison. */
+/** Where the dish stands in the leg's shot, for the pointer's strokes and the painted comparison. */
 /** @type {{ x: number, y: number, side: number } | undefined} */
 let dish;
 
@@ -144,30 +144,23 @@ for (const [ok, text] of judgeShot(img)) say(ok, text);
 extra();
 let lastRecord = record(name);
 
-// The reaction-diffusion leg paints with the pointer; a headless run has no pointer, so a driver (pointer-driver.c) stands
-// where the platform would and presses, drags and lets go on the dish while the app runs: main.c's own pointer code answers.
+// The reaction-diffusion leg paints with the pointer: the app's own `--do` presses the left button on the lower left of the
+// dish, drags and lets go between two steps, as a person's hand would, and main.c's pointer code answers.
 if (task === "reaction-mac" && dish) {
-  const driver = join(here, "pointer-driver.c");
-  const objs = [join(scratch, "main-paint.o"), join(scratch, "driver.o")];
-  const m = run(cc, [...flags, "-include", join(here, "pointer-shim.h"), "-I", leg, "-c", "main.c", "-o", objs[0]]);
-  const d = m.status === 0 ? run(cc, [...flags, "-I", leg, "-c", driver, "-o", objs[1]]) : m;
-  const exe = join(scratch, "leg-paint");
-  const l = d.status === 0 ? run(cc, linked(objs, exe)) : d;
-  say(l.status === 0, l.status === 0 ? "main.c builds again with the pointer driver (for the paint step)" : `the pointer driver build: ${tail(l)}`);
-  if (l.status === 0) {
-    const env = { ...process.env, WB_DRIVE: `${dish.x},${dish.y},${dish.side}` };
-    const painted = run(exe, common("painted").concat(["--frames", "300"]), { env });
-    say(painted.status === 0, painted.status === 0 ? "the painted run ends with exit 0" : `the painted run exit ${painted.status}: ${tail(painted)}`);
-    if (existsSync(shotOf("painted"))) {
-      const after = read(shotOf("painted"));
-      const same = after.width === img.width && after.height === img.height;
-      const { x, y, side } = /** @type {NonNullable<typeof dish>} */ (dish);
-      const on = (/** @type {ReturnType<typeof decodePng>} */ i) => crop(i, x, y, side, side);
-      const moved = same ? differing({ width: side * 2, channels: img.channels, data: pair(on(img), on(after)) }, [0, 0, side, side], side) : 0;
-      say(same && moved > 0.002, same ? `a drag on the dish changes the dish (${(moved * 100).toFixed(2)}% of its pixels differ from the unpainted run)` : "the painted shot's size differs from the unpainted run's");
-    } else say(false, "the painted run wrote no shot");
-    lastRecord = record("painted") || lastRecord;
-  }
+  const { x, y, side } = dish;
+  const [px, py, step] = [x + side * 0.25, y + side * 0.75, side / 64];
+  const drag = [1, 2, 3, 4, 5, 6].map((i) => `move,${px + step * i},${py}`);
+  const strokes = [`down,${px},${py}`, ...drag, `up,${px + step * 6},${py}`];
+  const painted = run(bin, common("painted").concat(["--frames", "300"], strokes.flatMap((s) => ["--do", `3:pointer=${s}`])));
+  say(painted.status === 0, painted.status === 0 ? "the painted run ends with exit 0" : `the painted run exit ${painted.status}: ${tail(painted)}`);
+  if (existsSync(shotOf("painted"))) {
+    const after = read(shotOf("painted"));
+    const same = after.width === img.width && after.height === img.height;
+    const on = (/** @type {ReturnType<typeof decodePng>} */ i) => crop(i, x, y, side, side);
+    const moved = same ? differing({ width: side * 2, channels: img.channels, data: pair(on(img), on(after)) }, [0, 0, side, side], side) : 0;
+    say(same && moved > 0.002, same ? `a drag on the dish changes the dish (${(moved * 100).toFixed(2)}% of its pixels differ from the unpainted run)` : "the painted shot's size differs from the unpainted run's");
+  } else say(false, "the painted run wrote no shot");
+  lastRecord = record("painted") || lastRecord;
 }
 
 // The record of the last run (the painted one, for the dish: a superset of the leg's own) replays on the tree and on c.

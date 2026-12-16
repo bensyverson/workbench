@@ -24,6 +24,9 @@
  *                         <control>=<path>        a file Control: the file is given
  *                         <control>.<button>=down|up, <control>[<index>]=down|up    holds a button or a trigger
  *                         +<Key>, -<Key>          a key down, up (KeyboardEvent.code: KeyA, Digit1, ArrowUp, Space)
+ *                         pointer=<down|move|up>,<x>,<y>[,<button>]
+ *                                                 main.c's wb_macos_pointer, in canvas pixels, button 0 (left), 1 or 2;
+ *                                                 a move with a button down is a drag
  *                         release                 lets go of everything held, as a lost focus does
  *   --shown             print what the Controls show when the run ends, one line: `<name>: shown focal=70 ...`
  *
@@ -32,6 +35,7 @@
  * 3 no window server (without --headless). */
 #include <errno.h>
 #include <inttypes.h>
+#include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -690,6 +694,107 @@ static void write_shot(void) {
   free(png);
 }
 
+/* The pointer as `--do` holds it: there is no window to say what is down or where it last was. */
+static struct {
+  unsigned held; /* a bit for each button down */
+  double x, y;
+} Pointer;
+
+static wb_status pointer_event(wb_pointer_kind kind, int button, double x, double y) {
+  wb_pointer p = {kind, button, x, y, x >= 0 && y >= 0 && x < R.canvas.width && y < R.canvas.height, 0};
+  Pointer.x = x;
+  Pointer.y = y;
+  return wb_macos_pointer(R.run, &p);
+}
+
+/* `pointer=...` is the pointer's, but a Control the Program names `pointer` keeps every value of its own that does
+ * not start with one of the pointer's words. */
+static bool is_pointer_action(const char *action) {
+  const char *v;
+  int c;
+  if (strncmp(action, "pointer=", 8) != 0) return false;
+  v = action + 8;
+  if (strncmp(v, "down,", 5) == 0 || strncmp(v, "move,", 5) == 0 || strncmp(v, "up,", 3) == 0) return true;
+  for (c = 0; c < wbc_control_count; c++)
+    if (strcmp(wbc_controls[c].name, "pointer") == 0) return false;
+  return true;
+}
+
+static bool coordinate(const char *text, double *out) {
+  char *end;
+  if (!text) return false;
+  *out = strtod(text, &end);
+  return end != text && *end == 0 && isfinite(*out);
+}
+
+/* The `<down|move|up>,<x>,<y>[,<button>]` of a `--do`. False, with the reason in `err`, and nothing given. */
+static bool pointer_do(const char *spec, wb_status *status, char *err, size_t cap) {
+  char text[128];
+  char *rest = text, *word, *x_text, *y_text, *button_text;
+  double x, y;
+  int button = -1;
+  snprintf(text, sizeof text, "%s", spec);
+  word = strsep(&rest, ",");
+  x_text = strsep(&rest, ",");
+  y_text = strsep(&rest, ",");
+  button_text = rest;
+  if (strcmp(word, "down") != 0 && strcmp(word, "move") != 0 && strcmp(word, "up") != 0) {
+    snprintf(err, cap, "the pointer goes down, move or up, not `%s`", word);
+    return false;
+  }
+  if (strlen(spec) >= sizeof text || !coordinate(x_text, &x) || !coordinate(y_text, &y)) {
+    snprintf(err, cap, "the pointer takes <x>,<y> in canvas pixels, as `pointer=down,10,20`");
+    return false;
+  }
+  if (button_text) {
+    if (strlen(button_text) != 1 || button_text[0] < '0' || button_text[0] > '2') {
+      snprintf(err, cap, "a button is 0 (left), 1 (right) or 2, not `%s`", button_text);
+      return false;
+    }
+    button = button_text[0] - '0';
+  }
+  if (word[0] == 'm') {
+    if (button >= 0 && !(Pointer.held & (1u << button))) {
+      snprintf(err, cap, "button %d is not held: a move drags only a button that is down", button);
+      return false;
+    }
+    if (button < 0 && Pointer.held) button = __builtin_ctz(Pointer.held);
+    *status = pointer_event(button < 0 ? WB_POINTER_MOVE : WB_POINTER_DRAG, button, x, y);
+  } else {
+    bool down = word[0] == 'd';
+    if (button < 0) button = 0;
+    if (down) Pointer.held |= 1u << button;
+    else Pointer.held &= ~(1u << button);
+    *status = pointer_event(down ? WB_POINTER_DOWN : WB_POINTER_UP, button, x, y);
+  }
+  return true;
+}
+
+/* A lost focus lets go of the buttons too, after the keys, where the pointer last was (as the window does). */
+static wb_status release_pointer(void) {
+  wb_status worst = WB_OK;
+  int b;
+  for (b = 0; b < 3 && worst != WB_TRAPPED; b++) {
+    wb_status s;
+    if (!(Pointer.held & (1u << b))) continue;
+    Pointer.held &= ~(1u << b);
+    s = pointer_event(WB_POINTER_UP, b, Pointer.x, Pointer.y);
+    if (s != WB_OK) worst = s;
+  }
+  return worst;
+}
+
+/* One `--do` action: the pointer's, or else a Control's or a key's (the Controls engine). */
+static bool do_action(const char *action, wb_status *status, char *err, size_t cap) {
+  if (is_pointer_action(action)) return pointer_do(action + 8, status, err, cap);
+  if (!wbc_do(R.run, action, status, err, cap)) return false;
+  if (strcmp(action, "release") == 0 && *status != WB_TRAPPED) {
+    wb_status s = release_pointer();
+    if (s != WB_OK) *status = s;
+  }
+  return true;
+}
+
 /* The `--do` actions due after the steps that have run so far: each is made once, in the order given. */
 static int next_todo;
 
@@ -698,7 +803,7 @@ static void inject(void) {
     const struct wb_do *d = &wb_plat_arg.todo[next_todo++];
     char err[256] = "";
     wb_status s = WB_OK;
-    if (!wbc_do(R.run, d->action, &s, err, sizeof err)) {
+    if (!do_action(d->action, &s, err, sizeof err)) {
       fprintf(stderr, "%s: --do %" PRId64 ":%s: %s\n", WB_APP_NAME, d->step, d->action, err);
       R.exit_code = 2;
       R.quit = true;

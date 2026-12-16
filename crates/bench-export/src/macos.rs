@@ -416,6 +416,9 @@ The keys a Control binds never reach main.c's `wb_macos_key`.
                       `keys[5]=down`, `nudge.zoomIn=up` (hold or let go a place), `+KeyA` and `-KeyA` (a key down, up:
                       KeyboardEvent.code), `release` (a lost focus). Repeatable; no window is needed. The give is stamped
                       by the step that takes it, as any give is, so the record replays on every engine
+  --do <n>:pointer=<down|move|up>,<x>,<y>[,<button>]
+                      main.c's `wb_macos_pointer`, in canvas pixels, button 0 (left, the default), 1 or 2: a move
+                      with a button down is a drag, and `release` lets the buttons up (prove paint code with --shot)
   --shown             print what the Controls show when the run ends: `<name>: shown brightness=40 gray=false ...`
 
 Exit: 0 the run ended, 1 the Program trapped (kind, file, line, column and function are on stderr, the record is whole

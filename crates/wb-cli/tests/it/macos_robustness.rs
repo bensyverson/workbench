@@ -484,3 +484,134 @@ fn release_lets_go_of_the_buttons_of_every_control_not_the_first_sixty_four() {
     let up = record.rfind("{\"a\":false}").expect("the release is given");
     assert!(up > down, "{record}");
 }
+
+/// A seam that says each pointer event it is given: kind, button, x, y, inside and the steps run so far.
+const SAY_POINTER: &str = "#include <stdio.h>
+#include \"wb_macos.h\"
+void wb_macos_setup(wb_macos_config *config) {
+  config->width = 100;
+  config->height = 50;
+}
+wb_status wb_macos_pointer(wb_app_run *run, const wb_pointer *p) {
+  static const char *const kinds[] = {\"move\", \"down\", \"drag\", \"up\"};
+  fprintf(stderr, \"PTR %s %d %g %g %d n=%d\\n\", kinds[p->kind], p->button, p->x, p->y, p->inside,
+          (int)slow_state(run).n);
+  return WB_OK;
+}
+";
+
+/// `--do <n>:pointer=...` calls main.c's pointer seam as the window does: between steps, a move with a button down
+/// a drag, one with none a move with button -1, off the canvas not inside, and `release` lets the held buttons up.
+#[test]
+fn do_presses_drags_and_lets_go_of_the_pointer() {
+    let dir = scratch("pointer");
+    let bin = build(&dir, SLOW.replace("4000000", "10").as_str(), SAY_POINTER);
+    let mut args = vec!["--headless", "--fast", "--frames", "10"];
+    for action in [
+        "1:pointer=move,3,4",
+        "2:pointer=down,10,20",
+        "2:pointer=move,12.5,21",
+        "3:pointer=move,-1,50",
+        "4:pointer=up,13,22",
+        "5:pointer=down,1,1,1",
+        "5:pointer=down,2,2,2",
+        "6:pointer=move,99,49,2",
+        "7:release",
+        "8:pointer=move,5,5",
+    ] {
+        args.extend(["--do", action]);
+    }
+    let ran = Command::new(&bin).current_dir(&dir).args(&args).output().expect("run");
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert_eq!(ran.status.code(), Some(0), "{said}");
+    let got: Vec<&str> = said.lines().filter(|l| l.starts_with("PTR ")).collect();
+    assert_eq!(
+        got,
+        [
+            "PTR move -1 3 4 1 n=1",
+            "PTR down 0 10 20 1 n=2",
+            "PTR drag 0 12.5 21 1 n=2",
+            "PTR drag 0 -1 50 0 n=3",
+            "PTR up 0 13 22 1 n=4",
+            "PTR down 1 1 1 1 n=5",
+            "PTR down 2 2 2 1 n=5",
+            "PTR drag 2 99 49 1 n=6",
+            "PTR up 1 99 49 1 n=7",
+            "PTR up 2 99 49 1 n=7",
+            "PTR move -1 5 5 1 n=8",
+        ],
+        "{said}"
+    );
+}
+
+#[test]
+fn a_bad_pointer_action_is_exit_2_and_names_it() {
+    let dir = scratch("pointer-bad");
+    let bin = build(&dir, SLOW.replace("4000000", "10").as_str(), SAY_POINTER);
+    for (action, why) in [
+        ("pointer=press,1,1", "down, move or up"),
+        ("pointer=down", "<x>,<y>"),
+        ("pointer=down,1", "<x>,<y>"),
+        ("pointer=down,a,1", "<x>,<y>"),
+        ("pointer=down,nan,1", "<x>,<y>"),
+        ("pointer=down,1,1,3", "0 (left), 1 (right) or 2"),
+        ("pointer=down,1,1,0,9", "0 (left), 1 (right) or 2"),
+        ("pointer=move,1,1,0", "not held"),
+    ] {
+        let action = format!("1:{action}");
+        let ran = Command::new(&bin)
+            .current_dir(&dir)
+            .args(["--headless", "--frames", "3", "--do", &action])
+            .output()
+            .expect("run");
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        assert_eq!(ran.status.code(), Some(2), "{action}: {said}");
+        assert!(said.contains(&format!("--do {action}")), "{action} is named: {said}");
+        assert!(said.contains(why), "{action} says `{why}`: {said}");
+        assert!(!said.contains("PTR "), "{action} gives nothing: {said}");
+    }
+}
+
+const POINTER_CONTROL: &str = "bench 1
+use view { Node, View, el, text }
+
+record Flag { value: bool = false }
+record State { on: bool = false }
+
+pub builder Named {}
+
+pub language Named {
+  fn clock(p: Named) -> Clock { return .tick(seconds: 0.01) }
+  fn init(p: Named) -> State { return State() }
+  fn step(st: inout State, p: Named, pointer: [Flag last 1]) {
+    for f in pointer { st.on = f.value }
+  }
+}
+
+pub ui Named {
+  page = .pane(view: shell)
+  /// Pointer
+  control pointer = .toggle()
+  fn shell(st: State, p: Named, v: View) -> Node { return el(.div, .(), [text(\"x\")]) }
+}
+
+pub let named = Named()
+";
+
+/// A Control the Program names `pointer` is still the Control's by its values; the pointer's three words are the
+/// pointer's.
+#[test]
+fn a_control_named_pointer_keeps_its_values() {
+    let dir = scratch("pointer-control");
+    let bin = build(&dir, POINTER_CONTROL, "#include \"wb_macos.h\"\n");
+    let ran = Command::new(&bin)
+        .current_dir(&dir)
+        .args(["--headless", "--fast", "--frames", "4", "--record", "rec.json"])
+        .args(["--do", "1:pointer=true", "--do", "2:pointer=down,1,1"])
+        .output()
+        .expect("run");
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert_eq!(ran.status.code(), Some(0), "{said}");
+    let record = std::fs::read_to_string(dir.join("rec.json")).expect("record");
+    assert!(record.contains("{\"value\":true}"), "{record}");
+}
