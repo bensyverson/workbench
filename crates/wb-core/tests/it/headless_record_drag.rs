@@ -293,3 +293,91 @@ fn a_record_drag_that_finds_no_target_says_what_wb_run_cannot_test() {
         b.blocks[0].status
     );
 }
+
+/// An HTML view (leaf YNbs0n): a card div a person drags and a drop div, neither placed by a shape, so
+/// headless has no position for either.
+const HTML_PAD: &str = r#"bench 1
+use view { Node, View, el, text, drag, over, DragPhase }
+
+export builder Pad { size: f64 in 0.2...2 = 1.0 }
+
+record Move { card: int in 0...9, onto: int? = none, phase: DragPhase = .preview }
+record State { got: [String max 32] = [] }
+
+pub language Pad {
+  fn clock(p: Pad) -> Clock { return .demand }
+  fn init(p: Pad) -> State { return State() }
+  fn step(st: inout State, p: Pad, shift: [Move max 8]) {
+    for m in shift {
+      if st.got.count < 32 {
+        st.got.push("{m.card}>{m.onto ?? 9} {m.phase}")
+      }
+    }
+  }
+  fn text(st: State, p: Pad) -> String { return st.got.join(";") }
+}
+
+pub ui Pad {
+  /// Pad
+  fn board(st: State, p: Pad, v: View) -> Node {
+    return el(.div, .(), [
+      el(.div, .(drag: drag(shift, Move(card: 1))), [text("card")]),
+      el(.div, .(over: over(2)), [text("drop here")]),
+    ])
+  }
+  control shift = .record()
+}
+"#;
+
+fn html_pad() -> Open {
+    package("pad", HTML_PAD, "bench 1\nuse pad { Pad }\npub let pad = Pad()\n")
+}
+
+#[test]
+fn a_drag_let_go_over_an_html_target_names_the_view_whose_targets_wb_run_cannot_find() {
+    // leaf YNbs0n: an HTML box has no position headless, so the drop target (board/1) is one `wb run`
+    // can never find; the drag's note names the view and its target, not only the kinds it cannot test
+    let mut page = Page::open(html_pad());
+    let b = page.run_script(
+        "drag el=board/0 to=400,300\n\
+         expect text=pad lacks=commit\n",
+    );
+    assert!(!b.failed(), "{}", batch_text(&b));
+    assert!(
+        matches!(
+            &b.blocks[0].status,
+            Status::Note(n)
+                if n.contains("no target")
+                    && n.contains("board")
+                    && n.contains("board/1")
+                    && n.contains("HTML box")
+        ),
+        "the drag's block names the view and its HTML target: {:?}",
+        b.blocks[0].status
+    );
+}
+
+#[test]
+fn a_drag_let_go_over_no_hit_testable_target_names_the_view_and_its_targets() {
+    // the pane's target is a filled circle, one `wb run` can hit-test, and the pointer was let go over
+    // none: the note names the view and its targets without blaming kinds it cannot test
+    let mut page = Page::open(cards(&format!(
+        "{CARD}\nel(.circle, .(at: vec2(50.0, 50.0), r: 14.0, over: over(2)), []),"
+    )));
+    let b = page.run_script(
+        "drag el=board/0/0/0 to=-50,-50\n\
+         expect text=pad lacks=commit\n",
+    );
+    assert!(!b.failed(), "{}", batch_text(&b));
+    assert!(
+        matches!(
+            &b.blocks[0].status,
+            Status::Note(n)
+                if n.contains("no target")
+                    && n.contains("board/1/0/0")
+                    && !n.contains("cannot hit-test")
+        ),
+        "the drag's block names the view and its targets, without blaming kinds: {:?}",
+        b.blocks[0].status
+    );
+}

@@ -10,7 +10,7 @@
 //! within `HIT_RADIUS` pixels. A pointer's `under` list (what a record drag reads to find its target) holds the painted
 //! shapes at the point, the one drawn last first; an HTML box has no position here, so it is in none.
 
-use super::addressing::{Takes, Target, views};
+use super::addressing::{Entry, Takes, Target, views};
 use super::codes::{KEY_UNBOUND, NOTHING_HEARS};
 use super::exec::seconds;
 use super::host::Host;
@@ -361,9 +361,66 @@ fn waypoints(t: &Target, cmd: &wb_verbs::Command) -> Result<Vec<[f64; 2]>, Statu
     list.split(';').map(|p| point_arg("path", p.trim())).collect()
 }
 
-/// The note a record drag ends with when the pointer is let go over no `over:` target (leaf iX318x): `wb run`
-/// hit-tests no path, text, stroke-only shape, image or HTML box (the page finds them), so the drag cannot see one.
-const NO_TARGET: &str = "no target was found under the pointer: `wb run` cannot hit-test a path, text, a stroke-only shape, an image or an HTML box";
+/// Whether `e` is one `wb run` could ever find under a pointer in its own tree: a filled shape it paints (or a
+/// lifted shape's cover about its point), a gesture of its own weighed by its shapes' boxes, or any of those inside
+/// it — an `over:` on a `<g>` is found where its children paint (`[drag.skip]`). An HTML box has no position
+/// here, nor a path, text, a stroke-only shape or an image: those are found nowhere (the page finds them).
+fn can_be_found(e: &Entry, tree: &[&Entry]) -> bool {
+    let own = e.cover.is_some()
+        || e.lifted.as_ref().is_some_and(|(_, cover)| cover.is_some())
+        || (e.takes != Takes::Nothing && !e.regions.is_empty());
+    own || tree
+        .iter()
+        .any(|o| o.path.starts_with(&(e.path.clone() + "/")) && can_be_found(o, tree))
+}
+
+/// The note a record drag ends with when the pointer is let go over no `over:` target (leaf iX318x, YNbs0n):
+/// the view it names and its targets. A target of a kind `wb run` cannot hit-test is found nowhere, however the
+/// drag is let go; a target it can hit-test is missed only when the pointer is let go over none.
+fn missed_target(host: &Host, t: &Target, last: [f64; 2]) -> Option<String> {
+    let views = views(host);
+    let pane = views
+        .iter()
+        .find(|v| v.entries.iter().any(|e| e.id == t.entry.id))
+        .map(|v| v.pane.clone())?;
+    // one tree a layer gives: an `over:` is weighed against its own tree, a stacked pane's layers sharing paths
+    let trees: Vec<Vec<&Entry>> = views
+        .iter()
+        .filter(|v| v.pane == pane)
+        .map(|v| v.entries.iter().collect())
+        .collect();
+    let overs: Vec<(&Entry, &[&Entry])> = trees
+        .iter()
+        .flat_map(|tree| tree.iter().filter(|e| e.over).map(move |e| (*e, tree.as_slice())))
+        .collect();
+    if overs.is_empty() {
+        return None;
+    }
+    let found = under_at(host, t.entry.id, last, t.size)
+        .iter()
+        .any(|id| overs.iter().any(|(e, _)| e.id == *id));
+    if found {
+        return None;
+    }
+    let mut paths: Vec<String> = Vec::new();
+    for (e, _) in &overs {
+        let line = format!("el={}", e.path);
+        if !paths.contains(&line) {
+            paths.push(line);
+        }
+    }
+    if overs.iter().all(|(e, tree)| can_be_found(e, tree)) {
+        Some(format!(
+            "no target was found under the pointer: the view `{pane}` declares drop targets ({}), and none was under the pointer where the drag was let go",
+            some(paths)
+        ))
+    } else {
+        Some(format!(
+            "no target was found under the pointer: the view `{pane}`'s drop targets ({}) are of kinds `wb run` cannot hit-test — an HTML box has no position here, nor a path, text, a stroke-only shape or an image — so a drag finds none however it is let go",
+            some(paths)
+        ))
+    }
+}
 
 /// `drag`: pointer down on the element, moves to the destination one frame each, and up there.
 pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>) -> Status {
@@ -432,29 +489,13 @@ pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>
             last = to;
         }
         // what a person's pointer finds where the drag is let go: a record drag over no `over:` target in a view
-        // that declares one says what `wb run` cannot hit-test, rather than being silent
-        let bare = record && {
-            let views = views(host);
-            let pane = views
-                .iter()
-                .find(|v| v.entries.iter().any(|e| e.id == t.entry.id))
-                .map(|v| v.pane.clone());
-            let declared = pane.as_ref().is_some_and(|pane| {
-                views
-                    .iter()
-                    .any(|v| v.pane == *pane && v.entries.iter().any(|e| e.over))
-            });
-            let found = under_at(host, t.entry.id, last, t.size)
-                .iter()
-                .any(|id| views.iter().flat_map(|v| &v.entries).any(|e| e.id == *id && e.over));
-            declared && !found
-        };
+        // that declares one names the view and its targets, rather than being silent
+        let missed = if record { missed_target(host, &t, last) } else { None };
         up(host, p);
         rows.push(Row::At(super::exec::run_t(host)));
-        if bare {
-            Status::Note(NO_TARGET.to_owned())
-        } else {
-            Status::Ok
+        match missed {
+            Some(note) => Status::Note(note),
+            None => Status::Ok,
         }
     })
 }
