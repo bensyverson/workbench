@@ -337,6 +337,12 @@ static NSMenu *menu_of(NSString *title) {
   return m;
 }
 
+/* Asks the application to quit, from the run loop. `terminate:` called inside a main-queue block waits for a reply
+ * that only that queue can deliver, and the app then answers no signal and no Command-Q. */
+static void quit_app(void) {
+  [NSApp performSelectorOnMainThread:@selector(terminate:) withObject:nil waitUntilDone:NO];
+}
+
 /* SIGINT and SIGTERM end the run as a Quit does, through the same close (the record whole, the shot written). */
 static void route_signals(void) {
   static dispatch_source_t sources[2];
@@ -348,7 +354,7 @@ static void route_signals(void) {
     sources[i] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, (uintptr_t)sig, 0, dispatch_get_main_queue());
     dispatch_source_set_event_handler(sources[i], ^{
       wb_plat_signalled(sig);
-      [NSApp terminate:nil];
+      quit_app();
     });
     dispatch_resume(sources[i]);
   }
@@ -478,7 +484,7 @@ void wb_plat_ui_quit(void) {
   if (wb_plat_arg.headless) return; /* main is joining the run thread */
   dispatch_async(dispatch_get_main_queue(), ^{
     if (Terminating) [NSApp replyToApplicationShouldTerminate:YES];
-    else [NSApp terminate:nil];
+    else quit_app();
   });
 }
 

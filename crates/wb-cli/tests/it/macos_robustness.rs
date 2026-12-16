@@ -1,6 +1,7 @@
 //! What the macOS platform promises when a run goes wrong: a Program slower than its clock, a demand clock with
 //! `--frames`, a signal, a full queue, a Control too big for the platform's arrays, flags that cannot be kept. Each
-//! began as a review probe that failed on the first platform commits. Every test runs `--headless`.
+//! began as a review probe that failed on the first platform commits. Every test runs `--headless` but the windowed
+//! signal test, which opens a window for a moment (and passes without asserting where there is no window server).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -198,6 +199,46 @@ fn sigterm_ends_the_run_through_the_close_exit_143() {
         "the record is whole: {} bytes",
         record.len()
     );
+}
+
+/// A signal to a windowed app ends it. `terminate:` asked for from a main-queue block waits for a reply that only
+/// that queue can deliver: the app then answers no signal and no Command-Q.
+#[test]
+#[ignore = "prerelease"]
+fn a_signal_to_a_windowed_app_ends_it() {
+    let dir = scratch("windowed-signal");
+    let src = SLOW.replace("while i < 4000000", "while i < 10");
+    let app = build(&dir, &src, "#include \"wb_macos.h\"\n");
+    for (signal, expected) in [("-TERM", 143), ("-INT", 130)] {
+        let mut child = Command::new(&app)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn");
+        std::thread::sleep(Duration::from_secs(2));
+        if let Some(status) = child.try_wait().expect("wait") {
+            assert_eq!(status.code(), Some(3), "only no window server ends it early");
+            return;
+        }
+        let killed = Command::new("kill")
+            .args([signal, &child.id().to_string()])
+            .status()
+            .expect("kill");
+        assert!(killed.success());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("wait") {
+                break status;
+            }
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the app ignored {signal}");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(status.code(), Some(expected), "{signal}");
+    }
 }
 
 /// A queue 1100 events deep, with a key up and a Quit last: the Quit and the up are not lost to the full queue, and the
