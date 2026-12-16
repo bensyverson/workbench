@@ -87,6 +87,8 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
+        // a preview only: a loop that does not settle is named by the input or the commit that follows
+        super::run_crossings(self.run);
         super::move_findings(self.findings, self.text, &to.text);
         to.text.clone_into(self.text);
         self.owned.set_version(v);

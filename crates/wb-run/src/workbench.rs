@@ -13,6 +13,8 @@
 //! - **When it crosses.** An undelayed wire delivers at the instant that sent it, to a consumer that
 //!   steps after its producer. A delayed wire, and a param wire, deliver after the instant: at a
 //!   millisecond later, or at a clocked part's next instant when that comes sooner.
+//! - **A rebuild's outputs cross as an input's do.** A part an edit or a param built again sends what
+//!   changed, stepped or not, so its readers do not wait for the next input.
 //! - **Held until the consumer runs.** Deliveries wait in the composed run until the consumer is due
 //!   (a demand consumer is due at any delivery), so a wire's overflow policy sees what one step takes.
 
@@ -136,6 +138,9 @@ pub struct WorkbenchRun<'a> {
     stops: Vec<Option<RunError>>,
     last_instant: Option<Seconds>,
     t: Seconds,
+    /// Whether a rebuilt part's outputs cross at its rebuild. False only in the replay of a record made
+    /// without it, whose readers stepped at the next input.
+    crosses_rebuilds: bool,
     /// What the host has been asked to do (`effects.rs`).
     effects: crate::effects::Effects,
 }
@@ -314,6 +319,7 @@ impl<'a> WorkbenchRun<'a> {
             stops: vec![None; n],
             last_instant: None,
             t: Seconds::ZERO,
+            crosses_rebuilds: true,
             effects: Default::default(),
         };
         // A value wire carries the producer's `init` output from the start: a consumer that steps
@@ -555,6 +561,10 @@ impl<'a> WorkbenchRun<'a> {
             ),
             // the run holds its versions' sources, not their texts: the host that made them fills these
             versions: Vec::new(),
+            // a run that never rebuilt ran the same either way, and writes the record it always did
+            rebuild_crossing: self.crosses_rebuilds
+                && (self.log.iter().any(|i| i.kind == crate::log::InputKind::Rebuild)
+                    || self.parts.iter().any(|p| !p.rebuild_inits().is_empty())),
         }
     }
 }

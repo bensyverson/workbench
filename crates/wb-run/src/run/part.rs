@@ -79,7 +79,7 @@ impl<'a> Run<'a> {
         message: String,
         param: Option<String>,
     ) {
-        if self.wired.is_some() && self.log[i].via == Via::Forwarded {
+        if self.wired.is_some() && self.log[i].via != Via::Own {
             self.forwarded_drops.push(Note {
                 code,
                 t,

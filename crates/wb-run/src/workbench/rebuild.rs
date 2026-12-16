@@ -222,17 +222,20 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// Puts the plans whose stamp has come in force, at the start of the instant `t`: a wire whose
-    /// carrying changed forgets what it last sent, so the next change is sent again.
-    pub(super) fn switch_plans(&mut self, t: Seconds) {
+    /// carrying changed forgets what it last sent, so its value is sent again. Returns the producers of those.
+    pub(super) fn switch_plans(&mut self, t: Seconds) -> Vec<usize> {
+        let mut recarried = Vec::new();
         while self.switches.first().is_some_and(|(at, _)| *at <= t) {
             let (_, plan) = self.switches.remove(0);
             for w in 0..plan.wires.len() {
                 if !self.plan.carries_as(&plan, w) {
                     self.last_sent[w] = None;
+                    recarried.push(plan.wires[w].from);
                 }
             }
             self.set_plan(plan);
         }
+        recarried
     }
 
     /// Forgets the plans nothing stands on: not in force, not waiting, not in the log, the later

@@ -227,6 +227,9 @@ enum Via {
     /// A composed run's outside input, or a replay's input stamped after a rebuild: as it applies it
     /// is judged against the wires that feed this part as well as the build in force.
     Forwarded,
+    /// A wire's delivery to a part whose rebuild lands at its instant: judged as it applies, and a
+    /// drop is the workbench's note too.
+    Delivered,
 }
 
 /// A running Program.
@@ -599,6 +602,15 @@ impl<'a> Run<'a> {
         self.log_entry(Logged {
             input,
             via: Via::Forwarded,
+        });
+    }
+
+    /// Logs a wire's delivery with no check against the build in force, which a rebuild due at its
+    /// stamp replaces before it applies.
+    pub(crate) fn log_delivered(&mut self, input: Input) {
+        self.log_entry(Logged {
+            input,
+            via: Via::Delivered,
         });
     }
 

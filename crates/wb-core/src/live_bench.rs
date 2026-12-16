@@ -1141,6 +1141,9 @@ impl<'a> Inner<'a> {
         // a rebuild takes a new text in force: the loop the old text left unsettled is not this one's
         self.unsettled = false;
         self.unsettled_runs = 0;
+        // a delayed wire's crossing of what was built again is the edit's own, as an input's is
+        let settled = run_crossings(&mut self.run);
+        self.note_crossings(settled);
         self.findings = c.findings;
         self.text = text.to_owned();
         self.sliders = sliders_of(&self.run, &self.composed);
@@ -1185,6 +1188,8 @@ impl<'a> Inner<'a> {
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
+        let settled = run_crossings(&mut self.run);
+        self.note_crossings(settled);
         move_findings(&mut self.findings, &self.text, text);
         self.text = text.to_owned();
         self.owned.set_version(v);

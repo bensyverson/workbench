@@ -11,6 +11,7 @@ mod bench_audio;
 mod bench_delayed_wire;
 mod bench_grips;
 mod bench_hold;
+mod bench_rebuild_crossing;
 mod bind_member_target;
 mod book_markdown;
 mod book_pane;

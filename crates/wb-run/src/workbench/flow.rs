@@ -15,11 +15,12 @@ impl<'a> WorkbenchRun<'a> {
         let mut stepped = Vec::new();
         let mut steps = Vec::new();
         let mut after: Vec<(usize, Delivery)> = Vec::new();
-        self.switch_plans(t);
+        let recarried = self.switch_plans(t);
         let order = self.plan.order.clone();
         for i in order {
             self.flush(i, t);
             let before = self.parts[i].hashes().len();
+            let built = self.parts[i].rebuild_inits().len();
             if let Err(e) = self.parts[i].run_until(t)
                 && self.stops[i].is_none()
             {
@@ -38,6 +39,12 @@ impl<'a> WorkbenchRun<'a> {
             if let Some(h) = self.parts[i].hashes().get(before) {
                 stepped.push((self.names[i].clone(), h.hash));
                 steps.push(before);
+                self.send(i, t, &mut after);
+            } else if self.crosses_rebuilds
+                && self.parts[i].stopped().is_none()
+                && (self.parts[i].rebuild_inits().len() > built || recarried.contains(&i))
+            {
+                // a rebuilt part's outputs, or those a wire now carries otherwise, cross with no step to send them
                 self.send(i, t, &mut after);
             }
             if self.parts[i].stopped().is_some() {
@@ -142,6 +149,11 @@ impl<'a> WorkbenchRun<'a> {
             // holds it as waiting, delivering it twice.
             let mut d = d;
             d.input.t = t;
+            // A part whose rebuild lands at this instant reads it under the new build, not the one in force.
+            if self.crosses_rebuilds && self.parts[i].rebuild_due(t) {
+                self.parts[i].log_delivered(d.input);
+                continue;
+            }
             if let Err(e) = self.parts[i].input(d.input) {
                 let wire = d
                     .wire

@@ -55,6 +55,7 @@ mod params_record;
 mod part_reads;
 mod ports_each;
 mod rebuild;
+mod rebuild_crossing;
 mod rebuild_landing;
 mod rebuild_state;
 mod replay;

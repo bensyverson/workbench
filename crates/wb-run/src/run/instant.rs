@@ -21,6 +21,11 @@ impl<'a> Run<'a> {
             .any(|&i| self.log[i].input.kind == InputKind::Rebuild)
     }
 
+    /// Whether a logged rebuild lands at or before `t`.
+    pub(crate) fn rebuild_due(&self, t: Seconds) -> bool {
+        self.next_pending(|k| k == InputKind::Rebuild).is_some_and(|at| at <= t)
+    }
+
     /// The next instant of a tick or audio clock's own grid: its origin plus the tick-th period.
     pub fn grid_at(&self) -> Option<Seconds> {
         self.cur.clock.period()?.times(self.tick)?.plus(self.origin)

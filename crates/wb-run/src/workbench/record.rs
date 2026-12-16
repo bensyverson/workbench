@@ -51,6 +51,9 @@ pub struct WorkbenchRecord {
     pub params: Option<BTreeMap<String, Params>>,
     /// Left out of the JSON when empty, so a record with no package edit reads as it always has.
     pub versions: Vec<RecordVersion>,
+    /// `rebuildCrossing`: the outputs of a rebuilt part crossed its wires at the rebuild. Written only when true
+    /// (a run that rebuilt); a record without it replays with them held until the part next steps.
+    pub rebuild_crossing: bool,
 }
 
 fn s(x: &str) -> Value {
@@ -122,6 +125,9 @@ impl WorkbenchRecord {
                 Value::object([("version", s(&v.version)), ("files", Value::Array(files.collect()))])
             });
             fields.insert("versions".to_owned(), Value::Array(versions.collect()));
+        }
+        if let (Value::Object(fields), true) = (&mut out, self.rebuild_crossing) {
+            fields.insert("rebuildCrossing".to_owned(), Value::Bool(true));
         }
         if let (Value::Object(fields), Some(blobs)) = (&mut out, crate::blobs::to_json(&self.inputs)) {
             fields.insert("blobs".to_owned(), blobs);
@@ -282,7 +288,13 @@ impl WorkbenchRecord {
             ),
             Some(_) => return Err("$.params: expected an object of objects of numbers".to_string()),
         };
+        let rebuild_crossing = match j.get("rebuildCrossing") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err("$.rebuildCrossing: expected true or false".to_string()),
+        };
         Ok(WorkbenchRecord {
+            rebuild_crossing,
             workbench: text(j.get("workbench"), "$.workbench")?,
             seed,
             pacing,

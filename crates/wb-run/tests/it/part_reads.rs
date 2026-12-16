@@ -133,8 +133,8 @@ fn an_edit_of_a_let_no_part_reads_builds_every_part_and_one_that_does_not_check_
     assert_eq!(e.code, "N022", "{e:?}");
 }
 
-/// A part that keeps its build keeps its state and steps at no edit of another part; the run records, hashes and
-/// replays exactly, on every engine.
+/// A part that keeps its build reads what the rebuilt part now sends it; the run records, hashes and replays
+/// exactly, on every engine.
 #[test]
 fn a_kept_part_s_run_records_alike_on_every_engine_and_replays() {
     let base = base();
@@ -159,7 +159,16 @@ fn a_kept_part_s_run_records_alike_on_every_engine_and_replays() {
             let used = run.part(name).expect("a part").engine();
             assert_eq!(used.used, engine, "{name}: {:?}", used.reason);
         }
-        assert_eq!(run.state_json("stage"), stage, "{engine:?}: the stage kept its state");
+        // the stage keeps its build and reads the lens the edit built (leaf `TzOSGr`)
+        let focal =
+            |state: &Option<wb_base::Value>, key: &str| state.as_ref().and_then(|s| s.get(key)?.get("focal")?.as_f64());
+        let now = run.state_json("stage");
+        assert_ne!(focal(&now, "lens"), focal(&stage, "lens"), "{engine:?}: a new lens");
+        assert_eq!(
+            focal(&now, "lens"),
+            focal(&run.state_json("design"), "camera"),
+            "{engine:?}: the design's"
+        );
         assert_eq!(
             run.part("stage").expect("a part").revision(),
             1,

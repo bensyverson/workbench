@@ -63,7 +63,8 @@ pub fn replay_workbench_start<'a>(
     record: &WorkbenchRecord,
     options: RunOptions<'a>,
 ) -> Result<WorkbenchRun<'a>, RunError> {
-    WorkbenchRun::start(ck, composed, replay_options(record, options))
+    let run = WorkbenchRun::start(ck, composed, replay_options(record, options))?;
+    Ok(as_recorded(run, record))
 }
 
 /// `replay_workbench_start` for a run that rebuilds from text.
@@ -73,7 +74,14 @@ pub fn replay_workbench_start_source<'a>(
     record: &WorkbenchRecord,
     options: RunOptions<'a>,
 ) -> Result<WorkbenchRun<'a>, RunError> {
-    WorkbenchRun::start_source(source, composed, replay_options(record, options))
+    let run = WorkbenchRun::start_source(source, composed, replay_options(record, options))?;
+    Ok(as_recorded(run, record))
+}
+
+/// `run` crossing a rebuild's outputs as the run `record` was taken from did.
+fn as_recorded<'a>(mut run: WorkbenchRun<'a>, record: &WorkbenchRecord) -> WorkbenchRun<'a> {
+    run.crosses_rebuilds = record.rebuild_crossing;
+    run
 }
 
 /// As `replay_workbench`, for a run that rebuilds from text: it starts from `source` and `composed`,
