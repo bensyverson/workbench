@@ -13,7 +13,7 @@ use crate::cc::{c_dir, compile, compilers, scratch};
 use crate::fixtures::Fixture;
 use crate::host::{Out, cases, hex_arg, state_desc};
 use crate::pictures::oracle::Codecs;
-use crate::pictures::{busy, jpeg, opaque, png};
+use crate::pictures::{big_png, busy, jpeg, opaque, png};
 use crate::ports::{Built, build};
 use bench_rt::blob;
 use std::path::{Path, PathBuf};
@@ -735,6 +735,51 @@ fn photo_filter_on_seeded_sequences_over_png_files_has_the_headless_runs_hashes(
         }
         assert!(!saves.is_empty(), "seed {seed}: the sequence reaches a save");
     }
+}
+
+/// The 48-megapixel defect (project/2026-12-16-macos-legs-findings.md, theme 5): a picture that previews but
+/// is past the cap at full size. Its save gets its own message — the picture is too large, and the limit named
+/// — not the open failure's words; and a picture that fits still previews and saves in the same run.
+#[test]
+fn a_save_of_a_picture_past_the_cap_says_it_is_too_large_and_names_the_limit() {
+    let Some(rig) = rig(photo(), PHOTO_GIVES) else {
+        return;
+    };
+    // 6000 by 6000: 36 megapixels, 144,000,000 bytes of pixels, past the cap of 134,217,728; the preview fits.
+    let big = Held::new(1, "big.png", big_png());
+    let small = Held::new(2, "sky.png", png(&opaque(busy(96, 64))));
+    let mut script = big.blob_line();
+    script += &small.blob_line();
+    script += "OPEN\n";
+    script += &rig.give("give_source", &[&hex_arg("big.png"), "-", "1"]);
+    script += "STEP\nSTEP\n"; // the preview decodes and arrives
+    script += &rig.give("give_save", &[]);
+    script += "STEP\nSTEP\n"; // the save's full-size decode is refused; the answer arrives
+    script += &rig.give("give_source", &[&hex_arg("sky.png"), "-", "2"]);
+    script += "STEP\nSTEP\n"; // the second picture previews
+    script += &rig.give("give_save", &[]);
+    script += "STEP\nSTEP\nSTEP\nSTEP\nSTEP\nSTEP\n"; // it filters, encodes and saves
+    let played = rig.play(&script);
+    assert!(played.out.statuses("step").iter().all(|s| *s == 0), "{}", played.out.0);
+    let texts = played.texts();
+    let refusal = texts
+        .iter()
+        .find(|t| t.contains("Not saved") || t.contains("could not be opened"))
+        .unwrap_or_else(|| panic!("no save failure said: {texts:?}"));
+    assert!(
+        refusal.contains("too large") && refusal.contains("33 megapixels"),
+        "the save says the picture is too large and names the limit: {refusal}"
+    );
+    assert!(
+        !refusal.contains("could not be opened"),
+        "not the open failure's words: {refusal}"
+    );
+    // the picture that fits still saves: one save, the small picture's
+    let saves = played.out.saves();
+    assert_eq!(saves.len(), 1, "only the second picture saves: {}", played.out.0);
+    assert_eq!(saves[0].0, "sky-edited.png", "{}", played.out.0);
+    let last = texts.last().expect("text");
+    assert!(last.contains("Saved sky-edited.png, 96 × 64 pixels."), "{last}");
 }
 
 /// photo-filter's run over a calloc'd buffer opened with `buffer_zeroed` is the run over a malloc'd one: the same

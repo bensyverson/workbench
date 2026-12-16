@@ -651,7 +651,7 @@ fn a_picture_past_the_pixel_limit_is_too_large_from_its_header_alone() {
 }
 
 /// A 6000 by 6000 PNG of one color: 36 megapixels, 144 MB of pixels, 144 KB of file.
-fn big_png() -> Vec<u8> {
+pub(crate) fn big_png() -> Vec<u8> {
     let (w, h) = (6000u32, 6000u32);
     let mut out = Vec::new();
     let mut e = png::Encoder::new(&mut out, w, h);

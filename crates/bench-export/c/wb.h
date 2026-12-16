@@ -154,11 +154,12 @@ typedef struct wb_host {
    * request is answered .refused(.notOffered) (WB_NOT_OFFERED).
    * decode reads the file `bytes` (`len` of them) and, on WB_DONE, sets `out` to the picture with its
    * longer side at most `fit` (0 keeps the size), a JPEG turned by its EXIF orientation; `out->rgba` is
-   * a block from malloc that the caller frees. WB_TOO_LARGE: past 2^26 pixels, or past the blob cap
-   * (128 MiB of pixels). WB_FAILED: no PNG or JPEG the codec reads, the reason in `why`.
+   * a block from malloc that the caller frees. WB_TOO_LARGE: past 67108864 pixels (2^26), or past the
+   * blob cap (134217728 bytes, 128 MiB, of pixels — so a picture kept at its size holds at most 33554432
+   * pixels). WB_FAILED: no PNG or JPEG the codec reads, the reason in `why`.
    * encode writes `picture` as a file of `format` (`quality` 1 to 100, JPEG only; JPEG keeps no alpha,
    * a clear pixel is written over black) and, on WB_DONE, sets `*out` to a malloc'd block of `*out_len`
-   * bytes that the caller frees. WB_TOO_LARGE past 2^26 pixels; WB_FAILED when `rgba` is not
+   * bytes that the caller frees. WB_TOO_LARGE past 67108864 pixels (2^26); WB_FAILED when `rgba` is not
    * width * height * 4 bytes or the writer fails. Neither call keeps anything after it returns. */
   wb_outcome (*decode)(void *ctx, const uint8_t *bytes, size_t len, uint32_t fit, wb_picture *out,
                        char *why, size_t why_cap);

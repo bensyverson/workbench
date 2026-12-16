@@ -305,7 +305,18 @@ pub language Darkroom {
             }
           }
         }
-        .refused(request, why) => { stop(&st, "This picture could not be opened here (it may be too large).") }
+        .refused(request, why) => {
+          if request.fit == PREVIEW {
+            stop(&st, "This picture could not be opened here (it may be too large).")
+          } else {
+            // A save's full-size decode: say the save failed, and when it is size, name the limit.
+            let reason = match why {
+              .tooLarge => "Not saved: this picture is too large. The largest that can be saved is about 33 megapixels."
+              _ => "Not saved: the picture could not be decoded here."
+            }
+            stop(&st, reason)
+          }
+        }
         .failed(request, why) => { stop(&st, "That file could not be read as a PNG or JPEG: {why}") }
       }
     }
