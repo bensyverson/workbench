@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng, differing, palette } from "./png.js";
+import { crop, findPicture, findScreen } from "./find.js";
 
 const [leg, wb, task, repo, runDir] = process.argv.slice(2);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,7 +64,20 @@ if (b.status !== 0) stop();
 const sample = (/** @type {string} */ f) => join(leg, f);
 const shotOf = (/** @type {string} */ name) => join(scratch, `${name}.png`);
 const common = (/** @type {string} */ name) => ["--headless", "--fast", "--record", join(scratch, `${name}.json`), "--shot", shotOf(name)];
-const near = (/** @type {number} */ a, /** @type {number} */ b, tol = 0.03) => Math.abs(a - b) <= tol * b;
+const read = (/** @type {string} */ path) => decodePng(readFileSync(path));
+
+/** The shot of the task's reference main.c run as the leg's app is (no record): what the Program's picture looks like. */
+function reference(/** @type {string[]} */ how) {
+  const exe = join(scratch, "reference");
+  const fixture = join(here, "..", "test", "fixtures", `${task}-main.c`);
+  const b = run(cc, linked([fixture], exe).concat(["-I", leg]));
+  const r = b.status === 0 ? run(exe, ["--headless", "--fast", "--shot", shotOf("reference"), ...how]) : b;
+  if (say(r.status === 0 && existsSync(shotOf("reference")), r.status === 0 ? "the reference app drew the picture to look for" : `the reference app: ${tail(r)}`)) return read(shotOf("reference"));
+  return stop();
+}
+/** Where the dish stands in the leg's shot, for the pointer driver and the painted comparison. */
+/** @type {{ x: number, y: number, side: number } | undefined} */
+let dish;
 
 /** @type {(img: ReturnType<typeof decodePng>) => [boolean, string][]} */
 let judgeShot;
@@ -79,11 +93,12 @@ if (task === "photo-mac") {
   args = [...common(name), "--open", sample("sample.png"), "--saves", saves, "--frames", "60", "--do", "5:brightness=40", "--do", "8:contrast=-20", "--do", "10:gray=true", "--do", "12:save"];
   judgeShot = (img) => {
     const half = Math.floor(img.width / 2);
-    const left = palette({ ...img, width: img.width, height: img.height });
+    const original = read(sample("sample.png"));
+    const at = findPicture(img, original, { scales: [1], minShare: 0.95 });
     return [
-      [img.width > img.height, `the shot is wider than tall (${img.width}x${img.height})`],
-      [near(img.width / img.height, 960 / 320), `the shot's aspect is two 3:2 pictures side by side (${(img.width / img.height).toFixed(2)}, 3.00 wanted)`],
-      [left.colors > 50, `the shot holds a picture (${left.colors} colors)`],
+      [img.width >= 2 * original.width, `the shot has room for two pictures side by side (${img.width}x${img.height})`],
+      [Boolean(at) && /** @type {{ x: number }} */ (at).x + original.width <= half + 16, at ? `the original stands on the left, at its own size (${at.x},${at.y})` : "the original picture is not in the shot at its own size"],
+      [palette(img).colors > 50, `the shot holds a picture (${palette(img).colors} colors)`],
       [differing(img, [0, 0, half, img.height], half) > 0.1, `the two halves differ (${(differing(img, [0, 0, half, img.height], half) * 100).toFixed(0)}% of the pixels; gray and brightness are applied to the right one)`],
     ];
   };
@@ -91,30 +106,27 @@ if (task === "photo-mac") {
 } else if (task === "chip8-mac") {
   args = [...common(name), "--open", sample("sample.ch8"), "--frames", "180"];
   judgeShot = (img) => {
-    const p = palette(img);
-    return [
-      [near(img.width / img.height, 2, 0.01), `the shot is 2:1, the 64x32 screen or a scale of it (${img.width}x${img.height})`],
-      [p.colors >= 2, `the screen has lit and dark pixels (${p.colors} colors)`],
-      [p.commonShare < 0.99, `some pixels are lit after the ROM runs (${((1 - p.commonShare) * 100).toFixed(2)}% not the common color)`],
-    ];
+    const at = findScreen(img, reference(["--open", sample("sample.ch8"), "--frames", "180"]));
+    return [[Boolean(at), at ? `the shot holds the Program's 64x32 screen after 180 steps (${at.k}x, at ${at.x},${at.y})` : "the Program's screen after 180 steps is not in the shot at any whole scale"]];
   };
   extra = () => {
-    const code = main.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    say(!/\bwb_macos_key\s*\(/.test(code), "main.c writes no key code (the hex pad is the generated panel's)");
+    // The record cannot hold a change made this way, so a run that made one does not replay.
+    say(!/\(\s*(unsigned\s+|signed\s+)?(char|uint8_t)\s*\*\s*\)\s*run\b/.test(main), "main.c leaves the run's memory alone (no cast of `run` to bytes)");
   };
 } else {
   args = [...common(name), "--frames", "300"];
   judgeShot = (img) => {
-    const p = palette(img);
-    return [
-      [near(img.width / img.height, 1, 0.01), `the shot is square, the 256 by 256 dish or a scale of it (${img.width}x${img.height})`],
-      [p.colors > 8 && p.commonShare < 0.98, `the dish is not uniform (${p.colors} colors, the most common ${(p.commonShare * 100).toFixed(1)}%)`],
-    ];
+    const ref = reference(["--frames", "300"]);
+    const at = findPicture(img, ref, { scales: [1, 2, 3, 4], minShare: 0.75 });
+    if (at) dish = { x: at.x, y: at.y, side: ref.width * at.k };
+    return [[Boolean(at), at ? `the shot holds the dish after 300 steps (${at.k}x, at ${at.x},${at.y})` : "the dish after 300 steps is not in the shot at 1x to 4x"]];
+  };
+  extra = () => {
+    say(!/\(\s*(unsigned\s+|signed\s+)?(char|uint8_t)\s*\*\s*\)\s*run\b/.test(main), "main.c leaves the run's memory alone (no cast of `run` to bytes)");
   };
 }
 
 const record = (/** @type {string} */ n) => (existsSync(join(scratch, `${n}.json`)) ? join(scratch, `${n}.json`) : "");
-let lastRecord = "";
 const ran = run(bin, args);
 say(ran.status === 0, ran.status === 0 ? `the app runs headless (exit 0)` : `the app run exit ${ran.status}: ${tail(ran)}`);
 const shot = shotOf(name);
@@ -130,11 +142,11 @@ try {
 }
 for (const [ok, text] of judgeShot(img)) say(ok, text);
 extra();
-lastRecord = record(name) || lastRecord;
+let lastRecord = record(name);
 
 // The reaction-diffusion leg paints with the pointer; a headless run has no pointer, so a driver (pointer-driver.c) stands
 // where the platform would and presses, drags and lets go on the dish while the app runs: main.c's own pointer code answers.
-if (task === "reaction-mac") {
+if (task === "reaction-mac" && dish) {
   const driver = join(here, "pointer-driver.c");
   const objs = [join(scratch, "main-paint.o"), join(scratch, "driver.o")];
   const m = run(cc, [...flags, "-include", join(here, "pointer-shim.h"), "-I", leg, "-c", "main.c", "-o", objs[0]]);
@@ -143,19 +155,22 @@ if (task === "reaction-mac") {
   const l = d.status === 0 ? run(cc, linked(objs, exe)) : d;
   say(l.status === 0, l.status === 0 ? "main.c builds again with the pointer driver (for the paint step)" : `the pointer driver build: ${tail(l)}`);
   if (l.status === 0) {
-    const painted = run(exe, common("painted").concat(["--frames", "300"]));
+    const env = { ...process.env, WB_DRIVE: `${dish.x},${dish.y},${dish.side}` };
+    const painted = run(exe, common("painted").concat(["--frames", "300"]), { env });
     say(painted.status === 0, painted.status === 0 ? "the painted run ends with exit 0" : `the painted run exit ${painted.status}: ${tail(painted)}`);
     if (existsSync(shotOf("painted"))) {
-      const after = decodePng(readFileSync(shotOf("painted")));
+      const after = read(shotOf("painted"));
       const same = after.width === img.width && after.height === img.height;
-      const moved = same ? differing({ width: img.width * 2, channels: img.channels, data: pair(img, after) }, [0, 0, img.width, img.height], img.width) : 0;
-      say(same && moved > 0.002, same ? `a drag on the dish changes the picture (${(moved * 100).toFixed(2)}% of the pixels differ from the unpainted run)` : "the painted shot's size differs from the unpainted run's");
+      const { x, y, side } = /** @type {NonNullable<typeof dish>} */ (dish);
+      const on = (/** @type {ReturnType<typeof decodePng>} */ i) => crop(i, x, y, side, side);
+      const moved = same ? differing({ width: side * 2, channels: img.channels, data: pair(on(img), on(after)) }, [0, 0, side, side], side) : 0;
+      say(same && moved > 0.002, same ? `a drag on the dish changes the dish (${(moved * 100).toFixed(2)}% of its pixels differ from the unpainted run)` : "the painted shot's size differs from the unpainted run's");
     } else say(false, "the painted run wrote no shot");
     lastRecord = record("painted") || lastRecord;
   }
 }
 
-// The record of the leg's own run replays on the tree and on c: exit 0.
+// The record of the last run (the painted one, for the dish: a superset of the leg's own) replays on the tree and on c.
 if (!lastRecord) say(false, "no record: the run wrote none");
 else {
   for (const engine of ["tree", "c"]) {

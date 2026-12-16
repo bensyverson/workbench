@@ -94,6 +94,7 @@ set +e
 code=$?
 set -e
 end="$(date +%s)"
+end_leg_processes "$leg"
 echo "$((end - start))" > "$run/wall.txt"
 echo "$code" > "$run/exit.txt"
 # Arm e pins nothing: record which wb the leg installed instead ("none" when it never did).

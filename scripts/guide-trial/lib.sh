@@ -163,3 +163,28 @@ leg_wb() {
 
 # A leg's run files (prompt, transcript, timing, checks) live beside the leg folder, never in it.
 run_dir() { echo "$1.run"; }
+
+# Ends every process still running with its cwd in (or under) a leg folder, this script and its ancestors apart: a leg
+# that started its app and did not end it would leave it on screen. TERM, then KILL a second later.
+end_leg_processes() { # end_leg_processes <leg>
+  local leg lsof_bin pid keep p n=0
+  local pids=()
+  leg="$(cd "$1" && pwd -P)"
+  lsof_bin="$(command -v lsof || echo /usr/sbin/lsof)"
+  keep=" "
+  p=$$
+  while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+    keep="$keep$p "
+    p="$(ps -o ppid= -p "$p" | tr -d ' ')"
+  done
+  while IFS= read -r pid; do
+    case "$keep" in *" $pid "*) ;; *) pids+=("$pid") ;; esac
+  done < <("$lsof_bin" -d cwd -Fpn 2>/dev/null | awk -v leg="$leg" '
+    /^p/ { pid = substr($0, 2) }
+    /^n/ { d = substr($0, 2); if (d == leg || index(d, leg "/") == 1) print pid }')
+  [ "${#pids[@]}" -gt 0 ] || return 0
+  for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null && n=$((n + 1)); done
+  sleep 1
+  for pid in "${pids[@]}"; do kill -KILL "$pid" 2>/dev/null || true; done
+  echo "ended $n processes the leg left running in $leg"
+}

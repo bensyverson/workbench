@@ -3,6 +3,8 @@
 *2026-12-15, leaf `p6EXn9` (parent `2LFMpF`), by o-six (Opus). Ben, 2026-12-15: "I would love to have native macOS as the first proof of concept for Stage 6." Inputs: [the chapter 2 converge](2026-12-08-chapter-2-converge.md) (stage table, rulings 1, 11, 12, 13), [the C export design](2026-12-12-c-export-design.md), [bench-export's README](../crates/bench-export/README.md) and its Traps, [bench-c's README](../crates/bench-c/README.md), [HOST.md](../bench/HOST.md), [MODULES.md](../bench/MODULES.md) (clocks, audio), [VIEWS.md](../bench/VIEWS.md) (`image`, Controls, `to:`, `shows:`), [the ESP32 platform plan](2026-12-14-esp32-platform-plan.md), the backlog entries "Chapter 3, native-feeling apps", "native libraries", "a page loader for a native record", and `examples/photo-filter`, `examples/chip8`, `examples/reaction-diffusion`, `examples/virtual-camera`. The tasks block at the end is **not imported**: import it under `p6EXn9` (or a new stage 6 container under `2LFMpF`) once Ben has read the section below.*
 
 > **Ruled (Ben, 2026-12-15):** a native app is a picture plus a generated Controls panel (candidate B). **No web-view shell, ever** (candidate D is dead): "We did not build an entire compiler just to recreate Electron." Be bold and ambitious: the first slice builds the picture platform and the generated Controls panel together (leaves `macos` and `controls`), not a bare picture first. Questions 2 to 5 below stand as the design recommends unless a leaf finds a reason; the audio leaf and the display decision follow the dogfood.
+>
+> **Ruled (Ben, 2026-12-16):** an exported app behaves as a macOS app does. It does not quit while a save dialog or alert is up, and that is not a bug to work around.
 
 ## Needs Ben's eyes
 

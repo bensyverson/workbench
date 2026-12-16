@@ -2,6 +2,9 @@
  * (renamed by pointer-shim.h; a seam the leg left out is a no-op here, so a leg with no pointer code paints nothing and
  * the check says so), and once the run has drawn a few pictures, presses the left button on the lower left of the canvas,
  * drags, and lets go, as a person's hand would. Each event is the leg's to turn into a give, between steps. */
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "wb_macos.h"
 
 __attribute__((weak)) void leg_setup(wb_macos_config *config) { (void)config; }
@@ -23,8 +26,12 @@ void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {
   leg_draw(run, canvas);
   if (++draws != 3) return;
   {
-    double x = canvas->width * 0.25, y = canvas->height * 0.75, step = canvas->width / 64.0;
+    /* where the dish stands on the canvas, as WB_DRIVE=x,y,side says; else the whole canvas */
+    double left = 0, top = 0, side = canvas->width, x, y, step;
+    const char *drive = getenv("WB_DRIVE");
     int i;
+    if (drive && sscanf(drive, "%lf,%lf,%lf", &left, &top, &side) != 3) left = top = 0, side = canvas->width;
+    x = left + side * 0.25, y = top + side * 0.75, step = side / 64.0;
     wb_pointer p = {WB_POINTER_DOWN, 0, x, y, true, 0};
     leg_pointer(run, &p);
     p.kind = WB_POINTER_DRAG;

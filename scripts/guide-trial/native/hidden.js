@@ -1,5 +1,5 @@
 // A native leg's folder must not hold the Program's source. Fails (exit 1, naming the finding) when the folder holds
-// a .bench file, or any line of the Program's own code (the .bench files of <source dir>, comment lines left out,
+// a .bench file (a run record is not one), or any line of the Program's own code (the .bench files of <source dir>, comment lines left out,
 // lines over 35 characters) appears in a file of the folder. The `///` doc comments are the header's by design.
 // Usage: node hidden.js <leg folder> <source dir>
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -10,7 +10,12 @@ const [leg, srcDir] = process.argv.slice(2);
 const walk = (/** @type {string} */ d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
 
 const found = walk(/** @type {string} */ (leg));
-const benches = found.filter((f) => f.endsWith(".bench"));
+// A run record is the leg's own output, and the README's replay line names it `<file>.bench`.
+const isRecord = (/** @type {string} */ f) => {
+  const text = readFileSync(f, "utf8");
+  return text.startsWith("{") && text.includes('"format":"wb-run-record"');
+};
+const benches = found.filter((f) => f.endsWith(".bench") && !isRecord(f));
 if (benches.length) {
   console.log(`the folder holds Bench files: ${benches.join(", ")}`);
   process.exit(1);

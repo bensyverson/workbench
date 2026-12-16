@@ -583,3 +583,7 @@ MIDI out, the microphone as a stream (`max` is the credit, `last <n>` for a sour
 ## 2026-12-15: chapter 2 stage 8, network and others
 
 `fetch` where the host allows it, `room`, a shared `db`, `sample`, `mcp`. Stage 8 of the converge table; its dogfood is a shared whiteboard in an artifact. Parked: network inside an artifact is limited by the host, not the kit, nothing in the examples needs it, and it wants its own design pass (the capability set from stage 2 is the base). Un-park when a workbench needs to talk to another person's page or a service.
+
+## 2026-12-16: macOS export, two quit edge cases and a dead workaround
+
+A review found that a save requested while the Open panel is up leaves a Quit hung with no dialog showing (forced from code; a person would need Save on a large picture, then Command-O), and that SIGHUP (closing the launching terminal) kills the app with an empty record. `applicationShouldTerminate:` also still cancels an attached sheet, which the 2026-12-16 ruling (a save dialog blocking Quit is correct) makes unnecessary. Parked: Ben, quitting is not a complicated problem. Un-park when someone hits either one, or when `platform_macos.m`'s quit path is next edited.

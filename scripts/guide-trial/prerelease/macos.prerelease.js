@@ -1,6 +1,6 @@
 // check.sh's macOS native steps against a real `wb` and Apple's clang (each builds the exported folder, runs it headless and
 // replays its record on the tree and c engines: a minute a leg with a debug wb). A reference main.c per task (test/fixtures)
-// passes every step; a main.c that draws nothing, paints nothing or writes key code fails the step it should and no other.
+// passes every step; a main.c that draws nothing, paints nothing or takes the run as bytes fails the step it should and no other.
 // `wb` is $WB_BIN, else the main checkout's release build; it must know `--platform macos` (a stale release does not: skipped).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -54,15 +54,40 @@ test("reaction-mac: a main.c that draws the dish but takes no pointer fails the 
   const noPointer = ref.slice(0, ref.indexOf("wb_status wb_macos_pointer"));
   const { r, log } = leg("reaction-mac", noPointer);
   assert.equal(r.status, 1, log);
-  assert.match(log, /FAIL a drag on the dish changes the picture/);
+  assert.match(log, /FAIL a drag on the dish changes the dish/);
   assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
 });
 
-test("chip8-mac: a main.c with a key function fails the no-key-code step alone", { skip, timeout: 900000 }, () => {
+// A leg lays out what the request asks around the Program's picture: the check looks for the picture, not a shape.
+const AROUND = `
+void around_setup(wb_macos_config *c);
+void wb_macos_setup(wb_macos_config *c) { around_setup(c); c->width = 320; c->height = 300; }
+wb_status wb_macos_key(wb_app_run *run, const wb_key *key) { (void)run; (void)key; return WB_OK; }
+`;
+
+test("chip8-mac: the screen at 4x among readouts, with a key function for its speed, passes", { skip, timeout: 900000 }, () => {
+  const ref = readFileSync(join(dir, "test/fixtures/chip8-mac-main.c"), "utf8").replace("void wb_macos_setup", "void around_setup");
+  const drawn = ref.replace("void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {", `static void screen(wb_app_run *run, wb_canvas *canvas) {`);
+  const main = `${drawn}${AROUND}
+void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {
+  static uint8_t small[64 * 32 * 4];
+  wb_canvas c = {64, 32, small};
+  int x, y;
+  screen(run, &c);
+  for (y = 0; y < 128; y++)
+    for (x = 0; x < 256; x++) __builtin_memcpy(canvas->rgba + ((size_t)(y + 6) * canvas->width + x + 10) * 4, small + (y / 4 * 64 + x / 4) * 4, 4);
+}
+`;
+  const { r, log } = leg("chip8-mac", main);
+  assert.equal(r.status, 0, log);
+  assert.match(log, /PASS the shot holds the Program's 64x32 screen after 180 steps \(4x, at 10,6\)/);
+});
+
+test("chip8-mac: a main.c that takes the run as bytes fails that step alone", { skip, timeout: 900000 }, () => {
   const ref = readFileSync(join(dir, "test/fixtures/chip8-mac-main.c"), "utf8");
-  const { r, log } = leg("chip8-mac", `${ref}\nwb_status wb_macos_key(wb_app_run *run, const wb_key *key) { (void)run; (void)key; return WB_OK; }\n`);
+  const { r, log } = leg("chip8-mac", ref.replace("machine_State state = machine_state(run);", "machine_State state = machine_state(run);\n  (void)(unsigned char *)run;"));
   assert.equal(r.status, 1, log);
-  assert.match(log, /FAIL main\.c writes no key code/);
+  assert.match(log, /FAIL main\.c leaves the run's memory alone/);
   assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
 });
 
