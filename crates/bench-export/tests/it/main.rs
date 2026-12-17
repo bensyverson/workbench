@@ -39,6 +39,7 @@ mod rev_host_probes;
 mod rev_probes;
 mod rev_record_probes;
 mod rev_run_probes;
+mod rev_s_adjust_probes;
 mod rev_save_diff;
 mod session;
 mod sha;

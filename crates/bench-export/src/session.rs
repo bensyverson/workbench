@@ -104,11 +104,14 @@ fn clock_of(
     eval: &mut EvalProgram<'_>,
     program: &str,
     lang: &wb_run::Language,
+    live: bool,
 ) -> Result<(&'static str, u64, u64), SessionError> {
     // a demand Program's instants are a millisecond apart (the first one after one): wb-run's carry and
     // the stamps a run gives a step's inputs
     let demand = ("BS_CLOCK_DEMAND", 1, 1000);
-    if lang.step.is_none() {
+    // a stepless Program has no instants unless a target is live; then a clocked one keeps its declared
+    // clock (wb-run's: the state stands at an adjust), and the rest become demand (`session`)
+    if lang.step.is_none() && !(live && lang.has_clock) {
         return Ok(("BS_CLOCK_NONE", 1, 1));
     }
     if !lang.has_clock {
@@ -248,7 +251,7 @@ pub fn session(
         .ok_or_else(|| SessionError::new(format!("`{program}` is no Program of this source")))?;
     let hooks = hooks_of(&lang);
     let live = header.targets.live.clone();
-    let clock = match clock_of(ck, eval, program, &lang)? {
+    let clock = match clock_of(ck, eval, program, &lang, !live.is_empty())? {
         // an init-only Program with a live target has instants, a millisecond apart
         ("BS_CLOCK_NONE", ..) if !live.is_empty() => ("BS_CLOCK_DEMAND", 1, 1000),
         c => c,

@@ -67,6 +67,7 @@ mod rev69run_probes;
 mod rev69run_wb;
 mod rev82b_part_keys;
 mod rev94c_probes;
+mod rev_s_crossing_probes;
 mod revc81_text_probes;
 mod revc84_part_key_fuzz;
 mod review53d_edges;

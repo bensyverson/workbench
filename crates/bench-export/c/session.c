@@ -1927,6 +1927,7 @@ static int bs_would_step(const bs_run *r) {
 /* The next instant of the Program's own clock: a step runs it. WB_IDLE when a demand clock has nothing. */
 BFUNC wb_status bs_step(bs_run *r, const wb_WallTime *now) {
   wb_status s;
+  int took;
   if (!r || r->trapped || r->closed || (!r->prog->step.fn && !r->prog->ntargets)) return WB_BAD_CALL;
   if (r->prog->step.fn && r->prog->step.wall_arg != BS_NONE && !now) return WB_BAD_CALL;
   if (r->prog->clock == BS_CLOCK_DEMAND && !r->due && !r->retarget && !bs_wake(r)) {
@@ -1934,6 +1935,7 @@ BFUNC wb_status bs_step(bs_run *r, const wb_WallTime *now) {
     return WB_IDLE;
   }
   if (bs_would_step(r) && !bs_ports_ready(r)) return WB_BAD_CALL;
+  took = r->retarget;
   if (r->retarget && r->prog->clock == BS_CLOCK_DEMAND) {
     s = bs_reinit(r);
     if (s != WB_OK) {
@@ -1944,10 +1946,11 @@ BFUNC wb_status bs_step(bs_run *r, const wb_WallTime *now) {
     bs_take_targets(r);
   }
   if (!bs_would_step(r)) {
-    /* an instant that only took an adjust */
     bs_ports_clear(r);
     r->due = 0;
-    bs_rec_step(r);
+    /* a stepless clocked Program's grid instant that took no adjust is none (wb-run: nothing but a target makes
+     * an instant of a Program with no `step`): the grid moves on, nothing is recorded */
+    if (took || r->prog->clock == BS_CLOCK_DEMAND) bs_rec_step(r); /* an instant that only took an adjust */
     r->tick++;
     s = bs_after(r);
   } else {

@@ -44,6 +44,7 @@ mod play;
 mod play_input;
 mod png_package;
 mod preview;
+mod qrev_diff;
 mod record_caps;
 mod regex_package;
 mod release_paths;
