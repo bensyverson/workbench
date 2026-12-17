@@ -9,22 +9,25 @@ use wb_core::texts::Open;
 
 const ADDRESS_REFUSALS: [&str; 2] = ["WB022", "WB030"];
 
-/// The lines of `names` that act, as the script a page runs.
-fn acting_lines(open: &Open) -> Vec<String> {
+/// The lines of `names` that act, as the script a page runs, each with whether it names a `record` Control.
+fn acting_lines(open: &Open) -> Vec<(String, bool)> {
     let b = Page::open(open.clone()).run_script("names\n");
     b.blocks[0]
         .rows
         .iter()
         .filter_map(|r| match r {
-            Row::Name { line, .. } => Some(line.clone()),
+            Row::Name { line, about, .. } => Some((
+                line.clone(),
+                line.starts_with("control ") && about.starts_with("record"),
+            )),
             _ => None,
         })
-        .filter(|l| {
+        .filter(|(l, _)| {
             ["press ", "hold ", "drag ", "key ", "control "]
                 .iter()
                 .any(|v| l.starts_with(v))
         })
-        .filter(|l| !l.contains('<'))
+        .filter(|(l, _)| !l.contains('<'))
         .collect()
 }
 
@@ -32,10 +35,13 @@ fn acting_lines(open: &Open) -> Vec<String> {
 fn refused(open: &Open) -> (usize, Vec<String>) {
     let lines = acting_lines(open);
     let mut bad = Vec::new();
-    for line in &lines {
+    for (line, record) in &lines {
         let b = Page::open(open.clone()).run_script(&format!("{line}\n"));
         if let Status::Error { code, .. } = &b.blocks[0].status
             && ADDRESS_REFUSALS.contains(&code.as_str())
+            // a page of a bench (not a live run) draws no form for a `record` Control, and its headless play is only
+            // for a live run's: WB022 is that refusal, not a printed name that is not there
+            && !(*record && code == "WB022")
         {
             bad.push(format!("{line}\n{}", batch_text(&b)));
         }

@@ -2,6 +2,7 @@
 // replays its record on the tree and c engines: a minute a leg with a debug wb). A reference main.c per task (test/fixtures)
 // passes every step; a main.c that draws nothing, paints nothing or takes the run as bytes fails the step it should and no other.
 // `wb` is $WB_BIN, else the main checkout's release build; it must know `--platform macos` (a stale release does not: skipped).
+// A `wb` that knows macos but whose exported app predates `--do <n>:pointer=` fails every leg loudly (it is stale, not absent).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,9 +15,13 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const common = spawnSync("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).stdout.trim();
 const wb = process.env.WB_BIN ?? join(process.env.WB_MAIN ?? dirname(common), "target/release/wb");
 const knowsMacos = existsSync(wb) && spawnSync(wb, ["export", "c", "--help"], { encoding: "utf8" }).stdout.includes("macos");
+// the exported app's usage text is in the binary, so a build older than `--do pointer=` lacks this line
+const knowsPointer = knowsMacos && readFileSync(wb).includes("pointer=<down|move|up>");
+const REBUILD = "cargo build --release -p wb-cli (in the checkout that owns the binary), or point WB_BIN at a current build";
 const skip = (process.platform !== "darwin" && "needs macOS") || (!knowsMacos && `${wb} is missing or has no --platform macos: set WB_BIN`) || (spawnSync("sh", ["-c", "command -v cc"]).status !== 0 && "no cc");
 
 const leg = (/** @type {string} */ task, /** @type {string} */ main) => {
+  assert.ok(knowsPointer, `${wb} is older than the macOS app's \`--do <n>:pointer=\`: rebuild it: ${REBUILD}`);
   const trial = realpathSync(mkdtempSync(join(tmpdir(), "guide-trial-macos-e2e-")));
   const env = { ...process.env, WB_TRIAL_DIR: trial, WB_BIN: wb };
   const s = spawnSync("bash", [join(dir, "setup.sh"), task, "sonnet"], { env, encoding: "utf8" });

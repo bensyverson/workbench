@@ -1374,7 +1374,7 @@ fn stage() -> Fixture {
 /// point, which the driver reads as two numbers; these logs drive the two integer inputs.
 ///
 /// Prerelease, for the photograph: the scene renders a 128 by 96 picture in a hook, and these logs change the
-/// lens three times in ten, so the oracle spends 0.6 s an op (545 s for the hundred logs, 2026-12-16).
+/// lens three times in ten, so the oracle spends 0.6 s an op (545 s for the hundred logs, 2026-12-16: over the runner's 600 s kill under load, so a sweep of 30 and all 100 under `WB_SWEEP=full`).
 /// `compose::six_seeded_logs_of_lens_bench` drives the same scene over the same wires in the default suite.
 #[test]
 #[ignore = "prerelease"]
@@ -1386,7 +1386,9 @@ fn lens_benchs_scene_agrees_over_seeded_logs() {
     };
     let base = seed_base();
     let (mut ran, mut pushed) = (0, 0);
-    for k in 0..100u64 {
+    // a sample (30 logs, about 170 s); `WB_SWEEP=full` runs all 100
+    let logs = wb_sweep::Sweep::new().count(30, 100) as u64;
+    for k in 0..logs {
         let mut r = Rng((base + k).wrapping_mul(0x9e3779b97f4a7c15) | 1);
         let mut script = Vec::new();
         for _ in 0..30 {
@@ -1424,8 +1426,11 @@ fn lens_benchs_scene_agrees_over_seeded_logs() {
         ran += steps(&p[0]).iter().filter(|s| **s == 0).count();
         pushed += outs(&p[0], "focusRequest").iter().sum::<usize>();
     }
-    assert!(ran > 500, "the logs step: {ran}");
-    assert!(pushed > 50, "the scene's focus requests were compared: {pushed}");
+    assert!(ran > 5 * logs as usize, "the logs step: {ran}");
+    assert!(
+        pushed > logs as usize / 2,
+        "the scene's focus requests were compared: {pushed}"
+    );
 }
 
 /// The design Program: eight `last` inputs of enums, numbers and a flag, no step parameter but them.
