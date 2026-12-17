@@ -40,6 +40,28 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
+    /// `restore_event` in a replay (`Input::replayed`): the step it makes is one the record lists no instant for, so
+    /// the hash plan, which is read from the record's instants, gets an unhashed place for it, or every hash after it
+    /// lands a step off.
+    pub(crate) fn restore_unrecorded(&mut self, name: &str, value: wb_base::Value) -> Result<(), RunError> {
+        let before = self.hashes.len();
+        let marked = match &mut self.hash_plan {
+            Some(plan) if before < plan.len() => {
+                plan.insert(before, false);
+                true
+            }
+            _ => false,
+        };
+        let done = self.restore_event(name, value);
+        if marked
+            && self.hashes.len() == before
+            && let Some(plan) = &mut self.hash_plan
+        {
+            plan.remove(before);
+        }
+        done
+    }
+
     /// `<port>.<name>`: the port per declared name it addresses and the name.
     fn each_address<'n>(&self, input: &'n Input, event: bool) -> Option<(usize, &'n str)> {
         let (port, name) = input.name.split_once('.')?;

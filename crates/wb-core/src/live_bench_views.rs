@@ -462,8 +462,10 @@ impl PartControls {
 
     /// Plays the last value of each Control that plays into one of `parts` again into `run`, which a rebuild derived those
     /// parts' state anew for: the form keeps showing what a person picked, and now the run holds it too
-    /// (`LiveBench::replay_picks`).
-    pub fn replay(&mut self, run: &mut WorkbenchRun<'_>, parts: &[String]) {
+    /// (`LiveBench::replay_picks`). Returns the picks put back, by the address each was put back at, for the run to note
+    /// on the rebuild they belong to (leaf `7CcCLY`).
+    pub fn replay(&mut self, run: &mut WorkbenchRun<'_>, parts: &[String]) -> Vec<(String, wb_base::Value)> {
+        let mut picked = Vec::new();
         for ((control, key), value) in self.shown.clone() {
             // a file is not a value to hold again: its record was consumed (`[host.keep]` is how it survives)
             if self.picked.contains_key(&control) {
@@ -492,20 +494,27 @@ impl PartControls {
             if let Some(k) = key {
                 record.set("key", Field::Str(k));
             }
-            self.restore(run, &control, &record);
+            picked.extend(self.restore(run, &control, &record));
         }
+        picked
     }
 
     /// Puts the record back as the held input of each port the Control plays: nothing is logged and T does not move.
-    fn restore(&mut self, run: &mut WorkbenchRun<'_>, control: &str, record: &Record) {
+    /// Returns the (address, value) each put-back took, the refusals noted.
+    fn restore(&mut self, run: &mut WorkbenchRun<'_>, control: &str, record: &Record) -> Vec<(String, wb_base::Value)> {
         let Ok(value) = wb_base::parse(&record.json()) else {
-            return;
+            return Vec::new();
         };
+        let mut put = Vec::new();
         for input in self.targets.get(control).into_iter().flatten() {
-            if let Err(e) = run.restore_event(input, value.clone()) {
-                self.refused.get_or_insert(e);
+            match run.restore_event(input, value.clone()) {
+                Ok(()) => put.push((input.clone(), value.clone())),
+                Err(e) => {
+                    self.refused.get_or_insert(e);
+                }
             }
         }
+        put
     }
 
     /// Lets go of what the form's pointers hold, played into `run` as a release is: for a form that goes while a pointer is down.

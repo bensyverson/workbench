@@ -146,6 +146,11 @@ pub struct Input {
     pub payload: Payload,
     /// A gesture's preview or what counts; a record that lacks it reads as a commit.
     pub phase: Phase,
+    /// The picks a rebuild's fresh `init` forgot that the live page put back unlogged (`LiveBench::replay_picks`),
+    /// each by the address it was put back at; a replay puts them back once the rebuild lands (leaf `7CcCLY`). A
+    /// rebuild's only, so the log holds no input a replay logs itself, and a record written before the field reads
+    /// without it.
+    pub replayed: Vec<(String, Value)>,
 }
 
 /// What an input carries. A rebuild's text is held once however many logs, plans and builds carry the input; the
@@ -190,6 +195,7 @@ impl Input {
             name: name.to_string(),
             payload: Payload::Value(value),
             phase: Phase::Commit,
+            replayed: Vec::new(),
         }
     }
     pub fn value(t: Seconds, name: &str, value: Value) -> Input {
@@ -199,6 +205,7 @@ impl Input {
             name: name.to_string(),
             payload: Payload::Value(value),
             phase: Phase::Commit,
+            replayed: Vec::new(),
         }
     }
     /// A display frame at `t`; `capped` is the wall time of the frames merged into one the catch-up cap
@@ -210,6 +217,7 @@ impl Input {
             name: String::new(),
             payload: Payload::Value(capped.map_or(Value::Null, |w| Value::object([("wall", Value::Number(w))]))),
             phase: Phase::Commit,
+            replayed: Vec::new(),
         }
     }
     /// A rebuild of the Program from `text`, the whole entry file, from `t` on.
@@ -224,6 +232,7 @@ impl Input {
             name: version.to_string(),
             payload: Payload::Text(text),
             phase: Phase::Commit,
+            replayed: Vec::new(),
         }
     }
     /// A rebuild from `text` against the files of package version `version` (the host names them; the
@@ -238,6 +247,7 @@ impl Input {
             name: name.to_string(),
             payload: Payload::Value(value),
             phase: Phase::Commit,
+            replayed: Vec::new(),
         }
     }
 
@@ -249,6 +259,7 @@ impl Input {
             name: name.to_string(),
             payload: Payload::Value(value),
             phase: Phase::Commit,
+            replayed: Vec::new(),
         }
     }
 
@@ -263,6 +274,21 @@ impl Input {
         ];
         if self.phase != Phase::Commit {
             fields.push(("phase", Value::string(self.phase.as_str())));
+        }
+        // a rebuild writes `replayed` only when it carries any, so a record written before the field writes back the
+        // same bytes
+        if !self.replayed.is_empty() {
+            fields.push((
+                "replayed",
+                Value::Array(
+                    self.replayed
+                        .iter()
+                        .map(|(name, value)| {
+                            Value::object([("input", Value::string(name.clone())), ("value", value.clone())])
+                        })
+                        .collect(),
+                ),
+            ));
         }
         Value::object(fields)
     }
@@ -281,6 +307,23 @@ impl Input {
             (InputKind::Rebuild, Some(s)) => Payload::Text(Text::new(s)),
             _ => Payload::Value(value),
         };
+        let replayed = match j.get("replayed") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => items
+                .iter()
+                .enumerate()
+                .map(|(k, item)| {
+                    let at = format!("{at}.replayed[{k}]");
+                    let name = item
+                        .get("input")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| format!("{at}.input: expected a string"))?;
+                    let value = item.get("value").ok_or_else(|| format!("{at}.value: missing"))?.clone();
+                    Ok((name.to_string(), value))
+                })
+                .collect::<Result<Vec<_>, String>>()?,
+            Some(_) => return Err(format!("{at}.replayed: expected an array")),
+        };
         Ok(Input {
             t: Seconds::parse(text("T")?).ok_or_else(|| format!("{at}.T: expected \"<n>/<d>\""))?,
             kind,
@@ -293,6 +336,7 @@ impl Input {
                     .and_then(Phase::parse)
                     .ok_or_else(|| format!("{at}.phase: expected commit or preview"))?,
             },
+            replayed,
         })
     }
 }

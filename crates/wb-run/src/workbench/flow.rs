@@ -15,6 +15,7 @@ impl<'a> WorkbenchRun<'a> {
         let mut stepped = Vec::new();
         let mut steps = Vec::new();
         let mut after: Vec<(usize, Delivery)> = Vec::new();
+        let mut rebuilt = false;
         let recarried = self.switch_plans(t);
         let order = self.plan.order.clone();
         for i in order {
@@ -36,6 +37,7 @@ impl<'a> WorkbenchRun<'a> {
                 // A rebuild restarts a part that trapped.
                 self.stops[i] = None;
             }
+            rebuilt |= self.parts[i].rebuild_inits().len() > built;
             if let Some(h) = self.parts[i].hashes().get(before) {
                 stepped.push((self.names[i].clone(), h.hash));
                 steps.push(before);
@@ -72,6 +74,9 @@ impl<'a> WorkbenchRun<'a> {
         }
         self.last_instant = Some(t);
         self.t = self.t.max(t);
+        if rebuilt {
+            self.put_back(t);
+        }
         self.checkpoint_at(t);
     }
 

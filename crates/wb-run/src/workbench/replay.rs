@@ -143,7 +143,7 @@ fn feed(run: &mut WorkbenchRun<'_>, record: &WorkbenchRecord, compose: Option<Co
             (InputKind::Rebuild, Some(text), Some(compose)) => {
                 let text: &str = &text;
                 let composed = compose(&i.name, text)?;
-                match run.rebuild_at_in(i.t, &i.name, text, &composed)? {
+                match run.rebuild_at_in(i.t, &i.name, text, &composed, &i.replayed)? {
                     Taken::InPlace => {}
                     Taken::NewRun(why) => {
                         return Err(refuse(

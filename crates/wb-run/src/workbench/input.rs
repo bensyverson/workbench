@@ -32,16 +32,56 @@ impl<'a> WorkbenchRun<'a> {
         Ok(())
     }
 
+    /// Notes the picks the live page put back after the last rebuild that landed (`LiveBench::replay_picks`), on that
+    /// rebuild's entry, so the record holds what the rebuild's fresh `init` forgot and a replay puts them back when the
+    /// rebuild lands (leaf `7CcCLY`). An entry already holding the pick keeps it once. Nothing when the log holds no
+    /// rebuild.
+    pub fn note_replayed(&mut self, picks: &[(String, wb_base::Value)]) {
+        if let Some(entry) = self
+            .log
+            .iter_mut()
+            .rev()
+            .find(|i| i.kind == crate::log::InputKind::Rebuild)
+        {
+            entry.replayed.retain(|held| !picks.contains(held));
+            entry.replayed.extend(picks.iter().cloned());
+        }
+    }
+
     /// Puts an event addressed `<part>.<input>` back in the part's wait at T, as the state a rebuild derived anew should
     /// hold: nothing is logged and T does not move (see `Run::restore_event`). Refused when the address is no part's
     /// event input, or a wire feeds it.
     pub fn restore_event(&mut self, address: &str, value: wb_base::Value) -> Result<(), RunError> {
+        let (p, port) = self.restorable(address, &value)?;
+        self.parts[p].restore_event(&port, value)
+    }
+
+    /// Puts back what the rebuilds that landed at `t` noted (`note_replayed`): nothing in the live run, which notes
+    /// them after the instant, and the live page's own put-backs in a replay. It runs after the whole instant, as the
+    /// page does after its rebuild, so the steps it makes are no instant of the record.
+    pub(super) fn put_back(&mut self, t: Seconds) {
+        let picks: Vec<_> = self
+            .log
+            .iter()
+            .filter(|i| i.kind == crate::log::InputKind::Rebuild && i.t == t)
+            .flat_map(|i| i.replayed.iter().cloned())
+            .collect();
+        for (address, value) in picks {
+            // a refusal here was a refusal in the run too
+            if let Ok((p, port)) = self.restorable(&address, &value) {
+                let _ = self.parts[p].restore_unrecorded(&port, value);
+            }
+        }
+    }
+
+    /// The part and port a put-back of `address` goes to.
+    fn restorable(&self, address: &str, value: &wb_base::Value) -> Result<(usize, String), RunError> {
         let probe = Input::event(self.t, address, value.clone());
         let (p, port) = self.address(&probe)?;
         if self.plan.wires.iter().any(|w| w.to == p && w.address == port) {
             return Err(refuse(N011, format!("`{address}` is fed by a wire, not the log")));
         }
-        self.parts[p].restore_event(&port, value)
+        Ok((p, port))
     }
 
     /// A slider move now: [`WorkbenchRun::input`] stamped at T, or a millisecond past the last instant run when one ran

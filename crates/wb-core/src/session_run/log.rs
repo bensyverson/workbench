@@ -144,6 +144,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         name: e.name.clone(),
         payload: wb_run::Payload::Value(value()),
         phase,
+        replayed: Vec::new(),
     })
 }
 

@@ -46,7 +46,7 @@ impl<'a> WorkbenchRun<'a> {
     /// and state. The empty version is the files the run started with.
     pub fn rebuild_now_in(&mut self, version: &str, text: &str, composed: &Composed) -> Result<Taken, RunError> {
         let stamp = self.rebuild_stamp();
-        let taken = self.take(stamp, version, &Text::new(text), composed, true)?;
+        let taken = self.take(stamp, version, &Text::new(text), composed, true, &[])?;
         if taken == Taken::InPlace {
             let jumps = self.jumps;
             self.run_until(stamp);
@@ -58,18 +58,21 @@ impl<'a> WorkbenchRun<'a> {
     /// Logs a rebuild at `stamp` (after the last instant run: N021 otherwise), as `rebuild_now` does
     /// at the next one. It lands when the run reaches the stamp.
     pub fn rebuild_at(&mut self, stamp: Seconds, text: &str, composed: &Composed) -> Result<Taken, RunError> {
-        self.take(stamp, "", &Text::new(text), composed, false)
+        self.take(stamp, "", &Text::new(text), composed, false, &[])
     }
 
-    /// `rebuild_at` against the files of package version `version`.
+    /// `rebuild_at` against the files of package version `version`. `replayed` is what a fresh `init`
+    /// forgot and the live page put back unlogged (`Input::replayed`, leaf 7CcCLY): the rebuild's entry
+    /// carries it, and each part puts its own back when the rebuild lands.
     pub fn rebuild_at_in(
         &mut self,
         stamp: Seconds,
         version: &str,
         text: &str,
         composed: &Composed,
+        replayed: &[(String, wb_base::Value)],
     ) -> Result<Taken, RunError> {
-        self.take(stamp, version, &Text::new(text), composed, false)
+        self.take(stamp, version, &Text::new(text), composed, false, replayed)
     }
 
     /// Gives every part the files of package version `version`, which a rebuild names to be built
@@ -134,11 +137,12 @@ impl<'a> WorkbenchRun<'a> {
         text: &Text,
         composed: &Composed,
         drop_later: bool,
+        replayed: &[(String, wb_base::Value)],
     ) -> Result<Taken, RunError> {
         match self.prepare(stamp, version, text, composed, &FirstStates::default())? {
             Prepared::NewRun(why) => Ok(Taken::NewRun(why)),
             Prepared::Plan(plan) => {
-                self.commit(stamp, version, text, plan, drop_later);
+                self.commit(stamp, version, text, plan, drop_later, replayed);
                 Ok(Taken::InPlace)
             }
         }
@@ -190,8 +194,17 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// Puts a prepared rebuild in force: it cannot refuse.
-    fn commit(&mut self, stamp: Seconds, version: &str, text: &Text, plan: Rc<Plan>, drop_later: bool) {
-        let input = Input::rebuild_text(stamp, version, text.clone());
+    fn commit(
+        &mut self,
+        stamp: Seconds,
+        version: &str,
+        text: &Text,
+        plan: Rc<Plan>,
+        drop_later: bool,
+        replayed: &[(String, wb_base::Value)],
+    ) {
+        let mut input = Input::rebuild_text(stamp, version, text.clone());
+        input.replayed = replayed.to_vec();
         if drop_later {
             self.drop_later();
         }

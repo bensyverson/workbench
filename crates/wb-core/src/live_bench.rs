@@ -394,6 +394,8 @@ struct Inner<'a> {
     refused: BTreeMap<String, String>,
     /// How many builds of each part `replay_picks` has judged.
     built: BTreeMap<String, usize>,
+    /// The form stopped naming a dropped file since it was last drawn (`replay_picks`).
+    forgot: bool,
     /// The last crossings run ran out of its budget with instants still due: a delayed feedback loop that
     /// did not settle. A crossings run that settles takes it back; a rebuild clears it with the run.
     unsettled: bool,
@@ -1141,6 +1143,7 @@ impl<'a> Inner<'a> {
         // a rebuild takes a new text in force: the loop the old text left unsettled is not this one's
         self.unsettled = false;
         self.unsettled_runs = 0;
+        self.replay_picks();
         // a delayed wire's crossing of what was built again is the edit's own, as an input's is
         let settled = run_crossings(&mut self.run);
         self.note_crossings(settled);
@@ -1188,6 +1191,7 @@ impl<'a> Inner<'a> {
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
+        self.replay_picks();
         let settled = run_crossings(&mut self.run);
         self.note_crossings(settled);
         move_findings(&mut self.findings, &self.text, text);
@@ -1327,6 +1331,7 @@ impl<'a> Inner<'a> {
             commit: pending_commit::PendingCommit::default(),
             refused: BTreeMap::new(),
             built,
+            forgot: false,
             unsettled: false,
             unsettled_runs: 0,
         }))
@@ -1612,8 +1617,9 @@ impl<'a> Inner<'a> {
     /// must show), which forgets what the Controls' last records set while the form still shows them. A Control's value is
     /// an input, not state, so each is played again into the rebuilt run, once for each text put in force
     /// (`[gesture.play]`: the form shows what the run holds, and it holds the pick).
-    /// Whether the form changed, having stopped naming a file a rebuilt part dropped.
-    fn replay_picks(&mut self) -> bool {
+    /// It runs before the edit's own crossings, which is where a replay puts them back (`Input::replayed`); `forgot`
+    /// notes that the form changed, having stopped naming a file a rebuilt part dropped.
+    fn replay_picks(&mut self) {
         let mut reset: Vec<String> = Vec::new();
         for name in self.run.part_names() {
             let Some(part) = self.run.part(name) else { continue };
@@ -1629,18 +1635,23 @@ impl<'a> Inner<'a> {
             *seen = events.len();
         }
         if reset.is_empty() {
-            return false;
+            return;
         }
         let Some(pc) = &mut self.part_controls else {
-            return false;
+            return;
         };
-        let forgot = pc.forget_dropped_files(&self.run, &reset);
-        pc.replay(&mut self.run, &reset);
-        forgot
+        self.forgot |= pc.forget_dropped_files(&self.run, &reset);
+        let picks = pc.replay(&mut self.run, &reset);
+        // the record holds what the rebuild's fresh `init` forgot, on the rebuild's own entry, so a replay puts the
+        // picks back when the rebuild lands (leaf 7CcCLY)
+        if !picks.is_empty() {
+            self.run.note_replayed(&picks);
+        }
     }
 
     fn redraw(&mut self) -> Vec<Patch> {
-        let forgot = self.replay_picks();
+        self.replay_picks();
+        let forgot = std::mem::take(&mut self.forgot);
         self.refresh_sliders();
         let mut out = self.draw_layers();
         out.extend(self.mark_held());
