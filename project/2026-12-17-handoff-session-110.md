@@ -30,3 +30,18 @@ Eight runs this session. **Strong**: a hunt that found the cause with confirmed 
 - **A reviewer or author tests only the lowering gate** → a change that lowers can still be refused by `wb bench check` (`needs.rs`); put one test through `needs_with_all_traps` and one real-GPU parity run on any new lowered form. (confirmed 2026-12-17)
 - **`ladder/audit.js` flagged a relative `examples/` or `..` path** → the guide teaches `examples/<preset>.bench` in a manifest and a leg may `cd`; only a founding example's name or an existing path outside the leg counts. (confirmed 2026-12-17)
 - **An adapter run on a leg whose package is a symlink or under `model/`** → the copy is empty; put a real `packages/` in the leg first. (confirmed 2026-12-17)
+
+## Addendum: phase 2 and the extension experiments (same session, later)
+
+- **Ladder phase 2 ran** (`D9ZKG4`, [findings](2026-12-17-ambition-ladder-phase-2-findings.md)): the rung A (motion), 3 (lens in 3D) and 4 (tracer) harness (task, oracle, checks, smoke, tests; `df935031` and the commits before it) and nine blind legs, all audited clean. Rung 3 passes for Sonnet and Haiku (9/9), Qwen 7/10; rung 4: Sonnet and Haiku 6/6 (Haiku's furnace passed on a flat white picture, now flagged), Qwen 4/6 (no CPU path); rung A: A.2 failed for everyone until `tasks/motion.md` said what the package is for (Ben's ruling); the rerun in `2026-12-17-ra2` passes for Sonnet and Haiku, Qwen still fails A.2.
+- **Package extension** ([note](2026-12-17-package-extension-dream-code.md)): agents' default for extending an imported package is an in-place edit; a query can compose from outside (Qwen, 432 lines), a new shape or step cannot (`Step` is closed). The recommendation (not a ruling): packages are freely writable by default; open union or shape registry is the first candidate seam.
+- **License leaf `uU1Bpx`** filed (origin, license and notices for imported packages, the hash friction K006). Ben's call open: the strong-copyleft default (recommended: refuse with an override).
+- Harness fixes: the furnace's saturation note; `audit.js` ignores Claude Code's own tool-result spill; `setup.sh` `.carry` skips `#` lines; `adapter.sh` serves cad, motion and lens3d.
+
+## Next, updated
+
+1. Rung 4b (tracer as a Mac app) and rung 6 task files do not exist; rung 4's GPU against CPU (4.4) and scene 2 of the furnace need the main thread on the Mac GPU; the nine legs' pictures are unread.
+2. A language-design call for Ben: an open `Step` union or a shape registry; a visibility between `pub` and `export`; a root solver and `acos`, `asin`, `cbrt` in the math library (every torus leg wrote them).
+3. `uU1Bpx` (license), then a Sonnet leg that imports an MIT package, modifies it and bundles.
+
+Prerelease on the phase 2 commits (`npm run test:prerelease`, at wrap-up): passed, exit 0 (js 685 s, rust 515 s, doc 24 s).
