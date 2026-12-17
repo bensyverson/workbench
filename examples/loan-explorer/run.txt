@@ -3,6 +3,13 @@ names
 # The default 350k at 6.5% for 30 years pays off in 360 months at 2,212.24 a month.
 expect out=months value=360
 expect out=payment within=0.01 value=2212.24
+# The rate-7 schedule ends its term a fraction of a cent from zero: the float residue snaps to
+# zero, so the loan still counts as paid off (the payoff test must not wait on an exact 0.0).
+set path=first.rate value=7
+expect out=months value=360
+expect state=paidOff value=true
+expect state=balance[360] value=0
+expect text=first has="paid off"
 # A higher rate means a higher scheduled payment.
 set path=first.rate value=8.5
 expect out=payment above=2600 below=2800

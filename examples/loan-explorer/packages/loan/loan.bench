@@ -50,6 +50,11 @@ fn monthlyRate(p: Loan) -> f64 {
   return p.rate / 100.0 / 12.0
 }
 
+/// A balance below this is the schedule's float residue, not debt: half a cent. The scheduled
+/// payment and the month-by-month subtraction are each rounded, so the last month can leave a
+/// few billionths of a dollar standing; a loan paid off to within half a cent is paid off.
+let PAID_OFF_BELOW: f64 = 0.005
+
 /// The scheduled payment that pays the loan off in its term: P·r·f / (f − 1), with f = (1 + r)^months.
 pub fn scheduledPayment(principal: f64, r: f64, months: int) -> f64 {
   if r <= 0.0 {
@@ -116,6 +121,9 @@ pub fn simulate(p: Loan) -> State {
         principalPaid = bal
       }
       bal -= principalPaid
+      if bal < PAID_OFF_BELOW {
+        bal = 0.0
+      }
       totalInterest += interest
       yearPaid += interest + principalPaid
       yearInterest += interest
