@@ -210,6 +210,7 @@ fn build_with(exe: &str, label: &str, s: &Session, floor: bool, driver: &str, fl
 /// Every Program of the corpus and the examples that exports, with its label.
 fn exported() -> Vec<(String, Session)> {
     let mut fixtures = Fixture::corpus();
+    // reaction-diffusion is absent on purpose: its first step builds a 256x256 picture, which MEMORY_MIN leaves to the caller.
     for (dir, entry) in [
         ("epidemic", "epidemic.bench"),
         ("csv-explorer", "program.bench"),
@@ -217,6 +218,8 @@ fn exported() -> Vec<(String, Session)> {
         ("lens-bench", "lens-bench.bench"),
         ("data-desk", "roastery.bench"),
         ("grotesk", "grotesk.bench"),
+        ("chip8", "chip8.bench"),
+        ("loan-explorer", "loan-explorer.bench"),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples")
