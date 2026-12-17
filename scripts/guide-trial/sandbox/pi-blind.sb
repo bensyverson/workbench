@@ -1,0 +1,4 @@
+;; Later blind rungs (common.sb + blind-base.sb): project/ and the other worktrees stay denied; examples/ may be read.
+;; The checkout's own directory entry stays stat-able so a path through it resolves (its listing stays denied).
+(allow file-read-metadata (literal (param "MAIN")))
+(allow file-read* (subpath (string-append (param "MAIN") "/examples")))

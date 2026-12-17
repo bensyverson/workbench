@@ -7,7 +7,10 @@
 # Env:   ARM a (default), b (dream code first: LEG-NOTE-b.md) or e (end to end: LEG-NOTE-e.md, WB_INSTALL_DIR=<leg>/.wb-bin first on PATH, installed.txt records the wb the leg installed), LEG_PROMPT_FILE (smoke runs).
 # Permissions: haiku and sonnet run any shell line inside Claude Code's OS sandbox, configured by the run
 # folder's settings.json (setup.sh writes it); deepseek runs under a per-run opencode permission config; qwen
-# (pi) has no permission system and runs with full shell access (see the README).
+# (pi) has no permission system, so run.sh wraps it in a sandbox-exec profile (sandbox/, SANDBOX=1 by default, see the README).
+# Env:   SANDBOX=0 runs qwen unwrapped; SANDBOX_PROFILE blind-strict (default) | blind | light, else the task's tasks/<task>.sandbox
+#        (one word); LEG_KIND (implement|review|design|hunt|other, default other), LEG_LEAVES (ids, comma separated), LEG_TASK
+#        (a title, default the task name) go in the qwen leg's ledger row; PI_LEDGER names pi-ledger.py.
 set -eu
 usage="usage: run.sh <task> <model>"
 task="${1:?$usage}"
@@ -71,8 +74,18 @@ case "$model" in
       echo "the local qwen server at http://127.0.0.1:8080 does not answer"
       exit 3
     fi
-    # pi has no permission system: it gets its four tools and no context files, and full shell access.
+    # pi has no permission system: it gets its four tools and no context files, inside a sandbox-exec profile (SANDBOX=0: none).
     cmd=(pi -p --provider splash --model qwen4-35b-a3b --mode json --no-context-files "$prompt")
+    if [ "${SANDBOX:-1}" = 1 ]; then
+      profile="${SANDBOX_PROFILE:-}"
+      if [ -z "$profile" ] && [ -f "$here/tasks/$task.sandbox" ]; then profile="$(tr -d '[:space:]' < "$here/tasks/$task.sandbox")"; fi
+      profile="${profile:-blind-strict}"
+      [ "$(trial_arm)" != e ] || export SANDBOX_NET=open # arm e's leg installs the release from the internet
+      cmd=("$here/sandbox/with-sandbox.sh" --profile "$profile" "$leg" -- "${cmd[@]}")
+      echo "$profile" > "$run/sandbox.txt"
+    else
+      echo none > "$run/sandbox.txt"
+    fi
     ;;
 esac
 echo "$model" > "$run/model.txt"
@@ -101,6 +114,16 @@ echo "$code" > "$run/exit.txt"
 if [ "$(trial_arm)" = e ]; then
   if [ -x "$leg/.wb-bin/wb" ]; then "$leg/.wb-bin/wb" --version 2>&1 | head -1 > "$run/installed.txt" || true; else echo none > "$run/installed.txt"; fi
   [ -s "$run/installed.txt" ] || echo "installed, but --version printed nothing" > "$run/installed.txt"
+fi
+# A qwen leg gets its ledger row (outcome pending) as pi-run.sh writes one; `pi-ledger.py judge` it from the leg's result.
+if [ "$model" = qwen ]; then
+  ledger="${PI_LEDGER:-$HOME/git/localmodels/scripts/pi-ledger.py}"
+  if [ ! -f "$ledger" ]; then
+    echo "warning: no $ledger (set PI_LEDGER): this qwen leg has no ledger row"
+  elif ! python3 "$ledger" add "$run/transcript.jsonl" --project workbench --kind "${LEG_KIND:-other}" --leaves "${LEG_LEAVES:-}" \
+    --task "${LEG_TASK:-$task}" --outcome pending --notes "pending: judge after the leg is read (guide-trial $task qwen, pi exit $code)"; then
+    echo "warning: pi-ledger.py add failed for $run/transcript.jsonl: no ledger row"
+  fi
 fi
 echo "$leg: exit $code after $((end - start)) s"
 if [ "$code" = 124 ]; then echo "timed out"; fi

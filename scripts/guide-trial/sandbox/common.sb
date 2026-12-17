@@ -1,0 +1,40 @@
+;; Every profile starts here (with-sandbox.sh prepends it): permissive on purpose. Everything is allowed, then what no
+;; Qwen run needs from the person's machine is taken away. The last matching rule wins, so a deny is followed by the narrow
+;; allows inside it. Parameters (passed with -D, canonical absolute paths): HOME, LEG (the leg folder), SCRATCH (the
+;; per-user /var/folders parent), MAIN (the main checkout), NET (closed or open).
+(version 1)
+(allow default)
+
+;; --- the person's own folders and secrets ---------------------------------------------------------------------------
+(deny file-read*
+  (subpath (string-append (param "HOME") "/Desktop"))
+  (subpath (string-append (param "HOME") "/Documents"))
+  (subpath (string-append (param "HOME") "/Downloads"))
+  (subpath (string-append (param "HOME") "/Pictures"))
+  (subpath (string-append (param "HOME") "/Movies"))
+  (subpath (string-append (param "HOME") "/Music"))
+  (subpath (string-append (param "HOME") "/Public"))
+  (subpath (string-append (param "HOME") "/Library"))
+  (subpath (string-append (param "HOME") "/.ssh"))
+  (subpath (string-append (param "HOME") "/.aws"))
+  (subpath (string-append (param "HOME") "/.gnupg")))
+;; what the toolchain needs back out of ~/Library: the compiler and module caches
+(allow file-read* (subpath (string-append (param "HOME") "/Library/Caches")))
+
+;; --- programs and services that act on the person's desktop ----------------------------------------------------------
+(deny process-exec
+  (literal "/usr/sbin/screencapture")
+  (literal "/usr/bin/osascript")
+  (literal "/usr/bin/open")
+  (literal "/usr/bin/say")
+  (literal "/usr/bin/pbcopy")
+  (literal "/usr/bin/pbpaste")
+  (literal "/usr/bin/security")
+  (literal "/usr/bin/sandbox-exec"))
+;; no window and no screen grab: the window server is not reachable
+(deny mach-lookup
+  (global-name-prefix "com.apple.windowserver")
+  (global-name "com.apple.iohideventsystem")
+  (global-name "com.apple.pasteboard.1")
+  (global-name "com.apple.tccd")
+  (global-name "com.apple.screencapture.interactive"))

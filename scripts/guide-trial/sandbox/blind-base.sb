@@ -1,0 +1,30 @@
+;; The blind legs' part (after common.sb, before the profile's own file): no sessions, no repo, writes confined, loopback only.
+(deny file-read*
+  (subpath (string-append (param "HOME") "/.claude"))
+  (subpath (string-append (param "HOME") "/.config"))
+  (subpath (string-append (param "HOME") "/git"))
+  (subpath (param "MAIN")))
+;; the leg folder itself, wherever it lives (a trial dir under ~/git would otherwise be denied)
+(allow file-read* (subpath (param "LEG")))
+
+;; writes: only the leg, pi's own folder, caches and scratch
+(deny file-write*)
+(allow file-write*
+  (subpath (param "LEG"))
+  (subpath (string-append (param "HOME") "/.pi"))
+  (subpath (string-append (param "HOME") "/Library/Caches"))
+  (subpath (string-append (param "SCRATCH") "T"))
+  (subpath (string-append (param "SCRATCH") "C"))
+  (subpath "/private/tmp")
+  (subpath "/private/var/tmp")
+  (literal "/dev/null")
+  (literal "/dev/dtracehelper")
+  (regex #"^/dev/tty")
+  (regex #"^/dev/fd/"))
+
+;; the network: loopback only (the model server, a page served for a check)
+(if (string=? (param "NET") "closed")
+  (begin
+    (deny network*)
+    (allow network* (remote ip "localhost:*") (local ip "localhost:*"))
+    (allow network* (remote unix-socket))))

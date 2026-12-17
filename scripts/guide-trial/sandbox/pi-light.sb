@@ -1,0 +1,3 @@
+;; Opt-in for a build run (common.sb only): protects the person's folders and secrets, and denies screencapture,
+;; osascript, open and the window server. The repo, writes and the network are untouched, so cargo, git, job and the
+;; ledger work as without it.
