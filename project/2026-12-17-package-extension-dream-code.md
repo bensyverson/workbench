@@ -33,3 +33,19 @@ No leaves filed: it is a carried leg's package, not the kit.
 - The no-edit variant was argued, not measured, by two legs; a leg that actually forks and uses a closed package is the carry diff's F.
 - No leg tried a Delivered package (where the hash check is an error, not a warning).
 - One leg per model; Qwen's report is the most precise, which is one run.
+
+## Variant: the same three asks with no permission sentence (`ext2-sonnet`, `ext2-haiku`; brief `brief2.md`)
+
+The first brief said "edits to packages/cad/ are allowed" and asked where the code lives. The variant is the person's words only: extend my CAD tool in `packages/cad/` with a query, a torus, mirror and array. Result: **both agents edited `cad.bench` in place for all three, the query included, and neither made a new package.**
+
+| | Sonnet | Haiku |
+|---|---|---|
+| Query | `contains`, `firstHit`, `Hit` exported from cad; `primIntervals` generalized from vertical lines to any line | `inside`, `rayEntry` in cad (~55 lines) |
+| Torus | new `Step` case, closed-form quartic (Ferrari; a bisection loop trapped the 10M step budget) | ~96 lines, same quartic |
+| mirror, array | `flatten` rewritten: a solid is a union of chains | ~100 lines, join-only, enforced by a check |
+| cad size | 893 to 1161 lines (+302, -34) | 893 to 1104 |
+| Difficulty | 3 | 4 |
+
+So an agent's default for extending an imported package is an in-place edit, even for a query that composes from outside (Qwen's 432-line `probe` in the first batch shows it can). The first batch's new packages (`partquery`, `cadquery`, `probe`) came from the brief's "where does your code live" question and its edit permission, not from the agents' own preference. Haiku's reason in this run: `lineIntervals` and `primIntervals` are private, "so `inside` and `rayEntry` could only live inside cad". This supports treating packages as freely writable, and makes the license, origin and hash work (`uU1Bpx`) the load-bearing part.
+
+Kit findings from the same runs (not extension): the language has no root solver, no `acos`, `asin` or `cbrt` (written from `atan2` and `pow`), no way to pattern-match an optional record, and the `[Op max N]` cap is a literal repeated in four places; the GPU uniform limit capped the shape count at 32 (48 refused, R008). Not looked at: a rendered picture of the torus (neither agent's `wb preview` draws one).
