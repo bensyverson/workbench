@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { firstHit, parts, sag, surfaceDistance, volumesAndMasses } from "../ladder/cad-oracle.js";
 import { judgeText, linesFor, parseParts } from "../ladder/check-cad.js";
+import { legText } from "../ladder/common.js";
 import { judgeLens, parseLens } from "../ladder/check-lens.js";
 import { catalogCode, loadGlasses } from "../ladder/glass.js";
 import { LENSES, chromaticShift, paraxial, rmsSpot } from "../ladder/lens-oracle.js";
@@ -646,4 +647,21 @@ test("adapter.sh run: the adapter is a sandboxed Sonnet confined to its own fold
   // an adapter that writes nothing is reported, not collected
   const again = sh("ladder/adapter.sh", ["run", leg], w.env);
   assert.equal(again.status, 2, "run prepares afresh: an existing adapter folder is refused");
+});
+
+test("legText reads a Program whose text fills in over its first steps: it plays on when the first step only says it is computing", () => {
+  const root = mkdtempSync(join(tmpdir(), "legtext-"));
+  const wb = join(root, "wb");
+  // a fake wb: listing, then `play --program p` says "computing" at once and the answer only under --until
+  writeFileSync(wb, `#!/bin/sh
+case "$*" in
+  *--until*) echo "    ball: 4188.8 mm3, 32.88 g" ;;
+  *--program*) echo "    ball: computing" ;;
+  *) echo "with no log, name the Program to run with --program <name>. The file's Programs: parts." ;;
+esac
+`);
+  chmodSync(wb, 0o755);
+  const r = legText(wb, "x.bench", root, /mm3/);
+  assert.equal(r.via, "play");
+  assert.match(r.text, /ball: 4188\.8 mm3/);
 });

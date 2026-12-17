@@ -39,7 +39,9 @@ export function legText(wb, entry, cwd, wanted) {
   let text = programs.length === 0 ? first.stdout : "";
   let status = programs.length === 0 ? (first.status ?? 1) : 0;
   for (const p of programs) {
-    const r = play(["--program", p]);
+    let r = play(["--program", p]);
+    // A Program that computes over its first steps says so at once: play it on (the last step's text is all that is read).
+    if (!wanted.test(r.stdout)) r = play(["--program", p, "--until", "5", "--last"]);
     text += `${r.stdout}\n`;
     if (r.status !== 0) status = r.status ?? 1;
   }
