@@ -552,31 +552,44 @@ fn run_rig(tag: &str, args: &[&str]) -> (PathBuf, String, i32) {
 
 const RIG: [&str; 8] = ["level", "volts", "flag", "mode", "press", "note", "held", "pad"];
 
+/// The rig's `to:` Controls the panel draws.
+const RIG_TO: [&str; 13] = [
+    "depth", "big", "gain", "cap", "pace", "armed", "quiet", "tone", "lean", "title", "soft", "zoom", "second",
+];
+
 #[test]
-fn the_controls_of_a_program_make_the_panel_the_keys_and_leave_out_to_controls_saying_why() {
+fn the_controls_of_a_program_make_the_panel_and_the_keys_and_the_readme_says_what_is_not_there() {
     let dir = scratch("panel");
     let (folder, o) = export(&dir, &fixture("rig.bench"), &[]);
     assert_eq!(code(&o), 0, "{}", all(&o));
     let table = std::fs::read_to_string(folder.join("controls_rig.c")).expect("controls_rig.c");
-    for name in RIG {
+    for name in RIG.iter().chain(&RIG_TO) {
         assert!(
             table.contains(&format!("\"{name}\"")),
             "`{name}` is in the panel's table"
         );
     }
-    assert!(
-        !table.contains("\"depth\""),
-        "a `to:` Control is not in the panel's table"
-    );
+    for name in ["tint", "period"] {
+        assert!(!table.contains(&format!("\"{name}\"")), "`{name}` has no widget");
+    }
     assert!(
         table.contains("rig_give_note(run, (int32_t)v[0].i, v[1].b, (rig_Mode)v[2].member, v[3].str)"),
         "{table}"
+    );
+    assert!(
+        table.contains("rig_adjust_cap(run, !v[0].none, ") && table.contains("rig_adjust_title(run, v[0].str)"),
+        "a `to:` row gives by its adjust: {table}"
+    );
+    assert!(
+        table.contains("rig_builder(run)"),
+        "a `to:` row reads the builder: {table}"
     );
     for (code, what) in [
         ("KeyZ", "WBC_T_DOWN"),
         ("KeyF", "WBC_T_TOGGLE"),
         ("Digit3", "WBC_T_TRIGGER"),
         ("KeyD", "WBC_T_BUTTON"),
+        ("KeyJ", "WBC_T_DOWN"),
     ] {
         assert!(
             table.contains(&format!("{{\"{code}\", ")) && table.contains(what),
@@ -584,19 +597,30 @@ fn the_controls_of_a_program_make_the_panel_the_keys_and_leave_out_to_controls_s
         );
     }
     let readme = std::fs::read_to_string(folder.join("README")).expect("README");
+    for said in [
+        "Adjustable, not drawn",
+        "tint: the panel has no `.vector` widget yet; main.c sets it with `rig_adjust_tint`",
+        "Not adjustable",
+        "`period` is not live in the app: the clock reads it",
+        "fixed for good",
+        "KeyF: flips `flag`",
+        "KeyJ: steps `depth` down",
+        "`--do <n>:<control>=<value>`",
+        "\"kind\":\"target\"",
+        "`wb_app_run` is your Program's `rig_run`",
+        "ends only by `--frames",
+    ] {
+        assert!(readme.contains(said), "the README says {said}: {readme}");
+    }
     assert!(
-        readme.contains("depth: it has `to:`: it writes a literal into the Program's source, and an app has no source"),
-        "the README says why a `to:` Control is absent: {readme}"
+        !readme.contains("an app has no source"),
+        "a live `to:` Control is in the app: {readme}"
     );
-    assert!(
-        readme.contains("KeyF: flips `flag`"),
-        "the README lists the keys: {readme}"
-    );
-    // CHIP-8's speed and style are `to:` Controls and are not in its panel; its hex pad is
+    // CHIP-8's speed and style are `to:` Controls in its panel, beside its hex pad
     let (folder, o) = export(&dir, &example("chip8/chip8.bench"), &[]);
     assert_eq!(code(&o), 0, "{}", all(&o));
     let table = std::fs::read_to_string(folder.join("controls_machine.c")).expect("controls");
-    assert!(!table.contains("\"speed\"") && !table.contains("\"style\""));
+    assert!(table.contains("\"speed\"") && table.contains("\"style\""));
     assert!(table.contains("\"keys\"") && table.contains("\"command\"") && table.contains("\"rom\""));
     assert_eq!(
         table.matches("WBC_T_TRIGGER").count(),
@@ -745,13 +769,199 @@ fn a_bad_action_is_exit_2_and_names_the_action() {
         ("1:mode=purple", "`purple` is no member"),
         ("1:+NoKey", "`NoKey` is no key"),
         ("1:held=down", "is held"),
-        ("1:depth=2", "is no Control of this Program"),
+        ("1:tint=2", "is no Control of this Program"),
+        ("1:depth=none", "`none` is not a number"),
     ] {
         let ran = app(&bin, &dir, &["--headless", "--frames", "3", "--do", action]);
         let err = String::from_utf8_lossy(&ran.stderr).into_owned();
         assert_eq!(code(&ran), 2, "{action}: {err}");
         assert!(err.contains(said), "{action} says {said}: {err}");
     }
+}
+
+// ---- the live `to:` Controls ----
+
+#[test]
+fn the_to_controls_play_by_do_show_by_shown_and_replay_everywhere() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    let (dir, said, exit) = run_rig(
+        "to",
+        &[
+            "--frames",
+            "20",
+            "--shown",
+            "--do",
+            "1:depth=5",
+            "--do",
+            "1:big=123456",
+            "--do",
+            "2:gain=1500000",
+            "--do",
+            "2:cap=0.0301",
+            "--do",
+            "3:pace=6.5",
+            "--do",
+            "3:armed=true",
+            "--do",
+            "4:quiet=true",
+            "--do",
+            "4:tone=high",
+            "--do",
+            "5:lean=mid",
+            "--do",
+            "5:title=a \"b\", c",
+            "--do",
+            "6:pace=none",
+            "--do",
+            "7:quiet=none",
+            // past a range and past an int: refused, and nothing logged
+            "--do",
+            "8:depth=12",
+            "--do",
+            "8:big=5000000000",
+            "--do",
+            "9:soft=0.1",
+            "--do",
+            "10:zoom=4",
+            "--do",
+            "10:second=7",
+        ],
+    );
+    assert_eq!(exit, 0, "{said}");
+    for refused in ["8:depth=12", "8:big=5000000000"] {
+        assert!(said.contains(&format!("--do {refused} was refused")), "{said}");
+    }
+    let shown = "depth=5 big=123456 gain=1500000 cap=0.0301 pace=none armed=true quiet=none tone=high lean=mid title=\"a \\\"b\\\", c\" soft=0.1 zoom=4 second=7\n";
+    assert!(said.contains(shown), "{shown} in {said}");
+    let record = dir.join("rec.json");
+    assert_eq!(
+        made(&record, &[&RIG_TO[..], &["look.zoom", "items[1].r"]].concat()),
+        [
+            "1/50 depth 5",
+            "1/50 big 123456",
+            "1/25 gain 1500000",
+            "1/25 cap 0.0301",
+            "3/50 pace 6.5",
+            "3/50 armed true",
+            "2/25 quiet true",
+            "2/25 tone \"high\"",
+            "1/10 lean \"mid\"",
+            "1/10 title \"a \\\"b\\\", c\"",
+            "3/25 pace null",
+            "7/50 quiet null",
+            "9/50 soft 0.1",
+            "1/5 look.zoom 4",
+            "1/5 items[1].r 7",
+        ]
+    );
+    replays_everywhere(&fixture("rig.bench"), &record);
+    // a text is shown whole, past the 256 bytes of a small buffer
+    let long = "\u{e9}".repeat(300);
+    let set = format!("1:title={long}");
+    let (_, said, exit) = run_rig("to-long", &["--frames", "4", "--shown", "--do", &set]);
+    assert_eq!(exit, 0, "{said}");
+    assert!(said.contains(&format!("title=\"{long}\"")), "{said}");
+}
+
+#[test]
+fn a_to_control_moved_by_main_c_moves_its_widget_and_a_key_nudges_from_there() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    let dir = scratch("seam");
+    let (folder, o) = export(&dir, &fixture("rig.bench"), &[]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let bin = build(&folder, &cc_line(&o), Some(&fixture("rig_main.c"))).expect("builds");
+    let ran = app(
+        &bin,
+        &dir,
+        &[
+            "--headless",
+            "--frames",
+            "6",
+            "--shown",
+            "--do",
+            "2:+KeyM",
+            "--do",
+            "2:-KeyM",
+        ],
+    );
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert_eq!(code(&ran), 0, "{said}");
+    assert!(said.contains(" depth=7 "), "main.c moved the widget: {said}");
+    // a key before the next step nudges from what main.c set, and an auto number from the Program's pick
+    let ran = app(
+        &bin,
+        &dir,
+        &[
+            "--headless",
+            "--frames",
+            "6",
+            "--shown",
+            "--record",
+            "rec.json",
+            "--do",
+            "2:+KeyM",
+            "--do",
+            "2:+KeyK",
+            "--do",
+            "3:+Period",
+        ],
+    );
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert_eq!(code(&ran), 0, "{said}");
+    assert!(said.contains(" depth=8 ") && said.contains(" pace=43 "), "{said}");
+    assert_eq!(
+        made(&dir.join("rec.json"), &["depth", "pace"]),
+        ["1/25 depth 8", "3/50 pace 43"]
+    );
+}
+
+#[test]
+fn the_loan_explorer_is_moved_on_a_demand_clock_and_auto_is_none() {
+    if !can_build() {
+        eprintln!("SKIPPED: this test builds the macOS folder and needs macOS with clang");
+        return;
+    }
+    let dir = scratch("loan");
+    let file = example("loan-explorer/loan-explorer.bench");
+    let (folder, o) = export(&dir, &file, &["--program", "first"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let bin = build(&folder, &cc_line(&o), None).expect("builds");
+    let ran = app(
+        &bin,
+        &dir,
+        &[
+            "--headless",
+            "--frames",
+            "3",
+            "--do",
+            "0:years=15",
+            "--do",
+            "1:payment=1800",
+            "--do",
+            "2:payment=none",
+            "--record",
+            "rec.json",
+            "--shown",
+        ],
+    );
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert_eq!(code(&ran), 0, "{said}");
+    assert!(
+        said.contains("first: shown principal=350000 rate=6.5 years=15 extra=0 biweekly=false payment=none"),
+        "{said}"
+    );
+    let record = dir.join("rec.json");
+    assert_eq!(
+        made(&record, &["years", "payment"]),
+        ["1/1000 years 15", "1/500 payment 1800", "3/1000 payment null"]
+    );
+    replays_everywhere(&file, &record);
 }
 
 // ---- the readers' Controls (prerelease) ----

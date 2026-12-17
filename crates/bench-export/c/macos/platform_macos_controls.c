@@ -92,6 +92,7 @@ static void setup(void) {
 }
 
 static bool differs(const wbc_field *fd, const wbc_value *a, const wbc_value *b, const char *text_b, const char *text_a) {
+  if (a->none != b->none) return true;
   switch (fd->type) {
     case WBC_F_NUM: return a->num != b->num && !(isnan(a->num) && isnan(b->num)); /* NaN shown twice is no change */
     case WBC_F_INT: return a->i != b->i;
@@ -129,6 +130,7 @@ static bool store(int c, int f, const wbc_value *v, const char *text) {
     if (fd->type == WBC_F_STR) {
       free(cur_text[at]);
       cur_text[at] = strdup(text ? text : "");
+      cur[at].none = v->none;
     } else {
       cur[at] = *v;
     }
@@ -154,17 +156,24 @@ bool wbc_shown(int control, int field, wbc_value *out, uint64_t *ser, char *text
   return true;
 }
 
+/* Reads what Control `c` shows from the run; true when that moved it. The read starts from what is shown, so what
+ * it has nothing to say of (the number under an auto with no `shows:`) stays. */
+static bool reread(wb_app_run *run, int c) {
+  const wbc_control *k = &wbc_controls[c];
+  wbc_value v = {0};
+  uint64_t ser;
+  char text[WBC_TEXT_MAX] = "";
+  if (!k->read) return false;
+  wbc_shown(c, 0, &v, &ser, text, sizeof text);
+  return k->read(run, &v, text, sizeof text) && store(c, 0, &v, v.str ? v.str : text);
+}
+
 void wbc_after_step(wb_app_run *run) {
   int c;
   bool any = false;
   setup();
-  for (c = 0; c < wbc_control_count; c++) {
-    const wbc_control *k = &wbc_controls[c];
-    wbc_value v = {0};
-    char text[256] = "";
-    if (!k->read || !k->read(run, &v, text, sizeof text)) continue;
-    if (store(c, 0, &v, text)) any = true;
-  }
+  for (c = 0; c < wbc_control_count; c++)
+    if (reread(run, c)) any = true;
   if (any) changed();
 }
 
@@ -176,7 +185,9 @@ static wb_status send(wb_app_run *run, int c, const wbc_value *args) {
   wb_status s = k->give(run, args);
   int f;
   if (s != WB_OK) return s;
-  if (k->kind == WBC_NUMBER || k->kind == WBC_TOGGLE || k->kind == WBC_CHOICE || k->kind == WBC_TEXT) {
+  if (k->adjusts) {
+    if (reread(run, c)) changed();
+  } else if (k->kind == WBC_NUMBER || k->kind == WBC_TOGGLE || k->kind == WBC_CHOICE || k->kind == WBC_TEXT) {
     for (f = 0; f < k->n_fields; f++)
       if (store(c, f, &args[f], k->fields[f].type == WBC_F_STR ? args[f].str : NULL)) changed();
   }
@@ -302,6 +313,8 @@ static wb_status key_value(wb_app_run *run, const wbc_bind *b) {
   const wbc_field *fd = &k->fields[0];
   wbc_value v;
   memset(&v, 0, sizeof v);
+  /* main.c may have adjusted since the last step: the builder says what a nudge starts from */
+  if (k->adjusts && reread(run, b->control)) changed();
   if (k->kind == WBC_TOGGLE) {
     wbc_value now;
     uint64_t ser;
@@ -542,6 +555,13 @@ bool wbc_do(wb_app_run *run, const char *action, wb_status *status, char *err, s
     char *part = copy;
     if (k->n_fields > MAX_ARGS) return fail(err, cap, "`%s` has too many fields", k->name);
     if (k->n_fields > 0 && !value) return fail(err, cap, "`%s` needs =<value>", k->name);
+    if (k->optional && strcmp(value, "none") == 0) {
+      memset(&v[0], 0, sizeof v[0]);
+      v[0].none = true;
+      *status = send(run, c, v);
+      free(copy);
+      return true;
+    }
     for (f = 0; f < k->n_fields; f++) {
       char *comma = (f + 1 < k->n_fields && k->fields[f].type != WBC_F_STR) ? strchr(part, ',') : NULL;
       bool ok;
@@ -563,6 +583,73 @@ bool wbc_do(wb_app_run *run, const char *action, wb_status *status, char *err, s
   return true;
 }
 
+/* A number as the record writes it: the shortest digits that read back (as an f32 when `single`), with no exponent
+ * from 1e-6 up to 1e21. */
+static void number_text(double x, bool single, char *out, size_t cap) {
+  char sci[48], digits[24];
+  char *o = out, *end;
+  const char *s;
+  int p, n = 0, exp, point;
+  if (cap < 48) {
+    if (cap) out[0] = 0;
+    return;
+  }
+  if (isnan(x) || isinf(x) || x == 0) {
+    snprintf(out, cap, "%s", isnan(x) ? "NaN" : isinf(x) ? (x > 0 ? "Infinity" : "-Infinity") : signbit(x) ? "-0" : "0");
+    return;
+  }
+  for (p = 0; p < (single ? 9 : 17); p++) {
+    snprintf(sci, sizeof sci, "%.*e", p, fabs(x));
+    if (single ? strtof(sci, NULL) == (float)fabs(x) : strtod(sci, NULL) == fabs(x)) break;
+  }
+  for (s = sci; *s && *s != 'e'; s++)
+    if (*s != '.') digits[n++] = *s;
+  exp = (int)strtol(s + 1, &end, 10);
+  while (n > 1 && digits[n - 1] == '0') n--;
+  point = exp + 1;
+  if (x < 0) *o++ = '-';
+  if (n <= point && point <= 21) {
+    memcpy(o, digits, (size_t)n);
+    memset(o + n, '0', (size_t)(point - n));
+    o += point;
+  } else if (point > 0 && point <= 21) {
+    memcpy(o, digits, (size_t)point);
+    o += point;
+    *o++ = '.';
+    memcpy(o, digits + point, (size_t)(n - point));
+    o += n - point;
+  } else if (point > -6 && point <= 0) {
+    *o++ = '0';
+    *o++ = '.';
+    memset(o, '0', (size_t)-point);
+    o += -point;
+    memcpy(o, digits, (size_t)n);
+    o += n;
+  } else {
+    *o++ = digits[0];
+    if (n > 1) *o++ = '.';
+    memcpy(o, digits + 1, (size_t)(n - 1));
+    o += n - 1;
+    o += snprintf(o, cap - (size_t)(o - out), "e%+d", point - 1);
+  }
+  *o = 0;
+}
+
+/* `text` as a JSON string, as the record writes one. */
+static void print_json(const char *text, FILE *to) {
+  fputc('"', to);
+  for (; *text; text++) {
+    unsigned char c = (unsigned char)*text;
+    if (c == '"' || c == '\\') fprintf(to, "\\%c", c);
+    else if (c == '\n') fputs("\\n", to);
+    else if (c == '\r') fputs("\\r", to);
+    else if (c == '\t') fputs("\\t", to);
+    else if (c < 0x20) fprintf(to, "\\u%04x", c);
+    else fputc(c, to);
+  }
+  fputc('"', to);
+}
+
 void wbc_print_shown(const char *app, FILE *to) {
   int c;
   setup();
@@ -571,18 +658,26 @@ void wbc_print_shown(const char *app, FILE *to) {
     const wbc_control *k = &wbc_controls[c];
     wbc_value v;
     uint64_t ser;
-    char text[256];
+    char text[WBC_TEXT_MAX] = "";
+    char number[48];
     const wbc_field *fd;
     if (k->kind != WBC_NUMBER && k->kind != WBC_TOGGLE && k->kind != WBC_CHOICE && k->kind != WBC_TEXT) continue;
     if (!wbc_shown(c, 0, &v, &ser, text, sizeof text)) continue;
     fd = &k->fields[0];
     fprintf(to, " %s=", k->name);
+    if (v.none) {
+      fputs("none", to);
+      continue;
+    }
     switch (fd->type) {
-      case WBC_F_NUM: fprintf(to, "%g", v.num); break;
+      case WBC_F_NUM:
+        number_text(v.num, fd->single, number, sizeof number);
+        fputs(number, to);
+        break;
       case WBC_F_INT: fprintf(to, "%lld", (long long)v.i); break;
       case WBC_F_BOOL: fputs(v.b ? "true" : "false", to); break;
       case WBC_F_MEMBER: fputs(fd->members[v.member], to); break;
-      case WBC_F_STR: fputs(text, to); break;
+      case WBC_F_STR: print_json(text, to); break;
     }
   }
   fputc('\n', to);

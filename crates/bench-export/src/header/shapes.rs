@@ -265,6 +265,7 @@ impl Gen<'_> {
                 Err(e) => return Err(e.within(&format!("field `{name}.{}`", f.name))),
             };
             let member = scope.member(&f.name)?;
+            self.members.insert((d, i), member.clone());
             let notes = self.field_notes(d, i, f.ty);
             body.push_str(&self.member_text(
                 "  ",

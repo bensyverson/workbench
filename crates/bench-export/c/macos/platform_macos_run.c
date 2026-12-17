@@ -5,8 +5,9 @@
  *
  * THE FLAGS (`<name> --help` says them too)
  *   --headless          no window and no window server: the run, the record and --shot still work
- *   --frames <n>        end after n steps: the run is closed, the record whole, the shot written (a --headless run of a
- *                       demand-clock Program, which steps only when given something, ends when nothing is left to give)
+ *   --frames <n>        end after n steps (instants run): the run is closed, the record whole, the shot written (a
+ *                       --headless run of a demand-clock Program, which steps only when given or adjusted, ends sooner
+ *                       when nothing is left to give). Without it a run ends only at a quit or a signal
  *   --fast              step as fast as the Program runs, not at its clock (with --frames)
  *   --record <path>     the run's record, for `wb bench play <file>.bench --replay <path>`
  *   --shot <path>       the last canvas as a PNG when the run ends
@@ -19,7 +20,8 @@
  *   --do <n>:<action>   an action of the Controls, made after n steps have run (before the next one): a window
  *                       is not needed to play the app. The actions (a Control is named as its `control` is):
  *                         <control>=<value>       a number, a toggle (true, false), a choice (a member) or a text;
- *                                                 a record's fields in order, with commas (`choose=3`)
+ *                                                 a record's fields in order, with commas (`choose=3`); `none` puts a
+ *                                                 Control whose target is optional on auto
  *                         <control>               a record with no field (a button: `reset`, `save`)
  *                         <control>=<path>        a file Control: the file is given
  *                         <control>.<button>=down|up, <control>[<index>]=down|up    holds a button or a trigger
@@ -28,7 +30,8 @@
  *                                                 main.c's wb_macos_pointer, in canvas pixels, button 0 (left), 1 or 2;
  *                                                 a move with a button down is a drag
  *                         release                 lets go of everything held, as a lost focus does
- *   --shown             print what the Controls show when the run ends, one line: `<name>: shown focal=70 ...`
+ *   --shown             print what the Controls show when the run ends, one line: `<name>: shown focal=70 ...`,
+ *                       each value as the record writes it (a text as a JSON string; an auto as `none`)
  *
  * A SIGINT or SIGTERM ends the run as a quit does (the record whole, the shot written): the exit is 128 + the signal.
  * EXIT: 0 the run ended (frames reached, or quit), 1 the Program trapped, 2 usage or a failure of the platform,
@@ -810,7 +813,7 @@ static void inject(void) {
       return;
     }
     if (s == WB_TRAPPED) wb_plat_trapped();
-    else if (s == WB_REFUSED) fprintf(stderr, "%s: --do %" PRId64 ":%s was refused by the Program's input\n", WB_APP_NAME, d->step, d->action);
+    else if (s == WB_REFUSED) fprintf(stderr, "%s: --do %" PRId64 ":%s was refused: outside what the Program takes\n", WB_APP_NAME, d->step, d->action);
   }
 }
 

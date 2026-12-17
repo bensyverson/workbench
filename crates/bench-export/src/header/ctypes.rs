@@ -75,6 +75,8 @@ pub struct Gen<'a> {
     pub enum_consts: HashMap<String, Vec<String>>,
     /// A union's tag type and its case constants, by the union's C name.
     pub union_tags: HashMap<String, (String, Vec<String>)>,
+    /// The C member of a record's field, by declaration and field index.
+    pub(super) members: HashMap<(DeclRef, usize), String>,
 }
 
 /// A doc comment as a C comment at `indent`.
@@ -143,6 +145,7 @@ impl<'a> Gen<'a> {
             touches: Vec::new(),
             enum_consts: HashMap::new(),
             union_tags: HashMap::new(),
+            members: HashMap::new(),
         }
     }
 

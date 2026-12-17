@@ -4,9 +4,11 @@
 use super::ctypes::{CTy, Gen, Param, Proto, Res, comment};
 use super::ports::{port_label, record_doc, union_cases};
 use super::text::{banner, memory_doc, open_doc, render, state_doc, step_doc, text_doc, text_hook_doc};
-use super::{EVENT_QUEUE_CAP, Header, HeaderError, MemoryNeed, RUN_OBJECT_BASE, RUN_OBJECT_PER_PORT, STEP_ALLOWANCE};
-use crate::adjust::{self, Target, Targets};
-use bench_check::{Checked, DeclInfo, TyKind};
+use super::{
+    EVENT_QUEUE_CAP, Header, HeaderError, MemoryNeed, RUN_OBJECT_BASE, RUN_OBJECT_PER_PORT, STEP_ALLOWANCE, TargetRead,
+};
+use crate::adjust::{self, Seg, Target, Targets};
+use bench_check::{Checked, DeclInfo, DeclRef, TyKind};
 use bench_eval::{Outcome, Program as EvalProgram};
 use bench_ir::Ty;
 use bench_lir::lower::entry_abi;
@@ -549,6 +551,15 @@ pub fn build(
         adjusts.push(g.fixed("wb_status", &name, &params, doc)?);
     }
 
+    let reads = targets
+        .live
+        .iter()
+        .map(|t| match &builder {
+            Some(b) => target_read(g, lang.info.root, &b.c, &t.address),
+            None => Ok(None),
+        })
+        .collect::<Res<Vec<_>>>()?;
+
     // ---- the text ----
     let mut fixed: Vec<Proto> = vec![open];
     fixed.extend(step);
@@ -673,7 +684,62 @@ pub fn build(
         run_ty: run_c,
         targets,
         adjusts: adjust_names,
+        reads,
     })
+}
+
+/// The C that reads the place `address` of the builder `root` (the Program's, of C type `builder`), walked as the
+/// header's own types hold it: a member of a struct, a list's item by `_at`.
+fn target_read(g: &mut Gen<'_>, root: DeclRef, builder: &str, address: &str) -> Res<Option<TargetRead>> {
+    let ck = g.ck;
+    let mut record = Some(root);
+    let mut ty = None;
+    let mut read = TargetRead {
+        builder: builder.to_string(),
+        lines: Vec::new(),
+        expr: "b".to_string(),
+    };
+    for seg in adjust::segments(address) {
+        match seg {
+            Seg::Field(name) => {
+                let Some(d) = record else { return Ok(None) };
+                let fields = g.fields_of(d);
+                let Some(i) = fields.iter().position(|(n, _)| n == name) else {
+                    return Ok(None);
+                };
+                let Some(member) = g.members.get(&(d, i)).cloned() else {
+                    return Ok(None);
+                };
+                if g.is_boxed(fields[i].1) {
+                    return Ok(None);
+                }
+                read.expr = format!("{}.{member}", read.expr);
+                ty = Some(fields[i].1);
+            }
+            Seg::Key(key) => {
+                let Some(held) = ty.map(|t| strip(ck, t)) else {
+                    return Ok(None);
+                };
+                let local = format!("e{}", read.lines.len());
+                let handle = g.cty(held)?.c;
+                match ck.types.kind(held).clone() {
+                    TyKind::List { elem, .. } => {
+                        let item = g.cty(elem)?.c;
+                        read.lines
+                            .push(format!("{item} {local} = {handle}_at(run, {}, {key}u);", read.expr));
+                        ty = Some(elem);
+                    }
+                    _ => return Ok(None),
+                }
+                read.expr = local;
+            }
+        }
+        record = ty.and_then(|t| match ck.types.kind(strip(ck, t)) {
+            TyKind::Record(d) => Some(*d),
+            _ => None,
+        });
+    }
+    Ok(Some(read))
 }
 
 fn strip(ck: &Checked, mut ty: bench_check::TyId) -> bench_check::TyId {

@@ -44,6 +44,8 @@ static NSString *text_of(const char *s) { return (s ? [NSString stringWithUTF8St
 @property(strong) NSTextField *value;
 @property(strong) NSButton *check;
 @property(strong) NSPopUpButton *popup;
+@property(strong) NSStepper *stepper;  /* a number with no range has one and no slider */
+@property(strong) NSButton *automatic; /* an optional target's "auto" */
 @property(strong) NSMutableArray<NSControl *> *fields; /* a form's, by field */
 @property BOOL dragging;
 @property uint64_t applied;
@@ -76,6 +78,7 @@ static void soften(NSControl *c) {
 static void give_focus_back(void) {
   NSWindow *w = NSApp.keyWindow;
   NSView *canvas = w.contentView;
+  if (!canvas) return; /* no key window: a click in a window behind another */
   /* the canvas is the first view of the window's stack: find the one that takes keys */
   NSMutableArray<NSView *> *todo = [NSMutableArray arrayWithObject:canvas];
   while (todo.count) {
@@ -90,6 +93,8 @@ static void give_focus_back(void) {
 }
 
 /* ---- numbers ---- */
+
+static BOOL ranged(const wbc_control *k) { return k->fields[0].lo > -1e308 && k->fields[0].hi < 1e308; }
 
 static double slider_to_value(const wbc_control *k, double t) {
   const wbc_field *fd = &k->fields[0];
@@ -107,6 +112,7 @@ static double value_to_slider(const wbc_control *k, double v) {
 
 static NSString *number_text(const wbc_control *k, double v) {
   if (k->whole) return [NSString stringWithFormat:@"%.0f", v];
+  if (fabs(v) >= 1000) return [NSString stringWithFormat:@"%.10g", v]; /* a loan's 350000 is not 3.5e+05 */
   return [NSString stringWithFormat:@"%.4g", v];
 }
 
@@ -117,6 +123,8 @@ static NSString *number_text(const wbc_control *k, double v) {
   a.num = v;
   a.i = (int64_t)floor(v + 0.5);
   row.value.stringValue = number_text(k, v);
+  row.stepper.doubleValue = v;
+  row.automatic.state = NSControlStateValueOff;
   wbc_post_send(row.control, &a);
 }
 
@@ -136,7 +144,7 @@ static NSString *number_text(const wbc_control *k, double v) {
   const wbc_field *fd = &k->fields[0];
   double v = fmin(fmax(f.doubleValue, fd->lo), fd->hi);
   if (k->whole) v = floor(v + 0.5);
-  row.slider.doubleValue = value_to_slider(k, v);
+  if (ranged(k)) row.slider.doubleValue = value_to_slider(k, v);
   [self sendNumber:row value:v];
   give_focus_back();
 }
@@ -146,6 +154,7 @@ static NSString *number_text(const wbc_control *k, double v) {
   wbc_value a;
   memset(&a, 0, sizeof a);
   a.b = b.state == NSControlStateValueOn;
+  row.automatic.state = NSControlStateValueOff;
   wbc_post_send(row.control, &a);
   give_focus_back();
 }
@@ -155,6 +164,36 @@ static NSString *number_text(const wbc_control *k, double v) {
   wbc_value a;
   memset(&a, 0, sizeof a);
   a.member = (int)p.indexOfSelectedItem;
+  row.automatic.state = NSControlStateValueOff;
+  wbc_post_send(row.control, &a);
+  give_focus_back();
+}
+
+- (void)stepped:(NSStepper *)s {
+  WBRow *row = self.rows[(NSUInteger)s.tag];
+  [self sendNumber:row value:s.doubleValue];
+  give_focus_back();
+}
+
+/* Checking "auto" sends none; unchecking it sends what the field shows. */
+- (void)autoToggled:(NSButton *)b {
+  WBRow *row = self.rows[(NSUInteger)b.tag];
+  const wbc_control *k = &wbc_controls[row.control];
+  wbc_value a;
+  memset(&a, 0, sizeof a);
+  if (b.state == NSControlStateValueOn) {
+    a.none = true;
+  } else if (k->kind == WBC_NUMBER) {
+    const wbc_field *fd = &k->fields[0];
+    double v = fmin(fmax(row.value.doubleValue, fd->lo), fd->hi);
+    if (k->whole) v = floor(v + 0.5);
+    a.num = v;
+    a.i = (int64_t)floor(v + 0.5);
+  } else if (k->kind == WBC_TOGGLE) {
+    a.b = row.check.state == NSControlStateValueOn;
+  } else {
+    a.member = (int)row.popup.indexOfSelectedItem;
+  }
   wbc_post_send(row.control, &a);
   give_focus_back();
 }
@@ -243,6 +282,12 @@ static NSString *number_text(const wbc_control *k, double v) {
   box.alignment = NSLayoutAttributeLeading;
   box.spacing = 3;
   NSString *tip = k->note ? text_of(k->note) : nil;
+  if (k->optional) {
+    row.automatic = [NSButton checkboxWithTitle:@"auto" target:self action:@selector(autoToggled:)];
+    row.automatic.tag = (NSInteger)tag;
+    row.automatic.controlSize = NSControlSizeSmall;
+    soften(row.automatic);
+  }
   switch (k->kind) {
     case WBC_NUMBER: {
       const wbc_field *fd = &k->fields[0];
@@ -258,12 +303,29 @@ static NSString *number_text(const wbc_control *k, double v) {
       [head addArrangedSubview:row.value];
       if (k->unit) [head addArrangedSubview:label_of(text_of(k->unit), NO)];
       head.spacing = 6;
+      if (!ranged(k)) {
+        /* no range for a slider to span: the field and a stepper of the declared step */
+        row.stepper = [[NSStepper alloc] init];
+        row.stepper.minValue = fd->lo;
+        row.stepper.maxValue = fd->hi;
+        row.stepper.increment = k->step > 0 ? k->step : 1;
+        row.stepper.valueWraps = NO;
+        row.stepper.controlSize = NSControlSizeSmall;
+        row.stepper.tag = (NSInteger)tag;
+        row.stepper.target = self;
+        row.stepper.action = @selector(stepped:);
+        soften(row.stepper);
+        [head addArrangedSubview:row.stepper];
+        if (row.automatic) [head addArrangedSubview:row.automatic];
+        [box addArrangedSubview:head];
+        break;
+      }
+      if (row.automatic) [head addArrangedSubview:row.automatic];
       row.slider = [NSSlider sliderWithValue:0 minValue:0 maxValue:1 target:self action:@selector(sliderMoved:)];
       row.slider.tag = (NSInteger)tag;
       row.slider.continuous = YES;
       soften(row.slider);
       [row.slider.widthAnchor constraintGreaterThanOrEqualToConstant:200].active = YES;
-      (void)fd;
       [box addArrangedSubview:head];
       [box addArrangedSubview:row.slider];
       break;
@@ -273,6 +335,7 @@ static NSString *number_text(const wbc_control *k, double v) {
       row.check.tag = (NSInteger)tag;
       soften(row.check);
       [box addArrangedSubview:row.check];
+      if (row.automatic) [box addArrangedSubview:row.automatic];
       break;
     case WBC_CHOICE: {
       const wbc_field *fd = &k->fields[0];
@@ -286,6 +349,7 @@ static NSString *number_text(const wbc_control *k, double v) {
       soften(row.popup);
       [box addArrangedSubview:label_of(text_of(k->label), YES)];
       [box addArrangedSubview:row.popup];
+      if (row.automatic) [box addArrangedSubview:row.automatic];
       break;
     }
     case WBC_TEXT: {
@@ -378,16 +442,18 @@ static NSString *number_text(const wbc_control *k, double v) {
     const wbc_control *k = &wbc_controls[row.control];
     wbc_value v;
     uint64_t serial;
-    char text[256];
+    char text[WBC_TEXT_MAX];
     if (k->kind != WBC_NUMBER && k->kind != WBC_TOGGLE && k->kind != WBC_CHOICE && k->kind != WBC_TEXT) continue;
     if (!wbc_shown(row.control, 0, &v, &serial, text, sizeof text)) continue;
     if (row.applied == serial + 1) continue;
     if (row.dragging || (row.value.currentEditor != nil && k->kind != WBC_NUMBER)) continue;
     row.applied = serial + 1;
+    row.automatic.state = v.none ? NSControlStateValueOn : NSControlStateValueOff;
     switch (k->kind) {
       case WBC_NUMBER: {
         double x = k->fields[0].type == WBC_F_INT ? (double)v.i : v.num;
-        row.slider.doubleValue = value_to_slider(k, x);
+        if (ranged(k)) row.slider.doubleValue = value_to_slider(k, x);
+        row.stepper.doubleValue = x;
         row.value.stringValue = number_text(k, x);
         break;
       }

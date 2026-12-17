@@ -10,17 +10,32 @@ record Pick { value: Mode = .low }
 record Press {}
 record Note { which: int in 0...9 = 1, loud: bool = false, mode: Mode = .mid, word: String = "hi" }
 record Held { left: bool, right: bool }
+record Look { zoom: f64 in 1.0...8.0 = 2.0 }
+record Item { r: int in 0...99 = 1 }
 record Pad { index: int in 0...3, on: bool, velocity: f64 in 0...1 }
-record State { level: int = 3, volts: f64 = 5.0, flag: bool = false, mode: Mode = .low, presses: int = 0, notes: int = 0, left: bool = false, right: bool = false, lit: int = 0, saw: String = "" }
+record State { level: int = 3, volts: f64 = 5.0, flag: bool = false, mode: Mode = .low, presses: int = 0, notes: int = 0, left: bool = false, right: bool = false, lit: int = 0, saw: String = "", picked: f64 = 42.0, seen: String = "" }
 
 pub builder Rig {
-  /// A knob the app cannot show, for it writes the source.
   depth: int in 1...9 = 3,
+  big: int = 0,
+  gain: f64 = 1.5,
+  cap: f64?,
+  pace: f64 in 1.0...100.0?,
+  armed: bool = false,
+  quiet: bool?,
+  tone: Mode = .low,
+  lean: Mode?,
+  title: String = "t",
+  soft: f32 = 0.5,
+  tint: vec3 = vec3(1.0, 0.0, 0.0),
+  period: f64 = 0.02,
+  look: Look = Look(),
+  items: [Item max 4],
 }
 
 /// A rig of one of each Control.
 pub language Rig {
-  fn clock(p: Rig) -> Clock { return .tick(seconds: 0.02) }
+  fn clock(p: Rig) -> Clock { return .tick(seconds: p.period) }
   fn init(p: Rig) -> State { return State() }
   fn step(st: inout State, p: Rig, level: [Level last 1], volts: [Volts last 1], flag: [Flag last 1], mode: [Pick last 1], press: [Press max 4], note: [Note max 4], held: [Held last 1], pad: [Pad max 8]) {
     for l in level { st.level = l.value }
@@ -42,9 +57,11 @@ pub language Rig {
     for t in pad {
       if t.on { st.lit += 1 } else { st.lit -= 1 }
     }
+    st.picked = p.pace ?? 42.0
+    st.seen = "{p.depth} {p.big} {p.gain} {p.cap ?? -1.0} {p.pace ?? 1.0} {p.armed} {p.quiet ?? false} {p.tone == .high} {(p.lean ?? .low) == .mid} {p.title} {p.soft} {p.look.zoom} {p.items[1].r} {p.tint.x}"
   }
   fn text(st: State, p: Rig) -> String {
-    return "level {st.level} volts {st.volts} flag {st.flag} mode {st.mode} presses {st.presses} notes {st.notes} held {st.left} {st.right} lit {st.lit}"
+    return "level {st.level} volts {st.volts} flag {st.flag} mode {st.mode} presses {st.presses} notes {st.notes} held {st.left} {st.right} lit {st.lit} seen {st.seen}"
   }
 }
 
@@ -69,11 +86,39 @@ pub ui Rig {
   /// Pads
   control pad = .triggers(count: 4, first: 0, keys: [.digit1, .digit2, .digit3, .digit4])
   /// Depth
-  control depth = .number(to: (p) => p.depth)
+  control depth = .number(to: (p) => p.depth, keys: .(down: [.keyJ], up: [.keyK]))
+  /// Big
+  control big = .number(to: (p) => p.big)
+  /// Gain
+  control gain = .number(to: (p) => p.gain, step: 0.5)
+  /// Cap
+  control cap = .number(to: (p) => p.cap, step: 50.0)
+  /// Pace
+  control pace = .number(to: (p) => p.pace, shows: (st) => st.picked, step: 1.0, keys: .(down: [.comma], up: [.period]))
+  /// Armed
+  control armed = .toggle(to: (p) => p.armed)
+  /// Quiet
+  control quiet = .toggle(to: (p) => p.quiet)
+  /// Tone
+  control tone = .choice(to: (p) => p.tone)
+  /// Lean
+  control lean = .choice(to: (p) => p.lean)
+  /// Title
+  control title = .text(max: 400, to: (p) => p.title)
+  /// Soft
+  control soft = .number(to: (p) => p.soft)
+  /// Zoom
+  control zoom = .number(to: (p) => p.look.zoom)
+  /// Second item
+  control second = .number(to: (p) => p.items[1].r)
+  /// Tint
+  control tint = .vector(to: (p) => p.tint)
+  /// Period
+  control period = .number(to: (p) => p.period)
 
   fn shell(st: State, p: Rig, v: View) -> Node {
     return el(.div, .(), [text("rig")])
   }
 }
 
-pub let rig = Rig()
+pub let rig = Rig().cap(none).pace(none).quiet(none).lean(none).items(1).items(1)

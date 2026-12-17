@@ -23,6 +23,7 @@ typedef struct wbc_value {
   bool b;           /* WBC_F_BOOL */
   int member;       /* WBC_F_MEMBER: the index into the field's members */
   const char *str;  /* WBC_F_STR */
+  bool none;        /* an optional target is auto: the other members keep what the field shows */
 } wbc_value;
 
 typedef enum wbc_ftype { WBC_F_NUM, WBC_F_INT, WBC_F_BOOL, WBC_F_MEMBER, WBC_F_STR } wbc_ftype;
@@ -36,6 +37,7 @@ typedef struct wbc_field {
   const char *const *titles;        /* and the text each option shows */
   int n_members;
   wbc_value first;                  /* what it shows before any record */
+  bool single;                      /* WBC_F_NUM: an f32, printed as one */
 } wbc_field;
 
 typedef enum wbc_kind {
@@ -65,8 +67,12 @@ typedef struct wbc_control {
   bool shows;         /* `read` is a `shows:` */
   /* Gives the record: `args` holds one wbc_value per field, in order. Answers the give's status. */
   wb_status (*give)(wb_app_run *run, const wbc_value *args);
-  /* Reads what the state shows into `out` (one value; text goes in `text`, `cap` bytes). NULL: no `shows:`. */
+  /* Reads what the Control shows into `out` (one value; text goes in `text`, `cap` bytes): a `to:` Control the
+   * builder, another the state at its `shows:`. `out` holds what is shown now, so a member it leaves alone stays.
+   * NULL: nothing to read. */
   bool (*read)(wb_app_run *run, wbc_value *out, char *text, size_t cap);
+  bool adjusts;       /* a `to:` Control: `give` adjusts the builder, which `read` sees at once */
+  bool optional;      /* its target may be none (auto) */
 } wbc_control;
 
 typedef enum wbc_target { WBC_T_BUTTON, WBC_T_TRIGGER, WBC_T_DOWN, WBC_T_UP, WBC_T_PREV, WBC_T_NEXT, WBC_T_TOGGLE } wbc_target;
@@ -102,6 +108,8 @@ void wbc_after_step(wb_app_run *run);
 /* The `--do` actions, on the run thread: see platform_macos_run.c's head. False, with the reason in `err`, for an
  * action that is no Control's; `*status` is then the give's. */
 bool wbc_do(wb_app_run *run, const char *action, wb_status *status, char *err, size_t cap);
+
+#define WBC_TEXT_MAX 4096 /* the bytes of a shown text: what a field cuts it at */
 
 /* What the widgets show: copies Control `control`'s value `field` (0 for a one-value Control) into `out` and the
  * serial it changed at (it moves each time the value does). False when the Control has no such value. Text goes in

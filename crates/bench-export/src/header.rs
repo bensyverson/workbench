@@ -145,6 +145,17 @@ pub struct Header {
     pub(crate) targets: crate::adjust::Targets,
     /// The `<p>_adjust_<control>` names, one for each live target, in order.
     pub(crate) adjusts: Vec<String>,
+    /// How C reads each live target from `<p>_builder`, in the targets' order; `None` for one it cannot.
+    pub(crate) reads: Vec<Option<TargetRead>>,
+}
+
+/// The C that reads one adjustable place: statements declaring what `expr` goes through, from the builder `b`.
+#[derive(Clone, Debug)]
+pub(crate) struct TargetRead {
+    /// The builder's C type.
+    pub builder: String,
+    pub lines: Vec<String>,
+    pub expr: String,
 }
 
 impl Header {

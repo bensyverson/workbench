@@ -111,12 +111,12 @@ pub(crate) fn carried(lang: &Language) -> Vec<usize> {
 }
 
 /// One step of a path address: a field, or what a `[…]` holds.
-enum Seg<'a> {
+pub(crate) enum Seg<'a> {
     Field(&'a str),
     Key(&'a str),
 }
 
-fn segments(address: &str) -> Vec<Seg<'_>> {
+pub(crate) fn segments(address: &str) -> Vec<Seg<'_>> {
     let mut out = Vec::new();
     for part in address.split('.') {
         let mut rest = part.split('[');

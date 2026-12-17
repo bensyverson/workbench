@@ -79,6 +79,10 @@ pub fn export_macos(
     put(&mut folder, "platform_macos_controls.c", CONTROLS_C.as_bytes());
     put(&mut folder, "platform_macos_panel.m", PANEL_M.as_bytes());
     let panel = controls::panel(ck, eval, program, &session, &files);
+    let adjusting = Adjusting {
+        any: session.header.adjustable().next().is_some(),
+        has_step: language_of(ck, eval, program).is_some_and(|l| l.step.is_some()),
+    };
     let controls_file = format!("controls_{program}.c");
     put(&mut folder, &controls_file, panel.source.as_bytes());
     if !folder.pictures {
@@ -109,7 +113,11 @@ pub fn export_macos(
         .map(String::from),
     );
     folder.cc = cc_line(program, &folder.sources);
-    let readme = readme(program, &session, &files, &folder, &panel) + &crate::export::not_adjustable_doc(&folder.notes);
+    let mut readme = readme(program, &session, &files, &folder, &panel, adjusting)
+        + &crate::export::not_adjustable_doc(&folder.notes);
+    if !folder.notes.is_empty() {
+        readme.push_str("\nWhat is not adjustable is fixed for good at the value the Program was exported with.\n");
+    }
     folder.files.push(("README".to_string(), readme.into_bytes()));
     Ok(folder)
 }
@@ -276,7 +284,23 @@ typedef struct wb_app_file {{
     h
 }
 
-fn readme(program: &str, s: &Session, files: &[FilePort], folder: &Folder, panel: &controls::Panel) -> String {
+/// What the README says of the `to:` Controls' clock.
+#[derive(Clone, Copy)]
+struct Adjusting {
+    /// A target of the Program has an adjust function.
+    any: bool,
+    /// The Program has a `step` hook (else its only instants are an adjust's).
+    has_step: bool,
+}
+
+fn readme(
+    program: &str,
+    s: &Session,
+    files: &[FilePort],
+    folder: &Folder,
+    panel: &controls::Panel,
+    adjusting: Adjusting,
+) -> String {
     let mut r = String::new();
     let _ = writeln!(
         r,
@@ -313,40 +337,49 @@ Program's own). `wb_canvas_resize` changes the canvas's size (a decoded photogra
 ",
         cc = folder.cc
     );
+    r.push_str("## The clock\n\n");
     if s.facts.step {
         match s.facts.tick {
             Some((n, d)) => {
                 let _ = writeln!(
                     r,
-                    "## The clock
-
-`{program}` has a clock of {n}/{d} s. The run steps every instant whose time has passed on the wall clock, at most 1/15 s
+                    "`{program}` has a clock of {n}/{d} s. The run steps every instant whose time has passed on the wall clock, at most 1/15 s
 behind: when a step takes longer than its period the app runs slow and does not skip. The record's time is the clock's
 grid, not the wall's, so it replays on any machine and any engine. A step that overruns its period is counted in
-`--report`.
-"
+`--report`."
+                );
+            }
+            None if !adjusting.has_step => {
+                let _ = writeln!(
+                    r,
+                    "`{program}` is on a demand clock and has no step: an adjust makes an instant, in which `init` runs again on the
+new values (`keep` and `persist` fields are carried). Nothing else makes one. Instants are a millisecond apart, the
+first at 1/1000."
                 );
             }
             None => {
                 let _ = writeln!(
                     r,
-                    "## The clock
-
-`{program}` is on a demand clock: it steps when something was given (a key, the pointer, a file) and has nothing to do
-otherwise.
-"
+                    "`{program}` is on a demand clock: it runs an instant when something was given (a key, the pointer, a file){} and
+has nothing to do otherwise. Instants are a millisecond apart, the first at 1/1000.",
+                    if adjusting.any {
+                        " or adjusted (`init` then runs again on the new values)"
+                    } else {
+                        ""
+                    }
                 );
             }
         }
     } else {
         let _ = writeln!(
             r,
-            "## The clock
-
-`{program}` has no step: its picture is drawn once, when the run opens.
-"
+            "`{program}` has no step: its picture is drawn once, when the run opens."
         );
     }
+    r.push_str(
+        "\nA `--headless` run ends only by `--frames <n>`, after `n` instants (a demand clock's run ends sooner when nothing
+is left to give it): without `--frames` it runs until a signal.\n\n",
+    );
     if !files.is_empty() {
         r.push_str("## Files in\n\n");
         for f in files {
@@ -373,21 +406,58 @@ otherwise.
             "The panel beside the picture is drawn from the Program's own Controls ({}), each by its kind: a number a slider
 and a value field (a whole-number range steps in whole numbers, `curve: .log` travels a log curve), a toggle a checkbox,
 a choice a pop-up, a record a button (no field) or a small form with a button, buttons and triggers held buttons, a file
-an Open button. Each Control's `///` title is its label. What a widget shows follows the state: the Control's `shows:`
-is read after every step, so a Reset moves the sliders back; a widget in a person's hand is left alone. A Control with
-`keys:` is on the keyboard with the page's hold rules: a key down sends once, a repeat sends nothing, a place held by
-several keys is one hold, every down has exactly one up, and a key held when the window loses the keyboard is let up.
-The keys a Control binds never reach main.c's `wb_macos_key`.
+an Open button. Each Control's `///` title is its label. What a widget shows follows the run: an input's Control reads
+its `shows:` in the state after every step, so a Reset moves the sliders back; a widget in a person's hand is left
+alone. A Control with `keys:` is on the keyboard with the page's hold rules: a key down sends once, a repeat sends
+nothing, a place held by several keys is one hold, every down has exactly one up, and a key held when the window loses
+the keyboard is let up.
 ",
             panel.shown.join(", ")
         );
         if !panel.keys.is_empty() {
-            r.push_str("Keys:\n\n");
+            r.push_str(
+                "The keys the Controls bind, by `KeyboardEvent.code`. A bound key never reaches main.c's `wb_macos_key`; every
+other key does.\n\n",
+            );
             for k in &panel.keys {
                 let _ = writeln!(r, "  {k}");
             }
             r.push('\n');
         }
+    }
+    if adjusting.any {
+        let _ = writeln!(
+            r,
+            "A Control with `to:` adjusts a value of the Program's builder. Moving it calls `{program}_adjust_<control>`, which
+changes `{program}_builder` at once and the run at the next instant (a clocked Program keeps its state and its next step
+reads the value; a demand Program runs `init` again); the record logs it as a `target` entry. Its widget shows the value
+in force, whoever moved it: the panel, a key or main.c. A number with a range is a slider; one with none is a number
+field with a stepper. A value that may be `none` has an \"auto\" checkbox: checked, the Program picks (the widget shows
+its pick when the Control has `shows:`).
+"
+        );
+    }
+    if adjusting.any {
+        let _ = writeln!(
+            r,
+            "A whole record (`--record`) of a run with one adjust, on one line in the file (`<p>` is `{program}`):
+
+  {{\"catchUp\":\"1/15\",\"format\":\"wb-run-record\",\"hashEvery\":\"checkpoints\",\"init\":\"<hash>\",\"pacing\":\"nominal\",
+   \"rebuildInits\":[],\"hashes\":[{{\"T\":\"<instant>\",\"hash\":\"<hash>\",\"inputs\":[0]}}],
+   \"log\":{{\"format\":\"wb-run-log\",\"inputs\":[{{\"T\":\"<instant>\",\"kind\":\"target\",\"name\":\"<field>\",\"value\":<value>}}],
+   \"program\":\"<p>\",\"seed\":0}},\"stopped\":null,\"T\":\"<last instant>\"}}
+
+`<instant>` is exact seconds (`\"1/1000\"`), `<field>` the place in the builder the Control's `to:` names, and `<value>`
+`null` for auto.
+"
+        );
+    }
+    if !panel.undrawn.is_empty() {
+        r.push_str("Adjustable, not drawn:\n\n");
+        for o in &panel.undrawn {
+            let _ = writeln!(r, "  {}: {}", o.name, o.why);
+        }
+        r.push('\n');
     }
     if !panel.omitted.is_empty() {
         r.push_str("Controls the panel does not draw:\n\n");
@@ -401,9 +471,9 @@ The keys a Control binds never reach main.c's `wb_macos_key`.
 
   --headless          no window and no window server: the run, the record and --shot still work (a test in a session
                       with no login uses it; without it the app exits 3 and says there is no window server)
-  --frames <n>        end after n steps: the run is closed, the record whole, the shot written, a timing line printed
-                      (--headless on a demand clock, which steps only when given something: it ends when nothing is left
-                      to give; a `--do` at step n or later is refused at startup, exit 2)
+  --frames <n>        end after n steps (instants run): the run is closed, the record whole, the shot written, a timing
+                      line printed (--headless on a demand clock, which steps only when given or adjusted: it ends when
+                      nothing is left to give; a `--do` at step n or later is refused at startup, exit 2)
   --fast              with --frames: step as fast as the Program runs, not at its clock
   --record <path>     the run's record: `wb bench play <file>.bench --replay <path>` replays it on the tree, wasm and c
   --shot <path>       the last canvas as a PNG, when the run ends
@@ -414,7 +484,9 @@ The keys a Control binds never reach main.c's `wb_macos_key`.
                       refusal the Program sees)
   --store <file>      the Program's kept values (persist fields), as `wb run --store` keeps them
   --open <path>       a file for the Program's File input, given once the run is open (a path alone does the same)
-  --do <n>:<action>   an action of a Control, made after n steps have run: `brightness=40`, `gray=true`, `reset`, `save`,
+  --do <n>:<action>   an action of a Control, made after n steps have run (0: before the first), in the form
+                      `--do <n>:<control>=<value>` (`none` puts an optional `to:` value on auto; points and vectors
+                      are not spelled here: main.c calls their adjust): `brightness=40`, `gray=true`, `reset`, `save`,
                       `choose=3`, `command=step` (a record's fields in order, comma separated), a file Control `rom=<path>`,
                       `keys[5]=down`, `nudge.zoomIn=up` (hold or let go a place), `+KeyA` and `-KeyA` (a key down, up:
                       KeyboardEvent.code), `release` (a lost focus). Repeatable; no window is needed. The give is stamped
@@ -422,7 +494,9 @@ The keys a Control binds never reach main.c's `wb_macos_key`.
   --do <n>:pointer=<down|move|up>,<x>,<y>[,<button>]
                       main.c's `wb_macos_pointer`, in canvas pixels, button 0 (left, the default), 1 or 2: a move
                       with a button down is a drag, and `release` lets the buttons up (prove paint code with --shot)
-  --shown             print what the Controls show when the run ends: `<name>: shown brightness=40 gray=false ...`
+  --shown             print what the Controls show when the run ends: `<name>: shown brightness=40 gray=false ...`,
+                      each value as the record writes it (a number plain, a member by name, a text as a JSON string,
+                      auto as `none`)
 
 Exit: 0 the run ended, 1 the Program trapped (kind, file, line, column and function are on stderr, the record is whole
 and replays to the same trap), 2 a flag or the platform failed, 3 no window server, 128 + n a signal (SIGINT, SIGTERM:
@@ -433,8 +507,7 @@ A trap in a window shows an alert and leaves the last picture on the canvas; wit
 ## Not here yet
 
 Audio, Metal, signing and a `.app` bundle; a workbench (one Program per app); the `.vector`, `.color`, `.pick` and
-`.points` widgets. A Control with `to:` is not in the panel: it writes a literal into the Program's source, and an app
-has no source to write it in (a Program that wants a knob in its app gives it an Event input with `shows:`).
+`.points` widgets.
 
 Files:
 

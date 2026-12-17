@@ -4,7 +4,7 @@
 //! (`wb_ui::keys::declared_key_map`): this file decides only what C they become.
 
 use super::{FilePort, c_string};
-use crate::header::Proto;
+use crate::header::{Proto, TargetRead};
 use crate::session::Session;
 use bench_check::Checked;
 use bench_eval::Program as EvalProgram;
@@ -29,6 +29,8 @@ pub struct Omitted {
 
 /// What the generator made of the Program's Controls.
 pub struct Panel {
+    /// The `to:` Controls that adjust from main.c and have no widget, each with why.
+    pub undrawn: Vec<Omitted>,
     /// `controls_<name>.c`.
     pub source: String,
     /// The Controls in the panel, by name (the table's order).
@@ -129,13 +131,100 @@ fn give_body(c: &Control, types: &[String], give: &str) -> String {
     format!("{give}(run{args})")
 }
 
-/// Why Control `c` is not in the panel, or `None` when it is.
-fn why_not(c: &Control, protos: &[Proto], give: &str) -> Option<String> {
-    if c.to.is_some() || !c.input {
-        return Some("it has `to:`: it writes a literal into the Program's source, and an app has no source".into());
+/// Whether `c` has the one `value` of a type `want` takes.
+fn value_is(c: &Control, want: fn(&FieldTy) -> bool) -> bool {
+    c.schema.field("value").is_some_and(|f| want(&f.ty)) && c.schema.fields.len() == 1
+}
+
+/// The C that gives a `to:` Control's one value to its adjust, refusing a whole number the C type would wrap.
+fn adjust_thunk(i: usize, c: &Control, types: &[String], adjust: &str) -> String {
+    let ty = types.last().map(String::as_str).unwrap_or_default();
+    let mut guard = String::new();
+    let value = match c.schema.fields.first().map(|f| &f.ty) {
+        Some(FieldTy::F64 { .. }) => format!("({ty})v[0].num"),
+        Some(FieldTy::Int { .. }) => {
+            let unsigned = if ty.starts_with("uint") { " || v[0].i < 0" } else { "" };
+            guard = format!("\n  if ((int64_t)({ty})v[0].i != v[0].i{unsigned}) return WB_REFUSED;");
+            format!("({ty})v[0].i")
+        }
+        Some(FieldTy::Bool) => "v[0].b".to_string(),
+        Some(FieldTy::Member(_)) => format!("({ty})v[0].member"),
+        _ => "v[0].str".to_string(),
+    };
+    let args = if c.auto { format!("!v[0].none, {value}") } else { value };
+    format!(
+        "static wb_status give_{i}(wb_app_run *run, const wbc_value *v) {{{guard}\n  return {adjust}(run, {args});\n}}\n"
+    )
+}
+
+/// The C that sets `o`'s member for a value of type `ty` from `expr`.
+fn assign(program: &str, ty: &FieldTy, expr: &str) -> String {
+    match ty {
+        FieldTy::F64 { .. } => format!("o->num = (double){expr};\n  o->i = (int64_t)o->num;"),
+        FieldTy::Int { .. } => format!("o->i = (int64_t){expr};\n  o->num = (double)o->i;"),
+        FieldTy::Bool => format!("o->b = {expr};"),
+        FieldTy::Member(_) => format!("o->member = (int){expr};"),
+        _ => format!(
+            "{{\n    wb_text t = {program}_String_text(run, {expr});\n    size_t n = t.len < cap ? t.len : cap - 1;\n    while (n > 0 && n < t.len && (((unsigned char)t.utf8[n]) & 0xC0) == 0x80) n--; /* cut at a character */\n    memcpy(text, t.utf8, n);\n    text[n] = 0;\n    o->str = text;\n  }}"
+        ),
     }
-    let value =
-        |want: fn(&FieldTy) -> bool| c.schema.field("value").is_some_and(|f| want(&f.ty)) && c.schema.fields.len() == 1;
+}
+
+/// The C that reads a `to:` Control's place from the builder; while an optional one is `none`, what `shows:`
+/// names in the state.
+fn builder_read(i: usize, program: &str, c: &Control, plan: &TargetRead) -> String {
+    let Some(ty) = c.schema.fields.first().map(|f| &f.ty) else {
+        return String::new();
+    };
+    let mut s = format!(
+        "static bool read_{i}(wb_app_run *run, wbc_value *o, char *text, size_t cap) {{\n  {} b = {program}_builder(run);\n",
+        plan.builder
+    );
+    for line in &plan.lines {
+        let _ = writeln!(s, "  {line}");
+    }
+    s.push_str("  (void)text;\n  (void)cap;\n");
+    if !c.auto {
+        let _ = writeln!(s, "  {}", assign(program, ty, &plan.expr));
+    } else {
+        let e = &plan.expr;
+        let _ = writeln!(
+            s,
+            "  o->none = !{e}.has;\n  if ({e}.has) {{\n  {}\n  }}",
+            assign(program, ty, &format!("{e}.value"))
+        );
+        if let Some(path) = &c.shows {
+            let _ = writeln!(
+                s,
+                "  else {{\n  {program}_State st = {program}_state(run);\n  {}\n  }}",
+                assign(program, ty, &format!("st.{}", path.join(".")))
+            );
+        }
+    }
+    s.push_str("  return true;\n}\n");
+    s
+}
+
+/// Why the `to:` Control `c`, whose target has an adjust function, has no widget, or `None` when it has one.
+fn why_no_widget(c: &Control, target: Option<&TargetRead>) -> Option<String> {
+    let drawn = match &c.kind {
+        Kind::Number { .. } => value_is(c, |t| matches!(t, FieldTy::F64 { .. } | FieldTy::Int { .. })),
+        Kind::Toggle { .. } => value_is(c, |t| matches!(t, FieldTy::Bool)),
+        Kind::Choice { .. } => value_is(c, |t| matches!(t, FieldTy::Member(_))),
+        Kind::Text { .. } => value_is(c, |t| matches!(t, FieldTy::Str)),
+        _ => false,
+    };
+    if !drawn {
+        return Some(format!("the panel has no `.{}` widget yet", c.kind.name()));
+    }
+    target
+        .is_none()
+        .then(|| "the panel cannot read its place from the builder".to_string())
+}
+
+/// Why Control `c`, which plays an input, is not in the panel, or `None` when it is.
+fn why_not(c: &Control, protos: &[Proto], give: &str) -> Option<String> {
+    let value = |want: fn(&FieldTy) -> bool| value_is(c, want);
     if c.schema.fields.len() > MAX_FIELDS {
         return Some(format!(
             "its record has {} fields and the panel gives at most {MAX_FIELDS}",
@@ -188,8 +277,29 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
         .unwrap_or_default();
     let mut included: Vec<Control> = Vec::new();
     let mut omitted = Vec::new();
+    let mut undrawn = Vec::new();
+    // the live target of each included `to:` Control, by the Control's place in the table
+    let mut adjusted: Vec<Option<usize>> = Vec::new();
     let mut places = 0usize;
+    let targets = &session.header.targets.live;
     for c in all {
+        if c.to.is_some() {
+            // one with no adjust function is the export's "Not adjustable"
+            let Some(i) = targets.iter().position(|t| t.control == c.name) else {
+                continue;
+            };
+            match why_no_widget(&c, session.header.reads[i].as_ref()) {
+                Some(why) => undrawn.push(Omitted {
+                    name: c.name.clone(),
+                    why: format!("{why}; main.c sets it with `{}`", session.header.adjusts[i]),
+                }),
+                None => {
+                    included.push(c);
+                    adjusted.push(Some(i));
+                }
+            }
+            continue;
+        }
         let give = format!("{program}_give_{}", c.name);
         let held = match &c.kind {
             Kind::Buttons { .. } => c.schema.fields.len(),
@@ -213,7 +323,10 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
                 name: c.name.clone(),
                 why,
             }),
-            None => included.push(c),
+            None => {
+                included.push(c);
+                adjusted.push(None);
+            }
         }
     }
     let map = declared_key_map(&included);
@@ -227,7 +340,11 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
     );
     let mut rows = String::new();
     for (i, c) in included.iter().enumerate() {
-        let give = format!("{program}_give_{}", c.name);
+        let target = adjusted[i];
+        let give = match target {
+            Some(t) => session.header.adjusts[t].clone(),
+            None => format!("{program}_give_{}", c.name),
+        };
         let is_file = matches!(c.kind, Kind::File { .. });
         let types = arg_types(protos, &give).unwrap_or_default();
         // fields
@@ -260,9 +377,12 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
                 (FieldTy::Int { .. }, Field::Int(n)) => Field::Int(n),
                 (_, f) => f,
             };
+            // an f32 is printed as the record writes one; a `to:` adjust's value is its last argument
+            let arg = if target.is_some() { types.last() } else { types.get(f) };
+            let single = arg.is_some_and(|a| a == "float");
             let _ = writeln!(
                 field_rows,
-                "    {{{}, {t}, {}, {}, {members}, {titles}, {n}, {}}},",
+                "    {{{}, {t}, {}, {}, {members}, {titles}, {n}, {}, {single}}},",
                 cstr(&fd.name),
                 cnum(lo),
                 cnum(hi),
@@ -274,7 +394,9 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
             let _ = writeln!(out, "static const wbc_field fields_{i}[] = {{\n{field_rows}}};");
         }
         // the give
-        if !is_file {
+        if target.is_some() {
+            out.push_str(&adjust_thunk(i, c, &types, &give));
+        } else if !is_file {
             let _ = writeln!(
                 out,
                 "static wb_status give_{i}(wb_app_run *run, const wbc_value *v) {{{}\n  return {};\n}}",
@@ -284,23 +406,15 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
         }
         // the read
         let mut read = "NULL".to_string();
-        if let (Some(path), true) = (
-            &c.shows,
-            matches!(
-                c.kind,
-                Kind::Number { .. } | Kind::Toggle { .. } | Kind::Choice { .. } | Kind::Text { .. }
-            ),
-        ) {
-            let expr = format!("st.{}", path.join("."));
-            let body = match c.schema.fields[0].ty {
-                FieldTy::F64 { .. } => format!("o->num = (double){expr};\n  o->i = (int64_t)o->num;"),
-                FieldTy::Int { .. } => format!("o->i = (int64_t){expr};\n  o->num = (double)o->i;"),
-                FieldTy::Bool => format!("o->b = {expr};"),
-                FieldTy::Member(_) => format!("o->member = (int){expr};"),
-                _ => format!(
-                    "{{\n    wb_text t = {program}_String_text(run, {expr});\n    size_t n = t.len < cap ? t.len : cap - 1;\n    while (n > 0 && n < t.len && (((unsigned char)t.utf8[n]) & 0xC0) == 0x80) n--; /* cut at a character */\n    memcpy(text, t.utf8, n);\n    text[n] = 0;\n    o->str = text;\n  }}"
-                ),
-            };
+        let widget = matches!(
+            c.kind,
+            Kind::Number { .. } | Kind::Toggle { .. } | Kind::Choice { .. } | Kind::Text { .. }
+        );
+        if let Some(plan) = target.and_then(|t| session.header.reads[t].as_ref()) {
+            out.push_str(&builder_read(i, program, c, plan));
+            read = format!("read_{i}");
+        } else if let (Some(path), true) = (&c.shows, widget) {
+            let body = assign(program, &c.schema.fields[0].ty, &format!("st.{}", path.join(".")));
             let _ = writeln!(
                 out,
                 "static bool read_{i}(wb_app_run *run, wbc_value *o, char *text, size_t cap) {{\n  {program}_State st = {program}_state(run);\n  (void)text;\n  (void)cap;\n  {body}\n  return true;\n}}"
@@ -329,7 +443,7 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
         let log = c.log_range().is_some();
         let _ = writeln!(
             rows,
-            "    {{{}, {}, {}, {}, {kind}, {}, {}, {}, {}, {}, {first}, {count}, {file}, {}, {}, {read}}},",
+            "    {{{}, {}, {}, {}, {kind}, {}, {}, {}, {}, {}, {first}, {count}, {file}, {}, {}, {read}, {}, {}}},",
             cstr(&c.name),
             cstr(&c.label),
             c.note.as_deref().map_or("NULL".into(), cstr),
@@ -349,6 +463,8 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
             } else {
                 format!("give_{i}")
             },
+            target.is_some(),
+            target.is_some() && c.auto,
         );
     }
     out.push_str("\nconst wbc_control wbc_controls[] = {\n");
@@ -404,6 +520,7 @@ pub fn panel(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, session: &
         source: out,
         shown: included.iter().map(|c| c.name.clone()).collect(),
         omitted,
+        undrawn,
         keys,
     }
 }
