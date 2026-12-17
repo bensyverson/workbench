@@ -1,0 +1,32 @@
+# Handoff, session 110 (2026-12-17)
+
+Commits `0ecc5c09`..`82a4ee43` (`git log 0db07d1d..`), all pushed. Prerelease: `npm run test:prerelease` passed at wrap-up on `82a4ee43` (js 700 s, rust 534 s, doc 26 s, exit 0; wall times are inflated by other work on the machine).
+
+## Landed
+
+- **Ladder phase 1 ran** (`GpeOCG`, [findings](2026-12-17-ambition-ladder-phase-1-findings.md)): rungs 1 and 2 as eight blind legs (Sonnet x2, Haiku, Qwen on each rung). Rung 2 passes for all four models; rung 1 splits on whether a package exports a point query (one Sonnet leg fails 1.3) and on Qwen's coarse volumes (fails 1.2 narrowly). Wall: Sonnet 6 to 11 min, Haiku 11 to 14, Qwen 51 (rung 2) and 84 (rung 1). Carry candidate: r1a Sonnet, runner-up Haiku.
+- **Decisions made for Ben (he was away)**: the rung 2 text format and the spot-radius rule accepted; a leg names a glass by its catalog name in `glasses.csv`; `adapter.sh run <leg>` automates the adapter. Ben's question on the glass data's licensing: the data now comes from refractiveindex.info (CC0), names kept as nominative use; the six-digit code is the fallback if Ben wants zero trademark risk.
+- **`glasses.csv` replaced from the CC0 database** (`5aef665f`): coefficients all matched; two codes and three densities moved; N-SF8's Vd 31.31 was right.
+- **Harness fixes**: `legText` plays on a Program whose text fills in over its first steps (`8adef159`); `audit.js` false contamination marks (`4390fcc7`); `adapter.sh run` writes its own sandbox profile.
+- **Qwen implementation runs** (ledger, all judged): loan explorer residue snap (`7c990f39`, pass, a clean hunt), the two macOS check false negatives (`ed845dba`, pass), stores into a list item on the GPU (`6a15038a`, pass on the build, then **dual review plus a browser parity run**). The two reviews (Sonnet, Qwen) found nothing; the browser parity run found that `needs.rs`'s trap gate (what `wb bench check` reads) did not read the new proof, so a program that lowered was refused by the check. Fixed with a regression test through `needs_with_all_traps`. Leaves `gYb5Fq`, `coY4Fa`, `t3KDa4`, `SVlz5M`, `sfKJNR`, `GpeOCG` closed.
+
+## Next
+
+1. **The carry and phase 2** (rungs A, 3, 4; design section 8): copy r1a Sonnet's `packages/cad` forward (`tasks/<task>.carry`), write the `motion`, `lens3d` and `tracer` task files and given files (none exist), run. Rung 4's leg adds the ray query itself (design D7).
+2. A Sonnet leg's **picture read** was only of `shot.png`; read each part's own views if a rung depends on them.
+3. Open from before: `GfzvOP` (a Program's display, a decision), `UJIVsO` (audio), `VvGb5n` (the slow prerelease suite; needs a quiet machine), `YT6JyQ` (f32 against f64 through a Sonnar-like stack, can start now that rung 2's lens data exists), the leaf for the device's real `MAX_FRAGMENT_UNIFORM_VECTORS`.
+4. Small, from the loan hunt: `data-desk`'s `total()` tested against `== 0.0` and `page-layout`'s `pen.y` are the same species as the loan bug (listed in the Qwen report, not fixed, not filed).
+
+## Ben's eyes
+
+- The glass names and data source (above); the carry choice; whether Qwen's rung 1 and 2 results (correct but slow, weak pictures) change how many Qwen legs the later rungs get.
+
+## Qwen (trial report)
+
+Eight runs this session. **Strong**: a hunt that found the cause with confirmed predictions (loan), a settled fix with red tests from saved shots (checks), and a kit change from a tight brief that found its own emitter bug and corrected the brief's index rule (GPU stores). **Weak**: it missed that the check path needs the proof too; its review declared 41 cells held through a lowering-only harness, as the other reviewer did. **Blind legs**: correct where an oracle checks, 5 to 8 times slower than Sonnet, rougher pictures, and no `REPORT.md` on the rung 1 leg. Briefs that worked again: "prediction before each probe", "if the premise is false change nothing", a probe matrix with "do not count the author's tests". New: a review brief should name the user-facing path (`wb bench check`, a browser picture), not only the lowering.
+
+## Traps
+
+- **A reviewer or author tests only the lowering gate** → a change that lowers can still be refused by `wb bench check` (`needs.rs`); put one test through `needs_with_all_traps` and one real-GPU parity run on any new lowered form. (confirmed 2026-12-17)
+- **`ladder/audit.js` flagged a relative `examples/` or `..` path** → the guide teaches `examples/<preset>.bench` in a manifest and a leg may `cd`; only a founding example's name or an existing path outside the leg counts. (confirmed 2026-12-17)
+- **An adapter run on a leg whose package is a symlink or under `model/`** → the copy is empty; put a real `packages/` in the leg first. (confirmed 2026-12-17)
