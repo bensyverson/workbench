@@ -62,7 +62,8 @@ export function findPicture(shot, ref, { scales, minShare = 1 }) {
 
 /**
  * Where a two-tone screen stands in `shot`, in any two colors, at a whole scale: every cell that is lit in `ref` has
- * one color and every other cell another. `ref` is lit where its pixel is not its most common color.
+ * one color and every other cell another. `ref` is lit where its pixel is not its most common color. A solid screen is
+ * pinned by its cells' block corners; a screen drawn as cells with gaps is found on the cells' centers instead.
  * @param {Image} shot
  * @param {Image} ref
  * @returns {Place | null}
@@ -85,30 +86,46 @@ export function findScreen(shot, ref) {
     if (i < on.length) cells.push([...on[i], true]);
     if (i < off.length) cells.push([...off[i], false]);
   }
-  for (let k = Math.floor(Math.min(shot.width / ref.width, shot.height / ref.height)); k >= 1; k--) {
-    const d = k - 1;
-    for (let y = 0; y + ref.height * k <= shot.height; y++) {
-      for (let x = 0; x + ref.width * k <= shot.width; x++) {
-        const lit = rgb(shot, x + on[0][0] * k, y + on[0][1] * k);
-        const unlit = rgb(shot, x + off[0][0] * k, y + off[0][1] * k);
-        if (lit === unlit) continue;
-        const holds = cells.every(([cx, cy, isOn]) => {
-          const want = isOn ? lit : unlit;
-          return rgb(shot, x + cx * k, y + cy * k) === want && rgb(shot, x + cx * k + d, y + cy * k + d) === want;
-        });
-        if (holds) return { x, y, k };
+  // A leg may draw each reference pixel as a cell with gaps (a pixel grid), which the block's far corner does not
+  // hold: the strict pass pins a solid screen exactly, as before, and the loose pass, only when the strict one finds
+  // no place, matches on the center of each cell's block, which a cell drawn with gaps still holds its color at. A
+  // loose place may be off by half a cell: the check asks that the screen is there, not where exactly.
+  const scan = (/** @type {boolean} */ strict) => {
+    for (let k = Math.floor(Math.min(shot.width / ref.width, shot.height / ref.height)); k >= 1; k--) {
+      const o = strict ? 0 : k >> 1; // where in the cell's block the cell is sampled
+      const d = k - 1;
+      for (let y = 0; y + ref.height * k <= shot.height; y++) {
+        for (let x = 0; x + ref.width * k <= shot.width; x++) {
+          const lit = rgb(shot, x + on[0][0] * k + o, y + on[0][1] * k + o);
+          const unlit = rgb(shot, x + off[0][0] * k + o, y + off[0][1] * k + o);
+          if (lit === unlit) continue;
+          const holds = cells.every(([cx, cy, isOn]) => {
+            const want = isOn ? lit : unlit;
+            const px = x + cx * k + o;
+            const py = y + cy * k + o;
+            return strict ? rgb(shot, px, py) === want && rgb(shot, px + d, py + d) === want : rgb(shot, px, py) === want;
+          });
+          if (holds) return { x, y, k };
+        }
       }
     }
-  }
-  return null;
+    return null;
+  };
+  return scan(true) ?? scan(false);
 }
 
 /**
  * Whether the shot is a payoff curve: a line (or the top of a filled area) that falls from the upper left to the lower
- * right, in any colors. The ink is every pixel that is not the shot's most common color; a gridline or an axis (a row or
- * column more than 60% ink) is not the curve and is left out, and the curve is the top edge of what is left, which must
- * sit at least 8% of the shot's height lower in its right quarter than in its left quarter. `ink` is the count of ink
- * pixels, to be compared with the reference's.
+ * right, in any colors. The shot is judged on the curve's own color, not on every pixel that differs from the most
+ * common one: a leg may draw the curve on a tinted page with a white plot, a filled area and a grid, and the most
+ * common color is then the fill, not the page. The other pixels are clustered by color (each channel to 4 bits, so a
+ * curve's antialiased edge counts once); a cluster of at least `max(100, 1/2000)` of the pixels is a candidate for
+ * the curve. In a candidate a row or column over 60% of the shot (a gridline or an axis in the candidate's own color)
+ * is left out, and the curve is the top edge of what is left, which must cover 30% of the shot's columns with few
+ * gaps over its span (a curve is one continuous stroke; a gridline's or a layout's leftover clusters are scattered),
+ * and sit at least 8% of the shot's height lower in its right quarter than in its left quarter. The candidate that
+ * falls with the most pixels wins, and `ink` is its pixel count (the largest candidate's when none falls), to be
+ * compared with the reference's.
  * @param {Image} img
  * @returns {{ ink: number, falls: boolean }}
  */
@@ -117,36 +134,47 @@ export function payoffCurve(img) {
   const count = new Map();
   for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) count.set(rgb(img, x, y), (count.get(rgb(img, x, y)) ?? 0) + 1);
   const bg = [...count].sort((a, b) => b[1] - a[1])[0][0];
-  const isInk = (/** @type {number} */ x, /** @type {number} */ y) => rgb(img, x, y) !== bg;
-  let ink = 0;
-  const rows = new Array(img.height).fill(0);
-  const cols = new Array(img.width).fill(0);
-  for (let y = 0; y < img.height; y++) {
+  const bucket = /** @param {number} c */ (c) => (((c >> 20) & 15) << 8) | (((c >> 12) & 15) << 4) | ((c >> 4) & 15);
+  const bgBucket = bucket(bg);
+  /** @type {Map<number, number>} each candidate cluster's pixel count */
+  const clusters = new Map();
+  for (const [c, n] of count) {
+    const key = bucket(c);
+    if (key !== bgBucket) clusters.set(key, (clusters.get(key) ?? 0) + n);
+  }
+  const least = Math.max(100, Math.round((img.width * img.height) / 2000));
+  /** @type {{ ink: number, falls: boolean } | null} the largest falling candidate */
+  let best = null;
+  /** @type {{ ink: number, falls: boolean } | null} the largest candidate at all */
+  let any = null;
+  for (const [key, n] of clusters) {
+    if (n < least) continue;
+    if (!any || n > any.ink) any = { ink: n, falls: false };
+    const isIn = (/** @type {number} */ x, /** @type {number} */ y) => bucket(rgb(img, x, y)) === key;
+    const rows = new Array(img.height).fill(0);
+    const cols = new Array(img.width).fill(0);
+    for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) if (isIn(x, y)) (rows[y]++, cols[x]++);
+    /** @type {number[]} the top edge of each column that holds curve ink, -1 for none */
+    const top = new Array(img.width).fill(-1);
     for (let x = 0; x < img.width; x++) {
-      if (isInk(x, y)) {
-        ink++;
-        rows[y]++;
-        cols[x]++;
+      if (cols[x] > 0.6 * img.height) continue;
+      for (let y = 0; y < img.height; y++) {
+        if (rows[y] <= 0.6 * img.width && isIn(x, y)) {
+          top[x] = y;
+          break;
+        }
       }
     }
+    const xs = top.flatMap((y, x) => (y >= 0 ? [x] : []));
+    if (xs.length < img.width * 0.3) continue;
+    const [first, last] = [xs[0], xs[xs.length - 1]];
+    // A curve is one continuous stroke: scattered leftover clusters (a gridline's anti-aliasing, a layout's borders
+    // and labels) leave many gaps and are not the curve, however they fall.
+    if (xs.length < 0.9 * (last - first + 1)) continue;
+    const quarter = Math.max(1, Math.floor((last - first + 1) / 4));
+    const mean = (/** @type {number[]} */ from) => from.reduce((s, x) => s + top[x], 0) / from.length;
+    const falls = mean(xs.filter((x) => x > last - quarter)) - mean(xs.filter((x) => x < first + quarter)) >= 0.08 * img.height;
+    if (falls && (!best || n > best.ink)) best = { ink: n, falls: true };
   }
-  /** @type {number[]} the top edge of each column that holds curve ink, -1 for none */
-  const top = new Array(img.width).fill(-1);
-  for (let x = 0; x < img.width; x++) {
-    if (cols[x] > 0.6 * img.height) continue;
-    for (let y = 0; y < img.height; y++) {
-      if (rows[y] <= 0.6 * img.width && isInk(x, y)) {
-        top[x] = y;
-        break;
-      }
-    }
-  }
-  const xs = top.flatMap((y, x) => (y >= 0 ? [x] : []));
-  if (xs.length < img.width * 0.3) return { ink, falls: false };
-  const [first, last] = [xs[0], xs[xs.length - 1]];
-  const quarter = Math.max(1, Math.floor((last - first + 1) / 4));
-  const mean = (/** @type {number[]} */ from) => from.reduce((s, x) => s + top[x], 0) / from.length;
-  const left = mean(xs.filter((x) => x < first + quarter));
-  const right = mean(xs.filter((x) => x > last - quarter));
-  return { ink, falls: right - left >= 0.08 * img.height };
+  return best ?? { ink: any?.ink ?? 0, falls: false };
 }

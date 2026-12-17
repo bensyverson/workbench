@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crop, findPicture, findScreen, payoffCurve } from "../native/find.js";
+import { decodePng } from "../native/png.js";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -162,4 +163,36 @@ test("payoffCurve refuses a blank shot, a flat line and a line that rises", () =
   assert.equal(payoffCurve(plot(() => 70)).falls, false);
   assert.equal(payoffCurve(plot((x) => 140 - (fall(x) - 10))).falls, false);
   assert.ok(payoffCurve(plot(() => 70)).ink > 400);
+});
+
+// Two false negatives from the 2026-12-16 runs, kept as shots of the legs that hit them (loan-mac-qwen, chip8-mac-haiku)
+// and of the loan reference main, which a fix must not break.
+const loanShot = decodePng(readFileSync(join(dir, "test/fixtures/loan-mac-qwen-shot.png")));
+const loanRefShot = decodePng(readFileSync(join(dir, "test/fixtures/loan-mac-reference-shot.png")));
+const chip8Shot = decodePng(readFileSync(join(dir, "test/fixtures/chip8-mac-haiku-shot.png")));
+const chip8RefShot = decodePng(readFileSync(join(dir, "test/fixtures/chip8-mac-reference-shot.png")));
+
+test("payoffCurve judges the curve's own color on a tinted page with a white plot, a filled area and a grid", () => {
+  // The most common color here is the fill under the curve, not the page; the old check took it as the background,
+  // called every other pixel ink and found no curve falling.
+  const c = payoffCurve(loanShot);
+  assert.ok(c.falls, `the saved loan shot's curve falls (ink ${c.ink})`);
+  assert.ok(c.ink >= 400, `the shot holds a plot (${c.ink} pixels of curve)`);
+});
+
+test("payoffCurve still takes the reference main's dark plot, and still refuses a blank shot of that size", () => {
+  const c = payoffCurve(loanRefShot);
+  assert.ok(c.falls, `the reference shot's curve falls (ink ${c.ink})`);
+  assert.ok(c.ink >= 400);
+  assert.equal(payoffCurve(image(960, 560, () => [247, 247, 242])).falls, false);
+});
+
+test("findScreen takes a CHIP-8 screen drawn as cells with gaps, matching on the lit-cell centers", () => {
+  // The leg drew each 64x32 pixel as a 9x9 cell inside a 10x10 block; the old check sampled the block's far corner,
+  // which fell in the gap, and refused the screen.
+  assert.deepEqual(findScreen(chip8Shot, chip8RefShot), { x: 0, y: 0, k: 10 });
+});
+
+test("findScreen still takes the reference main's own screen at 1x", () => {
+  assert.deepEqual(findScreen(chip8RefShot, chip8RefShot), { x: 0, y: 0, k: 1 });
 });
