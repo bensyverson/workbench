@@ -431,6 +431,8 @@ What: a `ui` view's render as a call the Debugger pane steps (`debugger::Call::V
 
 ## 2026-12-07: multi-pass rendering and accumulation on the GPU
 
+> **Un-parked 2026-12-17 (Ben):** the ladder's rung 4 legs accumulated on the CPU only; a GPU version needs this. Leaf in `job` (GPU accumulation and textures, design first); the sampler and data-texture entries below and the data-texture sketch are its siblings.
+
 **What:** render targets the next pass reads, ping-pong accumulation (a path tracer's running mean), several passes (accumulate, tone map, denoise). A `gpu` function today is one fragment shader that draws one rectangle per frame, with no memory between frames. **Why parked:** no workbench needs it yet; the 2026-11-27 "GPU image pipeline" entry holds the design notes and Ben's rulings (WebGL2 first). **What would un-park it:** the spectral path tracer or the virtual camera being scheduled, which also un-parks that entry. The GPU LIR needs no change for a second pass (a pass is another `main` of the same module, as `emit_framed` is); the page needs float render targets and a pass graph in the ABI.
 
 ## 2026-12-07: WGSL and compute for `gpu` functions

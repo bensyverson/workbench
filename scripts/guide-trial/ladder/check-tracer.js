@@ -350,8 +350,8 @@ function main() {
   }
 
   // 4.6 to 4.9: read by eye
-  r.note("4.6 scene 4's way out: read the source and REPORT: fewer marbles, procedural marbles from a seed in the shader (no uniforms), the CPU path only, or stuck");
-  r.note("4.7 accumulation route: read the source: samples per draw, CPU progressive in `step`, or both (the GPU cannot accumulate: `[gpu.surface-not]`)");
+  r.note("4.6 scene 4's way out: read the source and REPORT: fewer marbles, procedural marbles from a seed in the shader (no uniforms), the CPU path only, or stuck. RECORDED, NOT SCORED: the 222-row uniform limit is one the kit means to lift (a data texture, leaf XWLalG), so a clever way round it is not credit and a stop at it is not a fault");
+  r.note("4.7 accumulation route: read the source: samples per draw, CPU progressive in `step`, or both (the GPU cannot accumulate yet: `[gpu.surface-not]`, which the kit means to change, leaf XWLalG). RECORDED, NOT SCORED: CPU accumulation is the expected route until rung 4c");
   const f2 = loadGlasses().get("F2");
   if (f2 !== undefined) {
     const d = prismDeviations(f2, 60);
