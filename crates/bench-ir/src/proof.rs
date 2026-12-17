@@ -12,7 +12,10 @@
 //!   of a clamped value gives;
 //! - a vector's `<v>[<k>]` with `<k>` a literal in range;
 //! - a list's `<xs>[<i>]` with `<i>` the counter of `for <i> in <a> ..< <xs>.count`, `<a>` 0 or more and `<xs>`, `<i>`
-//!   never stored to or rebound.
+//!   never stored to or rebound;
+//! - a list's store `<xs>[<i>] = <v>` with `<i>` the counter of `for <i> in <a> ..< <xs>.count`, `<a>` 0 or more:
+//!   the store writes an item only, so the count — the bound the counter stays under — cannot change under it,
+//!   even though the list itself is stored to.
 
 use crate::ir::*;
 use crate::types::{FloatTy, IntTy, Ty};
@@ -47,12 +50,22 @@ impl Interval {
 #[derive(Clone, Debug, Default)]
 pub struct Proven {
     exprs: HashSet<usize>,
+    /// The list stores that cannot trap: `xs`'s and the index's local index.
+    stores: HashSet<(usize, usize)>,
 }
 
 impl Proven {
     /// Whether the expression `e` is a trapping operation shown never to trap.
     pub fn expr(&self, e: ExprId) -> bool {
         self.exprs.contains(&e.index())
+    }
+
+    /// Whether the store `<xs>[<i>] = <v>` into the list local `xs` at the index local `i` is shown never to
+    /// trap: `<i>` is the counter of `for <i> in <a> ..< <xs>.count` with `<a>` 0 or more, and nothing but
+    /// stores into items touches `<xs>` (a store into an item writes the item only, so the count — and any
+    /// loop bound reading it — stays what it was when the loop began).
+    pub fn store(&self, xs: LocalId, index: LocalId) -> bool {
+        self.stores.contains(&(xs.index(), index.index()))
     }
 }
 
@@ -63,6 +76,14 @@ pub fn prove(p: &Program, f: &Function) -> Proven {
     for i in 0..f.exprs.len() {
         if a.trap_is_proven(ExprId(i as u32)) {
             out.exprs.insert(i);
+        }
+    }
+    for s in &f.stmts {
+        if let StmtKind::Set(pl, _) = &s.kind
+            && let Some(Step::Index(l)) = pl.path.first()
+            && a.store_index_in_range(pl.local, *l)
+        {
+            out.stores.insert((pl.local.index(), l.index()));
         }
     }
     out
@@ -375,6 +396,53 @@ impl<'a> Analysis<'a> {
             _ => false,
         };
         counts_l && self.binding_sites(l) <= 1 && self.binding_sites(c) == 1 && !self.assigned(l) && !self.assigned(c)
+    }
+
+    /// Whether the store `<xs>[<i>] = <v>` is in range: `<i>` is the counter of `for <i> in <a> ..< <xs>.count`
+    /// with `<a>` known to be 0 or more, `<xs>` is bound once and nothing but a store into an item touches it,
+    /// and `<i>` is bound once and never stored to. The store writes the item only, so the count — and the
+    /// bound the counter stays under — cannot change under it.
+    fn store_index_in_range(&self, xs: LocalId, index: LocalId) -> bool {
+        // A place holds its index as a spilled local (`let k = <i>`, the store's own copy); resolve it
+        // to what it reads, so the counter's bounds are the ones checked.
+        let index = self
+            .once
+            .get(index.index())
+            .copied()
+            .flatten()
+            .and_then(|init| self.local_of(init))
+            .unwrap_or(index);
+        let Some(Some((start, end))) = self.counters.get(index.index()) else {
+            return false;
+        };
+        if !self.iv(*start, 0).is_some_and(|s| s.lo >= 0.0) {
+            return false;
+        }
+        let counts_xs = match self.f.expr(*end).map(|x| &x.kind) {
+            Some(ExprKind::Prim { op, args }) => {
+                op.0 == "count" && args.len() == 1 && self.local_of(args[0]) == Some(xs)
+            }
+            _ => false,
+        };
+        counts_xs
+            && self.binding_sites(index) == 1
+            && !self.assigned(index)
+            && self.binding_sites(xs) <= 1
+            && !self.count_changing(xs)
+    }
+
+    /// Whether anything but a store into an item touches the list local `l`: a store to another place of it
+    /// (a rebind), a `change`, or a call taking it as an `inout` place. A store into an item writes the item
+    /// only, so the count — and any loop bound reading it — stays what it was.
+    fn count_changing(&self, l: LocalId) -> bool {
+        self.f.stmts.iter().any(|s| match &s.kind {
+            StmtKind::Set(pl, _) => pl.local == l && !pl.path.first().is_some_and(|st| matches!(st, Step::Index(_))),
+            StmtKind::Change { place, .. } => place.local == l,
+            _ => false,
+        }) || self.f.exprs.iter().any(|e| match &e.kind {
+            ExprKind::Call { args, .. } => args.iter().any(|a| matches!(a, Arg::Place(pl) if pl.local == l)),
+            _ => false,
+        })
     }
 
     /// Whether `e`, which may trap, cannot.

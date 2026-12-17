@@ -1,7 +1,8 @@
-//! A probe (leaf fpAaIn), no kit change: a 5-node postfix CSG program — two spheres, a plane, union, difference —
-//! evaluated per pixel as a `gpu` function, with the operand stack as a small `[Interval max n]` list rebuilt by value
-//! on each push, because bench-gpu refuses a store into a list item (R002). The question the ambition ladder's GPU
-//! rung asks: does the interval query lower (`wb gpu`), verify, and agree with the interpreter, and what refuses?
+//! A probe (leaf fpAaIn): a 5-node postfix CSG program — two spheres, a plane, union, difference —
+//! evaluated per pixel as a `gpu` function, with the operand stack as a small `[Interval max n]` list stored to
+//! through a loop counter the proof admits (a store changes an item only, so the count never moves). The question
+//! the ambition ladder's GPU rung asks: does the interval query lower (`wb gpu`), verify, and agree with the
+//! interpreter, and what refuses?
 //!
 //! The CSG solid is `(sphereA ∪ sphereB) − plane`: the difference removes the plane's half-space, cutting a
 //! spherical cap off the solid and leaving a flat face. Each primitive returns an interval `[lo, hi]` along the ray
@@ -13,7 +14,7 @@ use bench_gpu::*;
 use bench_rt::Val;
 
 /// The probe's Bench source. One `Interval` record, the four interval operations, the SDF of the solid (for the
-/// shading normal), the shading, and `render`, the per-pixel entry that runs the postfix program over a rebuilt stack.
+/// shading normal), the shading, and `render`, the per-pixel entry that runs the postfix program over a stored stack.
 pub fn csg_src() -> String {
     "record Interval { lo: f32, hi: f32, on: bool }
 
@@ -102,22 +103,30 @@ fn render(uv: vec2f) -> vec4f {
   let iA = sphere_iv(o, d, vec3f(0.0, 0.0, 0.0), 1.0)
   let iB = sphere_iv(o, d, vec3f(-0.35, 0.5, 0.2), 0.45)
   let iP = plane_iv(o, d, vec3f(0.3, 0.0, 0.0), vec3f(-1.0, 0.0, 0.0))
-  // The operand stack, rebuilt by value on each push: a store into a list item is refused (R002), and a rebound
-  // list cannot be indexed (R007), so each stack state is a fresh list and its items are read by a count-bounded for.
-  let s1: [Interval max 2] = [iA, iB]
-  var u0: Interval = iv_empty()
-  var u1: Interval = iv_empty()
-  for i in 0 ..< s1.count {
-    if i == 0 { u0 = s1[i] } else { u1 = s1[i] }
+  // The operand stack: a list with a `max`, stored to through the counter of a count-bounded for, the one
+  // index the proof admits. A store changes an item only, so the count — and every loop bound reading it —
+  // never moves. Reads of a stored list are still R007, so the stack is folded with `for <x> in <s>`.
+  var s: [Interval max 2] = [iv_empty(), iv_empty()]
+  for i in 0 ..< s.count {
+    if i == 0 { s[i] = iA } else { s[i] = iB }
   }
-  let iU = union_iv(u0, u1)
-  let s2: [Interval max 2] = [iU, iP]
-  var n0: Interval = iv_empty()
-  var n1: Interval = iv_empty()
-  for i in 0 ..< s2.count {
-    if i == 0 { n0 = s2[i] } else { n1 = s2[i] }
+  var iU: Interval = iv_empty()
+  for x in s { iU = union_iv(iU, x) }
+  // The next push replaces the stack with the union and the plane.
+  for i in 0 ..< s.count {
+    if i == 0 { s[i] = iU } else { s[i] = iP }
   }
-  let iD = diff_iv(n0, n1)
+  // The difference walks the stack in order: the first item is the left operand.
+  var iD: Interval = iv_empty()
+  var first: bool = true
+  for x in s {
+    if first {
+      iD = x
+      first = false
+    } else {
+      iD = diff_iv(iD, x)
+    }
+  }
   return shade_hit(o, d, iD)
 }
 "
@@ -150,31 +159,149 @@ fn the_csg_program_lowers_verifies_and_agrees_with_the_ir_interpreter_on_a_16_by
     }
 }
 
-// ---- Why the stack is rebuilt by value: the direct forms are refused ----
+// ---- The stack store: what lowers now, and what still refuses ----
 
 #[test]
-fn a_store_into_a_list_item_is_r002() {
-    // The operand stack's direct form: a mutable list a push or an index store writes into.
+fn a_store_into_a_list_item_lowers_and_agrees() {
+    // The operand stack's direct form: a `var` list stored to through the counter of a count-bounded
+    // for. The store changes an item only, so the count stays and the loop's bound cannot move under it.
+    let b = build(
+        "fn p(uv: vec2f) -> vec4f {
+  var xs: [f32 max 4] = [1.0, 2.0, 3.0]
+  for i in 0 ..< xs.count { xs[i] = 9.0 }
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return vec4f(s, uv.x, 0.0, 1.0)
+}",
+        &["p"],
+    );
+    let e = b.entry("p", 0);
+    let m = b.module(e);
+    assert!(verify(&m).is_empty(), "the verifier found findings");
+    for (_, _, uv) in grid(16) {
+        agree(&b, &m, e, &[], std::slice::from_ref(&uv), &format!("at {uv:?}"));
+    }
+}
+
+#[test]
+fn a_store_into_a_field_of_a_list_item_lowers_and_agrees() {
+    // A nested store: the item is a record and the store writes one of its fields.
+    let b = build(
+        "record P { x: f32, y: f32 }
+fn p(uv: vec2f) -> vec4f {
+  var ps: [P max 2] = [P(x: 1.0, y: 2.0), P(x: 3.0, y: 4.0)]
+  for i in 0 ..< ps.count { ps[i].x = 10.0 }
+  var s: f32 = 0.0
+  for x in ps { s += x.x + x.y }
+  return vec4f(s, uv.x, 0.0, 1.0)
+}",
+        &["p"],
+    );
+    let e = b.entry("p", 0);
+    let (m, glsl) = compile(&b.prog, e).expect("lowers");
+    assert!(verify(&m).is_empty(), "the verifier found findings");
+    // The store is emitted as the list's items array, then the item's field.
+    assert!(
+        glsl.source.contains(".items[") && glsl.source.contains("].x = 10.0;"),
+        "{}",
+        glsl.source
+    );
+    for (_, _, uv) in grid(16) {
+        agree(&b, &m, e, &[], std::slice::from_ref(&uv), &format!("at {uv:?}"));
+    }
+}
+
+#[test]
+fn a_store_with_an_index_the_proof_does_not_admit_is_r007() {
+    // A literal index: the list may hold fewer items than its max, and Bench traps past the count, so
+    // only the counter of `for <i> in 0 ..< <xs>.count` is admitted.
     let b = build(
         "fn p(uv: vec2f) -> vec4f {
   var xs: [f32 max 4] = [1.0, 2.0, 3.0]
   xs[0] = 9.0
-  return vec4f(xs[0], uv.x, 0.0, 1.0)
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return vec4f(s, uv.x, 0.0, 1.0)
+}",
+        &["p"],
+    );
+    let r = b.refusals(b.entry("p", 0));
+    let n = r
+        .iter()
+        .find(|n| n.code == Code::R007)
+        .expect("an R007 for the store's index");
+    assert!(n.message.contains("store"), "{:?}", n.message);
+}
+
+#[test]
+fn a_store_whose_loop_is_not_over_the_lists_count_is_r007() {
+    // The counter's bound is a literal, not `<xs>.count`: the list may hold fewer items.
+    let b = build(
+        "fn p(uv: vec2f) -> vec4f {
+  var xs: [f32 max 4] = [1.0, 2.0, 3.0]
+  for i in 0 ..< 2 { xs[i] = 9.0 }
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return vec4f(s, uv.x, 0.0, 1.0)
 }",
         &["p"],
     );
     let r = b.refusals(b.entry("p", 0));
     assert!(
-        r.iter().any(|n| n.code == Code::R002),
-        "want R002 for the store, got {:?}",
+        r.iter().any(|n| n.code == Code::R007),
+        "want R007 for the store's index, got {:?}",
+        r.iter().map(|n| (n.code, &n.message)).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_store_into_a_rebound_list_is_r007() {
+    // The list is rebound, so its count can change and the loop's bound cannot be trusted.
+    let b = build(
+        "fn p(uv: vec2f) -> vec4f {
+  var xs: [f32 max 4] = [1.0, 2.0, 3.0]
+  xs = [4.0, 5.0]
+  for i in 0 ..< xs.count { xs[i] = 9.0 }
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return vec4f(s, uv.x, 0.0, 1.0)
+}",
+        &["p"],
+    );
+    let r = b.refusals(b.entry("p", 0));
+    assert!(
+        r.iter().any(|n| n.code == Code::R007),
+        "want R007 for the rebound list's store, got {:?}",
+        r.iter().map(|n| (n.code, &n.message)).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_store_into_a_list_with_no_max_is_r002() {
+    // A list with no `max` has no form on the GPU, so a store into it cannot lower.
+    let b = build(
+        "fn p(uv: vec2f) -> vec4f {
+  var xs: [f32] = [1.0, 2.0]
+  xs[0] = 9.0
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return vec4f(s, uv.x, 0.0, 1.0)
+}",
+        &["p"],
+    );
+    let r = b.refusals(b.entry("p", 0));
+    assert!(
+        r.iter()
+            .any(|n| n.code == Code::R002 && n.message.contains("a store into a list with no")),
+        "want an R002 naming the store, got {:?}",
         r.iter().map(|n| (n.code, &n.message)).collect::<Vec<_>>()
     );
 }
 
 #[test]
 fn indexing_a_rebound_list_is_refused_even_in_a_count_bounded_for() {
-    // The rebuilt stack is a rebound list, so even the one indexing form the GPU admits (a count-bounded for) is
-    // refused on it: the proof requires the list to be stored to or rebound nowhere in the function.
+    // A rebound list is refused even for the one indexing form the GPU admits (a count-bounded for): the
+    // proof requires the list to be stored to or rebound nowhere in the function, reads included.
     let b = build(
         "fn p(uv: vec2f) -> vec4f {
   var xs: [f32 max 4] = [1.0, 2.0, 3.0]
@@ -195,8 +322,9 @@ fn indexing_a_rebound_list_is_refused_even_in_a_count_bounded_for() {
 
 #[test]
 fn a_let_list_read_by_a_count_bounded_for_is_the_form_that_lowers() {
-    // The workaround the CSG program uses, in miniature: a `let` list (never rebound) whose items a count-bounded
-    // for reads. It lowers, verifies and agrees, which is why the rebuilt stack is a chain of `let`s.
+    // The read form, in miniature: a `let` list (never rebound) whose items a count-bounded for reads. It
+    // lowers, verifies and agrees; a stored list loses this form (the proof refuses reads of a stored list),
+    // so the probe folds its stack with `for <x> in <s>` instead.
     let src = "fn p(uv: vec2f) -> vec4f {
   let xs: [f32 max 4] = [1.0, 2.0, 3.0]
   var s: f32 = 0.0

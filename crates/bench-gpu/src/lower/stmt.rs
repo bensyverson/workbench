@@ -4,7 +4,7 @@ use super::Lowering;
 use super::agg::is_simple;
 use crate::lir::*;
 use crate::refuse::Code;
-use bench_ir::{Arm, BlockId, IntTy, Pat, SrcSpan, Step, StmtId, StmtKind as Sk, Ty};
+use bench_ir::{Arm, BlockId, IntTy, Pat, Place, SrcSpan, Step, StmtId, StmtKind as Sk, Ty};
 
 impl<'p> Lowering<'p> {
     pub(super) fn block(&mut self, b: BlockId) -> Vec<Stmt> {
@@ -68,30 +68,49 @@ impl<'p> Lowering<'p> {
             },
             Sk::Set(place, e) => {
                 let value = self.expr(*e);
+                if self.cur.captures.contains_key(&place.local) {
+                    self.no_form(span, "a store to a captured value");
+                    return;
+                }
                 let mut fields = Vec::new();
                 let mut comp = None;
-                for (n, step) in place.path.iter().enumerate() {
+                let mut index = None;
+                // A store into a list item, `xs[i] = v` or `xs[i].f = v`: the first step indexes the list's
+                // items with an index the proof admits, and the steps after it are the item's fields. Any
+                // other path has no form.
+                let (path, into_item) = match place.path.first() {
+                    Some(Step::Index(_)) => match self.list_item_store(place, span) {
+                        Some((i, rest)) => {
+                            index = Some(Box::new(i));
+                            (rest, true)
+                        }
+                        None => return,
+                    },
+                    _ => (place.path.as_slice(), false),
+                };
+                for (n, step) in path.iter().enumerate() {
                     match step {
                         Step::Field(i) | Step::Item(i) if comp.is_none() => fields.push(*i),
                         Step::Unwrap if comp.is_none() => fields.push(1),
-                        Step::Comp(i) if comp.is_none() && n + 1 == place.path.len() => comp = Some(*i as u8),
+                        Step::Comp(i) if comp.is_none() && n + 1 == path.len() => comp = Some(*i as u8),
                         _ => {
                             self.no_form(
                                 span,
-                                "a store into a list item, a map entry or a vector inside a vector",
+                                if into_item {
+                                    "a store into a further list item, a map entry or a vector inside a vector"
+                                } else {
+                                    "a store into a list item that is a record's field (`r.xs[i] = v`: copy the list to a local, store, and set the field), a map entry, or a vector inside a vector"
+                                },
                             );
                             return;
                         }
                     }
                 }
-                if self.cur.captures.contains_key(&place.local) {
-                    self.no_form(span, "a store to a captured value");
-                    return;
-                }
                 let var = self.var_of(place.local, span);
                 match (var, value) {
                     (Some(var), Some(value)) => StmtKind::Set {
                         var,
+                        index,
                         fields,
                         comp,
                         value,
@@ -225,6 +244,49 @@ impl<'p> Lowering<'p> {
             }
         };
         out.push(Stmt { span, kind });
+    }
+
+    /// `xs[i]` as a store's index: `xs` a local list variable with a `max` and `i` an index the proof
+    /// admits, else the refusal. The place's steps after the index come back, to walk against the item.
+    fn list_item_store<'a>(&mut self, place: &'a Place, span: SrcSpan) -> Option<(Expr, &'a [Step])> {
+        let f = self.cur.f?;
+        let xs = place.local;
+        // A parameter is a uniform's value or the pixel input, never a local the shader writes.
+        if f.params.iter().any(|p| p.local == xs) {
+            self.no_form(span, "a store to a parameter");
+            return None;
+        }
+        match f.local(xs).and_then(|l| self.prog.types.get(l.ty)) {
+            Some(Ty::List { max: Some(_), .. }) => {}
+            Some(Ty::List { .. }) => {
+                self.no_form(span, "a store into a list with no `max`");
+                return None;
+            }
+            Some(Ty::Bytes) => {
+                self.no_form(span, "a store into a string");
+                return None;
+            }
+            _ => {
+                self.no_form(span, "a store into a list");
+                return None;
+            }
+        }
+        let Some(Step::Index(i)) = place.path.first() else {
+            return None;
+        };
+        // The store writes an item only, so the count — the bound the counter stays under — cannot change
+        // under it; the proof shows the index is that counter (a literal or a clamped index is not: the
+        // list may hold fewer items than its max, and Bench traps past the count).
+        if !self.cur.proven.store(xs, *i) {
+            self.refuse(
+                Code::R007,
+                span,
+                "a store's list index can trap (out of range), and the GPU cannot trap: store `<xs>[<i>] = <v>` inside `for <i> in 0 ..< <xs>.count`, where `<i>` is stored to nowhere and `<xs>` is rebound nowhere",
+            );
+            return None;
+        }
+        let var = self.var_of(*i, span)?;
+        Some((self.var_expr(var, span), &place.path[1..]))
     }
 
     /// `<list>.count` (field 0) or `<list>.items` (field 1) of a list value; `None` for any other type.

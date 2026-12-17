@@ -154,6 +154,39 @@ fn the_needs_check_drops_a_proven_trap_and_keeps_the_rest() {
     assert!(traps("fn d(n: int, z: int) -> int { return n / z }", "d"));
 }
 
+/// `wb bench check` reads `needs_with_all_traps`, not `needs_of`: a store the proof admits must be no `trap` there
+/// either, or the author's program lowers on the GPU and is refused by the check (found by a browser parity run).
+#[test]
+fn the_checks_trap_gate_admits_a_proven_list_item_store_and_keeps_the_rest() {
+    let traps = |src: &str, name: &str| {
+        let b = build(src, &[name]);
+        bench_ir::needs_with_all_traps(&b.prog, b.func(name))
+            .iter()
+            .any(|n| n.need == bench_ir::Need::Trap)
+    };
+    let counter = "fn fill(n: int) -> f32 {
+  var xs: [f32 max 4] = [1.0, 2.0, 3.0]
+  for i in 0 ..< xs.count {
+    xs[i] = 5.0
+  }
+  var t: f32 = 0.0
+  for x in xs {
+    t = t + x
+  }
+  return t
+}";
+    assert!(
+        !traps(counter, "fill"),
+        "a store at the counter of a count-bounded loop is proven"
+    );
+    let literal = "fn fill(n: int) -> f32 {
+  var xs: [f32 max 4] = [1.0, 2.0, 3.0]
+  xs[0] = 5.0
+  return 0.0
+}";
+    assert!(traps(literal, "fill"), "a store at a literal index is not proven");
+}
+
 fn messages(helpers: &str, call: &str) -> String {
     refused(helpers, call)
         .iter()

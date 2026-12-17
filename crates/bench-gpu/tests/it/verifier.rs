@@ -73,6 +73,7 @@ fn sound() -> Module {
                 body: vec![
                     st(StmtKind::Set {
                         var: VarId(1),
+                        index: None,
                         fields: vec![],
                         comp: None,
                         value: e(GType::F32, ExprKind::Helper(0, vec![var(1, GType::F32)])),
@@ -158,6 +159,19 @@ fn y001_a_type_that_disagrees() {
         })
         .contains(&Rule::Y001)
     );
+    // An index store to a scalar: only a list's items may be indexed.
+    assert!(
+        broken(|m| {
+            entry(m).body[0] = st(StmtKind::Set {
+                var: VarId(1),
+                index: Some(Box::new(e(GType::I32, ExprKind::I32(0)))),
+                fields: vec![],
+                comp: None,
+                value: f32_(1.0),
+            });
+        })
+        .contains(&Rule::Y001)
+    );
 }
 
 #[test]
@@ -231,6 +245,7 @@ fn y004_a_value_of_another_type_than_what_it_binds() {
                 0,
                 st(StmtKind::Set {
                     var: VarId(2),
+                    index: None,
                     fields: vec![],
                     comp: None,
                     value: e(GType::I32, ExprKind::I32(5)),

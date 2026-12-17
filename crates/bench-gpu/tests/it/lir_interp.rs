@@ -103,18 +103,41 @@ impl LirInterp<'_> {
             }
             StmtKind::Set {
                 var,
+                index,
                 fields,
                 comp,
                 value,
             } => {
                 let x = self.eval(f, fr, value);
-                if fields.is_empty() && comp.is_none() {
+                let k = index.as_ref().map(|i| self.eval(f, fr, i));
+                if fields.is_empty() && comp.is_none() && k.is_none() {
                     fr.vars[var.0 as usize] = Some(x);
                     return Flow::Next;
                 }
                 let mut slot = fr.vars[var.0 as usize]
                     .as_mut()
                     .expect("a store into a variable not yet set");
+                if let Some(k) = &k {
+                    let V::I(k) = k else { panic!("an index of {k:?}") };
+                    let V::Agg(list) = slot else {
+                        panic!("an item store to a non-list")
+                    };
+                    // The list is {count, items}: the store changes an item only, so the count stays, and
+                    // the IR interpreter traps past the count (the lowering's proof shows it cannot happen).
+                    let n = match &list[0] {
+                        V::I(n) => *n,
+                        other => panic!("a list's count of {other:?}"),
+                    };
+                    assert!(
+                        *k >= 0 && (*k as usize) < n as usize,
+                        "an item store at {k}, the list holds {n}"
+                    );
+                    let items = match &mut list[1] {
+                        V::Agg(items) => items,
+                        other => panic!("a list's items of {other:?}"),
+                    };
+                    slot = &mut items[*k as usize];
+                }
                 for i in fields {
                     let V::Agg(fs) = slot else {
                         panic!("a field store to a non-struct")

@@ -226,12 +226,32 @@ impl Fn<'_> {
                 }
                 StmtKind::Set {
                     var,
+                    index,
                     fields,
                     comp,
                     value,
                 } => {
                     let mut name = self.var(*var).name.clone();
                     let mut ty = self.var(*var).ty;
+                    if let Some(i) = index {
+                        // A store into a list item: the list's items array, then the element.
+                        if let GType::Struct(s) = ty
+                            && let Some(f) = self
+                                .m
+                                .structs
+                                .get(s.0 as usize)
+                                .and_then(|d| d.fields.iter().find(|f| matches!(f.ty, GType::Array(_))))
+                        {
+                            name = format!("{name}.{}", f.name);
+                            ty = f.ty;
+                        }
+                        if let GType::Array(a) = ty
+                            && let Some(d) = self.m.arrays.get(a.0 as usize)
+                        {
+                            ty = d.elem;
+                        }
+                        name = format!("{name}[{}]", self.top(i));
+                    }
                     for i in fields {
                         if let GType::Struct(s) = ty
                             && let Some(f) = self.m.structs.get(s.0 as usize).and_then(|d| d.fields.get(*i as usize))

@@ -319,6 +319,44 @@ impl Checker<'_> {
         }
     }
 
+    /// The element type of a list's items, or a finding and `None`: the variable is the list and the
+    /// items are the array (the list struct's second field).
+    fn list_elem(&mut self, t: GType, span: SrcSpan) -> Option<GType> {
+        let GType::Struct(id) = t else {
+            self.report(
+                Rule::Y001,
+                format!("an index store to a {}", self.m.show(t)),
+                Some(span),
+            );
+            return None;
+        };
+        let Some(d) = self.m.structs.get(id.0 as usize) else {
+            self.report(Rule::Y003, format!("struct {} does not exist", id.0), Some(span));
+            return None;
+        };
+        if d.kind != StructKind::List {
+            self.report(
+                Rule::Y001,
+                format!("an index store to a {}", self.m.show(t)),
+                Some(span),
+            );
+            return None;
+        }
+        match d.fields.get(1).map(|f| f.ty) {
+            Some(GType::Array(a)) => match self.m.arrays.get(a.0 as usize) {
+                Some(def) => Some(def.elem),
+                None => {
+                    self.report(Rule::Y003, format!("array {} does not exist", a.0), Some(span));
+                    None
+                }
+            },
+            _ => {
+                self.report(Rule::Y001, "a list whose items are not an array".into(), Some(span));
+                None
+            }
+        }
+    }
+
     /// The type of field `i` of struct type `t`; a struct that has no such field is Y003, a non-struct Y001.
     fn field_ty(&mut self, t: GType, i: u32, span: SrcSpan) -> Option<GType> {
         let GType::Struct(id) = t else {
@@ -373,6 +411,7 @@ impl Checker<'_> {
             }
             StmtKind::Set {
                 var,
+                index,
                 fields,
                 comp,
                 value,
@@ -388,9 +427,26 @@ impl Checker<'_> {
                         Some(s.span),
                     );
                 }
-                let Some(mut vt) = self.var_ty(*var, s.span) else {
+                let Some(vt0) = self.var_ty(*var, s.span) else {
                     return;
                 };
+                let mut vt = vt0;
+                if let Some(i) = index {
+                    self.expr(i, scope);
+                    // A store into a list item walks as an `Index` read does: the variable is the list and
+                    // the index an `i32`.
+                    match self.list_elem(vt0, s.span) {
+                        Some(t) => vt = t,
+                        None => return,
+                    }
+                    if i.ty != GType::I32 {
+                        self.report(
+                            Rule::Y001,
+                            format!("an index of {} on a list's items", i.ty.show()),
+                            Some(s.span),
+                        );
+                    }
+                }
                 for i in fields {
                     match self.field_ty(vt, *i, s.span) {
                         Some(t) => vt = t,

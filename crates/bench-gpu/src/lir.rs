@@ -347,10 +347,13 @@ pub struct Stmt {
 pub enum StmtKind {
     /// Binds the variable for the rest of its block; with no value, it is set before it is read.
     Let(VarId, Option<Expr>),
-    /// A whole variable; or a field of a struct one (`fields`, the struct field indices from the variable inward); or one
-    /// component (`comp`) of a vector variable or vector field.
+    /// A whole variable; or an element of a list's items (`index`, a store `xs[i] = v` or `xs[i].f = v`:
+    /// the variable is a list and the index is shown in range, the count unchanged); or a field of a struct
+    /// one (`fields`, the struct field indices from the variable inward, or from the item after an index);
+    /// or one component (`comp`) of a vector variable or vector field.
     Set {
         var: VarId,
+        index: Option<Box<Expr>>,
         fields: Vec<u32>,
         comp: Option<u8>,
         value: Expr,

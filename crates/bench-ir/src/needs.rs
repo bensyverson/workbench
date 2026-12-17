@@ -211,8 +211,12 @@ fn go(
             StmtKind::Change { op, .. } if !matches!(op, ChangeOp::Truncate | ChangeOp::Next) => {
                 add(&mut out, Need::Trap, s.span, Vec::new(), all_traps)
             }
-            // A store through a list index traps when the index is out of range.
-            StmtKind::Set(place, _) if place.path.iter().any(|st| matches!(st, Step::Index(_))) => {
+            // A store through a list index traps when the index is out of range
+            // (unless the proof shows it in range: a store at the counter of a loop over the list's own count).
+            StmtKind::Set(place, _)
+                if place.path.iter().any(|st| matches!(st, Step::Index(_)))
+                    && !matches!(place.path.first(), Some(Step::Index(l)) if proven.store(place.local, *l)) =>
+            {
                 add(&mut out, Need::Trap, s.span, Vec::new(), all_traps)
             }
             _ => {}
