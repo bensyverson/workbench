@@ -90,6 +90,7 @@ typedef struct bs_pstate {
   u32 count;   /* event input: records queued */
   uint8_t has; /* value input: a value was set */
   uint8_t has_read;
+  uint8_t reread; /* value input: a new init has read none of it, so it wakes the step, unlogged */
 } bs_pstate;
 
 /* A `persist` field of the state: its name in the store, its node in the state's descriptor and a walker of
@@ -134,6 +135,31 @@ typedef struct bs_req {
 
 enum { BS_REQ_SAVE = 0, BS_REQ_DECODE = 1, BS_REQ_ENCODE = 2 };
 
+/* A function the export added beside the hooks: its entry wrapper, its areas and where its two arguments go. */
+typedef struct bs_fnc {
+  BS_RESULT (*fn)(Cx *x, u32 args, u32 result); /* NULL: none */
+  u32 args_at;
+  u32 res_at;
+  u32 a0;
+  u32 a1;
+} bs_fnc;
+
+/* A place a person adjusts (`<p>_adjust_<control>`): where the record names it, the table of its value, the
+ * block that holds the value set, and the function that writes it into p. */
+typedef struct bs_tcfg {
+  const char *name;
+  const void *desc;
+  u32 slot;   /* bytes of the held value's block */
+  u32 stride; /* the value in the args */
+  void (*walk)(Cx *x, u32 at, bs_visit f);
+  bs_fnc set; /* (p, value) -> p */
+} bs_tcfg;
+
+typedef struct bs_tstate {
+  u32 q;         /* the value last set */
+  uint8_t dirty; /* set since the last instant: the next one logs it */
+} bs_tstate;
+
 /* Everything the Program fixes at export. */
 typedef struct bs_prog {
   u32 memory_min;           /* the header's <P>_MEMORY_MIN */
@@ -173,6 +199,10 @@ typedef struct bs_prog {
   const void *sdesc;        /* the state's descriptor table (c/hash.h): the record hashes with it, kept values read by it */
   const bs_req *reqs;       /* the requests the Program pushes */
   u32 nreqs;
+  const bs_tcfg *targets;   /* the places a person adjusts */
+  u32 ntargets;
+  u32 ts_at;                /* where the bs_tstate array lies in the run object */
+  bs_fnc carry;             /* (new state, old state) -> new state with `keep` and `persist` of the old */
 } bs_prog;
 
 typedef struct bs_run {
@@ -197,6 +227,9 @@ typedef struct bs_run {
   uint8_t due;    /* a demand clock: something was given or set since the last step (ports set it) */
   uint8_t at_set; /* a composition gives the instant (`at_ms`) instead of the Program's own clock */
   u64 at_ms;
+  uint8_t retarget; /* something was adjusted since the last instant */
+  uint8_t stepped;  /* a step has run (an instant that only took an adjust is none) */
+  uint8_t rec_force; /* the instant took an adjust: the record keeps its hash */
   /* the wall clock ([host.date-log]): what the caller's `now` reads at T = 0, and the zone */
   uint8_t has_now;
   uint8_t wall_has;
@@ -243,6 +276,7 @@ static void bs_rec_save(bs_run *r, const bs_req *q, u32 item, u32 slot);
 static void bs_rec_pic(bs_run *r, const bs_req *q, u32 item, u32 slot);
 static void bs_rec_late(bs_run *r, u32 port, u32 slot, u64 asked);
 static void bs_rec_value(bs_run *r, u32 port);
+static void bs_rec_target(bs_run *r, u32 i);
 static void bs_rec_wall(bs_run *r, i64 ms);
 static void bs_rec_store(bs_run *r, u32 applied);
 static void bs_rec_close(bs_run *r);
@@ -327,6 +361,7 @@ static u32 bs_hook_site(const bs_prog *pg, int which) { return pg->nsites + (u32
 #define BS_NO_LIMIT 0xffffffffu
 
 BFN bs_pstate *bs_ps(bs_run *r, u32 i) { return (bs_pstate *)((uint8_t *)r + r->prog->ps_at) + i; }
+BFN bs_tstate *bs_ts(bs_run *r, u32 i) { return (bs_tstate *)((uint8_t *)r + r->prog->ts_at) + i; }
 BFN const bs_pstate *bs_cps(const bs_run *r, u32 i) {
   return (const bs_pstate *)((const uint8_t *)r + r->prog->ps_at) + i;
 }
@@ -431,6 +466,11 @@ static wb_status bs_ports_open(bs_run *r) {
   if (setjmp(x->fail)) {
     bs_stop(r, 1, bs_hook_site(pg, BS_STEP));
     return WB_TRAPPED;
+  }
+  for (i = 0; i < pg->ntargets; i++) {
+    bs_tstate *s = bs_ts(r, i);
+    s->q = pg->alloc_raw(x, pg->targets[i].slot);
+    mem_fill(x, s->q, 0, pg->targets[i].slot);
   }
   for (i = 0; i < pg->nports; i++) {
     const bs_pcfg *c = &pg->ports[i];
@@ -599,7 +639,7 @@ static int bs_wake(const bs_run *r) {
   for (i = 0; i < r->prog->nports; i++) {
     const bs_pcfg *c = &r->prog->ports[i];
     const bs_pstate *s = bs_cps(r, i);
-    if (c->kind == BS_P_VALUE && s->has && (!s->has_read || !c->eq(r, s->q, s->q2))) return 1;
+    if (c->kind == BS_P_VALUE && s->has && (s->reread || !s->has_read || !c->eq(r, s->q, s->q2))) return 1;
   }
   return 0;
 }
@@ -643,6 +683,7 @@ static void bs_ports_in(bs_run *r, const bs_hook *h) {
         bs_copy(x, s->q2, s->q, c->slot);
         c->walk(x, s->q2, bs_lend_one);
         s->has_read = 1;
+        s->reread = 0;
       } else if (c->dflt) {
         chk(x, to, c->stride);
         memcpy(x->mem + to, c->dflt, c->stride);
@@ -741,6 +782,30 @@ static void bs_wall_see(bs_run *r, i64 ms) {
   bs_rec_wall(r, ms);
 }
 
+/* A call's counters start over; the allocator's state and the live count stay. */
+static void bs_counters(bs_run *r) {
+  Cx *x = &r->x;
+  const bs_prog *pg = r->prog;
+  rb_set64(x, RB_STEPS_LEFT, pg->steps);
+  rb_set64(x, RB_CELLS_LEFT, pg->cells);
+  rb_set32(x, RB_DEPTH, 0);
+  rb_set32(x, RB_PEAK, 0);
+  rb_set32(x, RB_DEPTH_LIMIT, pg->depth);
+  rb_set32(x, RB_HELD, 0xffffffffu);
+  rb_set32(x, RB_TRAP_KIND, 0);
+  rb_set32(x, RB_TRAP_SITE, 0);
+  rb_set32(x, RB_ALLOC_SITE, 0xffffffffu);
+}
+
+/* What the last text view held is let go of: a view is valid until the next call that runs. */
+static void bs_text_drop(bs_run *r) {
+  if (r->text_block) {
+    u32 b = r->text_block;
+    r->text_block = 0;
+    r->prog->drop(&r->x, b, r->prog->text_heap);
+  }
+}
+
 /* One call that runs the Program: a hook, or (BS_CLOSE) the release of what the run holds. Answers WB_OK
  * or WB_TRAPPED; a trap discards the run. `text` receives the string view for BS_TEXT. */
 static wb_status bs_call(bs_run *r, int which, wb_text *text) {
@@ -753,14 +818,19 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
   }
   /* set after setjmp: gcc warns of a local set before it that a longjmp might clobber */
   h = which == BS_INIT ? &pg->init : which == BS_STEP ? &pg->step : &pg->text;
-  /* what the last text view held is let go of now: a view is valid until the next call that runs */
-  if (r->text_block) {
-    u32 b = r->text_block;
-    r->text_block = 0;
-    pg->drop(x, b, pg->text_heap);
-  }
+  bs_text_drop(r);
   if (which == BS_CLOSE) {
     bs_ports_close(r);
+    {
+      u32 i;
+      for (i = 0; i < pg->ntargets; i++) {
+        bs_tstate *s = bs_ts(r, i);
+        if (!s->q) continue;
+        pg->targets[i].walk(x, s->q, bs_drop_one);
+        pg->free_raw(x, s->q, pg->targets[i].slot);
+        s->q = 0;
+      }
+    }
     bs_host_close(r);
     if (r->has_state) {
       pg->walk_state(x, pg->state_home, bs_drop_one);
@@ -769,16 +839,7 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
     pg->walk_p(x, pg->p_home, bs_drop_one);
     return WB_OK;
   }
-  /* the counters start over; the allocator's state and the live count stay */
-  rb_set64(x, RB_STEPS_LEFT, pg->steps);
-  rb_set64(x, RB_CELLS_LEFT, pg->cells);
-  rb_set32(x, RB_DEPTH, 0);
-  rb_set32(x, RB_PEAK, 0);
-  rb_set32(x, RB_DEPTH_LIMIT, pg->depth);
-  rb_set32(x, RB_HELD, 0xffffffffu);
-  rb_set32(x, RB_TRAP_KIND, 0);
-  rb_set32(x, RB_TRAP_SITE, 0);
-  rb_set32(x, RB_ALLOC_SITE, 0xffffffffu);
+  bs_counters(r);
   st_i32(x, h->args_at, h->given);
   if (h->state_arg != BS_NONE) {
     bs_copy(x, h->args_at + h->state_arg, pg->state_home, pg->state_size);
@@ -794,7 +855,8 @@ static wb_status bs_call(bs_run *r, int which, wb_text *text) {
     /* a demand clock's first instant is one period in: it has none at 0 (wb-run) */
     u64 k = r->tick + (pg->clock == BS_CLOCK_DEMAND ? 1u : 0u);
     double t = r->at_set ? (double)r->at_ms / 1000.0 : (double)(k * pg->period_n) / (double)pg->period_d;
-    double dt = r->tick == 0 ? 0.0 : t - r->prev_t;
+    double dt = r->stepped ? t - r->prev_t : 0.0;
+    r->stepped = 1;
     st_f64(x, (u64)h->args_at + h->time_arg + h->time_t, t);
     st_f64(x, (u64)h->args_at + h->time_arg + h->time_dt, dt);
     r->prev_t = t;
@@ -1747,7 +1809,7 @@ static wb_status bs_open(const bs_prog *pg, void *buffer, size_t size, const wb_
   x->mem_len = pg->mem_len;
   {
     wb_status s = bs_call(r, BS_INIT, NULL);
-    if (s == WB_OK && pg->nports) s = bs_ports_open(r);
+    if (s == WB_OK && (pg->nports || pg->ntargets)) s = bs_ports_open(r);
     if (s == WB_OK) s = bs_rec_open(r);
 #ifdef BS_KEPT
     if (s == WB_OK && pg->nkept) s = bs_keep_open(r);
@@ -1756,20 +1818,144 @@ static wb_status bs_open(const bs_prog *pg, void *buffer, size_t size, const wb_
   }
 }
 
+/* ---- adjusts ---- */
+
+/* The block the value of target `i` is written into: what it held is let go of. */
+BFUNC u32 bs_tslot(bs_run *r, u32 i) {
+  const bs_tcfg *c = &r->prog->targets[i];
+  bs_tstate *s = bs_ts(r, i);
+  c->walk(&r->x, s->q, bs_drop_one);
+  mem_fill(&r->x, s->q, 0, c->slot);
+  return s->q;
+}
+
+/* An added function's two arguments are in place but for their count: runs it. */
+static wb_status bs_run_added(bs_run *r, const bs_fnc *f) {
+  Cx *x = &r->x;
+  BS_RESULT done;
+  st_i32(x, f->args_at, 2u);
+  done = f->fn(x, f->args_at, f->res_at);
+  if (done.s != 0u) {
+    if (done.s != 2u) x->why = "an added function ended with a status that is neither done nor a trap";
+    bs_stop(r, 1, bs_hook_site(r->prog, BS_INIT));
+    return WB_TRAPPED;
+  }
+  return WB_OK;
+}
+
+/* The value of target `i` is in its block: p takes it at once, the run at the next instant. */
+BFUNC wb_status bs_adjust(bs_run *r, u32 i) {
+  Cx *x = &r->x;
+  const bs_prog *pg = r->prog;
+  const bs_tcfg *c = &pg->targets[i];
+  const bs_fnc *f = &c->set;
+  u32 q = bs_ts(r, i)->q;
+  bs_counters(r);
+  bs_copy(x, f->args_at + f->a0, pg->p_home, pg->p_size);
+  pg->walk_p(x, pg->p_home, bs_lend_one);
+  bs_copy(x, f->args_at + f->a1, q, c->stride);
+  c->walk(x, q, bs_lend_one);
+  if (bs_run_added(r, f) != WB_OK) return WB_TRAPPED;
+  pg->walk_p(x, pg->p_home, bs_drop_one);
+  bs_copy(x, pg->p_home, f->res_at, pg->p_size);
+  bs_ts(r, i)->dirty = 1;
+  r->retarget = 1;
+  return WB_OK;
+}
+
+/* The instant about to run takes what was adjusted: each place is logged once, at the value in force. */
+static void bs_take_targets(bs_run *r) {
+  u32 i;
+  bs_rec_begin(r);
+  for (i = 0; i < r->prog->ntargets; i++) {
+    bs_tstate *s = bs_ts(r, i);
+    if (s->dirty) bs_rec_target(r, i);
+    s->dirty = 0;
+  }
+  r->retarget = 0;
+  r->rec_force = 1;
+}
+
+/* On demand, the instant that takes an adjust runs `init` again on the new p, carrying `keep` and `persist`
+ * fields of the old state; the new state has read none of the held values. A trap leaves the old state. */
+static wb_status bs_reinit(bs_run *r) {
+  Cx *x = &r->x;
+  const bs_prog *pg = r->prog;
+  const bs_hook *h;
+  u32 i, made;
+  if (setjmp(x->fail)) {
+    bs_stop(r, 1, bs_hook_site(pg, BS_INIT));
+    return WB_TRAPPED;
+  }
+  h = &pg->init;
+  bs_take_targets(r);
+  bs_text_drop(r);
+  bs_counters(r);
+  st_i32(x, h->args_at, h->given);
+  bs_copy(x, h->args_at + h->p_arg, pg->p_home, pg->p_size);
+  pg->walk_p(x, pg->p_home, bs_lend_one);
+  {
+    BS_RESULT done = h->fn(x, h->args_at, h->res_at);
+    if (done.s != 0u) {
+      if (done.s != 2u) x->why = "a hook ended with a status that is neither done nor a trap";
+      bs_stop(r, 1, bs_hook_site(pg, BS_INIT));
+      return WB_TRAPPED;
+    }
+  }
+  made = h->res_at + h->value_res;
+  if (pg->carry.fn) {
+    const bs_fnc *f = &pg->carry;
+    bs_copy(x, f->args_at + f->a0, made, pg->state_size);
+    bs_copy(x, f->args_at + f->a1, pg->state_home, pg->state_size);
+    pg->walk_state(x, pg->state_home, bs_lend_one);
+    if (bs_run_added(r, f) != WB_OK) return WB_TRAPPED;
+    made = f->res_at;
+  }
+  pg->walk_state(x, pg->state_home, bs_drop_one);
+  bs_copy(x, pg->state_home, made, pg->state_size);
+  for (i = 0; i < pg->nports; i++) {
+    if (pg->ports[i].kind == BS_P_VALUE) bs_ps(r, i)->reread = 1;
+  }
+  return WB_OK;
+}
+
+/* Whether the step would run at the next instant of a demand clock, or always on another. */
+static int bs_would_step(const bs_run *r) {
+  return r->prog->step.fn && (r->prog->clock != BS_CLOCK_DEMAND || r->due || bs_wake(r));
+}
+
 /* The next instant of the Program's own clock: a step runs it. WB_IDLE when a demand clock has nothing. */
 BFUNC wb_status bs_step(bs_run *r, const wb_WallTime *now) {
   wb_status s;
-  if (!r || r->trapped || r->closed || !r->prog->step.fn) return WB_BAD_CALL;
-  if (r->prog->step.wall_arg != BS_NONE && !now) return WB_BAD_CALL;
-  if (r->prog->clock == BS_CLOCK_DEMAND && !r->due && !bs_wake(r)) {
+  if (!r || r->trapped || r->closed || (!r->prog->step.fn && !r->prog->ntargets)) return WB_BAD_CALL;
+  if (r->prog->step.fn && r->prog->step.wall_arg != BS_NONE && !now) return WB_BAD_CALL;
+  if (r->prog->clock == BS_CLOCK_DEMAND && !r->due && !r->retarget && !bs_wake(r)) {
     bs_ports_clear(r);
     return WB_IDLE;
   }
-  if (!bs_ports_ready(r)) return WB_BAD_CALL;
-  r->due = 0;
-  if (now) r->now = *now;
-  s = bs_call(r, BS_STEP, NULL);
-  if (s == WB_OK) s = bs_after(r);
+  if (bs_would_step(r) && !bs_ports_ready(r)) return WB_BAD_CALL;
+  if (r->retarget && r->prog->clock == BS_CLOCK_DEMAND) {
+    s = bs_reinit(r);
+    if (s != WB_OK) {
+      bs_rec_stopped(r);
+      return s;
+    }
+  } else if (r->retarget) {
+    bs_take_targets(r);
+  }
+  if (!bs_would_step(r)) {
+    /* an instant that only took an adjust */
+    bs_ports_clear(r);
+    r->due = 0;
+    bs_rec_step(r);
+    r->tick++;
+    s = bs_after(r);
+  } else {
+    r->due = 0;
+    if (now) r->now = *now;
+    s = bs_call(r, BS_STEP, NULL);
+    if (s == WB_OK) s = bs_after(r);
+  }
   if (s == WB_TRAPPED) bs_rec_stopped(r);
   return s;
 }

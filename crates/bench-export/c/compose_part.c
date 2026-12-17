@@ -31,7 +31,7 @@ int @P@_wbx_due(const @P@_run *run) {
   const bs_run *r;
   if (!run) return 0;
   r = &run->bs;
-  return !r->trapped && !r->closed && r->prog->step.fn && (r->due || bs_wake(r));
+  return !r->trapped && !r->closed && (r->retarget || (r->prog->step.fn && (r->due || bs_wake(r))));
 }
 
 void @P@_wbx_wake(@P@_run *run) {

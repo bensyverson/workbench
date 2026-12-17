@@ -109,7 +109,7 @@ pub fn export_macos(
         .map(String::from),
     );
     folder.cc = cc_line(program, &folder.sources);
-    let readme = readme(program, &session, &files, &folder, &panel);
+    let readme = readme(program, &session, &files, &folder, &panel) + &crate::export::not_adjustable_doc(&folder.notes);
     folder.files.push(("README".to_string(), readme.into_bytes()));
     Ok(folder)
 }
@@ -303,6 +303,9 @@ main.c includes `wb_macos.h` (which includes the Program's header) and defines t
   void wb_macos_draw(wb_app_run *run, wb_canvas *canvas);     /* fill the canvas from the state, after steps */
   wb_status wb_macos_key(wb_app_run *run, const wb_key *key); /* a key down or up, and the give it makes */
   wb_status wb_macos_pointer(wb_app_run *run, const wb_pointer *p); /* the pointer in canvas pixels */
+
+`wb_app_run` is your Program's `{program}_run`: pass `run` to the header's functions as it is, with no cast. A seam
+may call `{program}_adjust_*` and `{program}_builder`, and never `{program}_step`: the platform runs the instants.
 
 `wb_macos.h` says what each is given and when. The platform calls every seam on the run's thread between steps:
 main.c never sees a thread, and reads the state through the Program's header (`{program}.h`, whose comments are the

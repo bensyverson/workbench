@@ -92,7 +92,8 @@ pub fn export_esp32(
         .filter(|(n, _)| n.ends_with(".c"))
         .map(|(n, _)| n.clone())
         .collect();
-    let readme = readme(program, &s, &files, budgets);
+    let notes = crate::export::notes_of(&s.header);
+    let readme = readme(program, &s, &files, budgets) + &crate::export::not_adjustable_doc(&notes);
     files.push(("README".to_string(), readme.into_bytes()));
     Ok(Folder {
         name: program.to_string(),
@@ -100,6 +101,7 @@ pub fn export_esp32(
         sources,
         cc: "./run.sh input.txt".to_string(),
         pictures: false,
+        notes,
     })
 }
 

@@ -143,7 +143,7 @@ fn log_of_probes(prefix: &str, parts: &[&str], seed: u64, len: usize) -> Vec<Op>
                 r.below(12) as i64,
             )),
             6 => script.push(call(
-                &format!("{prefix}_slider_gain"),
+                &format!("{prefix}_adjust_gain"),
                 "gain",
                 Kind::Slider,
                 &[],
@@ -264,7 +264,7 @@ fn a_slider_takes_its_extremes_and_refuses_what_is_past_them() {
     };
     let mut script = vec![Op::Step];
     for x in [0.0f64, 100.0, -0.0, 100.0 + f64::from_bits(1), -f64::from_bits(1), 50.0] {
-        script.push(call("fan_slider_gain", "gain", Kind::Slider, &[], vec![Arg::F(x)]));
+        script.push(call("fan_adjust_gain", "gain", Kind::Slider, &[], vec![Arg::F(x)]));
         script.push(Op::Step);
     }
     let r = parity(ck, &c, &b, &script, 0, 1 << 24);

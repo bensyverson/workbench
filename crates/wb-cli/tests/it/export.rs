@@ -278,7 +278,7 @@ fn the_habit_tracker_and_the_epidemic_build_and_run() {
         eprintln!("skipping: no clang");
         return;
     }
-    // a step with a wall clock and kept values, and a Program with no step
+    // a step with a wall clock and kept values, and a Program with no `step` hook
     let (_, said) = export_build_run("habits", &[&example("habit-tracker/habits.bench")], "habits", 4, true);
     assert!(
         said.contains("open 0") && said.contains("step 0") && !said.contains("step 2"),
@@ -287,7 +287,8 @@ fn the_habit_tracker_and_the_epidemic_build_and_run() {
     assert!(!hashes(&said).is_empty(), "{said}");
     let (_, said) = export_build_run("epidemic", &[&example("epidemic/epidemic.bench")], "town", 1, true);
     assert!(said.contains("open 0") && said.contains("close 0"), "{said}");
-    assert!(!said.contains("step"), "the epidemic has no step: {said}");
+    // its `to:` Controls give it `town_step`, which answers WB_IDLE and runs no instant with nothing adjusted
+    assert!(said.contains("step 1") && !said.contains("step 0"), "{said}");
     assert!(said.contains("\"init\":\""), "init's hash is in the record: {said}");
 }
 
@@ -649,4 +650,148 @@ fn export_help_is_the_page_and_help_export_is_the_same_page() {
     assert_eq!(out(&wb(None, &["export", "c", "--help"])), text);
     assert_eq!(out(&wb(None, &["help", "export"])), text);
     assert!(out(&wb(None, &[])).contains("wb export"), "the primer lists it");
+}
+
+/// Exports `file`, builds the printed line over a `main.c` whose middle is `body`, runs it: its output and the
+/// record it wrote, with the folder. The buffer is what the header says adjusting takes.
+fn export_adjusted(tag: &str, file: &str, program: &str, body: &str) -> (PathBuf, String) {
+    let (dir, o) = export(tag, &[file, "--program", program]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let upper = program.to_ascii_uppercase();
+    let main = format!(
+        r#"#include <stdio.h>
+#include <stdlib.h>
+#include "{program}.h"
+#include "wb_cli.h"
+#ifndef {upper}_MEMORY_ADJUST
+#define {upper}_MEMORY_ADJUST 0u
+#endif
+
+static int sink(void *ctx, const char *text, size_t len) {{ return fwrite(text, 1, len, (FILE *)ctx) == len ? 0 : 1; }}
+
+int main(void) {{
+  size_t size = (size_t){upper}_MEMORY_MIN + {upper}_MEMORY_ADJUST + 4 * 1024 * 1024;
+  void *buffer = malloc(size);
+  wb_cli *cli = wb_cli_new(NULL, NULL);
+  FILE *rec = fopen("record.json", "wb");
+  wb_options o = {{ 0, sink, NULL, NULL, NULL }};
+  {program}_run *run = NULL;
+  int i;
+  (void)i;
+  o.record_ctx = rec;
+  printf("open %d\n", {program}_open(buffer, size, wb_cli_host(cli), &o, &run));
+{body}
+  printf("close %d\n", {program}_close(run));
+  fclose(rec);
+  wb_cli_free(cli);
+  free(buffer);
+  return 0;
+}}
+"#
+    );
+    std::fs::write(dir.join("main.c"), main).expect("main.c");
+    let bin = build_printed(&dir, &printed_cc(&o));
+    let run = Command::new(&bin)
+        .current_dir(&dir)
+        .output()
+        .expect("the exported program");
+    assert_eq!(code(&run), 0, "{}", all(&run));
+    (dir, out(&run))
+}
+
+fn replays_on(dir: &Path, file: &str, engine: &str) {
+    let record = dir.join("record.json").to_string_lossy().into_owned();
+    let r = wb(None, &["bench", "play", file, "--replay", &record, "--engine", engine]);
+    assert_eq!(code(&r), 0, "{engine}: {}", all(&r));
+    assert!(out(&r).contains("same state hashes"), "{engine}: {}", all(&r));
+}
+
+const LOAN_ADJUSTS: &str = r#"
+  printf("adjust %d\n", first_adjust_principal(run, 410000.0));
+  printf("step %d\n", first_step(run));
+  printf("step %d\n", first_step(run));
+  printf("adjust %d\n", first_adjust_years(run, 40));
+  printf("adjust %d\n", first_adjust_payment(run, true, 2500.0));
+  printf("step %d\n", first_step(run));
+"#;
+
+#[test]
+fn the_loan_explorers_folder_takes_an_adjust_through_first_step_once() {
+    let file = example("loan-explorer/loan-explorer.bench");
+    let (dir, said) = export_adjusted("adjust-loan", &file, "first", LOAN_ADJUSTS);
+    let steps: Vec<&str> = said.lines().filter(|l| l.starts_with("step")).collect();
+    assert_eq!(steps, ["step 0", "step 1", "step 0"], "{said}");
+    replays_on(&dir, &file, "tree");
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn adjusted_runs_replay_on_tree_wasm_and_c() {
+    let loan = example("loan-explorer/loan-explorer.bench");
+    // the dish keeps its state across an adjust on a frame clock, CHIP-8 on a tick clock
+    let dish = example("reaction-diffusion/reaction.bench");
+    let chip8 = example("chip8/chip8.bench");
+    let dish_body = r#"
+  for (i = 0; i < 90; i++) {
+    if (i == 3) { printf("adjust %d\n", dish_adjust_feed(run, 0.03)); printf("adjust %d\n", dish_adjust_speed(run, 4)); }
+    if (i == 40) printf("adjust %d\n", dish_adjust_kill(run, 0.06));
+    { wb_status s = dish_step(run); if (s != WB_OK) { printf("step %d at %d trap %s %s\n", s, i, dish_trap(run).name, dish_trap(run).file); return 1; } }
+  }
+"#;
+    let chip8_body = r#"
+  for (i = 0; i < 90; i++) {
+    if (i == 3) printf("adjust %d\n", machine_adjust_speed(run, 1200));
+    if (i == 40) { printf("adjust %d\n", machine_adjust_speed(run, 60)); printf("adjust %d\n", machine_adjust_style(run, machine_Style_original)); }
+    { wb_status s = machine_step(run); if (s != WB_OK) { printf("step %d at %d trap %s\n", s, i, machine_trap(run).name); return 1; } }
+  }
+"#;
+    for (tag, file, program, body) in [
+        ("all-loan", &loan, "first", LOAN_ADJUSTS),
+        ("all-dish", &dish, "dish", dish_body),
+        ("all-chip8", &chip8, "machine", chip8_body),
+    ] {
+        let (dir, said) = export_adjusted(tag, file, program, body);
+        assert!(
+            said.lines()
+                .filter(|l| l.starts_with("adjust"))
+                .all(|l| l == "adjust 0"),
+            "{said}"
+        );
+        let record = std::fs::read_to_string(dir.join("record.json")).expect("record");
+        assert!(record.contains("\"kind\":\"target\""), "{program}");
+        for engine in ["tree", "wasm", "c"] {
+            replays_on(&dir, file, engine);
+        }
+    }
+}
+
+#[test]
+fn a_target_the_clock_reads_is_printed_and_listed_as_not_live() {
+    let src = scratch("not-live-src");
+    let file = src.join("beat.bench");
+    std::fs::write(
+        &file,
+        "bench 1
+use view { Node, View, el, text }
+record State { n: int = 0 }
+pub builder Beat { rate: f64 in 1.0...10.0 = 2.0 }
+pub language Beat {
+  fn clock(p: Beat) -> Clock { return .tick(seconds: 1 / p.rate) }
+  fn init(p: Beat) -> State { return State() }
+  fn step(st: inout State, p: Beat) { st.n += 1 }
+}
+pub ui Beat {
+  fn face(st: State, p: Beat, v: View) -> Node { return el(.div, .(), [text(\"\")]) }
+  control rate = .number(to: (p) => p.rate)
+}
+pub let beat = Beat()
+",
+    )
+    .expect("source");
+    let (dir, o) = export("not-live", &[&file.to_string_lossy()]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let line = "`rate` is not live in the app: the clock reads it";
+    assert!(out(&o).contains(line), "{}", out(&o));
+    let readme = std::fs::read_to_string(dir.join("README")).expect("README");
+    assert!(readme.contains("Not adjustable") && readme.contains(line), "{readme}");
 }

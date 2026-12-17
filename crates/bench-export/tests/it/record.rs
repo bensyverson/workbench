@@ -575,7 +575,7 @@ fn a_demand_programs_events_values_and_unions_are_logged_where_the_step_takes_th
                     oracle.step();
                 }
             }
-            Op::Raw { .. } => unreachable!(),
+            Op::Adjust { .. } | Op::Raw { .. } => unreachable!(),
         }
     }
     script += "CLOSE\n";

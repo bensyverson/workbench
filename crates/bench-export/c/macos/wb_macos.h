@@ -16,6 +16,10 @@
  *   void wb_macos_draw(wb_app_run *run, wb_canvas *canvas);
  *   wb_status wb_macos_key(wb_app_run *run, const wb_key *key);
  *   wb_status wb_macos_pointer(wb_app_run *run, const wb_pointer *pointer);
+ *
+ * `wb_app_run` is your Program's `<p>_run` (wb_app.h): pass `run` to the functions of the Program's header as it
+ * is, with no cast. A seam may call `<p>_adjust_*` and `<p>_builder`, and never `<p>_step`: the platform runs
+ * the instants.
  */
 #ifndef WB_MACOS_H
 #define WB_MACOS_H

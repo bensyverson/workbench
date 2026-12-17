@@ -593,6 +593,32 @@ impl<'a, 'g, 'u> Writers<'a, 'g, 'u> {
     }
 }
 
+/// The check and the write of a value of `ty` (whose table is `desc`) as one C argument, and the C of both;
+/// `None` for text, which the caller writes. `tag` names them apart from every other place's.
+pub(super) fn value_fns<'a>(
+    g: &mut Gen<'a>,
+    ck: &'a Checked,
+    desc: &Desc,
+    ty: TyId,
+    tag: String,
+) -> Res<(Option<(String, String)>, String)> {
+    let mut used = BTreeSet::new();
+    let mut w = Writers {
+        g,
+        ck,
+        desc,
+        tag,
+        n: 0,
+        memo: HashMap::new(),
+        eqs: HashMap::new(),
+        out: String::new(),
+        names: &[],
+        used: &mut used,
+    };
+    let f = w.node(desc.root, ty)?;
+    Ok((f.ck.zip(f.wr), w.out))
+}
+
 fn union_case_count(g: &Gen<'_>, ck: &Checked, ty: TyId) -> Option<usize> {
     match ck.types.kind(ty) {
         TyKind::Union(d) => Some(g.cases_of(*d).len()),

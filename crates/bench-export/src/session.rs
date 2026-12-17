@@ -17,6 +17,7 @@
 
 mod ports;
 mod readers;
+mod targets;
 
 pub(crate) use ports::{file_accept_entries, is_host};
 
@@ -246,10 +247,22 @@ pub fn session(
     let lang = wb_run::language_of(ck, eval, program)
         .ok_or_else(|| SessionError::new(format!("`{program}` is no Program of this source")))?;
     let hooks = hooks_of(&lang);
-    let clock = clock_of(ck, eval, program, &lang)?;
-    let ir = bench_ir::lower_program_with(ck, program, &hooks, eval)
+    let live = header.targets.live.clone();
+    let clock = match clock_of(ck, eval, program, &lang)? {
+        // an init-only Program with a live target has instants, a millisecond apart
+        ("BS_CLOCK_NONE", ..) if !live.is_empty() => ("BS_CLOCK_DEMAND", 1, 1000),
+        c => c,
+    };
+    let mut ir = bench_ir::lower_program_with(ck, program, &hooks, eval)
         .map_err(|e| SessionError::new(format!("`{program}` does not lower: {}", e.message)))?;
-    let lir = bench_lir::lower::lower(&ir, &hooks)
+    let carried = if clock.0 == "BS_CLOCK_DEMAND" {
+        crate::adjust::carried(&lang)
+    } else {
+        Vec::new()
+    };
+    let added = crate::adjust::add(&mut ir, &live, &carried).map_err(SessionError::new)?;
+    let entries = added.entries(&hooks);
+    let lir = bench_lir::lower::lower(&ir, &entries)
         .map_err(|e| SessionError::new(format!("does not lower to memory form: {e}")))?;
     if let Some(f) = bench_lir::verify::verify(&lir).first() {
         return Err(SessionError::new(format!(
@@ -261,8 +274,8 @@ pub fn session(
     let ir = Rc::new(ir);
     let opened = LirSession::open_lowered(
         ir.clone(),
-        bench_lir::lower::lower(&ir, &hooks).map_err(|e| SessionError::new(e.to_string()))?,
-        &hooks,
+        bench_lir::lower::lower(&ir, &entries).map_err(|e| SessionError::new(e.to_string()))?,
+        &entries,
     )
     .map_err(|e| SessionError::new(format!("the interpreter does not open it: {e}")))?;
     let (mem, _, base) = opened.memory();
@@ -329,6 +342,22 @@ pub fn session(
         total += align_up(s.abi.args_size, 16);
         s.res_at = base + total;
         total += align_up(s.abi.result_size.max(1), 16);
+    }
+    // the added functions' areas, after the hooks' as the interpreter's session laid them out
+    let mut areas = Vec::new();
+    for name in &entries[hooks.len()..] {
+        let fid = ir
+            .entries
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, f)| *f)
+            .ok_or_else(|| SessionError::new(format!("no entry {name}")))?;
+        let abi = entry_abi(&ir, fid).map_err(|e| SessionError::new(e.to_string()))?;
+        let args_at = base + total;
+        total += align_up(abi.args_size, 16);
+        let res_at = base + total;
+        total += align_up(abi.result_size.max(1), 16);
+        areas.push((*name, abi, args_at, res_at));
     }
     let state_home = base;
     let p_home = base + 2 * state_size;
@@ -579,18 +608,34 @@ pub fn session(
     let out_api = ports::outputs(&mut rd, &planned, &header.protos, &prefix, inputs.n_inputs)?;
     let (rd_protos, rd_bodies) = rd.finish(&reader_protos)?;
 
+    let mut adjusting = targets::adjusts(&mut targets::Glue {
+        g: &mut g,
+        ck,
+        header: &header,
+        ir: &ir,
+        lir: &lir,
+        added: &added,
+        areas: &areas,
+        symbol: &entry_fn,
+    })?;
+
     // the public functions
     let run_c = header.run_ty.clone();
     let mut api = String::new();
     let run_struct = format!(
-        "struct {run_c} {{\n  bs_run bs;\n  bs_pstate ps[{}];\n}};\n\n",
-        planned.plans.len().max(1)
+        "struct {run_c} {{\n  bs_run bs;\n  bs_pstate ps[{}];\n{}}};\n\n",
+        planned.plans.len().max(1),
+        if live.is_empty() {
+            String::new()
+        } else {
+            format!("  bs_tstate ts[{}];\n", live.len())
+        }
     );
     let _ = write!(
         api,
         "wb_status {prefix}_open(void *buffer, size_t size, const wb_host *host, const wb_options *options,\n                    {run_c} **run) {{\n  bs_run *r = NULL;\n  wb_status s;\n  if (!run) return WB_BAD_CALL;\n  s = bs_open(&bs_{prefix}_prog, buffer, size, host, options, &r);\n  *run = ({run_c} *)r;\n  return s;\n}}\n\n"
     );
-    if lang.step.is_some() {
+    if lang.step.is_some() || !live.is_empty() {
         let step = proto_of(&format!("{prefix}_step")).ok_or_else(|| SessionError::new("no step function"))?;
         let wall = step.params.get(1).map(|a| a.name.clone());
         let _ = write!(
@@ -639,19 +684,21 @@ pub fn session(
         "#ifdef WB_PLATFORM_HOOKS\nsize_t {prefix}_platform_memory(const {run_c} *run);\nsize_t {prefix}_platform_memory(const {run_c} *run) {{ return run ? (size_t)(run->bs.x.mem - (const uint8_t *)run) + run->bs.x.mem_len : 0; }}\n#endif\n"
     );
 
+    api.push_str(&std::mem::take(&mut adjusting.api));
     let prog_tail = format!(
-        "{}{}",
+        "{}{}{}",
         inputs.tail,
         host::tail(
             program,
             kept.as_ref(),
             requests.as_ref().map(|r| (r.table.as_str(), r.n)),
             &prefix
-        )
+        ),
+        adjusting.tail
     );
     let (kind, pn, pd) = clock;
     let facts = Facts {
-        step: lang.step.is_some(),
+        step: lang.step.is_some() || !live.is_empty(),
         text: lang.has_text,
         wall: lang.ports.iter().any(|p| matches!(p.kind, PortKind::Wall { .. })),
         tick: (kind == "BS_CLOCK_TICK").then_some((pn, pd)),
@@ -690,6 +737,7 @@ pub fn session(
     c.push_str(&state_desc.to_c(&host::state_desc_name(&prefix)));
     c.push_str("\n\n");
     c.push_str(&inputs.code);
+    c.push_str(&adjusting.code);
     if let Some(k) = &kept {
         c.push_str(&k.code);
     }

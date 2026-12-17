@@ -5,10 +5,12 @@ use super::ctypes::{CTy, Gen, Param, Proto, Res, comment};
 use super::ports::{port_label, record_doc, union_cases};
 use super::text::{banner, memory_doc, open_doc, render, state_doc, step_doc, text_doc, text_hook_doc};
 use super::{EVENT_QUEUE_CAP, Header, HeaderError, MemoryNeed, RUN_OBJECT_BASE, RUN_OBJECT_PER_PORT, STEP_ALLOWANCE};
+use crate::adjust::{self, Target, Targets};
 use bench_check::{Checked, DeclInfo, TyKind};
 use bench_eval::{Outcome, Program as EvalProgram};
 use bench_ir::Ty;
 use bench_lir::lower::entry_abi;
+use bench_lir::session::HookSession;
 use bench_lir::{LirSession, align_up, layout::layout};
 use std::rc::Rc;
 use wb_run::{Clock, Language, Port, PortEffect, PortKind};
@@ -57,18 +59,44 @@ fn hooks_of(lang: &Language) -> Vec<&'static str> {
 /// What `<P>_MEMORY_MIN` is made of (see [`MemoryNeed`]): bench-lir's footprint, the interpreter's memory
 /// after `init` (the C run's `open` ends at the same place: the lowering and the allocator are one), the run
 /// object and the ports' queues from the layout of each port's record.
-pub fn memory_need(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, lang: &Language) -> Res<MemoryNeed> {
+///
+/// A Program with adjustable places is also measured with each at the extremes of its type, one at a time; the
+/// second answer names the place that set the number. When `init` runs again (`reinit`) the old state is held
+/// while the new one is made, so what `init` builds is counted twice.
+pub(crate) fn memory_need(
+    ck: &Checked,
+    eval: &mut EvalProgram<'_>,
+    program: &str,
+    lang: &Language,
+    targets: &Targets,
+    reinit: bool,
+) -> Res<(MemoryNeed, Option<String>)> {
     let hooks = hooks_of(lang);
     let no = |what: &str, e: String| HeaderError::new(format!("`{program}`"), format!("{what}: {e}"));
-    let ir = bench_ir::lower_program_with(ck, program, &hooks, eval)
+    // the extremes are built by the interpreter before the lowering borrows its constants
+    let mut extremes = Vec::new();
+    let eval_built = eval.program_value(program).cloned();
+    if let Some(built) = eval_built.clone() {
+        for t in &targets.live {
+            for v in eval.target_extremes(&built, &t.address).unwrap_or_default() {
+                if let Ok(p) = eval.with_target(program, &built, &t.address, &v) {
+                    extremes.push((t.control.clone(), v, p));
+                }
+            }
+        }
+    }
+    let mut ir = bench_ir::lower_program_with(ck, program, &hooks, eval)
         .map_err(|e| no("does not lower, so its memory cannot be read", e.message))?;
-    let lir = bench_lir::lower::lower(&ir, &hooks).map_err(|e| {
+    let carried = if reinit { adjust::carried(lang) } else { Vec::new() };
+    let added = adjust::add(&mut ir, &targets.live, &carried).map_err(|e| no("cannot be adjusted", e))?;
+    let entries = added.entries(&hooks);
+    let lir = bench_lir::lower::lower(&ir, &entries).map_err(|e| {
         no(
             "does not lower to memory form, so its memory cannot be read",
             e.to_string(),
         )
     })?;
-    let footprint = bench_lir::footprint::footprint(&ir, &lir, &hooks)
+    let footprint = bench_lir::footprint::footprint(&ir, &lir, &entries)
         .map(|f| f.total())
         .map_err(|e| no("has no footprint", e.to_string()))?;
 
@@ -104,15 +132,41 @@ pub fn memory_need(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, lang
     }
 
     // what init builds: the interpreter's memory after it ran (the footprint when it cannot run here)
-    let init = Some(Rc::new(ir))
-        .and_then(|ir| {
-            let mut sess = LirSession::open_lowered(ir.clone(), lir, &hooks).ok()?;
-            let done = sess.call("init", vec![], bench_rt::Budget::default(), Some(ck));
-            done.result.ok()?;
-            Some(u64::from(sess.memory_len()))
-        })
-        .unwrap_or(footprint)
-        .max(footprint);
+    let ir = Rc::new(ir);
+    let ran = |p: Option<&bench_rt::Val>| -> Option<u64> {
+        let lir = bench_lir::lower::lower(&ir, &entries).ok()?;
+        let mut sess = LirSession::open_lowered(ir.clone(), lir, &entries).ok()?;
+        if let Some(p) = p
+            && !sess.set_builder(p)
+        {
+            return None;
+        }
+        let done = sess.call("init", vec![], bench_rt::Budget::default(), Some(ck));
+        done.result.ok()?;
+        Some(u64::from(sess.memory_len()))
+    };
+    let init = ran(None).unwrap_or(footprint).max(footprint);
+    // a probe writes `p` once more than `open` does, so what a place adds is measured against the built
+    // values probed the same way
+    let base = match extremes.is_empty() {
+        true => None,
+        false => eval_built.as_ref().and_then(|p| ran(Some(p))),
+    };
+    let (mut grow, mut set_by) = (0, None);
+    for (control, value, p) in &extremes {
+        if let (Some(n), Some(base)) = (ran(Some(p)), base)
+            && n.saturating_sub(base) > grow
+        {
+            grow = n - base;
+            set_by = Some(format!("`{control}` at {}", wb_base::canonical(value)));
+        }
+    }
+    let again = if reinit && !targets.live.is_empty() {
+        init + grow - footprint
+    } else {
+        0
+    };
+    let adjust = grow + again;
     let nports = lang
         .ports
         .iter()
@@ -126,13 +180,20 @@ pub fn memory_need(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, lang
             )
         })
         .count() as u64;
-    Ok(MemoryNeed {
-        footprint,
-        init,
-        run_object: RUN_OBJECT_BASE + nports * RUN_OBJECT_PER_PORT,
-        queues,
-        step: STEP_ALLOWANCE,
-    })
+    let ntargets = targets.live.len() as u64;
+    // each adjusted value is held in a block of its own (16 bytes, the smallest size class, or a vector's 32)
+    queues += ntargets * 32;
+    Ok((
+        MemoryNeed {
+            footprint,
+            init,
+            run_object: RUN_OBJECT_BASE + (nports + ntargets) * RUN_OBJECT_PER_PORT,
+            queues,
+            step: STEP_ALLOWANCE,
+            adjust,
+        },
+        set_by,
+    ))
 }
 
 /// The Program's clock, read by running its `clock` hook (a Program with `step` and no `clock` is on
@@ -170,8 +231,9 @@ pub fn build(
     eval: &mut EvalProgram<'_>,
     program: &str,
     lang: &Language,
-    memory: MemoryNeed,
+    (memory, set_by): (MemoryNeed, Option<String>),
     clock: &ClockNote,
+    targets: Targets,
 ) -> Res<Header> {
     let ck = g.ck;
     let p = g.prefix.clone();
@@ -179,6 +241,7 @@ pub fn build(
     // the names the header fixes are claimed first, so a Bench name that spells one moves, not they
     let guard = g.globals.claim(&format!("{up}_H"));
     let mem_macro = g.globals.claim(&format!("{up}_MEMORY_MIN"));
+    let adjust_macro = (memory.adjust > 0).then(|| g.globals.claim(&format!("{up}_MEMORY_ADJUST")));
     let run_c = g.global("run")?;
     let run_ptr = format!("{run_c} *");
     let run_const = format!("const {run_c} *");
@@ -188,7 +251,7 @@ pub fn build(
     for n in ["open", "step", "text", "state", "builder", "trap", "close"] {
         fixed_names.insert(n, g.global(n)?);
     }
-    let has_step = lang.step.is_some();
+    let has_step = lang.step.is_some() || !targets.live.is_empty();
     let has_text = lang.has_text;
     let wall: Option<&Port> = lang.ports.iter().find(|p| matches!(p.kind, PortKind::Wall { .. }));
     let kept_names: Vec<String> = lang.kept.iter().map(|k| k.name.clone()).collect();
@@ -214,7 +277,16 @@ pub fn build(
             "wb_status",
             &fixed_names["step"],
             &params,
-            step_doc(clock, wall, !kept_names.is_empty()),
+            match lang.step {
+                Some(_) => {
+                    let mut doc = step_doc(clock, wall, !kept_names.is_empty());
+                    if !targets.live.is_empty() {
+                        doc.push_str(adjusted_step_doc(clock));
+                    }
+                    doc
+                }
+                None => init_only_step_doc(!kept_names.is_empty()),
+            },
         )?)
     } else {
         None
@@ -241,18 +313,20 @@ pub fn build(
         &state.c,
         &fixed_names["state"],
         &[(run_const.as_str(), "run")],
-        state_doc(has_step),
+        state_doc(lang.step.is_some()),
     )?;
     let builder_proto = match &builder {
-        Some(b) => Some(
-            g.fixed(
-                &b.c,
-                &fixed_names["builder"],
-                &[(run_const.as_str(), "run")],
+        Some(b) => Some(g.fixed(
+            &b.c,
+            &fixed_names["builder"],
+            &[(run_const.as_str(), "run")],
+            if targets.live.is_empty() {
                 "The builder values the Program was exported with (the Program's `let`; they cannot change in a run)."
-                    .into(),
-            )?,
-        ),
+                    .into()
+            } else {
+                format!("The builder values in force: the Program's `let`, with what `{p}_adjust_*` set.")
+            },
+        )?),
         None => None,
     };
     let trap = g.fixed(
@@ -447,6 +521,34 @@ pub fn build(
         }
     }
 
+    // ---- the adjusts ----
+    let mut adjusts: Vec<Proto> = Vec::new();
+    for t in &targets.live {
+        let mut ty = strip(ck, t.ty);
+        let optional = match ck.types.kind(ty) {
+            TyKind::Optional(inner) => {
+                ty = strip(ck, *inner);
+                true
+            }
+            _ => false,
+        };
+        let c = if matches!(ck.types.kind(ty), TyKind::String) {
+            "const char *".to_string()
+        } else {
+            // the optional's struct is what the run holds, so it is declared too
+            g.cty(t.ty)?;
+            g.cty(ty)?.c
+        };
+        let mut params = vec![(run_ptr.as_str(), "run")];
+        if optional {
+            params.push(("bool", "has"));
+        }
+        params.push((c.as_str(), "value"));
+        let name = g.global(&format!("adjust_{}", t.control))?;
+        let doc = adjust_doc(ck, t, lang.step.is_some(), clock, optional);
+        adjusts.push(g.fixed("wb_status", &name, &params, doc)?);
+    }
+
     // ---- the text ----
     let mut fixed: Vec<Proto> = vec![open];
     fixed.extend(step);
@@ -474,6 +576,13 @@ pub fn build(
     ));
     let memory_min = memory.min();
     t.push_str(&format!("#define {mem_macro} {memory_min}u\n\n"));
+    if let Some(name) = &adjust_macro {
+        t.push_str(&comment(
+            "",
+            &adjust_memory_doc(&fixed_names["open"], &mem_macro, set_by.as_deref()),
+        ));
+        t.push_str(&format!("#define {name} {}u\n\n", memory.adjust));
+    }
     t.push_str(&comment(
         "",
         "A run of the Program. Lives inside the buffer given to open.",
@@ -523,6 +632,24 @@ pub fn build(
     );
     section(
         &mut t,
+        Some(&format!(
+            "Adjusting the Program while it runs. An adjust writes the builder at once ({p}_builder reads it back) and reaches the state at the next instant, where the record logs it once, at the value in force then. A value outside the place's type answers WB_REFUSED and changes nothing; WB_TRAPPED is the run's memory filling."
+        )),
+        &adjusts,
+    );
+    if !targets.omitted.is_empty() {
+        let lines: String = targets
+            .omitted
+            .iter()
+            .map(|(control, why)| format!("\n`{control}`: {why}."))
+            .collect();
+        t.push_str(&comment(
+            "",
+            &format!("Not adjustable: these `to:` Controls have no function.{lines}"),
+        ));
+    }
+    section(
+        &mut t,
         Some(
             "Reading values. An _at, _key or _value past the end answers a zero value; a map's _get answers whether the key is in it and sets *value when it is.",
         ),
@@ -531,6 +658,8 @@ pub fn build(
     t.push_str("\n#endif\n");
     let mut protos = fixed;
     protos.extend(ports);
+    let adjust_names = adjusts.iter().map(|a| a.name.clone()).collect();
+    protos.extend(adjusts);
     protos.extend(readers);
     Ok(Header {
         prefix: p,
@@ -540,7 +669,69 @@ pub fn build(
         memory,
         protos,
         touches: g.touches.clone(),
-        macros: vec![mem_macro],
+        macros: std::iter::once(mem_macro).chain(adjust_macro).collect(),
         run_ty: run_c,
+        targets,
+        adjusts: adjust_names,
     })
+}
+
+fn strip(ck: &Checked, mut ty: bench_check::TyId) -> bench_check::TyId {
+    while let TyKind::Range { base, .. } = ck.types.kind(ty) {
+        ty = *base;
+    }
+    ty
+}
+
+/// The comment on `<P>_MEMORY_ADJUST`.
+fn adjust_memory_doc(open: &str, min: &str, set_by: Option<&str>) -> String {
+    let mut s = format!(
+        "What adjusting can need past {min}: give {open} {min} plus this and any one place may take any value of its type. It is what init builds at that value, and the old state held while init runs again. {min} alone runs the Program as exported; an adjust that needs more than the buffer has traps WB_TRAP_MEMORY, in the adjust or in the step that takes it, and the run is over."
+    );
+    if let Some(by) = set_by {
+        s.push_str(&format!(" The largest measured was {by}."));
+    }
+    s
+}
+
+/// The comment on one `<p>_adjust_<control>`.
+fn adjust_doc(ck: &Checked, t: &Target, steps: bool, clock: &ClockNote, optional: bool) -> String {
+    let mut ty = t.ty;
+    if let TyKind::Optional(inner) = ck.types.kind(ty) {
+        ty = *inner;
+    }
+    let mut s = format!("{}: sets `{}`", t.control, t.address);
+    if let TyKind::Range { lo, hi, .. } = ck.types.kind(ty) {
+        s.push_str(&format!(", from {} to {}", f64::from_bits(*lo), f64::from_bits(*hi)));
+    }
+    if let Some(u) = &t.unit {
+        s.push_str(&format!(" ({u})"));
+    }
+    s.push('.');
+    if optional {
+        s.push_str(" has = false is auto (none), and value is then not read.");
+    }
+    s.push_str(if steps && !matches!(clock, ClockNote::Demand) {
+        " The next step reads it; the state stands."
+    } else {
+        " This Program runs on demand, so `init` runs again at the next instant (keep and persist fields are carried)."
+    });
+    s
+}
+
+fn adjusted_step_doc(clock: &ClockNote) -> &'static str {
+    if matches!(clock, ClockNote::Demand) {
+        " An adjust makes an instant due too: init runs again on the new builder, and the step runs only if something else was waiting."
+    } else {
+        " The step also sees what was adjusted since the last one."
+    }
+}
+
+fn init_only_step_doc(kept: bool) -> String {
+    let mut s = "Runs the next instant, if something was adjusted since the last: init runs again on the new builder. The Program has no step, so nothing else makes an instant. Answers WB_OK, WB_IDLE (nothing was adjusted)".to_string();
+    if kept {
+        s.push_str(", WB_NOT_KEPT (the store refused the kept values)");
+    }
+    s.push_str(" or WB_TRAPPED (a trap in that init; the run is then discarded).");
+    s
 }

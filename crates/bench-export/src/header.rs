@@ -67,6 +67,10 @@ pub struct MemoryNeed {
     pub queues: u64,
     /// [`STEP_ALLOWANCE`].
     pub step: u64,
+    /// `<P>_MEMORY_ADJUST`, what an adjust can need past `<P>_MEMORY_MIN`: the most any one place's extreme
+    /// builds past the built values, and the second copy held while `init` runs again. Zero for a Program with
+    /// no adjustable place.
+    pub adjust: u64,
 }
 
 impl MemoryNeed {
@@ -137,6 +141,25 @@ pub struct Header {
     pub macros: Vec<String>,
     /// The C name of the run type (`<prefix>_run`).
     pub run_ty: String,
+    /// The places the Program may be adjusted at, and the Controls with `to:` that have none.
+    pub(crate) targets: crate::adjust::Targets,
+    /// The `<p>_adjust_<control>` names, one for each live target, in order.
+    pub(crate) adjusts: Vec<String>,
+}
+
+impl Header {
+    /// Each `<p>_adjust_<control>`, with its target's address as the record names it and the target's type.
+    pub fn adjustable(&self) -> impl Iterator<Item = (&str, &str, bench_check::TyId)> {
+        self.adjusts
+            .iter()
+            .zip(&self.targets.live)
+            .map(|(f, t)| (f.as_str(), t.address.as_str(), t.ty))
+    }
+
+    /// The `to:` Controls with no `<p>_adjust_<control>`, each with why.
+    pub fn not_adjustable(&self) -> &[(String, String)] {
+        &self.targets.omitted
+    }
 }
 
 /// The header of the Program `program` of a checked and built source.
@@ -169,9 +192,11 @@ pub fn header_gen<'a>(
         )
     })?;
     api::refuse_what_has_no_form(ck, &lang)?;
-    let memory = api::memory_need(ck, eval, program, &lang)?;
+    let targets = crate::adjust::targets(ck, eval, program, &lang);
     let clock = api::clock(ck, eval, program, &lang)?;
+    let reinit = lang.step.is_none() || matches!(clock, api::ClockNote::Demand);
+    let memory = api::memory_need(ck, eval, program, &lang, &targets, reinit)?;
     let mut g = Gen::new(ck, program);
-    let out = api::build(&mut g, eval, program, &lang, memory, &clock)?;
+    let out = api::build(&mut g, eval, program, &lang, memory, &clock, targets)?;
     Ok((out, g))
 }

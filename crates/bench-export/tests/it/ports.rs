@@ -144,6 +144,11 @@ pub enum Op {
         args: Vec<Arg>,
         status: u32,
     },
+    /// A person's adjust: the place's address and its value (`None`: an optional's auto).
+    Adjust {
+        address: String,
+        value: Option<Arg>,
+    },
     Step,
 }
 
@@ -156,6 +161,18 @@ impl Op {
             args,
         }
     }
+    /// An adjust of the place at `address`; an optional target's arguments are `has` and the value.
+    pub fn adjust(address: &str, args: &[Arg]) -> Op {
+        Op::Adjust {
+            address: address.to_string(),
+            value: match args {
+                [Arg::B(false), _] => None,
+                [.., x] => Some(x.clone()),
+                [] => None,
+            },
+        }
+    }
+
     pub fn set(func: &str, name: &str, fields: &[&'static str], args: Vec<Arg>) -> Op {
         Op::Set {
             func: func.into(),
@@ -579,6 +596,12 @@ impl Oracle {
                 self.run.input(Input::value(t, name, json_of(fields, args)))?;
                 self.cur.insert(name.clone(), format!("{:?}", args));
             }
+            Op::Adjust { address, value } => {
+                let json = value.as_ref().map_or("null".to_string(), Arg::json);
+                let value = wb_base::json::parse(&json).unwrap_or_else(|e| panic!("{json}: {e:?}"));
+                self.run.input(Input::target(t, address, value))?;
+                self.gives += 1;
+            }
             Op::Step | Op::Raw { .. } => unreachable!(),
         }
         Ok(())
@@ -718,6 +741,7 @@ fn compare_one(
                 }
                 text.push('\n');
             }
+            Op::Adjust { .. } => unreachable!("no adjust in these scripts"),
             Op::Step => text.push_str("S\n"),
         }
     }
@@ -780,6 +804,7 @@ fn compare_one(
                     (s, v) => bad.push(format!("op {i} {op:?}: C answered {s}, the oracle {v:?}")),
                 }
             }
+            Op::Adjust { .. } => unreachable!("no adjust in these scripts"),
             Op::Raw { status: want, .. } => {
                 if kind != 'g' {
                     bad.push(format!("op {i}: the driver answered a step to a give"));

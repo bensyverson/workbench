@@ -17,6 +17,7 @@ use bench_c::Budgets;
 use bench_check::{Checked, DeclInfo, FloatTy, IntTy, MemorySources, TyId, TyKind, check};
 use bench_eval::{Budget, Program as EvalProgram};
 use bench_export::export::{Folder, Target, export_c};
+use bench_export::header::Header;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -380,6 +381,8 @@ enum Kind {
     Event,
     Value,
     Slider,
+    /// `<p>_adjust_<control>`: a `target` entry.
+    Adjust,
 }
 
 /// One C function a log calls: a give, a set or a slider.
@@ -521,6 +524,26 @@ fn calls_of(
         }
     }
     (calls, skipped)
+}
+
+/// The adjusts a header declares, as calls: an optional target's takes `has` first. A vector is not drawn.
+fn adjust_calls(ck: &Checked, header: &Header) -> Vec<CallSpec> {
+    header
+        .adjustable()
+        .filter_map(|(func, address, ty)| {
+            let slots = match ck.types.kind(ty) {
+                TyKind::Optional(inner) => vec![Gen::Bool, gen_of(ck, *inner)?],
+                _ => vec![gen_of(ck, ty)?],
+            };
+            Some(CallSpec {
+                func: func.to_string(),
+                input: address.to_string(),
+                kind: Kind::Adjust,
+                fields: Vec::new(),
+                slots,
+            })
+        })
+        .collect()
 }
 
 /// One op of a log: a call of `calls[k]` with these arguments, or a step.
@@ -954,18 +977,18 @@ fn rig(fix: &mut Fixture, label: &str, program: &str, budgets: Budgets) -> Resul
     let protos = protos(&header);
     fix.program = program.to_string();
     let p = program.to_string();
-    let (calls, skipped) = calls_of(
+    let (mut calls, skipped) = calls_of(
         fix,
         program,
         &protos,
         &|verb, name| format!("{p}_{verb}_{name}"),
         &|name| name.to_string(),
     );
-    let lang = wb_run::language_of(fix.ck, &fix.eval, program).expect("a language");
+    let declared = bench_export::header::header(fix.ck, &mut fix.eval, program).map_err(|e| e.to_string())?;
+    calls.extend(adjust_calls(fix.ck, &declared));
     let has_step = protos.contains_key(&format!("{p}_step"));
     let has_text = protos.contains_key(&format!("{p}_text"));
     let wall = protos.get(&format!("{p}_step")).is_some_and(|x| !x.is_empty());
-    let _ = lang;
     let main = program_main(&p, &calls, &protos, has_step, has_text);
     Ok(Rig {
         label: label.to_string(),
@@ -1002,6 +1025,7 @@ fn oracle_pass(fix: &Fixture, rig: &Rig, script: &[Sc], seed: u32) -> (Expect, V
                 let c = &rig.calls[*k];
                 let op = match c.kind {
                     Kind::Value => Op::set(&c.func, &c.input, &c.fields, args.clone()),
+                    Kind::Adjust => Op::adjust(&c.input, args),
                     _ => Op::give(&c.func, &c.input, &c.fields, args.clone()),
                 };
                 want.push(Expect::Call(oracle.input(&op).err().map(|e| e.code.to_string())));
@@ -1124,7 +1148,7 @@ fn compare(rig: &Rig, script: &[Sc], first: &Expect, want: &[Expect], out: &str,
                 let status: i32 = l.strip_prefix("give ").and_then(|s| s.parse().ok()).unwrap_or(-1);
                 match (status, verdict) {
                     (0, None) => {}
-                    (3, Some(c)) if c == "N012" || c == "N011" => stats.refused += 1,
+                    (3, Some(c)) if c == "N012" || c == "N011" || c == "N008" => stats.refused += 1,
                     (s, v) => bad.push(format!(
                         "op {i} {:?}: C answered {s} to a call, the oracle {v:?}",
                         script[i]
@@ -1324,10 +1348,25 @@ fn wrig(fix: &mut Fixture, label: &str, name: &str, c: &Composed, budgets: Budge
         );
         calls.extend(cs);
         skipped.extend(sk);
+        let declared = bench_export::header::header(fix.ck, &mut fix.eval, part).map_err(|e| e.to_string())?;
+        for mut c in adjust_calls(fix.ck, &declared) {
+            let tail = c
+                .func
+                .strip_prefix(&format!("{part}_adjust_"))
+                .expect("an adjust of the part");
+            c.func = format!("{name}_adjust_{part}_{tail}");
+            c.input = format!("{part}.{}", c.input);
+            assert!(
+                protos.contains_key(&c.func),
+                "{}: the workbench declares no such adjust",
+                c.func
+            );
+            calls.push(c);
+        }
     }
     // a slider no param wire feeds
     for p in &c.params {
-        let func = format!("{name}_slider_{}", p.name);
+        let func = format!("{name}_adjust_{}", p.name);
         if !protos.contains_key(&func) {
             skipped.push(format!("{func}: the header declares none (a param wire feeds it)"));
             continue;
@@ -1427,6 +1466,14 @@ fn woracle_pass(fix: &Fixture, rig: &WRig, composed: &Composed, script: &[Sc], s
                     Kind::Event => Input::event(stamp, &c.input, v),
                     Kind::Value => Input::value(stamp, &c.input, v),
                     Kind::Slider => Input::param(stamp, &c.input, v),
+                    Kind::Adjust => {
+                        let x = match &args[..] {
+                            [Arg::B(false), _] => "null".to_string(),
+                            [.., x] => json_arg(x),
+                            [] => unreachable!("an adjust takes a value"),
+                        };
+                        Input::target(stamp, &c.input, wb_base::json::parse(&x).expect("json"))
+                    }
                 };
                 let part = c.input.split_once('.').map(|(p, _)| p.to_string());
                 let stopped = part.as_ref().is_some_and(|p| run.stopped().iter().any(|(n, _)| n == p));
@@ -1894,13 +1941,7 @@ const NOT_DRIVEN: &[(&str, &str)] = &[
 
 /// The targets a step never runs in, so what the logs compare is the state `init` made and its `text`: they have no
 /// `step`, or their one input is a file pick.
-const INIT_ONLY: &[&str] = &[
-    "data-haiku:sales",
-    "data-sonnet:sales",
-    "epidemic:town",
-    "fields-live:swirl",
-    "grotesk:regular",
-];
+const INIT_ONLY: &[&str] = &["data-haiku:sales", "data-sonnet:sales", "fields-live:swirl"];
 
 /// The targets that must be in the run: the non-game members the leaf names, the founding photo filter, the
 /// compositions.

@@ -247,15 +247,15 @@ impl Oracle {
 }
 
 /// A program built, with its files in a scratch folder.
-struct Built {
-    dir: PathBuf,
-    prefix: String,
-    s: Session,
+pub(crate) struct Built {
+    pub dir: PathBuf,
+    pub prefix: String,
+    pub s: Session,
     /// The state's table; none for a Program whose `init` traps (it has no state to describe).
     desc: Option<bench_export::desc::Desc>,
 }
 
-fn build(fix: &mut Fixture) -> Built {
+pub(crate) fn build(fix: &mut Fixture) -> Built {
     let lang = wb_run::language_of(fix.ck, &fix.eval, &fix.program).expect("language");
     let (sess, ir) = fix.open();
     let (_, ty, _) = sess.memory();
@@ -349,7 +349,7 @@ int main(int argc, char **argv) {{
     )
 }
 
-fn compile_driver(b: &Built, main: &str, exe: &str, flags: &[&str]) -> PathBuf {
+pub(crate) fn compile_driver(b: &Built, main: &str, exe: &str, flags: &[&str]) -> PathBuf {
     let src = b.dir.join("main.c");
     std::fs::write(&src, main).expect("write main");
     let hash = c_dir().join("hash.c");

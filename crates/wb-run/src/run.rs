@@ -49,7 +49,7 @@ pub(crate) use kept::store_entry;
 pub use rebuild::Note;
 pub(crate) use rebuild::SharedCheck;
 use redo::Redo;
-pub use target::{Liveness, NotLive};
+pub use target::{Liveness, NotLive, target_liveness};
 pub(crate) use timeline::CHECKPOINT_BUDGET;
 pub use timeline::Later;
 use timeline::{Checkpoint, History};

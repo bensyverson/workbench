@@ -217,17 +217,16 @@ static void bs_rec_input_end(bs_run *r) {
 
 /* The value of port `i` at `at` of the run's memory, as its type's JSON. A value that does not write ends
  * the record (it says so): a log with a hole replays as another run. */
-static void bs_rec_port_value(bs_run *r, u32 i, u32 at, const char *kind) {
-  const bs_pcfg *c = &r->prog->ports[i];
+static void bs_rec_written(bs_run *r, const char *kind, const char *name, const void *desc, u32 at) {
   u32 mark = r->rec_in_len, n = r->rec_n;
   bs_arena a;
   int rc;
   char err[120];
   if (!r->rec_on || r->rec_dead) return;
-  bs_rec_input_head(r, kind, c->name, r->rec_at, bs_rec_den(r));
+  bs_rec_input_head(r, kind, name, r->rec_at, bs_rec_den(r));
   bs_arena_init(&a, r);
   err[0] = 0;
-  rc = bj_write((const bh_desc *)c->desc, r->x.mem, r->x.mem_len, at, BJ_MAX_DEPTH, bs_arena_take, &a, bs_rec_bufsink,
+  rc = bj_write((const bh_desc *)desc, r->x.mem, r->x.mem_len, at, BJ_MAX_DEPTH, bs_arena_take, &a, bs_rec_bufsink,
                 r, err, sizeof err, NULL);
   bs_arena_free(&a);
   if (rc != BJ_OK) {
@@ -238,6 +237,16 @@ static void bs_rec_port_value(bs_run *r, u32 i, u32 at, const char *kind) {
     return;
   }
   bs_rec_input_end(r);
+}
+
+static void bs_rec_port_value(bs_run *r, u32 i, u32 at, const char *kind) {
+  bs_rec_written(r, kind, r->prog->ports[i].name, r->prog->ports[i].desc, at);
+}
+
+/* The instant about to run takes the value set at target `i`. */
+static void bs_rec_target(bs_run *r, u32 i) {
+  const bs_tcfg *c = &r->prog->targets[i];
+  bs_rec_written(r, "target", c->name, c->desc, bs_ts(r, i)->q);
 }
 
 /* A step is about to take the event at `at` of port `i`. */
@@ -605,7 +614,8 @@ static void bs_rec_step(bs_run *r) {
   r->rec_p_count = r->rec_n - r->rec_from;
   r->rec_from = r->rec_n;
   r->rec_reached = r->rec_at;
-  if (!r->rec_cp_has || r->rec_at >= r->rec_cp + bs_rec_den(r)) {
+  if (!r->rec_cp_has || r->rec_force || r->rec_at >= r->rec_cp + bs_rec_den(r)) {
+    r->rec_force = 0;
     bs_rec_hash_or_die(r, r->rec_p_hash);
     r->rec_p_hashed = 1;
     r->rec_cp_has = 1;

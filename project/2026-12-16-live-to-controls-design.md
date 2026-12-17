@@ -59,6 +59,9 @@ A target is live when changing it changes nothing in the build except the builde
 
 - **The clock reads it** (the FM synth's `p.settings.sampleRate`, the sequencer synth's `p.rate`). The page's rebuild would move the clock's grid. An app's pacing and its period are fixed at export.
 - **A constant the build computes reads the Program's `let`**. The constant would be stale. This is found exactly, and conservatively, from the constants' dependency order (`ck.const_order` and its edges): any constant other than the Program's own `let` that depends on it makes all of that Program's targets not live. No example does this today.
+
+  > **Corrected 2026-12-16 (build, `LYqkV9`):** a workbench is not such a constant. Its `let` names each part, so the rule as written left every target of every composition's part not live; the part's run plays on its own builder.
+
 - **It is a `Param` made inside the builder's call** (`.sensor(param(…))`, with no `let`): there is no name to log it under. A `Param` with a `let` is live, as a `param` entry (section 3).
 
 **One function decides, in wb-run** (for example `Run::target_liveness(address) -> Live | NotLive(reason)`). The export calls it. The run calls it again for each entry: it calls the clock hook on the new builder, compares the result, and refuses an entry that moves the clock with a new code (N0xx: "a target entry is not applied: the clock reads it"), dropped with a note as N017 is for a param. At export, the clock is sampled at the target's extremes: a range's ends and the built value, every enum member, both bools, `none` and the built value for an optional, the empty list and the built value for points. A sample can miss a clock that reads a target non-monotonically. The check per entry then makes the miss loud on replay (N005 or N0xx), never silent. The static read sets of hooks were passed over: field-precise reads of a hook do not exist today, and this is the only use for them.
@@ -121,6 +124,9 @@ wb_status <p>_adjust_<control>(<p>_run *run, const <p>_vec2 *pts, uint32_t count
 - **`main.c` may call** `<p>_adjust_*` and `<p>_builder` from any seam, on the run thread, as it calls gives. **The seam's `run` is the Program's run:** `wb_app.h` already says `typedef <p>_run wb_app_run;`, and the shipped `wb_macos.h` and README must say so in words at the top ("`wb_app_run` is your Program's `<p>_run`: pass `run` to the header's functions as it is, with no cast"), because every leg guessed a cast (finding 3). `wb_macos.h` also says what the findings' theme 7 deferred: a seam does not call `<p>_step`. Nothing else goes into `wb_macos.h`: `main.c` uses the Program's header.
 - **No range constants.** The range is in the adjust's header comment, and a value past it is refused. A `main.c` that steps by a delta stops one step short of the end (2995 + 10 is refused, not clamped to 3000). Passed over: `<P>_<CONTROL>_LO`/`_HI` macros (one leg asked for them). Pick them if a rerun leg hard-codes a range wrongly.
 - **Memory:** `<P>_MEMORY_MIN` becomes the largest of `open` plus the first step, measured at the built values and at each live target's extremes, one target at a time. The header's comment names the target that set it (the loan explorer's `years` sets the schedule's length, epidemic's `days` its lists). A run that outgrows its buffer traps `memory`, the loud path that already exists.
+
+  > **Corrected 2026-12-16 (build, `LYqkV9`):** `<P>_MEMORY_MIN` stays what the built values need. Folding the extremes in took epidemic from 46,048 to 214,224 bytes, past the ESP32 default buffer (155,648). What an adjust can need past the minimum is a separate figure, `<P>_MEMORY_ADJUST`; a buffer without it traps `memory`.
+
 - **Every platform gets it,** since it lives in the header: macOS (below), the CLI platform, and ESP32, where `main.c`'s line seam may call it. No platform code changes outside macOS.
 
 ### 7. The panel

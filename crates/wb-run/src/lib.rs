@@ -46,7 +46,7 @@ pub use ports::{
 pub use replay::{Interval, Replay, StepDifference, bisect, replay, replay_source, replay_start, replay_start_source};
 pub use run::{
     AudioBlock, AudioFormat, Clock, CompilerRef, Emitted, HookCall, HookName, Later, Liveness, NotLive, Note, Pacing,
-    Run, RunError, RunOptions, TrapAt, clock_of,
+    Run, RunError, RunOptions, TrapAt, clock_of, target_liveness,
 };
 pub use run::{STORE_INPUT, WALL_INPUT, WallReading};
 pub use seconds::Seconds;

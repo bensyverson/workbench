@@ -443,6 +443,7 @@ pub enum Kind {
     Event,
     Value,
     Slider,
+    Adjust,
 }
 
 #[derive(Clone, Debug)]
@@ -627,6 +628,7 @@ pub fn parity(
                     Kind::Event => Input::event(stamp, input, v),
                     Kind::Value => Input::value(stamp, input, v),
                     Kind::Slider => Input::param(stamp, input, v),
+                    Kind::Adjust => Input::target(stamp, input, v),
                 };
                 let ok = run.input(i).is_ok();
                 // a part a trap stopped takes no give in C (the run is over); the log still takes it
@@ -791,7 +793,7 @@ fn pipeline_log(seed: u64, len: usize, traps: bool) -> Vec<Op> {
                 }
             }
             5 => script.push(call(
-                "line_slider_gain",
+                "line_adjust_gain",
                 "gain",
                 Kind::Slider,
                 &[],
@@ -1023,21 +1025,21 @@ fn camera_tpls() -> Vec<Tpl> {
             vec![Draw::Range(-10.0, 10.0)],
         ),
         tpl(
-            "camera_slider_sensor",
+            "camera_adjust_sensor",
             "sensor",
             Kind::Slider,
             &[],
             vec![Draw::Range(5.0, 120.0)],
         ),
         tpl(
-            "camera_slider_fnumber",
+            "camera_adjust_fnumber",
             "fnumber",
             Kind::Slider,
             &[],
             vec![Draw::Range(0.7, 22.0)],
         ),
         tpl(
-            "camera_slider_objdist",
+            "camera_adjust_objdist",
             "objdist",
             Kind::Slider,
             &[],
@@ -1127,14 +1129,14 @@ fn lens_bench_logs(n: u64) {
             vec![Draw::Range(-1.0, 1.0)],
         ),
         tpl(
-            "lensBench_slider_fnumber",
+            "lensBench_adjust_fnumber",
             "fnumber",
             Kind::Slider,
             &[],
             vec![Draw::Range(0.7, 22.0)],
         ),
         tpl(
-            "lensBench_slider_objdist",
+            "lensBench_adjust_objdist",
             "objdist",
             Kind::Slider,
             &[],
@@ -1414,4 +1416,86 @@ fn the_survey_is_refused_for_its_tick_parts_by_name() {
     let c = composed(&mut fix, "survey");
     let e = refusal(&mut fix, &c);
     assert!(e.contains("part `ground`") && e.contains(".tick"), "{e}");
+}
+
+/// A part with a `to:` place and no step (a new `init` is all an adjust does to it), wired into one that steps.
+const FEEDER: &str = r#"bench 1
+export builder Feeder { scale: f64 in 0.0...100.0 = 2.0 }
+record State { out level: f64 }
+pub language Feeder {
+  fn init(p: Feeder) -> State { return State(level: p.scale * 10.0) }
+}
+pub ui Feeder {
+  fn face(st: State, p: Feeder, v: View) -> Node { return el(.div, .(), [text("")]) }
+  control scale = .number(to: (p) => p.scale)
+}
+"#;
+
+const TALLY: &str = r#"bench 1
+export builder Tally { add: f64 in 0.0...100.0 = 1.0 }
+record State { sum: f64 = 0.0, steps: int = 0 }
+pub language Tally {
+  fn init(p: Tally) -> State { return State(sum: p.add) }
+  fn step(st: inout State, p: Tally, warm: f64 = 0.0) { st.sum += warm + p.add
+    st.steps += 1 }
+}
+pub ui Tally {
+  fn face(st: State, p: Tally, v: View) -> Node { return el(.div, .(), [text("")]) }
+  control add = .number(to: (p) => p.add)
+}
+"#;
+
+#[test]
+fn a_parts_adjust_is_the_workbenchs_and_goes_down_its_wires() {
+    let entry = r#"bench 1
+use workbench { Workbench }
+use feeder { Feeder }
+use tally { Tally }
+let a = Feeder()
+let b = Tally()
+pub let desk = Workbench()
+  .part(a)
+  .part(b)
+  .wire(from: a.out.level, to: b.in.warm)
+  .show(.row(items: [(1, a), (1, b)]))
+"#;
+    let view = "use view { Node, View, el, text }\n";
+    let feeder = FEEDER.replacen("bench 1\n", &format!("bench 1\n{view}"), 1);
+    let tally = TALLY.replacen("bench 1\n", &format!("bench 1\n{view}"), 1);
+    let mut fix = workbench(entry, &[("feeder", &feeder), ("tally", &tally)]);
+    let c = composed(&mut fix, "desk");
+    let Some(b) = build(&mut fix, &c, "adjust", &[]) else {
+        return;
+    };
+    let h = &b.comp.header;
+    assert!(h.contains("desk_adjust_a_scale(desk_run *run, double value)"), "{h}");
+    assert!(h.contains("desk_adjust_b_add(desk_run *run, double value)"), "{h}");
+    let adjust = |part: &str, control: &str, x: f64| {
+        call(
+            &format!("desk_adjust_{part}_{control}"),
+            &format!("{part}.{control}"),
+            Kind::Adjust,
+            &[],
+            vec![Arg::F(x)],
+        )
+    };
+    let script = vec![
+        Op::Step,
+        adjust("a", "scale", 4.0),
+        Op::Step,
+        Op::Step,
+        adjust("b", "add", 5.0),
+        Op::Step,
+        Op::Step,
+        adjust("a", "scale", 101.0),
+        Op::Step,
+    ];
+    let r = parity(fix.ck, &c, &b, &script, 0, 1 << 24);
+    assert!(
+        r.instants.iter().any(|(_, p)| p.contains(&"a".to_string())),
+        "{:?}",
+        r.instants
+    );
+    let sum = state_of(&r, "b").get("sum").and_then(|v| v.as_f64()).expect("a sum");
+    assert!(sum > 5.0, "{sum}");
 }

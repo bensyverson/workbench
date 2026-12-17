@@ -219,9 +219,10 @@ fn run_esp32(
     }
     say(
         &format!(
-            "wrote {} files to {}\nwrite {}/main/main.c to give the Program's inputs (the folder builds without it), then, from inside {}:\n  {}\n",
+            "wrote {} files to {}\n{}write {}/main/main.c to give the Program's inputs (the folder builds without it), then, from inside {}:\n  {}\n",
             folder.files.len(),
             dir.display(),
+            notes(&folder),
             dir.display(),
             dir.display(),
             folder.cc
@@ -252,9 +253,10 @@ fn run_macos(a: &Args<'_>, ck: &bench_check::Checked, built: &mut Program<'_>, c
     }
     say(
         &format!(
-            "wrote {} files to {}\nwrite {}/main.c to draw the Program's state and give its input (the folder builds without it), then, from inside {}:\n  {}\n",
+            "wrote {} files to {}\n{}write {}/main.c to draw the Program's state and give its input (the folder builds without it), then, from inside {}:\n  {}\n",
             folder.files.len(),
             dir.display(),
+            notes(&folder),
             dir.display(),
             dir.display(),
             folder.cc
@@ -301,6 +303,11 @@ fn make_executable(path: &Path) -> std::io::Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
     }
     Ok(())
+}
+
+/// The export's lines on what it left out, each on a line of its own.
+fn notes(folder: &Folder) -> String {
+    folder.notes.iter().map(|n| format!("{n}\n")).collect()
 }
 
 fn write_folder(folder: &Folder, dir: &Path) -> Result<(), String> {
@@ -459,6 +466,7 @@ pub fn run(args: &[String], host: &DiskHost) -> i32 {
         return refuse(Exit::Env, why);
     }
     let mut said = format!("wrote {} files to {}\n", folder.files.len(), dir.display());
+    said.push_str(&notes(&folder));
     if folder.pictures {
         said.push_str("pictures: the folder has the picture files (vendored Wuffs and stb_image_write)\n");
     }

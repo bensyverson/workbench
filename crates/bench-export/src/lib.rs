@@ -4,6 +4,7 @@
 //! `desc`, `c/hash.c`, the JSON codec (`json`, `c/json.c`) and the header (`header`, `c/wb.h`) are built;
 //! the other modules are the later leaves' homes, listed here so none of them edits this file.
 
+mod adjust;
 pub mod compose;
 pub mod desc;
 pub mod esp32;

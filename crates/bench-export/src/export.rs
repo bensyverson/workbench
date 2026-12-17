@@ -9,6 +9,7 @@
 //! `vendor/`) **only** when a Program asks for `Decode` or `Encode`. It has no `main.c`: the person writes it.
 
 use crate::compose::compose;
+use crate::header::Header;
 use crate::platform;
 use crate::session::{Session, session};
 use bench_c::Budgets;
@@ -52,6 +53,8 @@ pub struct Folder {
     pub cc: String,
     /// Whether the picture files are in it.
     pub pictures: bool,
+    /// One line for each `to:` Control with no adjust function, saying why: the export's to print.
+    pub notes: Vec<String>,
 }
 
 /// The flags of the build: `-ffp-contract=off` is required (a contracted multiply-add changes a float result, and the
@@ -122,6 +125,7 @@ pub(crate) fn export_with_session(
         files.push((name.to_string(), bytes.to_vec()));
     };
     let mut kept: Option<Session> = None;
+    let mut notes: Vec<String> = Vec::new();
     let (name, math, programs): (String, bool, Vec<String>) = match target {
         Target::Program(program) => {
             check_name("the Program", program)?;
@@ -131,6 +135,7 @@ pub(crate) fn export_with_session(
             put(&mut files, &format!("{program}.c"), s.c.as_bytes());
             sources.push(format!("{program}.c"));
             let math = !s.math.is_empty();
+            notes = notes_of(&s.header);
             kept = Some(s);
             (program.to_string(), math, vec![program.to_string()])
         }
@@ -202,7 +207,8 @@ pub(crate) fn export_with_session(
     }
 
     let cc = cc_line(&name, &sources);
-    let readme = readme(&name, &target, &files, &cc, pictures, budgets);
+    let mut readme = readme(&name, &target, &files, &cc, pictures, budgets);
+    readme.push_str(&not_adjustable_doc(&notes));
     put(&mut files, "README", readme.as_bytes());
     Ok((
         Folder {
@@ -211,9 +217,31 @@ pub(crate) fn export_with_session(
             sources,
             cc,
             pictures,
+            notes,
         },
         kept,
     ))
+}
+
+/// One line for each `to:` Control of the header's Program with no adjust function.
+pub(crate) fn notes_of(header: &Header) -> Vec<String> {
+    header
+        .not_adjustable()
+        .iter()
+        .map(|(control, why)| format!("`{control}` is not live in the app: {why}"))
+        .collect()
+}
+
+/// The README's part on them; empty when there are none.
+pub(crate) fn not_adjustable_doc(notes: &[String]) -> String {
+    let mut s = String::new();
+    if !notes.is_empty() {
+        s.push_str("\nNot adjustable (these `to:` Controls have no `_adjust_` function):\n\n");
+        for line in notes {
+            s.push_str(&format!("  {line}\n"));
+        }
+    }
+    s
 }
 
 /// The one line that builds the folder with the person's `main.c` into `<name>`.

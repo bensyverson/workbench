@@ -738,9 +738,9 @@ fn a_workbench_routes_a_parts_target_to_its_run() {
     run.input(target(t, "a.burst", "3")).unwrap();
     run.run_until(t);
     let steps = |run: &WorkbenchRun, part: &str| run.state_json(part).unwrap().get("steps").unwrap().as_f64();
-    // `a` ran `init` again, and stepped to read its held values (a second step without it would count 2); `b` is as
-    // the instant at 0 left it
-    assert_eq!((steps(&run, "a"), steps(&run, "b")), (Some(1.0), Some(1.0)));
+    // `a` ran `init` again and, holding no value input, did not step after it; `b` is as the instant at 0 left it.
+    // The workbench's own constant, which names both parts, keeps neither from being live.
+    assert_eq!((steps(&run, "a"), steps(&run, "b")), (Some(0.0), Some(1.0)));
     let at = run.hashes().iter().find(|h| h.t == t).expect("an instant");
     assert_eq!(at.parts.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["a"]);
     let record = run.record();

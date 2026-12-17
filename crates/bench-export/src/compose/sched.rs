@@ -440,7 +440,7 @@ pub(super) fn unit(composed: &Composed, ctx: &Ctx, plan: &Plan) -> Res<String> {
         else {
             return fail(format!("the slider `{}` is read by no part", s.name));
         };
-        let _ = writeln!(c, "wb_status {w}_slider_{}({w}_run *run, double value) {{", s.name);
+        let _ = writeln!(c, "wb_status {w}_adjust_{}({w}_run *run, double value) {{", s.name);
         let _ = writeln!(
             c,
             "  if (!run) return WB_BAD_CALL;\n  if ({}) return WB_REFUSED;",

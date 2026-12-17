@@ -52,7 +52,9 @@ pub enum Liveness {
 }
 
 /// A constant of `ck`, other than the Program `name`'s own `let`, that needs that `let`, directly or through others.
-fn constant_reader(ck: &Checked, name: &str) -> Option<String> {
+///
+/// A workbench is no reader: it names its parts, and each part's run plays on its own builder.
+fn constant_reader(ck: &Checked, build: &bench_eval::Program<'_>, name: &str) -> Option<String> {
     let own = bench_eval::find_programs(ck)
         .into_iter()
         .find(|(n, _)| n == name)
@@ -60,8 +62,15 @@ fn constant_reader(ck: &Checked, name: &str) -> Option<String> {
     // `const_order` puts a constant after what it needs, so one pass carries the need along
     let mut needing: Vec<DeclRef> = vec![own];
     let mut first = None;
+    let workbench: Vec<String> = (build.programs().into_iter())
+        .filter(|n| {
+            matches!(build.program_value(n), Some(Val::Record(r)) if ck.file(r.decl.file).package && ck.file(r.decl.file).path == "workbench")
+        })
+        .collect();
+    let declared = |d: &DeclRef| ck.file(d.file).parsed.file.decls[d.index as usize].head().name.clone();
     for d in &ck.const_order {
         if *d != own
+            && !workbench.contains(&declared(d))
             && ck
                 .const_needs
                 .get(d)
@@ -71,24 +80,57 @@ fn constant_reader(ck: &Checked, name: &str) -> Option<String> {
             first.get_or_insert(*d);
         }
     }
-    let d = first?;
-    Some(ck.file(d.file).parsed.file.decls[d.index as usize].head().name.clone())
+    first.map(|d| declared(&d))
 }
 
-/// The clock `p` gives on `epoch`'s build, read on the build's own engine: a trap here discards no run state.
-/// `None` when `p` gives no clock.
-fn clock_with(epoch: &Epoch<'_>, name: &str, p: &Val) -> Option<Clock> {
-    if !epoch.lang.has_clock {
+/// The clock `p` gives on `build`: a trap here discards no run state. `None` when `p` gives no clock.
+fn clock_with(
+    ck: &Checked,
+    build: &mut bench_eval::Program<'_>,
+    name: &str,
+    has_clock: bool,
+    p: &Val,
+) -> Option<Clock> {
+    if !has_clock {
         return Some(Clock::Demand);
     }
-    let value = epoch.program.with(|build| {
-        let language = crate::ports::language_decl(&epoch.ck, build, name)?;
-        match build.hook_of(language, "clock", vec![p.clone()]).ok()?.outcome {
-            bench_eval::Outcome::Value(v) => Some(v),
-            bench_eval::Outcome::Failed(_) => None,
+    let language = crate::ports::language_decl(ck, build, name)?;
+    let value = match build.hook_of(language, "clock", vec![p.clone()]).ok()?.outcome {
+        bench_eval::Outcome::Value(v) => v,
+        bench_eval::Outcome::Failed(_) => return None,
+    };
+    clock_of(ck, &value).ok()
+}
+
+/// Whether a host can adjust the place at `address` of the builder `p` of the Program `name` while it runs.
+/// The clock is read with the place at the extremes of its type, so a clock that reads it only between them is
+/// found when the entry applies. What a run and the C export both decide by.
+pub fn target_liveness(
+    ck: &Checked,
+    build: &mut bench_eval::Program<'_>,
+    name: &str,
+    has_clock: bool,
+    p: &Val,
+    address: &str,
+) -> Liveness {
+    let extremes = match build.target_extremes(p, address) {
+        Ok(x) => x,
+        Err(TargetError::Param) => return Liveness::NotLive(NotLive::Param),
+        Err(_) => return Liveness::NotLive(NotLive::NoPlace),
+    };
+    if let Some(c) = constant_reader(ck, build, name) {
+        return Liveness::NotLive(NotLive::Constant(c));
+    }
+    let now = clock_with(ck, build, name, has_clock, p);
+    for v in extremes {
+        // a sample the place does not take says nothing
+        if let Ok(next) = build.with_target(name, p, address, &v)
+            && clock_with(ck, build, name, has_clock, &next) != now
+        {
+            return Liveness::NotLive(NotLive::Clock);
         }
-    })?;
-    clock_of(&epoch.ck, &value).ok()
+    }
+    Liveness::Live
 }
 
 /// What refuses a target, as the run notes it.
@@ -137,10 +179,13 @@ pub(super) fn live(
     value: &Value,
 ) -> Result<Val, Refused> {
     let next = placed(epoch, name, p, address, value)?;
-    if let Some(c) = constant_reader(&epoch.ck, name) {
+    if let Some(c) = epoch.program.with(|build| constant_reader(&epoch.ck, build, name)) {
         return Err(Refused::NotLive(NotLive::Constant(c)));
     }
-    if clock_with(epoch, name, &next) != Some(clock) {
+    let now = epoch
+        .program
+        .with(|build| clock_with(&epoch.ck, build, name, epoch.lang.has_clock, &next));
+    if now != Some(clock) {
         return Err(Refused::NotLive(NotLive::Clock));
     }
     Ok(next)
@@ -152,28 +197,19 @@ impl<'a> Run<'a> {
         self.cur.builder.clone()
     }
 
-    /// Whether a host can adjust the place at `address` while the run plays. The clock is read with the place at the
-    /// extremes of its type, so a clock that reads it only between them is found when the entry applies.
+    /// Whether a host can adjust the place at `address` while the run plays ([`target_liveness`]).
     pub fn target_liveness(&self, address: &str) -> Liveness {
         let epoch = &self.cur;
-        let p = &epoch.builder;
-        let extremes = match epoch.program.with(|build| build.target_extremes(p, address)) {
-            Ok(x) => x,
-            Err(TargetError::Param) => return Liveness::NotLive(NotLive::Param),
-            Err(_) => return Liveness::NotLive(NotLive::NoPlace),
-        };
-        if let Some(c) = constant_reader(&epoch.ck, &self.name) {
-            return Liveness::NotLive(NotLive::Constant(c));
-        }
-        for v in extremes {
-            // a sample the place does not take says nothing
-            if let Ok(next) = placed(epoch, &self.name, p, address, &v)
-                && clock_with(epoch, &self.name, &next) != Some(epoch.clock)
-            {
-                return Liveness::NotLive(NotLive::Clock);
-            }
-        }
-        Liveness::Live
+        epoch.program.with(|build| {
+            target_liveness(
+                &epoch.ck,
+                build,
+                &self.name,
+                epoch.lang.has_clock,
+                &epoch.builder,
+                address,
+            )
+        })
     }
 
     /// What a target input is refused for as it is logged: its place and its value. Whether it is live is judged

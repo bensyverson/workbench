@@ -30,7 +30,7 @@
 
 /* What a call did. Every function of a Program's header that can fail answers one. Which functions
  * answer which: WB_BAD_CALL by any of them; WB_IDLE and WB_NOT_KEPT by <p>_step alone; WB_TOO_SMALL by
- * <p>_open alone; WB_REFUSED by <p>_give_* and <p>_set_* alone. */
+ * <p>_open alone; WB_REFUSED by <p>_give_*, <p>_set_* and <p>_adjust_* alone. */
 typedef enum wb_status {
   WB_OK = 0,    /* The call did what it says. For a give: the input is queued for the next step. It says
                    nothing of what the Program makes of it (a Program may answer in its state: a

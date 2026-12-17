@@ -9,6 +9,7 @@ mod package_common;
 #[macro_use]
 #[path = "../../../bench-rt/tests/common/mod.rs"]
 mod rt_common;
+mod adjust;
 mod cc;
 #[path = "../../../bench-c/tests/cc_cache/mod.rs"]
 mod cc_cache;
