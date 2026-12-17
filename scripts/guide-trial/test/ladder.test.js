@@ -69,12 +69,12 @@ test("the meniscus is 4 mm thick at the center and 3.12 mm at the edge, and its 
 test("the six Sellmeier sets reproduce their six-digit catalog codes (the two the design checked, the rest checked here)", () => {
   const glasses = loadGlasses();
   assert.equal(glasses.size, 10);
-  // The code is nd to three places and Vd to one (a code rounds both): nd within 0.0005 and Vd within 0.15 of what the code says.
-  // N-SF8 is the weakest: its Vd comes out 31.31 where the catalog says 31.18.
+  // The code is nd to three places and Vd to one (a code rounds both): nd within 0.0005 and Vd within 0.06 of what the code says.
+  // SF2 is the edge: its Vd is 33.85, which the catalog's code rounds up to 33.9.
   for (const g of glasses.values()) {
     const c = catalogCode(g);
     near(c.nd, 1 + Number(g.code.slice(0, 3)) / 1000, 5e-4, `${g.name} nd`);
-    near(c.vd, Number(g.code.slice(3)) / 10, 0.15, `${g.name} Vd`);
+    near(c.vd, Number(g.code.slice(3)) / 10, 0.06, `${g.name} Vd`);
   }
   near(catalogCode(/** @type {import("../ladder/glass.js").Glass} */ (glasses.get("N-BK7"))).nd, 1.5168, 5e-5, "N-BK7 nd");
   near(catalogCode(/** @type {import("../ladder/glass.js").Glass} */ (glasses.get("F2"))).vd, 36.366, 5e-3, "F2 Vd");

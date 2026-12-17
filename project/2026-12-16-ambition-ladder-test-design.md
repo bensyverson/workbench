@@ -134,6 +134,8 @@ Closed-form cross-checks the checker's own tests hold: the thin-lens singlet `f 
 > - **`wb run` cannot read eight parts.** It opens only the first Program of a file (`names` lists one `program open`), and it needs views. Each Program's text is read with `wb bench play <file> --program <name>` (`wb bench play <file>` lists them), and the adapter's probe needs no views.
 > - **The Sonnar's focal length is 98.34 mm with the substituted glasses**, 1.66% under 100: inside the 2% sanity bound, with little to spare.
 > - **N-SF8's Sellmeier set recalled for `glasses.csv` gives Vd 31.31, the catalog 31.18** (nd is right); the other eight extra glasses match their six-digit codes. Densities other than N-BK7's and F2's are from memory.
+>
+> > **Update (s-glass, 2026-12-17): the glasses were replaced.** All ten rows of `glasses.csv` now come from the refractiveindex.info database (CC0). The recalled coefficients all matched; N-SF8's "catalog 31.18" was itself wrong (the catalog's Vd is 31.31, code 689313). Changed: the codes of N-SF8 (689312 to 689313) and N-SF5 (673322 to 673323), and the densities of N-BAF10 (3.76 to 3.745), N-SF8 (2.90 to 2.904) and N-SF5 (2.86 to 2.858). Sources and the licensing note: `scripts/guide-trial/ladder/README.md`, "Glasses".
 
 ### Rung A: motion for the CAD language (blind to the plan; extends a package it did not write)
 
