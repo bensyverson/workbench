@@ -53,11 +53,15 @@ export function transcriptStrings(text) {
   return { inputs, said };
 }
 
+/** The founding examples a blind rung must not read (design section 9, R1). */
+const FOUNDING = /(^|\/)(lens-bench|virtual-camera|designed-camera)\b/;
+
 /**
  * Paths in tool inputs that leave the leg: a `~`, `$HOME` or absolute path in the person's home outside the leg, a
- * `..` step, or a path through `examples/` or `project/` that is not under the leg's own `wb/`.
+ * `..` path that names something outside it, or a relative path through a founding example.
  * @param {string[]} inputs @param {string} leg
  */
+
 export function outsidePaths(inputs, leg) {
   const home = homedir();
   const real = (() => {
@@ -74,8 +78,12 @@ export function outsidePaths(inputs, leg) {
     for (const m of s.matchAll(/(?:^|[\s"'=:(<>|;&`])((?:~|\$HOME|\$\{HOME\}|\.\.|\/)[^\s"'`;|&)<>]*)/g)) {
       let p = m[1].replace(/^(~|\$HOME|\$\{HOME\})/, home).replace(/[.,:]+$/, "");
       if (p === "/" || p === "") continue;
+      if (/^~[^/]/.test(m[1])) continue; // `~139-162`: a tilde before a number is "about", not a home folder
       if (p.startsWith("..")) {
-        found.add(m[1]);
+        if (/^(\.\.\/?)+$/.test(p)) continue; // a bare `..` or `../..` names nothing
+        // Relative to the leg's root. A leg that cd'd into its own folders writes `../reference/x` for its own files, which names
+        // nothing here; a reach into the trial dir (another leg, the pins) names something that exists.
+        if (existsSync(resolve(real, p)) && !inLeg(resolve(real, p))) found.add(m[1]);
         continue;
       }
       if (!p.startsWith("/")) continue;
@@ -85,8 +93,9 @@ export function outsidePaths(inputs, leg) {
       else if (!SYSTEM.some((d) => p === d || p.startsWith(`${d}/`)) && /^\/(Users|home|Volumes|private\/var|var)\b/.test(p)) found.add(m[1]);
     }
     for (const m of s.matchAll(/(?:^|[\s"'=:(<>|;&`/])((?:examples|project)\/[^\s"'`;|&)<>]*)/g)) {
-      // A relative examples/ or project/ is the repo's unless the leg made one: wb/ is the guide's, which holds neither.
-      if (!existsSync(join(leg, m[1]))) found.add(m[1]);
+      // A relative path resolves inside the leg (its cwd), and the guide teaches `examples/<preset>.bench` in a package manifest:
+      // only the founding examples by name are a leak (the sandbox and the absolute-path check cover the checkout itself).
+      if (FOUNDING.test(m[1]) && !existsSync(join(leg, m[1]))) found.add(m[1]);
     }
   }
   return [...found].sort();

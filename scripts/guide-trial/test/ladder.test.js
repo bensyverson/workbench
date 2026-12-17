@@ -557,10 +557,18 @@ test("transcriptStrings reads Claude, OpenCode and pi events, and outsidePaths f
   const { inputs, said } = transcriptStrings(events.map((e) => JSON.stringify(e)).join("\n"));
   assert.equal(inputs.length, 3);
   assert.deepEqual(said, ["I will render it"]);
-  const out = outsidePaths(inputs, "/Users/x/wb-trials/a/cad-sonnet");
+  const trial = mkdtempSync(join(tmpdir(), "audit-"));
+  mkdirSync(join(trial, "cad-sonnet", "wb"), { recursive: true });
+  mkdirSync(join(trial, "other"));
+  const legDir = join(trial, "cad-sonnet");
+  const out = outsidePaths(inputs, legDir);
   assert.ok(out.some((p) => p.includes("workbench/project")), out.join());
-  assert.ok(out.includes("../other"));
-  assert.ok(out.includes("examples/"));
+  assert.ok(out.includes("../other"), "a .. path that reaches something outside the leg");
+  // A relative examples/ is the leg's own (a package manifest lists `examples/<preset>.bench`: the guide teaches it), and
+  // a .. path that names nothing outside the leg is a leg's cd into its own folders; only a founding example by name leaks.
+  assert.deepEqual(outsidePaths(['"examples": ["examples/<preset>.bench"]', "cat examples/thick-singlet.bench", "cat ../reference/LANGUAGE.md", "grep -r examples/ ."], legDir), []);
+  assert.deepEqual(outsidePaths(["lines ~139-162 of it", "cd packages/cad && ls ../..", "cat examples/sonnar.bench"], legDir), [], "a tilde before a number, a bare .., and the task's own Sonnar preset are not leaks");
+  assert.deepEqual(outsidePaths(["cat examples/lens-bench/packages/lensbench/examples/sonnar.bench"], legDir), ["examples/lens-bench/packages/lensbench/examples/sonnar.bench"]);
   // inside the leg, system folders and the leg's own relative paths are all fine
   assert.deepEqual(outsidePaths(["cat /Users/x/wb-trials/a/cad-sonnet/wb/SETUP.md", "ls /usr/bin > /dev/null", "wb bench check packages/cad/cad.bench", "cd /tmp && ls"], "/Users/x/wb-trials/a/cad-sonnet"), []);
 });
