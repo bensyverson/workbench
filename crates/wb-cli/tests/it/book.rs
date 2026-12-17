@@ -484,7 +484,9 @@ fn a_part_is_read_from_the_workbench_not_from_how_its_call_is_spelled() {
     let dir = lens_with(
         "wb-part-spacing",
         |t| t.replace("  .part(stage)\n", "  .part(\n    stage,\n  )\n"),
-        "1. [design](wb:control?name=design.bestFocus&press=best)\n2. [stage](wb:control?name=stage.look&value=0.5)",
+        // the stage's Controls are records, which have no link form, so its half is a pane: `<part>.<view>` is a name
+        // only of a part that was read
+        "1. [design](wb:control?name=design.bestFocus&press=best)\n2. [stage](wb:show?pane=stage.objects)",
     );
     let o = wb(&["check", &s(&dir.join("lens-bench.bench"))]);
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));

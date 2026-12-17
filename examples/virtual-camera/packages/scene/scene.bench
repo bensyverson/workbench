@@ -95,9 +95,10 @@ fn blurWords(cells: f64) -> String {
 }
 
 pub language Scene {
-  /// A step each display frame, so a tap's request reaches a lens that steps only on input.
+  /// A step when an input arrives: the lens's camera, a tap, a pick. A tap's request crosses a delayed wire to a lens
+  /// that steps only on input, and the page runs that crossing on the input that sent it, so a tick would carry nothing.
   fn clock(p: Scene) -> Clock {
-    return .frame
+    return .demand
   }
 
   fn init(p: Scene) -> State {

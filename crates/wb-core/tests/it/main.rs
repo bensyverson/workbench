@@ -80,6 +80,7 @@ mod lens_bench_fixture;
 mod lens_bench_grips;
 mod lens_bench_layout;
 mod lens_bench_optics;
+mod lens_bench_page;
 mod lens_bench_plots;
 mod lens_bench_shows;
 mod lens_controls_gaps;

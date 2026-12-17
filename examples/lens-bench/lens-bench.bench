@@ -4,8 +4,9 @@ use lensbench { LensBench }
 use scene { Scene }
 
 // Lens Bench: a lens drawn surface by surface, traced, read out, and used as a camera on a scene. The lens is the
-// `lensbench` package (packages/lensbench/README.md maps its modules); the scene is a stand-in that shows where the
-// lens focuses. Its presets (the Run pane) open the package's five starting designs alone.
+// `lensbench` package (packages/lensbench/README.md maps its modules); the scene is the `scene` package the gallery's
+// two cameras carry (examples/virtual-camera/packages/scene), which shows where the lens focuses. Its presets (the Run
+// pane) open the package's five starting designs alone.
 
 // The lens's two sliders. Each is one `let`, named by it ([wb.params]).
 /// F-number
@@ -35,12 +36,12 @@ let design = LensBench()
   .surface(radius: 106.0, t: 13.9, semi: 33.5, glass: "642480")
   .surface(radius: -120.0, semi: 33.0)
 
-// The scene, in meters in front of the camera.
+// The scene, in meters in front of the camera: three shapes at the lens axis' height, near to far.
 let stage = Scene()
   .eye(0.5)
-  .shape(x: -0.3, y: 0, z: 0.95, size: 0.2)
-  .shape(x: 0.0, y: 0, z: 1.5, size: 0.3)
-  .shape(x: 0.4, y: 0, z: 2.4, size: 0.5)
+  .shape(name: "card", kind: .card, x: -0.3, y: 0.5, z: 0.95, size: 0.2, color: 0x4fd1ff)
+  .shape(name: "ball", kind: .ball, x: 0.0, y: 0.5, z: 1.5, size: 0.3, color: 0xff6a3d)
+  .shape(name: "cone", kind: .cone, x: 0.4, y: 0.5, z: 2.4, size: 0.5, color: 0x7ddf64)
 
 pub let lensBench = Workbench()
   .part(design)
@@ -51,6 +52,8 @@ pub let lensBench = Workbench()
   .rename(stage.out.focusRequest.distance, design.in.focusAt.to)
   // lens `ahead` (mm in front of the first vertex) to scene `depth` (meters in front of the camera): p mm is p / 1000 m.
   .edge(from: design.frame.ahead, to: stage.frame.depth, scale: [0.001])
+  // No part steps per frame: the lens solves on input, and the scene's clock is `.demand` beside it ([wb.clock]
+  // refuses `.none` next to a part that ticks). A tap's request crosses the delayed wire on the input that sent it.
   .clock(.none)
   .show(.row(items: [
     (3, .column(items: [
@@ -62,7 +65,7 @@ pub let lensBench = Workbench()
     (4, .column(items: [
       (5, design.view.readouts),
       (2, design.view.focusPlane),
-      (3, .tabs(items: [design.view.catalog, stage.view.floor])),
+      (3, .tabs(items: [design.view.catalog, stage.view.picture])),
       (2, .controls),
     ])),
   ]))

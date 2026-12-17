@@ -46,11 +46,25 @@ fn a_workbench_files_actions_are_drawn_when_the_page_shows_its_views() {
             bytes: (*t).into(),
         })
         .collect();
-    files.push(RunFile {
+    let scene = [
+        (
+            "model.bench",
+            include_str!("../../../../examples/lens-bench/packages/scene/model.bench"),
+        ),
+        (
+            "render.bench",
+            include_str!("../../../../examples/lens-bench/packages/scene/render.bench"),
+        ),
+        (
+            "scene.bench",
+            include_str!("../../../../examples/lens-bench/packages/scene/scene.bench"),
+        ),
+    ];
+    files.extend(scene.iter().map(|(p, t)| RunFile {
         pkg: 1,
-        path: "scene/scene.bench".into(),
-        bytes: include_str!("../../../../examples/lens-bench/packages/scene/scene.bench").into(),
-    });
+        path: format!("scene/{p}"),
+        bytes: (*t).into(),
+    }));
     let job = RunJob {
         job: 1,
         name: "lens-bench.bench".into(),

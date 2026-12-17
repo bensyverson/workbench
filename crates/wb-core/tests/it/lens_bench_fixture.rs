@@ -52,7 +52,23 @@ pub(crate) const CASES: &[(&str, &str)] = pkg![
 ];
 
 pub(crate) const WORKBENCH: &str = include_str!("../../../../examples/lens-bench/lens-bench.bench");
-pub(crate) const SCENE: &str = include_str!("../../../../examples/lens-bench/packages/scene/scene.bench");
+
+/// The `scene` package beside the lensbench one — examples/virtual-camera's, which examples/lens-bench's
+/// `packages/scene` symlinks to — as its manifest lists its modules.
+pub(crate) const SCENE_MODULES: &[(&str, &str)] = &[
+    (
+        "model.bench",
+        include_str!("../../../../examples/lens-bench/packages/scene/model.bench"),
+    ),
+    (
+        "render.bench",
+        include_str!("../../../../examples/lens-bench/packages/scene/render.bench"),
+    ),
+    (
+        "scene.bench",
+        include_str!("../../../../examples/lens-bench/packages/scene/scene.bench"),
+    ),
+];
 
 pub(crate) fn case(path: &str) -> &'static str {
     CASES
@@ -75,11 +91,13 @@ pub(crate) fn run_files() -> Vec<RunFile> {
             bytes: (*t).into(),
         })
         .collect();
-    files.push(RunFile {
-        pkg: 1,
-        path: "scene/scene.bench".into(),
-        bytes: SCENE.into(),
-    });
+    for (p, t) in SCENE_MODULES {
+        files.push(RunFile {
+            pkg: 1,
+            path: format!("scene/{p}"),
+            bytes: (*t).into(),
+        });
+    }
     files
 }
 

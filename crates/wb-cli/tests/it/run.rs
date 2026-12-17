@@ -347,7 +347,7 @@ fn a_record_that_edits_a_package_file_carries_its_text_and_replays_clean() {
     let rec = scratch("package_edit_record.json", "");
     let _ = std::fs::remove_file(&rec);
     let script = format!(
-        "edit file=scene/scene.bench find=\"st.blur = blur\" with=\"st.blur = blur * 2.0\"\n@1 print pane=stage\nrecord file={rec}\n"
+        "edit file=scene/scene.bench find=\"p.eye, p.backdrop)\" with=\"p.eye * 2.0, p.backdrop)\"\n@1 print pane=stage\nrecord file={rec}\n"
     );
     let o = run(&[&lens_bench()], &script);
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
@@ -356,8 +356,8 @@ fn a_record_that_edits_a_package_file_carries_its_text_and_replays_clean() {
     assert!(out(&r).contains("same part hashes"), "{}", out(&r));
     // the text the replay rebuilds on is the record's, not the folder's: another text there diverges
     let text = std::fs::read_to_string(&rec).expect("the record");
-    assert!(text.contains("blur * 2.0"), "the record holds the edited file: {text}");
-    let other = scratch("package_edit_other.json", &text.replace("blur * 2.0", "blur * 3.0"));
+    assert!(text.contains("p.eye * 2.0"), "the record holds the edited file: {text}");
+    let other = scratch("package_edit_other.json", &text.replace("p.eye * 2.0", "p.eye * 3.0"));
     let r = replay_lens(&other);
     assert_eq!(code(&r), 1, "{}{}", out(&r), err(&r));
     assert!(err(&r).contains("diverged"), "{}", err(&r));

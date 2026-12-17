@@ -1713,10 +1713,6 @@ const REFUSED: &[(&str, &str)] = &[
         "virtual-camera:virtualCamera",
         "part `camera` has a `.frame` clock (a display part)",
     ),
-    (
-        "designed-camera:designedCamera",
-        "part `stage` has a `.frame` clock (a display part)",
-    ),
 ];
 
 #[derive(Default)]
@@ -1765,6 +1761,9 @@ fn quick(label: &str) -> (u64, usize) {
         "lens-bench:design" => (5, OPS),
         "lens-bench:lensBench" => (6, 14),
         "virtual-camera:stage" | "designed-camera:stage" => (1, 6),
+        // the designed camera exports now that its scene has no `.frame` clock, and its stage renders the
+        // photograph on every change of the lens, so it is as slow as those (69.5 s at twenty logs, 2026-12-16)
+        "designed-camera:designedCamera" => (2, 8),
         _ => (LOGS, OPS),
     }
 }
@@ -1928,8 +1927,11 @@ const NOT_DRIVEN: &[(&str, &str)] = &[
     ("csv-explorer:csv", "csv_give_source"),
     ("data-haiku:sales", "sales_give_pick"),
     ("data-sonnet:sales", "sales_give_pick"),
+    ("designed-camera:designedCamera", "designedCamera_give_stage_tap"),
     ("designed-camera:stage", "stage_give_tap"),
     ("langplay-sonnet:lisp", "lisp_give_input_pick"),
+    ("lens-bench:lensBench", "lensBench_give_stage_tap"),
+    ("lens-bench:stage", "stage_give_tap"),
     ("photo-filter:photo", "photo_give_source"),
     ("reaction-diffusion:dish", "dish_give_paints"),
     ("sequencer-studio:bells", "bells_give_fling"),
@@ -1952,6 +1954,7 @@ const MUST_EXPORT: &[&str] = &[
     "lens-bench:lensBench",
     "lens-bench:stage",
     "lens-bench:design",
+    "designed-camera:designedCamera",
     "workbench-page/camera:camera",
     "photo-filter:photo",
     "pipeline:line",

@@ -152,12 +152,23 @@ fn a_grip_dragged_in_frame_units_writes_its_literal_and_the_edit_row_shows_it() 
     assert_eq!(e.len(), 1, "{}", batch_text(&b));
     let (file, line, old, new) = &e[0];
     assert_eq!(file, "lens-bench.bench");
-    assert_eq!(*line, 26);
+    // the line the surface's radius sits on, wherever the file's header puts it
+    let src = std::fs::read_to_string(format!(
+        "{}/../../examples/lens-bench/lens-bench.bench",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("the example reads");
+    let row = src
+        .lines()
+        .position(|l| l.contains("radius: 83.6,"))
+        .expect("the first surface")
+        + 1;
+    assert_eq!(*line, row, "the first surface is on line {row}");
     assert!(old.contains("radius: 83.6,"), "{old}");
     assert!(new.contains("radius: 88.5,"), "{new}");
     // the drag ends with the pointer up, so the Grip committed: one undoable edit
     assert!(
-        batch_text(&b).contains("edit lens-bench.bench:26"),
+        batch_text(&b).contains(&format!("edit lens-bench.bench:{row}")),
         "{}",
         batch_text(&b)
     );

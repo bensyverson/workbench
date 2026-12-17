@@ -380,31 +380,34 @@ fn the_same_seeded_logs_agree_over_six_programs_and_list_every_disagreement() {
 
     // lens-bench's scene: a value input with a default, an event input, a `last` input, an event output
     let mut fix = Fixture::example_program("lens-bench", "lens-bench.bench", Some("stage"));
-    let c = compiled(&mut fix, &["set_lens", "give_tap", "give_look"], &[&["-O1"]]).expect("a compiler");
+    let c = compiled(&mut fix, &["set_lens", "give_pick", "give_ask"], &[&["-O1"]]).expect("a compiler");
     for k in 0..4u64 {
         let mut r = Rng((base + k).wrapping_mul(0x9e3779b97f4a7c15) | 1);
         let mut script = Vec::new();
         for _ in 0..30 {
             match r.below(10) {
                 0..=2 => script.push(Op::give(
-                    "give_tap",
-                    "tap",
-                    &["x"],
-                    vec![Arg::F(match r.below(6) {
-                        0 => 0.0,
-                        1 => 1.0,
-                        _ => r.unit(),
+                    "give_pick",
+                    "pick",
+                    &["which"],
+                    // past the range now and then, so a give the part refuses is in the log too
+                    vec![Arg::I(match r.below(6) {
+                        0 => -1,
+                        1 => 11,
+                        _ => r.below(12) as i64,
                     })],
                 )),
-                3 | 4 => {
-                    let v = match r.below(8) {
-                        0 => 1.5,
-                        1 => 0.0,
-                        2 => -1.0,
-                        _ => r.unit() * 2.0 - 1.0,
-                    };
-                    script.push(Op::give("give_look", "look", &["value"], vec![Arg::F(v)]));
-                }
+                3 | 4 => script.push(Op::give(
+                    "give_ask",
+                    "ask",
+                    &["which"],
+                    vec![Arg::I(match r.below(8) {
+                        0 => -2,
+                        1 => 0,
+                        2 => 11,
+                        _ => r.below(12) as i64,
+                    })],
+                )),
                 5 | 6 => script.push(Op::set(
                     "set_lens",
                     "lens",

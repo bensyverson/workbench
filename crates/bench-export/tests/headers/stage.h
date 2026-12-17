@@ -8,15 +8,17 @@
 
 #include "wb.h"
 
-/* The least buffer stage_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8512 for the Program once its init has run (bench-lir's footprint is 8512), 704 for the run object, 2128 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.
+/* The least buffer stage_open takes, in bytes: enough to open the Program and run its first step when the caller's data adds nothing. It is 8800 for the Program once its init has run (bench-lir's footprint is 8800), 720 for the run object, 12352 for the ports' queues and held values and 16384 for the first step. A first step that builds more traps WB_TRAP_MEMORY, and so does open with less.
  * Data the Program is given (a file, text) and what it builds from it come out of the same buffer, at a size only the Program knows: its own comment, above, gives a measured rate when it has one. Without one, size by trying: open in a buffer well past STAGE_MEMORY_MIN, give the data, step until it settles, and on WB_TRAP_MEMORY close and reopen in a larger one (a trapped run cannot go on).
  */
-#define STAGE_MEMORY_MIN 27728u
+#define STAGE_MEMORY_MIN 38256u
 
 /* A run of the Program. Lives inside the buffer given to open. */
 typedef struct stage_run stage_run;
 
 /* Handles: values that stay inside the run. Read them with the functions at the end, never by their member. */
+typedef struct { uint32_t at_; } stage_Bytes;
+typedef struct { uint32_t at_; } stage_String;
 typedef struct { uint32_t at_; } stage_list_Shape;
 
 /* The lens that looks at the scene: `focal` and `sensor` in mm, `focus` in meters (frame depth). */
@@ -29,22 +31,41 @@ typedef struct stage_Lens {
 
 typedef struct stage_State {
   stage_Lens lens;
-  double blur;
-  double look;
+  stage_Bytes picture; /* The photograph of the Program's scene through `lens`. */
+  /* The shape the Objects panel edits.
+   * keep: survives an edit that runs init again
+   * 0 to 11
+   */
+  int32_t selected;
+  /* The last tap, in cells; x below 0 when there is none.
+   * keep: survives an edit that runs init again
+   */
+  double markX;
+  double markY; /* keep: survives an edit that runs init again */
 } stage_State;
 
-/* One shape, in meters: x right of the lens axis, z the depth in front of the camera, y up. */
+typedef enum stage_Kind { stage_Kind_card, stage_Kind_ball, stage_Kind_cone, stage_Kind_lamp } stage_Kind;
+
+/* One shape, in meters: x right of the lens axis, z the depth in front of the camera, y the height of its center, and
+ * `size` across. `color` is 0xRRGGBB.
+ */
 typedef struct stage_Shape {
-  double x;
-  double y;
-  double z;
-  double size;
+  stage_String name;
+  stage_Kind kind;
+  double x; /* -3 to 3 */
+  double y; /* 0 to 2 */
+  double z; /* 0.4 to 7.8 */
+  double size; /* 0.02 to 1 */
+  int32_t color;
 } stage_Shape;
 
 typedef struct stage_Scene {
-  double eye;
+  double eye; /* 0 to 2 */
+  double backdrop; /* 8 to 30 */
   stage_list_Shape shape;
 } stage_Scene;
+
+typedef struct stage_vec2 { double x, y; } stage_vec2;
 
 /* A person asked to focus at this distance, in meters (frame depth). */
 typedef struct stage_FocusRequest {
@@ -81,16 +102,22 @@ wb_status stage_close(stage_run *run);
 wb_status stage_set_lens(stage_run *run, double focal, double aperture, double focus,
                          double sensor);
 
-/* tap: an event input. Up to 4 a step; the rest wait for the steps after.
- * A tap on the picture, as a fraction of its width from the left (0 to 1).
+/* tap: Tap to focus. An event input. Up to 4 a step; the rest wait for the steps after.
+ * A tap on the picture, in the picture's pixels.
  */
-wb_status stage_give_tap(stage_run *run, double x);
+wb_status stage_give_tap(stage_run *run, stage_vec2 at);
 
-/* look: Look Which way the camera looks sideways. An event input. The step sees the latest 1 given.
- * Which way the camera looks sideways, from -1 (left) to 1 (right).
- * `value` is -1 to 1, else WB_REFUSED.
+/* pick: Select a shape. An event input. Up to 4 a step; the rest wait for the steps after.
+ * Which shape, by its place in the Program's list.
+ * `which` is 0 to 11, else WB_REFUSED.
  */
-wb_status stage_give_look(stage_run *run, double value);
+wb_status stage_give_pick(stage_run *run, int32_t which);
+
+/* ask: Focus on a shape. An event input. Up to 4 a step; the rest wait for the steps after.
+ * Which shape, by its place in the Program's list.
+ * `which` is 0 to 11, else WB_REFUSED.
+ */
+wb_status stage_give_ask(stage_run *run, int32_t which);
 
 /* focusRequest: an event output. What the last step pushed (none after a step that answered WB_IDLE), valid until the next step. Up to 4 a step.
  * A person asked to focus at this distance, in meters (frame depth).
@@ -99,6 +126,9 @@ uint32_t stage_focusRequest_count(const stage_run *run);
 
 stage_FocusRequest stage_focusRequest_at(const stage_run *run, uint32_t i);
 /* Reading values. An _at, _key or _value past the end answers a zero value; a map's _get answers whether the key is in it and sets *value when it is. */
+uint32_t stage_Bytes_count(const stage_run *run, stage_Bytes b);
+const uint8_t *stage_Bytes_data(const stage_run *run, stage_Bytes b);
+wb_text stage_String_text(const stage_run *run, stage_String s);
 uint32_t stage_list_Shape_count(const stage_run *run, stage_list_Shape l);
 stage_Shape stage_list_Shape_at(const stage_run *run, stage_list_Shape l, uint32_t i);
 

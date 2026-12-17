@@ -302,6 +302,13 @@ fn driver(comp: &Composition) -> String {
                 "double" | "float" => format!("({})strtod(tok(), NULL)", a.ty),
                 "bool" => "(bool)atoi(tok())".to_string(),
                 t if t.starts_with("int") || t.starts_with("uint") => format!("({t})strtoll(tok(), NULL, 10)"),
+                // a point is its numbers in one argument: a `vec2` reads two of them, a `vec3` three
+                t if t.ends_with("vec2") => {
+                    format!("(({t}){{strtod(tok(), NULL), strtod(tok(), NULL)}})")
+                }
+                t if t.ends_with("vec3") => {
+                    format!("(({t}){{strtod(tok(), NULL), strtod(tok(), NULL), strtod(tok(), NULL)}})")
+                }
                 t => format!("({t})atoi(tok())"),
             };
             args.push_str(&format!(", {conv}"));
@@ -913,6 +920,8 @@ fn fifty_seeded_logs_of_the_pipeline_agree_with_the_oracle() {
 #[derive(Clone)]
 enum Draw {
     Range(f64, f64),
+    /// An integer field's value, inclusive at both ends.
+    Int(i64, i64),
     Flag,
     Member(Vec<String>),
 }
@@ -956,6 +965,7 @@ fn log_of(tpls: &[Tpl], seed: u64, len: usize) -> Vec<Op> {
             .iter()
             .map(|d| match d {
                 Draw::Range(lo, hi) => Arg::F(lo + r.unit() * (hi - lo)),
+                Draw::Int(lo, hi) => Arg::I(lo + r.below((hi - lo + 1) as u64) as i64),
                 Draw::Flag => Arg::B(r.below(2) == 1),
                 Draw::Member(ms) => {
                     let i = r.below(ms.len() as u64) as usize;
@@ -1114,19 +1124,20 @@ fn lens_bench_logs(n: u64) {
             &["value"],
             vec![Draw::Range(10.0, 100.0)],
         ),
+        // the scene package's two shape Controls: which shape the Objects panel edits, and which one to focus on
         tpl(
-            "lensBench_give_stage_tap",
-            "stage.tap",
+            "lensBench_give_stage_pick",
+            "stage.pick",
             Kind::Event,
-            &["x"],
-            vec![Draw::Range(0.0, 1.0)],
+            &["which"],
+            vec![Draw::Int(0, 11)],
         ),
         tpl(
-            "lensBench_give_stage_look",
-            "stage.look",
+            "lensBench_give_stage_ask",
+            "stage.ask",
             Kind::Event,
-            &["value"],
-            vec![Draw::Range(-1.0, 1.0)],
+            &["which"],
+            vec![Draw::Int(0, 11)],
         ),
         tpl(
             "lensBench_adjust_fnumber",

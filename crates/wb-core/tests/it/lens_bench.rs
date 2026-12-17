@@ -56,7 +56,7 @@ fn the_workbench_composes_and_shows_the_lens_views_and_the_scene() {
         "design.view.prescription",
         "design.view.readouts",
         "design.view.catalog",
-        "stage.view.floor",
+        "stage.view.picture",
         ".controls",
     ] {
         assert!(views.iter().any(|x| x == v), "{v} in {views:?}");
@@ -94,7 +94,7 @@ fn each_pane_has_a_tab_title_beside_its_name() {
     // the view's own `///` title
     assert_eq!(title("design.view.crossSection"), "Cross-section");
     assert_eq!(title("design.view.catalog"), "Catalog");
-    assert_eq!(title("stage.view.floor"), "Floor");
+    assert_eq!(title("stage.view.picture"), "Picture");
     // a word of the page: its name made readable
     assert_eq!(title(".controls"), "Controls");
     // no title is a name an author would not write: no dot of the id, no part in the clear

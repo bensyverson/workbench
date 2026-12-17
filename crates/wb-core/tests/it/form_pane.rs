@@ -208,8 +208,9 @@ fn every_slider_has_its_value_in_an_editable_field_with_its_range() {
             seen += 1;
         }
     }
-    // fnumber, objdist; Sensor diagonal, Image plane, MTF range, Look
-    assert_eq!(seen, 6);
+    // fnumber, objdist; Sensor diagonal, Image plane, MTF range. The stage's own sliders are gone with its
+    // stand-in: the `scene` package the two cameras carry declares three record Controls and no slider.
+    assert_eq!(seen, 5);
 }
 
 #[test]

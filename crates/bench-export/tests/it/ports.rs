@@ -264,6 +264,13 @@ fn driver(b: &Built, fix: &Fixture, inputs: &[String]) -> String {
                 "bool" => "(bool)atoi(tok())".to_string(),
                 "const char *" => "text_arg()".to_string(),
                 t if t.starts_with("int") || t.starts_with("uint") => format!("({t})strtoll(tok(), NULL, 10)"),
+                // a point is its numbers in one argument: a `vec2` reads two of them, a `vec3` three
+                t if t.ends_with("vec2") => {
+                    format!("(({t}){{strtod(tok(), NULL), strtod(tok(), NULL)}})")
+                }
+                t if t.ends_with("vec3") => {
+                    format!("(({t}){{strtod(tok(), NULL), strtod(tok(), NULL), strtod(tok(), NULL)}})")
+                }
                 t => format!("({t})atoi(tok())"),
             };
             args.push_str(&format!(", {conv}"));
@@ -1362,11 +1369,17 @@ fn stage() -> Fixture {
     Fixture::example_program("lens-bench", "lens-bench.bench", Some("stage"))
 }
 
-/// Lens-bench's scene: a demand clock, a value input of a record with a default, an event input and a
-/// `last` input of a ranged value, an event output (not a game: a lens and its scene).
+/// Lens-bench's scene: a demand clock, a value input of a record with a default, and event inputs of a shape's
+/// pick and of a focus request, an event output (not a game: a lens and its scene). Its `tap` input carries a
+/// point, which the driver reads as two numbers; these logs drive the two integer inputs.
+///
+/// Prerelease, for the photograph: the scene renders a 128 by 96 picture in a hook, and these logs change the
+/// lens three times in ten, so the oracle spends 0.6 s an op (545 s for the hundred logs, 2026-12-16).
+/// `compose::six_seeded_logs_of_lens_bench` drives the same scene over the same wires in the default suite.
 #[test]
+#[ignore = "prerelease"]
 fn lens_benchs_scene_agrees_over_seeded_logs() {
-    let inputs = ["set_lens", "give_tap", "give_look"];
+    let inputs = ["set_lens", "give_pick", "give_ask"];
     let mut fix = stage();
     let Some(c) = compiled(&mut fix, &inputs, &[&["-O0"], &["-O1"]]) else {
         return;
@@ -1378,11 +1391,19 @@ fn lens_benchs_scene_agrees_over_seeded_logs() {
         let mut script = Vec::new();
         for _ in 0..30 {
             match r.below(10) {
-                0..=2 => script.push(Op::give("give_tap", "tap", &["x"], vec![Arg::F(r.unit())])),
-                3 | 4 => {
-                    let v = if r.below(8) == 0 { 1.5 } else { r.unit() * 2.0 - 1.0 };
-                    script.push(Op::give("give_look", "look", &["value"], vec![Arg::F(v)]));
-                }
+                // past 0...11 now and then: a give a part refuses, and both sides must say so
+                0..=2 => script.push(Op::give(
+                    "give_pick",
+                    "pick",
+                    &["which"],
+                    vec![Arg::I(r.below(14) as i64 - 1)],
+                )),
+                3 | 4 => script.push(Op::give(
+                    "give_ask",
+                    "ask",
+                    &["which"],
+                    vec![Arg::I(r.below(14) as i64 - 1)],
+                )),
                 5 | 6 => script.push(Op::set(
                     "set_lens",
                     "lens",
