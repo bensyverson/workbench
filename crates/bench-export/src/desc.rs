@@ -482,8 +482,15 @@ impl<'a> Builder<'a, '_> {
                     names.push(sig.name.clone());
                 }
                 self.derived_paths(&ids, &derived_at)?;
+                // a held Param's reference slot (what the param table is found from): the record
+                // node's `w`, which no record uses otherwise
+                let ref_at = match (self.types.is_param_record(ty), parts.last()) {
+                    (true, Some(Shape::Scalar { offset, .. })) => u8::try_from(*offset).ok().filter(|o| *o > 0),
+                    _ => None,
+                };
                 Node {
                     kind: Kind::Record,
+                    w: ref_at.unwrap_or(0),
                     n: u16::try_from(ids.len()).map_err(|_| de("a record of more than 65,535 fields"))?,
                     off: self.names_base(&names)?,
                     a: self.list(&ids),

@@ -161,12 +161,11 @@ typedef struct bs_tstate {
 } bs_tstate;
 
 /* One top-level param a person adjusts: its `let` name (the record logs it under it), the param table
- * slot the step reads the live value from, the builder's value slot `<p>_builder` reads (0 when the
- * builder holds no reference to it), and whether the value is an f64 or an i32. */
+ * slot (the one place its live value lives: the step and `<p>_builder` both read it), and whether the
+ * value is an f64 or an i32. */
 typedef struct bs_qcfg {
   const char *name;
   u32 table_at;
-  u32 builder_at;
   uint8_t mem; /* 0: f64, 1: i32 */
 } bs_qcfg;
 

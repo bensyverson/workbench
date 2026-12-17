@@ -141,7 +141,9 @@ impl<'a> Machine<'a> {
         // (`c.speed.value = 5`) changes this value, not the host's param: the place becomes a
         // plain record of the param as it is now, then changes.
         if let Val::Param(id, copy) = parent {
-            let live = self.resolve_param(*id).cloned();
+            let id = *id;
+            self.note_param_read(id);
+            let live = self.resolve_param(id).cloned();
             let live = live.unwrap_or_else(|| Val::Record(copy.clone()));
             if matches!(op, Op::Get) {
                 return Ok(match (last, &live) {

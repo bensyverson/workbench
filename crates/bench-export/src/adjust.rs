@@ -3,7 +3,7 @@
 //! one into the builder and carry `keep` and `persist` across a new `init`. Both are Bench IR, lowered with the
 //! hooks, so copy-on-write and reference counts are the lowering's.
 
-use bench_check::{Checked, DeclInfo, TyId, TyKind, UiEntryKind};
+use bench_check::{Checked, DeclInfo, DeclRef, TyId, TyKind, UiEntryKind};
 use bench_eval::Program as EvalProgram;
 use bench_ir::{ExprKind, FuncBuilder, ParamMode, Place, Program as IrProgram, SrcSpan, Step, StmtKind, Ty, TypeId};
 use bench_rt::Val;
@@ -102,27 +102,31 @@ fn param_place(ck: &Checked, p: &Val, lang: &Language, address: &str) -> Option<
     }
 }
 
-/// Whether a build-time constant reads the param: moving it would build the Program again (wb-run's
-/// `param_tried`), which no C run can follow (the composition's slider check, compose/parts.rs).
-fn rebuilds(ck: &Checked, eval: &EvalProgram<'_>, lang: &Language, info: &ParamInfo) -> Option<String> {
-    let at = |x: f64| (info.decl, if info.int { Val::Int(x as i64) } else { Val::F64(x) });
-    let (lo, hi) = info.range.unwrap_or((0.0, 1.0));
-    for x in [lo, hi] {
-        let Ok(trial) = EvalProgram::new_with_params(ck, bench_rt::Budget::default(), &[at(x)]) else {
-            return Some(format!("the constants do not build with `{}` at {x}", info.name));
-        };
-        let differs = ck.const_order.iter().any(|d| {
-            !lang.params.iter().any(|p| p.decl == *d)
-                && eval.constant_value(*d).map(Val::show_ids) != trial.constant_value(*d).map(Val::show_ids)
-        });
-        if differs {
-            return Some(format!(
-                "a constant the build computes reads the param `{}`, so moving it builds the Program again, which a C run cannot",
-                info.name
-            ));
-        }
-    }
-    None
+/// Whether a build-time constant reads the param's value: moving it would build the Program again
+/// (wb-run's `param_tried`), which no C run can follow. Decided by what the build did, not by values:
+/// the evaluator notes each read of a param's value made while a constant was computed (through the
+/// functions it called, and the records and references it held; `Program::param_reads`), and a
+/// computation that never read a param is the same whatever the param is, so no sampling of values
+/// can miss one (two params read together, a read between the range's ends). A constant that reads
+/// it only through another constant, a helper or a record field has read it all the same. A param's
+/// own `let` is not a constant here, as in wb-run.
+pub(crate) fn read_by_a_constant(eval: &EvalProgram<'_>, lang: &Language, info: &ParamInfo) -> bool {
+    reads_in(&eval.param_reads(), lang, info)
+}
+
+fn reads_in(reads: &[(DeclRef, DeclRef)], lang: &Language, info: &ParamInfo) -> bool {
+    reads
+        .iter()
+        .any(|(constant, param)| *param == info.decl && !lang.params.iter().any(|p| p.decl == *constant))
+}
+
+fn rebuilds(lang: &Language, reads: &[(DeclRef, DeclRef)], info: &ParamInfo) -> Option<String> {
+    reads_in(reads, lang, info).then(|| {
+        format!(
+            "a constant the build computes reads the param `{}`, so moving it builds the Program again, which a C run cannot",
+            info.name
+        )
+    })
 }
 
 pub(crate) fn targets(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, lang: &Language) -> Targets {
@@ -138,6 +142,7 @@ pub(crate) fn targets(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, l
     // a param is adjustable only on a Program with a `step`: the adjust wakes the step, which reads the
     // new value. A Program with no `step` has no instant to take it, so its params are left out with why.
     let stepless = lang.step.is_none();
+    let reads = eval.param_reads();
     for info in &lang.params {
         let Some(pos) = ck.const_order.iter().position(|d| *d == info.decl) else {
             continue;
@@ -155,12 +160,17 @@ pub(crate) fn targets(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, l
             _ => None,
         };
         let Some((pid, build)) = made else {
+            // a `let` that names another param holds a reference to it: no table slot of its own to write
+            out.omitted.push((
+                info.name.clone(),
+                "it only names another param, so it has no place of its own: adjust that param".to_string(),
+            ));
             continue;
         };
         let why = if stepless {
             "a Program with no `step` has no instant to take it".to_string()
         } else {
-            match rebuilds(ck, eval, lang, info) {
+            match rebuilds(lang, &reads, info) {
                 Some(why) => why,
                 None if params.len() >= MAX_PARAMS => format!("a run adjusts at most {MAX_PARAMS} params"),
                 None => {

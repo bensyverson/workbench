@@ -301,6 +301,16 @@ impl<'a> Machine<'a> {
         self.consts.get(d)
     }
 
+    /// Notes that the `let` being computed read the value of param `id`.
+    pub(crate) fn note_param_read(&mut self, id: bench_rt::ParamId) {
+        if let Some(d) = self.building_decl {
+            let read = (d, id.index());
+            if !self.param_reads.contains(&read) {
+                self.param_reads.push(read);
+            }
+        }
+    }
+
     #[inline(never)]
     fn const_value(&self, d: DeclRef) -> Val {
         if let Some(r) = self.param_refs.get(&d) {
@@ -716,7 +726,10 @@ impl<'a> Machine<'a> {
         let res = fr.info(id).map(|i| &i.res);
         // A param reference reads the param as it is now.
         let live = match o {
-            Val::Param(id, _) => self.resolve_param(*id).cloned(),
+            Val::Param(id, _) => {
+                self.note_param_read(*id);
+                self.resolve_param(*id).cloned()
+            }
             _ => None,
         };
         let o = live.as_ref().unwrap_or(o);

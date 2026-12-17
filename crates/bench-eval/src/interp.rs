@@ -58,6 +58,10 @@ pub(crate) struct Machine<'a> {
     /// The name of the top-level `let` being computed: the `name` of the builder values its chain
     /// makes (`[value.name]`, `[settle.value-name]`).
     pub building: Option<Rc<String>>,
+    /// The `let` being computed, and every `(let, param)` pair where a read of a param's value ran
+    /// while it was (through any function it called): what [`crate::Program::param_reads`] reports.
+    pub building_decl: Option<DeclRef>,
+    pub param_reads: Vec<(DeclRef, usize)>,
     /// The types a typed name carries, by kind and text, one per Program that declares it (`nametype.rs`).
     pub name_types: OrderedMap<(DeclRef, String), Vec<DeclaredType>>,
     /// The Programs that declare each name of a kind a Program declares, typed or not, by kind and
@@ -90,6 +94,8 @@ pub(crate) struct Loose {
     sites: Vec<(FileId, Span)>,
     item_sites: std::collections::HashMap<i64, Vec<Val>>,
     building: Option<Rc<String>>,
+    building_decl: Option<DeclRef>,
+    param_reads: Vec<(DeclRef, usize)>,
     name_types: OrderedMap<(DeclRef, String), Vec<DeclaredType>>,
     declared_names: OrderedMap<(DeclRef, String), Vec<Rc<String>>>,
     program: Option<Rc<String>>,
@@ -112,6 +118,8 @@ impl Loose {
             sites: self.sites,
             item_sites: self.item_sites,
             building: self.building,
+            building_decl: self.building_decl,
+            param_reads: self.param_reads,
             name_types: self.name_types,
             declared_names: self.declared_names,
             program: self.program,
@@ -158,6 +166,8 @@ impl<'a> Machine<'a> {
             sites: Vec::new(),
             item_sites: std::collections::HashMap::new(),
             building: None,
+            building_decl: None,
+            param_reads: Vec::new(),
             name_types: OrderedMap::new(),
             declared_names: OrderedMap::new(),
             program: None,
@@ -180,6 +190,8 @@ impl<'a> Machine<'a> {
             sites: self.sites,
             item_sites: self.item_sites,
             building: self.building,
+            building_decl: self.building_decl,
+            param_reads: self.param_reads,
             name_types: self.name_types,
             declared_names: self.declared_names,
             program: self.program,

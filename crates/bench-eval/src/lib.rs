@@ -192,6 +192,20 @@ impl<'a> Program<'a> {
         self.m.consts.get(&d)
     }
 
+    /// Which top-level params each constant's computation read the value of while the program was
+    /// built, as `(the constant's let, the param's let)` pairs: every read that ran, through the
+    /// functions the constant called and the records and references it held. A constant whose
+    /// computation never read a param's value does not depend on it, whatever value the param
+    /// takes (the reads that run are the same until the first one), so moving the param leaves the
+    /// constant as it is; a constant in this list is one `wb-run` computes again.
+    pub fn param_reads(&self) -> Vec<(DeclRef, DeclRef)> {
+        self.m
+            .param_reads
+            .iter()
+            .filter_map(|(c, pid)| Some((*c, *self.m.ck.const_order.get(*pid)?)))
+            .collect()
+    }
+
     /// Sets a top-level param's live value (`[param.id]`): a param is an id of a value the host
     /// owns, so every later read of the `let` (a lambda's, a hook's) reads `value`. Constants
     /// computed from it at build time keep what they were built with. `false`, and nothing
@@ -364,6 +378,7 @@ impl<'a> Program<'a> {
                 };
                 let mut fr = Frame::new(checked, d.file, p.m.nlocals(*d));
                 p.m.building = Some(std::rc::Rc::new(p.m.decl(*d).head().name.clone()));
+                p.m.building_decl = Some(*d);
                 let mut v = p.m.eval(&mut fr, *value).map_err(run_error)?;
                 if let (Some((_, n)), Val::Record(old)) = (params.iter().find(|(o, _)| o == d), &v)
                     && matches!(n, Val::F64(_) | Val::Int(_))
@@ -389,6 +404,7 @@ impl<'a> Program<'a> {
                 p.m.consts.insert(*d, v);
             }
             p.m.building = None;
+            p.m.building_decl = None;
             Ok(())
         });
         ran.map_err(|e| p.named(e))?;

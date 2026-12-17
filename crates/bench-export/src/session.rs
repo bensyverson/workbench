@@ -243,35 +243,19 @@ const NONE: &str = "BS_NONE";
 /// The C of the adjustable top-level params (leaf wyPlxM): the `bs_<p>_qcfg` table and one
 /// `<p>_adjust_<param>` per param. A param is adjustable only on a Program with a `step` (a stepless
 /// Program's params are omitted by `adjust::targets` with why). The adjust writes the live value into
-/// the param table slot (what the step reads) and the builder's value slot (what `<p>_builder` reads),
-/// marks it dirty and wakes the step; the record logs it at the instant that takes it. Returns the
-/// table and functions (C), and the `bs_prog` tail (`params`, `nparams`).
-// the glue for one Program's params needs the header, both lowered programs, the built value and the
-// builder's home; bundling them would hide more than it saves.
-#[allow(clippy::too_many_arguments)]
+/// the param table slot, marks it dirty and wakes the step; the record logs it at the instant that
+/// takes it. The table slot is the one place the value lives: the step reads it, and so does
+/// `<p>_builder` (a held Param's reader follows its reference to the table), however many fields
+/// hold the param. Returns the table and functions (C), and the `bs_prog` tail (`params`, `nparams`).
 fn param_glue(
     header: &Header,
-    ir: &bench_ir::Program,
     lir: &bench_lir::lir::Program,
-    eval: &EvalProgram<'_>,
-    program: &str,
-    p_ty: bench_ir::TypeId,
-    p_home: u32,
     prefix: &str,
 ) -> Result<(String, String, String), SessionError> {
     let params = &header.targets.params;
     if params.is_empty() {
         return Ok((String::new(), String::new(), ",\n  NULL, 0u, NULL".to_string()));
     }
-    // the builder's field shapes and the built value, to find each param's value slot in p_home
-    let p_parts = match &layout(&ir.types, p_ty)
-        .map_err(|e| SessionError::new(format!("{e:?}")))?
-        .shape
-    {
-        Shape::Fields(f) => f.clone(),
-        _ => return Err(SessionError::new("the Program's builder is no record")),
-    };
-    let built = eval.program_value(program);
     let mut rows: Vec<String> = Vec::new();
     let mut api = String::new();
     for (i, pa) in params.iter().enumerate() {
@@ -287,32 +271,7 @@ fn param_glue(
         } else {
             1
         };
-        // the builder's value slot: the field holding a reference to this param; its value is the
-        // field's first scalar. 0 when the builder holds no reference to it (nothing reads it back).
-        let mut builder_at = 0u32;
-        if let Some(Val::Record(r)) = built
-            && let Some(pos) = r
-                .fields
-                .iter()
-                .position(|f| matches!(f, Val::Param(pid, _) if pid.index() == pa.id))
-        {
-            let off = match &p_parts[pos] {
-                Shape::Fields(sub) => match sub.first() {
-                    Some(Shape::Scalar { offset, .. }) => *offset,
-                    _ => 0,
-                },
-                Shape::Scalar { offset, .. } => *offset,
-                _ => 0,
-            };
-            builder_at = p_home + off;
-        }
-        rows.push(format!(
-            "  {{ {}, {}u, {}u, {}u }}",
-            c_str(&pa.name),
-            slot.at,
-            builder_at,
-            mem
-        ));
+        rows.push(format!("  {{ {}, {}u, {}u }}", c_str(&pa.name), slot.at, mem));
         let fname = &header.param_adjusts[i];
         let proto = header
             .protos
@@ -332,27 +291,20 @@ fn param_glue(
             (false, None) => "if (!(value == value) || value - value != 0.0) return WB_REFUSED;".to_string(),
             (true, None) => String::new(),
         };
-        let (write_t, write_b) = if pa.int {
-            (
-                "st_i32(&r->x, q->table_at, (u32)value);",
-                "st_i32(&r->x, q->builder_at, (u32)value);",
-            )
+        let write_t = if pa.int {
+            "st_i32(&r->x, q->table_at, (u32)value);"
         } else {
-            (
-                "st_f64(&r->x, q->table_at, value);",
-                "st_f64(&r->x, q->builder_at, value);",
-            )
+            "st_f64(&r->x, q->table_at, value);"
         };
         let _ = write!(
             api,
-            "wb_status {name}({sig}) {{\n  bs_run *r;\n  const bs_qcfg *q;\n  if (!run || run->bs.trapped || run->bs.closed) return WB_BAD_CALL;\n  r = &run->bs;\n  q = &bs_{prefix}_qcfg[{i}];\n  {check}\n  {write_t}\n  if (q->builder_at) {write_b}\n  r->padj |= (1u << {i});\n  r->due = 1;\n  return WB_OK;\n}}\n\n",
+            "wb_status {name}({sig}) {{\n  bs_run *r;\n  const bs_qcfg *q;\n  if (!run || run->bs.trapped || run->bs.closed) return WB_BAD_CALL;\n  r = &run->bs;\n  q = &bs_{prefix}_qcfg[{i}];\n  {check}\n  {write_t}\n  r->padj |= (1u << {i});\n  r->due = 1;\n  return WB_OK;\n}}\n\n",
             name = proto.name,
             sig = sig.join(", "),
             prefix = prefix,
             i = i,
             check = check,
             write_t = write_t,
-            write_b = write_b,
         );
     }
     let code = format!(
@@ -730,6 +682,7 @@ pub fn session(
     let requests = ports::requests(ck, &lang, &planned, &prefix)?;
     let kept = host::kept(ck, &lang, &state_desc, state_ty, &ir.types, &lir, &prefix)?;
     let mut rd = Readers::new(&mut g, &state_desc, p_desc.as_ref().map(|(d, _)| d), &planned.descs);
+    rd.ptab = lir.params.iter().map(|s| s.at).collect();
     let state_fn = rd.value_fn(Which::State, state_desc.root, ck_state, false)?;
     let builder_fn = match (&p_desc, proto_of(&format!("{prefix}_builder"))) {
         (Some((d, t)), Some(_)) => Some(rd.value_fn(Which::P, d.root, *t, true)?),
@@ -748,7 +701,7 @@ pub fn session(
         areas: &areas,
         symbol: &entry_fn,
     })?;
-    let (param_code, param_api, param_tail) = param_glue(&header, &ir, &lir, eval, program, p_ty, p_home, &prefix)?;
+    let (param_code, param_api, param_tail) = param_glue(&header, &lir, &prefix)?;
 
     // the public functions
     let run_c = header.run_ty.clone();

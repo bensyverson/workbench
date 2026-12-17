@@ -53,6 +53,10 @@ pub struct Readers<'a, 'g> {
     counter: u32,
     jobs: Vec<Job>,
     seen: HashSet<String>,
+    /// The param table's place of each top-level param, in table order (a held Param's reference is
+    /// one more than its index); set by the session, empty when the Program has no params.
+    pub ptab: Vec<u32>,
+    ptab_used: bool,
 }
 
 /// The conjunction of C conditions: none is true, one stands as it is (a comparison needs no extra
@@ -87,6 +91,8 @@ impl<'a, 'g> Readers<'a, 'g> {
             counter: 0,
             jobs: Vec::new(),
             seen: HashSet::new(),
+            ptab: Vec::new(),
+            ptab_used: false,
         }
     }
 
@@ -248,14 +254,25 @@ impl<'a, 'g> Readers<'a, 'g> {
             return Ok(());
         }
         if c == "int32_t" || c == "double" {
-            // a held `Param`: its value is the record's one field (the reference slot after it is no
-            // field); the param's adjust writes the live value into this slot, so this reads what the
-            // run holds now (leaf wyPlxM; before it the slot stayed at the build-time value)
+            // a held `Param`: its value is the record's one field, and the slot after it is a reference
+            // to the param's place in the param table, which holds the value the run has now (an
+            // adjust writes only there). So the read follows the reference: one source of truth for
+            // every hold of the param, however many fields or records hold it. A copy with no
+            // reference (0) is the record's own value.
             let k = kids
                 .first()
                 .copied()
                 .ok_or_else(|| SessionError::new("a held Param with no value"))?;
             let f = self.value_fn(w, k, if c == "double" { F64 } else { INT }, false)?;
+            if nd.w > 0 && !self.ptab.is_empty() {
+                self.ptab_used = true;
+                let at_ref = nd.w;
+                let n = self.ptab.len();
+                let _ = write!(
+                    b,
+                    "  u32 r = bs_rd32(m, at + {at_ref}u);\n  if (r >= 1u && r <= {n}u) {{\n    {c} v;\n    memcpy(&v, m + bs_ptab[r - 1u], sizeof v);\n    return v;\n  }}\n"
+                );
+            }
             let _ = writeln!(b, "  return {f}(m, at);");
             return Ok(());
         }
@@ -431,6 +448,11 @@ impl<'a, 'g> Readers<'a, 'g> {
                     p.name
                 )));
             }
+        }
+        if self.ptab_used {
+            let at: Vec<String> = self.ptab.iter().map(|a| format!("{a}u")).collect();
+            let table = format!("static const u32 bs_ptab[] = {{ {} }};\n\n", at.join(", "));
+            return Ok((self.protos, table + &self.bodies));
         }
         Ok((self.protos, self.bodies))
     }
