@@ -7,10 +7,16 @@ import { isMain } from "./common.js";
 /** Words no blind rung's text may hold: the later rungs (a tracer, a graphics card, a camera, a chip). */
 const LATER = String.raw`\btrac(?:e|es|ed|ing|er|ers)\b|\brender\w*|\bgpu\b|\bshader\w*|\bwebgl\b|\bphotograph\w*|\bcamera\w*|\bsensors?\b|\besp32\b|\bqemu\b|\bmicrocontroller\w*|\bladder\b|\brungs?\b`;
 
-/** Per rung: a regular expression source. Rung 1 (cad) also holds back light, rays and the lens toolkit's tasks; rung 2 (lens) the CAD language and 3D. */
+/** Per rung: a regular expression source. Rung 1 (cad) also holds back light, rays and the lens toolkit's tasks; rung 2 (lens) the CAD language and 3D; rung A (motion) tracing, lenses and glass. */
 export const FORBIDDEN = /** @type {Record<string, string>} */ ({
   cad: `${LATER}|\\brays?\\b|\\bspectral\\b|\\bprism\\b|\\bdispersion\\b|\\banimat\\w*`,
   lens: `${LATER}|\\bCAD\\b|\\b3D\\b|\\bsolids?\\b|\\banimat\\w*`,
+  // Rung 4 is the tracer: tracing, rendering, the GPU, shaders, glass and lenses are its own words; the later rungs' are not.
+  tracer: String.raw`\bladder\b|\brungs?\b|\besp32\b|\bqemu\b|\bchips?\b|\bmicrocontroller\w*|\bmac app\b|\bmacos\b|\bmetal\b|\bphotograph\w*|\bsensors?\b`,
+  // Rung 3 (the lens in 3D) names CAD, 3D, solids, glass and lenses itself; only the later rungs stay out.
+  lens3d: `${LATER}|\\bchips?\\b`,
+  // Rung A (motion) is about time, so animation, motion and time are its own words; it holds back what names tracing, lenses and glass, and the native app.
+  motion: `${LATER}|\\brays?\\b|\\bspectral\\b|\\bprism\\b|\\bdispersion\\b|\\blens(?:es)?\\b|\\bglass\\w*|\\boptic\\w*|\\bfocal\\b|\\bmacos\\b|\\bnative\\b`,
 });
 
 /** @param {string} rung @returns {RegExp} */

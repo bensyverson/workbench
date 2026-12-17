@@ -1,0 +1,78 @@
+bench 1
+use view { Node, View, Extent, el, text, surface, image }
+
+// The tracer task's smoke solution: the smallest page that renders a furnace on the CPU and on the GPU from one
+// function. `absorb` is how much of the room's light the ball keeps: 0 is the white room, where the ball vanishes.
+
+pub builder Tracer {
+  /// The share of the room's light the ball keeps (0 is a furnace).
+  absorb: Param<f64>,
+}
+
+record State { px: Bytes }
+
+let SIDE: int = 32
+
+/// The radiance of one pixel: the room, or the ball in the middle of it. One function for both backends.
+fn radiance(uv: vec2f, absorb: f32) -> vec3f {
+  let room = vec3f(0.8, 0.8, 0.8)
+  let d = length(uv - vec2f(0.5, 0.5))
+  if d < 0.25 {
+    return room * (1.0 - absorb)
+  }
+  return room
+}
+
+fn paint(uv: vec2f, absorb: f32) -> vec4f {
+  let c = radiance(uv, absorb)
+  return vec4f(c.x, c.y, c.z, 1.0)
+}
+
+fn render(absorb: f32) -> Bytes {
+  var px = Bytes(count: SIDE * SIDE * 4)
+  for i in 0..<SIDE * SIDE {
+    let uv = vec2f((f32(i % SIDE) + 0.5) / f32(SIDE), (f32(i / SIDE) + 0.5) / f32(SIDE))
+    let c = radiance(uv, absorb)
+    let r = u32(floor(min(255.0, c.x * 255.0)))
+    let g = u32(floor(min(255.0, c.y * 255.0)))
+    let b = u32(floor(min(255.0, c.z * 255.0)))
+    px.setU32le(i * 4, 0xFF000000 | (b << 16) | (g << 8) | r)
+  }
+  return px
+}
+
+pub language Tracer {
+  fn clock(p: Tracer) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Tracer) -> State {
+    return State(px: render(f32(p.absorb.value)))
+  }
+
+  fn text(st: State, p: Tracer) -> String {
+    return "{p.name}"
+  }
+}
+
+pub let furnace = Tracer()
+  .absorb(param(0.0, in: 0.0...1.0))
+
+frame picture: 2
+
+pub ui Tracer {
+  frame picture(st: State, p: Tracer) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Furnace
+  /// The CPU render beside the same function on the GPU.
+  fn show(st: State, p: Tracer, v: View) -> Node @ picture {
+    let a = f32(p.absorb.value)
+    return el(.div, .(), [
+      image(SIDE, SIDE, st.px),
+      el(.svg, .(), [
+        surface((uv) => paint(uv, a), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+      ]),
+    ])
+  }
+}

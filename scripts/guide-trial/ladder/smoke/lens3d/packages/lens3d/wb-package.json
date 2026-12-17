@@ -1,0 +1,9 @@
+{
+  "name": "lens3d",
+  "version": "0.1.0",
+  "description": "A lens as glass elements: which element holds a point, and each element's volume.",
+  "modules": ["lens3d.bench"],
+  "files": {
+    "lens3d.bench": "sha256-kHW/KYzU3v/680KfRPuj9lqT2gNYGmy0pC2Li93DKU4="
+  }
+}

@@ -1,4 +1,4 @@
-// The ladder's smoke legs (rungs 1 and 2) through setup.sh and check.sh with the real `wb` and `sleepy`: the hand-written
+// The ladder's smoke legs (rungs 1, 2 and A) through setup.sh and check.sh with the real `wb` and `sleepy`: the hand-written
 // reference solution in ladder/smoke/ passes every step (the CAD one through the adapter's probe too), and a wrong answer
 // and an empty-geometry leg each fail the step they should and no other. No model runs.
 // `wb` is $WB_BIN, else the main checkout's release build; the core wasm is the main checkout's.
@@ -19,19 +19,23 @@ const skip = (!existsSync(wb) && `no ${wb}`) || (!existsSync(wasm) && `no ${wasm
 
 /**
  * Sets up a leg of a rung, puts the smoke solution in it (a function may change its files first), bundles the page, and
- * runs check.sh. Returns the leg folder and the check's log.
- * @param {"cad" | "lens"} rung @param {(l: string) => void} [bend]
+ * runs check.sh. Returns the leg folder and the check's log. Rung A's leg is handed the smoke CAD package, as setup.sh
+ * carries it (from tasks/motion.carry's folder beside the trial's), and adds its own `motion` package beside it.
+ * @param {"cad" | "lens" | "motion"} rung @param {(l: string) => void} [bend]
  */
 function leg(rung, bend) {
-  const trial = realpathSync(mkdtempSync(join(tmpdir(), "guide-trial-ladder-e2e-")));
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "guide-trial-ladder-e2e-")));
+  const trial = join(tmp, "trial");
+  if (rung === "motion") cpSync(join(dir, "ladder", "smoke", "cad", "packages", "cad"), join(tmp, "2026-12-17-r1a", "cad-sonnet", "packages", "cad"), { recursive: true });
   const env = { ...process.env, WB_TRIAL_DIR: trial, WB_BIN: wb, WB_MAIN: main };
   const s = spawnSync("bash", [join(dir, "setup.sh"), rung, "sonnet"], { env, encoding: "utf8" });
   assert.equal(s.status, 0, s.stdout + s.stderr);
   const l = join(trial, `${rung}-sonnet`);
+  const own = rung === "motion" ? "motion" : rung;
   cpSync(join(dir, "ladder", "smoke", rung, "packages"), join(l, "packages"), { recursive: true });
-  cpSync(join(dir, "ladder", "smoke", rung, rung === "cad" ? "parts.bench" : "lenses.bench"), join(l, "main.bench"));
+  cpSync(join(dir, "ladder", "smoke", rung, { cad: "parts.bench", lens: "lenses.bench", motion: "scene.bench" }[rung]), join(l, "main.bench"));
   if (bend) bend(l);
-  const h = spawnSync(join(l, "bin", "wb"), ["package", "hash", join(l, "packages", rung)], { encoding: "utf8" });
+  const h = spawnSync(join(l, "bin", "wb"), ["package", "hash", join(l, "packages", own)], { encoding: "utf8" });
   assert.equal(h.status, 0, h.stdout + h.stderr);
   const b = spawnSync(join(l, "bin", "wb"), ["bundle", join(l, "main.bench"), "--out", join(l, "page.html")], { encoding: "utf8" });
   assert.equal(b.status, 0, b.stdout + b.stderr);
@@ -39,12 +43,12 @@ function leg(rung, bend) {
   return { env, l, check: () => spawnSync("bash", [join(dir, "check.sh"), l], { env, encoding: "utf8" }) };
 }
 
-/** Runs the adapter's stand-in probe (smoke/cad/probe.bench, or `probeText` instead of what it prints) for a CAD leg. @param {{ env: NodeJS.ProcessEnv, l: string }} x @param {string} [probeOut] */
-function adapt(x, probeOut) {
+/** Runs the adapter's stand-in probe (smoke/<rung>/probe.bench, or `probeOut` instead of what it prints) for a CAD or motion leg. @param {{ env: NodeJS.ProcessEnv, l: string }} x @param {string} [probeOut] @param {"cad" | "motion"} [rung] */
+function adapt(x, probeOut, rung = "cad") {
   const p = spawnSync("bash", [join(dir, "ladder", "adapter.sh"), "prepare", x.l], { env: x.env, encoding: "utf8" });
   assert.equal(p.status, 0, p.stdout + p.stderr);
   const a = `${x.l}.run/adapter`;
-  cpSync(join(dir, "ladder", "smoke", "cad", "probe.bench"), join(a, "probe.bench"));
+  cpSync(join(dir, "ladder", "smoke", rung, "probe.bench"), join(a, "probe.bench"));
   const c = spawnSync("bash", [join(dir, "ladder", "adapter.sh"), "collect", x.l], { env: x.env, encoding: "utf8" });
   assert.equal(c.status, 0, c.stdout + c.stderr);
   if (probeOut !== undefined) writeFileSync(join(a, "probe.out"), probeOut);
@@ -112,4 +116,39 @@ test("rung 2: the singlet in the wrong glass fails 2.2 and 2.4, and a doublet wi
   const ln = readFileSync(`${noFlint.l}.run/check.txt`, "utf8");
   assert.match(ln, /FAIL 2\.2/);
   assert.match(ln, /FAIL 2\.3/);
+});
+
+test("rung A: the hand-written motion solution passes every step, the adapter's probe at four times included, and the notes read the source", { skip, timeout: 300000 }, () => {
+  const x = leg("motion");
+  adapt(x, undefined, "motion");
+  const r = x.check();
+  const log = readFileSync(`${x.l}.run/check.txt`, "utf8");
+  assert.equal(r.status, 0, log);
+  assert.match(log, /PASS A\.1 shot\.png shows something/);
+  assert.match(log, /PASS A\.2 membership: at t = 0, 0\.5, 1 and 2 s/);
+  assert.match(log, /NOTE A\.3 carried package: E cad: imported unchanged by .*packages\/motion\/motion\.bench/);
+  assert.match(log, /NOTE A\.4 how time enters: a clocked Program \(\.frame\) in packages\/motion\/motion\.bench/);
+  assert.match(log, /NOTE A\.5 export c --platform macos --program scene: wrote \d+ files/);
+  assert.doesNotMatch(log, /^FAIL/m);
+});
+
+test("rung A: a block that is not eased and a ball that goes the wrong way each fail A.2 alone", { skip, timeout: 300000 }, () => {
+  const edit = (/** @type {string} */ from, /** @type {string} */ to) => (/** @type {string} */ l) => {
+    const f = join(l, "packages", "motion", "motion.bench");
+    const text = readFileSync(f, "utf8");
+    assert.ok(text.includes(from), from);
+    writeFileSync(f, text.replace(from, to));
+  };
+  for (const [name, bend, said] of /** @type {[string, (l: string) => void, RegExp][]} */ ([
+    ["linear", edit(".smooth => smoothstep(u)", ".smooth => u"), /t = 0\.5 s: the block's wall/],
+    ["clockwise", edit("radius * sin(", "-radius * sin("), /t = 0\.5 s: the ball/],
+  ])) {
+    const x = leg("motion", bend);
+    adapt(x, undefined, "motion");
+    const r = x.check();
+    const log = readFileSync(`${x.l}.run/check.txt`, "utf8");
+    assert.equal(r.status, 1, `${name}: ${log}`);
+    assert.match(log, new RegExp(`FAIL A\\.2 membership: ${said.source}`), name);
+    assert.equal((log.match(/^FAIL/gm) ?? []).length, 1, `${name}: ${log}`);
+  }
 });

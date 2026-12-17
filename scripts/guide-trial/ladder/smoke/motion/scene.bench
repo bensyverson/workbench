@@ -1,0 +1,13 @@
+bench 1
+use cad { Cad, Shape, Piece, Material, Axis, Rule }
+use motion { Motion, Mover, Path, Ease }
+
+// The scene from motion.md: the drilled block slides 30 mm up its hole's axis, eased in and out, while the ball goes once around it.
+
+pub let scene = Motion().length(2.0)
+  .mover(part: Cad().title("drilled block")
+      .piece(shape: .box(half: 10.0), material: .aluminum)
+      .piece(shape: .rod(axis: .z, r: 4.0, half: 12.0), cut: true),
+    path: .slide(dx: 0.0, dy: 0.0, dz: 30.0), ease: .smooth)
+  .mover(part: Cad().title("ball").piece(shape: .ball(x: 0.0, r: 10.0), material: .steel),
+    path: .orbit(radius: 25.0, turns: 1.0), ease: .linear)

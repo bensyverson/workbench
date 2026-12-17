@@ -50,6 +50,13 @@ export function legText(wb, entry, cwd, wanted) {
   return { text: run.stdout, programs, status: run.status ?? 1, via: "run" };
 }
 
+/** The names of a file's Programs, as `wb bench play <file>` lists them. @param {string} wb @param {string} entry @param {string} cwd @returns {string[]} */
+export function programsOf(wb, entry, cwd) {
+  const r = spawnSync(wb, ["bench", "play", entry], { cwd, encoding: "utf8", timeout: 120000 });
+  const listed = `${r.stdout}${r.stderr}`.match(/Programs?: ([^\n]+?)\.?\s*$/m);
+  return listed ? listed[1].split(/,\s*/).filter((n) => /^\w+$/.test(n)) : [];
+}
+
 /** The `text` rows of a `wb run` print: `text <program>  <what it says>`, and the lines that follow a multi-line text, joined. @param {string} out */
 export function textLines(out) {
   return out.split("\n").map((l) => l.replace(/^\s*text\s+\S+\s{2,}/, ""));

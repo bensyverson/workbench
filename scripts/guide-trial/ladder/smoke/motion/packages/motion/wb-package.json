@@ -1,0 +1,9 @@
+{
+  "name": "motion",
+  "version": "0.1.0",
+  "description": "Motion for the small CAD language: parts that slide or go around a circle over time, eased, with a scrub slider and a looping clock.",
+  "modules": ["motion.bench"],
+  "files": {
+    "motion.bench": "sha256-pb+dpuydNTgl83wq4HA7PFiGqHC7/wCVzzAbNP93PfM="
+  }
+}

@@ -1,0 +1,149 @@
+bench 1
+
+use view { Node, View, Extent, el }
+use cad { Cad, inside }
+
+// Motion for the small CAD language, written by hand as the smoke leg for the motion checks (not a model's work):
+// each part of a scene has a path (a slide or a circle) and an easing, and the scene's clock plays it on a loop.
+// A scene needs the `cad` package beside it and changes nothing in it.
+
+/// How a part moves over the scene's length: not at all, a straight slide, or `turns` times around a circle in the xy plane.
+export union Path {
+  still(),
+  slide(dx: f64, dy: f64, dz: f64),
+  orbit(radius: f64, turns: f64),
+}
+
+/// How a part's progress follows time: evenly, or eased in and out (smoothstep).
+export enum Ease { linear, smooth }
+
+/// A part of the scene, the way it moves and how its progress eases.
+export record Mover {
+  part: Cad,
+  path: Path = .still(),
+  ease: Ease = .smooth,
+}
+
+/// A scene: the parts that move and how long one pass takes, in seconds. It loops.
+export builder Motion {
+  length: f64 = 2.0,
+  mover: [Mover max 4],
+}
+
+/// Where the scrub slider sets the time.
+record Scrub { value: f64 in 0.0...2.0 }
+
+/// Whether the scene plays.
+record Play { value: bool }
+
+record State {
+  t: f64 = 0.0,
+  playing: bool = true,
+}
+
+/// Smoothstep: 0 at u = 0, 1 at u = 1, flat at both ends.
+export fn smoothstep(u: f64) -> f64 {
+  return u * u * (3.0 - 2.0 * u)
+}
+
+/// How far along its path a mover is at time `t`: 0 to 1, held at the ends.
+export fn progress(m: Mover, t: f64, length: f64) -> f64 {
+  let u = max(0.0, min(1.0, t / length))
+  return match m.ease {
+    .linear => u
+    .smooth => smoothstep(u)
+  }
+}
+
+/// How far the mover's part is from where it was built at time `t`, as (x, y, z).
+export fn offset(m: Mover, t: f64, length: f64) -> [f64] {
+  let u = progress(m, t, length)
+  return match m.path {
+    .still() => [0.0, 0.0, 0.0]
+    .slide(dx, dy, dz) => [dx * u, dy * u, dz * u]
+    .orbit(radius, turns) => [radius * cos(6.283185307179586 * turns * u), radius * sin(6.283185307179586 * turns * u), 0.0]
+  }
+}
+
+/// Whether the point (x, y, z) is inside mover `i` of the scene at time `t`.
+export fn insideAt(sc: Motion, i: int, t: f64, x: f64, y: f64, z: f64) -> bool {
+  let m = sc.mover[i]
+  let o = offset(m, t, sc.length)
+  return inside(m.part, x - o[0], y - o[1], z - o[2])
+}
+
+/// Whether the point is inside any part of the scene at time `t`.
+export fn anyInsideAt(sc: Motion, t: f64, x: f64, y: f64, z: f64) -> bool {
+  for i in 0 ..< sc.mover.count {
+    if insideAt(sc, i, t, x, y, z) {
+      return true
+    }
+  }
+  return false
+}
+
+pub language Motion {
+  fn clock(p: Motion) -> Clock {
+    return .frame
+  }
+
+  fn init(p: Motion) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: Motion, time: Time, scrub: [Scrub last 1], play: [Play last 1]) {
+    for s in play {
+      st.playing = s.value
+    }
+    for s in scrub {
+      st.t = s.value
+    }
+    if st.playing {
+      st.t = (st.t + time.dt) % p.length
+    }
+  }
+
+  /// The time, then each part's offset from where it was built.
+  fn text(st: State, p: Motion) -> String {
+    var lines = ["t {st.t:.3} s"]
+    for m in p.mover {
+      let o = offset(m, st.t, p.length)
+      lines.push("{m.part.title}: moved ({o[0]:.3}, {o[1]:.3}, {o[2]:.3}) mm")
+    }
+    return lines.join("\n")
+  }
+}
+
+frame section: 2
+
+pub ui Motion {
+  page = .row(items: [(2, .editor), (3, .pane(view: cut))])
+
+  /// Time
+  /// Scrub through the scene.
+  control scrub = .number(shows: (st) => st.t, step: 0.01, unit: "s")
+  /// Play
+  control play = .toggle(shows: (st) => st.playing)
+
+  frame section(st: State, p: Motion) -> Extent {
+    return Extent(min: vec2(-40.0, -15.0), max: vec2(40.0, 45.0), y: .up)
+  }
+
+  /// Cut
+  /// A cut through the scene's middle (the plane y = 0) at the scene's time: a cell is filled where a part is.
+  fn cut(st: State, p: Motion, v: View) -> Node @ section {
+    var cells: [Node] = []
+    let nx = 40
+    let nz = 30
+    for i in 0 ..< nx {
+      for k in 0 ..< nz {
+        let x = -40.0 + (f64(i) + 0.5) * 2.0
+        let z = -15.0 + (f64(k) + 0.5) * 2.0
+        if anyInsideAt(p, st.t, x, 0.0, z) {
+          cells.push(el(.rect, .(x: x - 1.0, y: z - 1.0, width: 2.0, height: 2.0, fill: .ink(of: .accent)), []))
+        }
+      }
+    }
+    return el(.svg, .(), cells)
+  }
+}

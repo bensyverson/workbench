@@ -100,13 +100,14 @@ fi
 if [ -d "$here/tasks/$task.files" ]; then cp -R "$here/tasks/$task.files/." "$leg/"; fi
 run="$(run_dir "$leg")"
 mkdir -p "$run"
-# Carried packages (tasks/<task>.carry: one path per line, `<leg folder>/packages/<name>`; a relative path is under the trial dir)
+# Carried packages (tasks/<task>.carry: one path per line, `<leg folder>/packages/<name>`; a relative path is under the trial dir; a line starting # is a comment)
 # are copied into the leg's packages/, and their sha256 per file goes to <leg>.run/carried.json for ladder/carry-diff.js.
 if [ -f "$here/tasks/$task.carry" ]; then
   mkdir -p "$leg/packages"
   carried=()
   while IFS= read -r c; do
     [ -n "$c" ] || continue
+    case "$c" in "#"*) continue ;; esac
     case "$c" in /*) ;; *) c="$(dirname "$leg")/$c" ;; esac
     [ -d "$c" ] || { rm -rf "$leg" "$run"; echo "carried package $c does not exist"; exit 2; }
     cp -R "$c" "$leg/packages/$(basename "$c")"

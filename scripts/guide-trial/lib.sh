@@ -35,7 +35,7 @@ is_headless() { [ -f "$trial_here/tasks/$1.headless" ]; }
 # names no route: the leg may build it natively, as a batch run or as anything else the guide offers.
 is_tool() { [ -f "$trial_here/tasks/$1.tool" ]; }
 
-# A ladder task (tasks/<task>.ladder: one word, the rung's checker, `cad` or `lens`) is a blind page task whose given files
+# A ladder task (tasks/<task>.ladder: one word, the rung's checker, `cad`, `lens`, `lens3d`, `motion` or `tracer`) is a blind page task whose given files
 # (tasks/<task>.files/) go in the leg folder, and whose check.sh adds ladder/check-<rung>.js. Arm a only.
 is_ladder() { [ -f "$trial_here/tasks/$1.ladder" ]; }
 ladder_rung() { tr -d '[:space:]' < "$trial_here/tasks/$1.ladder"; }

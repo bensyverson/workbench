@@ -1,0 +1,96 @@
+bench 1
+use cad { Cad, Shape, Piece, Material, Axis, Rule }
+use motion { Motion, Mover, Path, Ease, insideAt }
+
+// The smoke adapter's stand-in probe, written by hand: what a fresh Sonnet would write from probe-spec.md. One Program
+// prints a `motion <t> <bits>` line per moment: points 1 to 3 asked of the ball, 4 to 8 of the drilled block, each at
+// the moment's own time (the package's `insideAt`, a function of t).
+
+pub builder Probe {
+  index: int = 0,
+}
+
+record State {
+  lines: String,
+}
+
+/// The scene of motion.md, built again here (the probe never imports the leg's own file).
+fn scene() -> Motion {
+  return Motion().length(2.0)
+    .mover(part: Cad().title("drilled block")
+        .piece(shape: .box(half: 10.0), material: .aluminum)
+        .piece(shape: .rod(axis: .z, r: 4.0, half: 12.0), cut: true),
+      path: .slide(dx: 0.0, dy: 0.0, dz: 30.0), ease: .smooth)
+    .mover(part: Cad().title("ball").piece(shape: .ball(x: 0.0, r: 10.0), material: .steel),
+      path: .orbit(radius: 25.0, turns: 1.0), ease: .linear)
+}
+
+/// The eight points of each moment, from probe-spec.md: (t, then x y z for each of the eight in the table's order).
+fn moments() -> [[f64]] {
+  return [
+    [0.0, 25.0, 0.0, 0.0,
+     34.0, 0.0, 0.0,
+     36.0, 0.0, 0.0,
+     7.0, 0.0, 9.95,
+     7.0, 0.0, 10.05,
+     7.0, 0.0, -9.95,
+     7.0, 0.0, -10.05,
+     0.0, 0.0, 0.0],
+    [0.5, 0.0, 25.0, 0.0,
+     0.0, 34.0, 0.0,
+     0.0, 36.0, 0.0,
+     7.0, 0.0, 14.6375,
+     7.0, 0.0, 14.7375,
+     7.0, 0.0, -5.2625,
+     7.0, 0.0, -5.3625,
+     0.0, 0.0, 4.6875],
+    [1.0, -25.0, 0.0, 0.0,
+     -34.0, 0.0, 0.0,
+     -36.0, 0.0, 0.0,
+     7.0, 0.0, 24.95,
+     7.0, 0.0, 25.05,
+     7.0, 0.0, 5.05,
+     7.0, 0.0, 4.95,
+     0.0, 0.0, 15.0],
+    [2.0, 25.0, 0.0, 0.0,
+     34.0, 0.0, 0.0,
+     36.0, 0.0, 0.0,
+     7.0, 0.0, 39.95,
+     7.0, 0.0, 40.05,
+     7.0, 0.0, 20.05,
+     7.0, 0.0, 19.95,
+     0.0, 0.0, 30.0]
+  ]
+}
+
+pub language Probe {
+  fn clock(p: Probe) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Probe) -> State {
+    let sc = scene()
+    var lines: [String] = []
+    for m in moments() {
+      var bits = ""
+      for k in 0 ..< 8 {
+        let x = m[1 + 3 * k]
+        let y = m[2 + 3 * k]
+        let z = m[3 + 3 * k]
+        let who = if k < 3 { 1 } else { 0 }
+        bits += if insideAt(sc, who, m[0], x, y, z) { "1" } else { "0" }
+      }
+      lines.push("motion {m[0]} {bits}")
+    }
+    return State(lines: lines.join("\n"))
+  }
+
+  fn step(st: inout State, p: Probe) {
+  }
+
+  fn text(st: State, p: Probe) -> String {
+    return st.lines
+  }
+}
+
+pub let probe = Probe()

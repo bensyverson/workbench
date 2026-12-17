@@ -3,6 +3,7 @@
 import { parts, volumesAndMasses } from "./cad-oracle.js";
 import { catalogCode, loadGlasses } from "./glass.js";
 import { LENSES, chromaticShift, paraxial, rmsSpot } from "./lens-oracle.js";
+import { prismDeviations } from "./tracer-oracle.js";
 
 /** @param {number} x @param {number} d */
 const f = (x, d) => x.toFixed(d);
@@ -43,3 +44,7 @@ console.log(`  thin lens 1/((n-1)(2/R)) = ${f(1 / ((1.5168 - 1) * (2 / 50)), 4)}
 console.log("\nRMS spot radius of the thick singlet at f/4, 587.6 nm, in the paraxial focal plane, um");
 console.log(`  uniform pupil ${f(rmsSpot(LENSES["thick singlet"], 587.6, 4), 2)}, 19 hexapolar rings (1,141 rays) ${f(rmsSpot(LENSES["thick singlet"], 587.6, 4, 19), 2)}, 10 rings ${f(rmsSpot(LENSES["thick singlet"], 587.6, 4, 10), 2)}, 6 rings ${f(rmsSpot(LENSES["thick singlet"], 587.6, 4, 6), 2)}  (the design gives none)`);
 console.log(`  cemented doublet: uniform pupil ${f(rmsSpot(LENSES["cemented doublet"], 587.6, 4), 2)}, 19 rings ${f(rmsSpot(LENSES["cemented doublet"], 587.6, 4, 19), 2)}`);
+
+const prism = prismDeviations(/** @type {import("./glass.js").Glass} */ (loadGlasses().get("F2")), 60);
+console.log("\nRung 4: a 60 degree F2 prism at minimum deviation, delta = 2 asin(n sin(A/2)) - A, degrees (design: F 49.38, C 47.70, spread 1.68)");
+console.log(`  F (486.1327 nm) ${f(prism.F, 3)}  C (656.2725 nm) ${f(prism.C, 3)}  spread ${f(prism.spread, 3)}`);

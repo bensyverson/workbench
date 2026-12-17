@@ -1,0 +1,100 @@
+bench 1
+use lens3d { Glass3d, Element, elements, holder, volumeOf, clear, sag }
+
+// The smoke adapter's stand-in probe, written by hand: what a fresh Sonnet would write from probe-spec.md. One Program
+// per lens (a Program's step budget is its own), each printing `axial`, `points` and `volume` lines.
+
+pub builder Probe {
+  index: int = 0,
+}
+
+record State {
+  out: String,
+}
+
+fn lensOf(i: int) -> Glass3d {
+  return match i {
+    0 => Glass3d().title("thick-singlet").surface(r: 50.0, glass: "N-BK7", t: 5.0).surface(r: -50.0)
+    1 => Glass3d().title("cemented-doublet").surface(r: 44.78, glass: "N-BK7", t: 6.0).surface(r: -44.78, glass: "F2", t: 3.0).surface(r: -812.0)
+    _ => Glass3d().title("sonnar")
+      .surface(r: 57.0, glass: "N-SK16", t: 8.0, semi: 34.5)
+      .surface(r: 146.3, t: 0.4, semi: 31.5)
+      .surface(r: 36.2, glass: "N-BAF10", t: 10.0, semi: 31.5)
+      .surface(r: 110.0, glass: "N-FK5", t: 6.0, semi: 25.5)
+      .surface(r: -300.0, glass: "N-SF8", t: 6.8, semi: 21.5)
+      .surface(r: 23.7, t: 7.5, semi: 18.0)
+      .surface(r: 0.0, t: 7.5, semi: 15.0)
+      .surface(r: 200.0, glass: "N-SK11", t: 2.0, semi: 16.0)
+      .surface(r: 30.7, glass: "N-BAF10", t: 12.0, semi: 16.5)
+      .surface(r: -152.64, semi: 17.0)
+  }
+}
+
+/// The axial points of probe-spec.md, in its order.
+fn axialZ(i: int) -> [f64] {
+  return match i {
+    0 => [-0.05, 0.05, 2.5, 4.95, 5.05]
+    1 => [-0.05, 0.05, 3.0, 5.95, 6.05, 7.5, 8.95, 9.05]
+    _ => [-0.05, 0.05, 4.0, 7.95, 8.05, 8.2, 8.35, 8.45, 13.4, 18.35, 18.45, 21.4, 24.35, 24.45, 27.8, 31.15, 31.25, 38.65, 38.7, 38.75, 46.15, 46.25, 47.2, 48.15, 48.25, 54.2, 60.15, 60.25]
+  }
+}
+
+/// The spec's stream: x = 16807 x mod (2^31 - 1), u = x / (2^31 - 1).
+fn next(x: f64) -> f64 {
+  return (16807.0 * x) % 2147483647.0
+}
+
+pub language Probe {
+  fn clock(p: Probe) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Probe) -> State {
+    let lens = lensOf(p.index)
+    let key = lens.title
+    let es = elements(lens)
+    var lines: [String] = []
+
+    var labels: [String] = []
+    for z in axialZ(p.index) {
+      let k = holder(es, 0.0, 0.0, z)
+      labels.push(if k > 0 { "{k}:{es[k - 1].glass}" } else { "air" })
+    }
+    lines.push("axial {key} {labels.join(" ")}")
+
+    var x = 12345.0
+    var digits = ""
+    for _ in 0 ..< 5000 {
+      x = next(x)
+      let pick = min(es.count - 1, int(floor(x / 2147483647.0 * f64(es.count))))
+      let e = es[pick]
+      x = next(x)
+      let rho = clear(e) * sqrt(x / 2147483647.0)
+      x = next(x)
+      let phi = 6.283185307179586 * x / 2147483647.0
+      x = next(x)
+      let zlo = min(e.v0 + sag(e.r0, 0.0), e.v0 + sag(e.r0, clear(e))) - 0.3
+      let zhi = max(e.v1 + sag(e.r1, 0.0), e.v1 + sag(e.r1, clear(e))) + 0.3
+      let z = zlo + x / 2147483647.0 * (zhi - zlo)
+      let k = holder(es, rho * cos(phi), rho * sin(phi), z)
+      digits += "{max(0, k)}"
+    }
+    lines.push("points {key} {digits}")
+
+    for (i, e) in es.indexed() {
+      lines.push("volume {key} {i + 1} {volumeOf(e)}")
+    }
+    return State(out: lines.join("\n"))
+  }
+
+  fn step(st: inout State, p: Probe) {
+  }
+
+  fn text(st: State, p: Probe) -> String {
+    return st.out
+  }
+}
+
+pub let p0 = Probe().index(0)
+pub let p1 = Probe().index(1)
+pub let p2 = Probe().index(2)

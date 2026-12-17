@@ -1,0 +1,4 @@
+# Rung 4 extends rung 1's best CAD package: r1a's Sonnet leg (relative paths are under the trial dir, a sibling of 2026-12-17-r1a).
+../2026-12-17-r1a/cad-sonnet/packages/cad
+# Runner-up, if Sonnet's package is passed over: swap the line above for this one.
+# ../2026-12-17-r1a/cad-haiku/packages/cad

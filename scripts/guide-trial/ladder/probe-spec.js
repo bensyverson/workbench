@@ -160,12 +160,12 @@ export function compareProbe(part, probe) {
   return { points: pts, rays };
 }
 
-/** The probe's lines from a `wb run` print: the text rows' contents, the ones that start `points`, `rays` or `missing`. @param {string} out */
+/** The probe's lines from a `wb run` print: the text rows' contents, the ones that start `points`, `rays`, `motion` or `missing`. @param {string} out */
 export function extractProbe(out) {
   return out
     .split("\n")
     .map((l) => l.replace(/^\s*text\s+\S+\s{2,}/, "").trim())
-    .filter((l) => /^(points|rays|missing) /.test(l))
+    .filter((l) => /^(points|rays|motion|missing) /.test(l))
     .join("\n");
 }
 

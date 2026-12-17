@@ -1,0 +1,168 @@
+bench 1
+
+use view { Node, View, Extent, el }
+
+// A small lens-in-glass package, written by hand as the smoke leg for the rung 3 checks (not a model's work): a lens
+// described surface by surface, built as glass elements, asked which element holds a point and how big each element is.
+
+/// One surface: its radius (0 is flat), the glass behind it ("air" for none), the distance to the next surface, and its clear radius.
+export record Surface {
+  r: f64,
+  glass: String = "air",
+  t: f64 = 0.0,
+  semi: f64 = 12.5,
+}
+
+/// A lens: the surfaces from the front to the back.
+export builder Glass3d {
+  title: String = "lens",
+  surface: [Surface max 12],
+}
+
+/// One glass body: its glass, and its front and back surfaces (radius, vertex z, clear radius).
+export record Element {
+  glass: String,
+  r0: f64,
+  v0: f64,
+  s0: f64,
+  r1: f64,
+  v1: f64,
+  s1: f64,
+}
+
+record State {
+  volume: [f64 max 8],
+}
+
+/// How far a sphere of signed radius `r` (0: flat) sits from its vertex plane at distance `h` from the axis.
+export fn sag(r: f64, h: f64) -> f64 {
+  if r == 0.0 {
+    return 0.0
+  }
+  return r - sign(r) * sqrt(r * r - h * h)
+}
+
+/// The glass elements, front to back: one for each surface with glass behind it, up to the next surface.
+export fn elements(p: Glass3d) -> [Element] {
+  var out: [Element] = []
+  var v = 0.0
+  for (i, s) in p.surface.indexed() {
+    if s.glass != "air" && i + 1 < p.surface.count {
+      let b = p.surface[i + 1]
+      out.push(Element(glass: s.glass, r0: s.r, v0: v, s0: s.semi, r1: b.r, v1: v + s.t, s1: b.semi))
+    }
+    v += s.t
+  }
+  return out
+}
+
+/// The smaller of an element's two clear radii.
+export fn clear(e: Element) -> f64 {
+  return min(e.s0, e.s1)
+}
+
+/// The element that holds the point (x, y, z), counted from 1; 0 for none; -1 where it is inside the surfaces but past the smaller clear radius.
+export fn holder(es: [Element], x: f64, y: f64, z: f64) -> int {
+  let h = hypot(x, y)
+  var unknown = false
+  for (i, e) in es.indexed() {
+    if (e.r0 != 0.0 && h > abs(e.r0)) || (e.r1 != 0.0 && h > abs(e.r1)) {
+      continue
+    }
+    if z >= e.v0 + sag(e.r0, h) && z <= e.v1 + sag(e.r1, h) {
+      if h <= clear(e) {
+        return i + 1
+      }
+      unknown = true
+    }
+  }
+  return if unknown { -1 } else { 0 }
+}
+
+/// An element's volume in mm3 out to its smaller clear radius, by Simpson's rule over the thickness.
+export fn volumeOf(e: Element) -> f64 {
+  let n = 2000
+  let edge = clear(e)
+  let dh = edge / f64(n)
+  var s = 0.0
+  for i in 0 ..< n + 1 {
+    let h = f64(i) * dh
+    var w = 2.0
+    if i == 0 || i == n {
+      w = 1.0
+    } else if i % 2 == 1 {
+      w = 4.0
+    }
+    s += w * 2.0 * pi * h * max(0.0, (e.v1 + sag(e.r1, h)) - (e.v0 + sag(e.r0, h)))
+  }
+  return s * dh / 3.0
+}
+
+fn total(p: Glass3d) -> f64 {
+  var z = 0.0
+  for s in p.surface {
+    z += s.t
+  }
+  return z
+}
+
+pub language Glass3d {
+  fn clock(p: Glass3d) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Glass3d) -> State {
+    var volume: [f64 max 8] = []
+    for e in elements(p) {
+      volume.push(volumeOf(e))
+    }
+    return State(volume: volume)
+  }
+
+  fn step(st: inout State, p: Glass3d) {
+  }
+
+  /// One line for each element: its number, glass and volume.
+  fn text(st: State, p: Glass3d) -> String {
+    var lines: [String] = []
+    for (i, e) in elements(p).indexed() {
+      lines.push("{p.title} element {i + 1}: {e.glass}, {st.volume[i]:.3} mm3")
+    }
+    return lines.join("\n")
+  }
+}
+
+frame section: 2
+
+pub ui Glass3d {
+  page = .row(items: [(2, .editor), (3, .pane(view: cut))])
+
+  frame section(st: State, p: Glass3d) -> Extent {
+    return Extent(min: vec2(-2.0, -20.0), max: vec2(total(p) + 2.0, 20.0), y: .up)
+  }
+
+  /// Cut
+  /// The lens cut in half along its axis (the plane y = 0): a cell is filled where there is glass.
+  fn cut(st: State, p: Glass3d, v: View) -> Node @ section {
+    let es = elements(p)
+    let len = total(p)
+    var cells: [Node] = []
+    let n = 48
+    let dz = len / f64(n)
+    let dx = 40.0 / f64(n)
+    for i in 0 ..< n {
+      for k in 0 ..< n {
+        let z = (f64(i) + 0.5) * dz
+        let x = -20.0 + (f64(k) + 0.5) * dx
+        if holder(es, x, 0.0, z) > 0 {
+          cells.push(el(.rect, .(x: f64(i) * dz, y: -20.0 + f64(k) * dx, width: dz, height: dx, fill: .ink(of: .accent)), []))
+        }
+      }
+    }
+    return el(.svg, .(), cells)
+  }
+
+  preview singlet() -> (State, Glass3d) {
+    return (State(volume: [2170.0]), Glass3d().title("thick singlet").surface(r: 50.0, glass: "N-BK7", t: 5.0).surface(r: -50.0))
+  }
+}

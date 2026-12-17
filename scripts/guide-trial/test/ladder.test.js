@@ -8,7 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateSync } from "node:zlib";
+import { BLANK, DRAWN } from "./png-fixture.js";
 import { firstHit, parts, sag, surfaceDistance, volumesAndMasses } from "../ladder/cad-oracle.js";
 import { judgeText, linesFor, parseParts } from "../ladder/check-cad.js";
 import { legText } from "../ladder/common.js";
@@ -281,38 +281,6 @@ test("a focal length 1% off, a doublet as dispersive as the singlet, a spot 20% 
 
 // --- check-cad.js and check-lens.js end to end, with a stub wb and shots ---
 
-/** A PNG of a width, height and a color per pixel (RGB 8-bit). @param {number} w @param {number} h @param {(x: number, y: number) => number[]} f */
-function png(w, h, f) {
-  const crcTable = Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    return c >>> 0;
-  });
-  const crc = (/** @type {Buffer} */ b) => {
-    let c = 0xffffffff;
-    for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
-  const chunk = (/** @type {string} */ t, /** @type {Buffer} */ d) => {
-    const head = Buffer.alloc(4);
-    head.writeUInt32BE(d.length);
-    const body = Buffer.concat([Buffer.from(t), d]);
-    const tail = Buffer.alloc(4);
-    tail.writeUInt32BE(crc(body));
-    return Buffer.concat([head, body, tail]);
-  };
-  const raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Buffer.from(f(x, y)).copy(raw, y * (w * 3 + 1) + 1 + x * 3);
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 2;
-  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-}
-
-const BLANK = png(16, 16, () => [255, 255, 255]);
-const DRAWN = png(16, 16, (x, y) => [x * 16, y * 16, (x * y) % 256]);
 
 /** A leg folder, a stub wb that plays canned Programs, and a run folder. @param {string} text one text for the single Program `all` @param {Buffer | null} shot */
 function stubLeg(text, shot) {
