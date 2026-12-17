@@ -3,10 +3,12 @@
 # `probe.bench` against the leg's exported API, and the checker compares what that prints with the brute-force oracle.
 #   adapter.sh prepare <leg>    makes <leg>.run/adapter/: packages/ (a copy), parts.md, wb/ (the assembled guide, copied from the leg),
 #                               probe-spec.md, PROMPT.md; prints the folder and the command that runs the adapter (it does not run it)
+#   adapter.sh run <leg>        prepare, then the adapter itself (a fresh Sonnet under Claude Code's OS sandbox, confined to the adapter folder like a leg), then collect;
+#                               ADAPTER_TIMEOUT seconds (default 1800); the transcript is adapter/transcript.jsonl
 #   adapter.sh collect <leg>    plays every Program of probe.bench there (`wb bench play --program`), saves the text to probe.out, counts the probe's lines in lines.txt
 # Then check.sh --recheck <leg> reads <leg>.run/adapter/probe.out (check-cad.js, checks 1.3 and 1.4).
 set -eu
-usage="usage: adapter.sh prepare|collect <leg folder>"
+usage="usage: adapter.sh prepare|run|collect <leg folder>"
 cmd="${1:?$usage}"
 leg="$(cd "${2:?$usage}" && pwd)"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -42,6 +44,20 @@ case "$cmd" in
     node "$here/probe-spec.js" extract "$out.raw" > "$out"
     wc -l < "$dir/probe.bench" | tr -d ' ' > "$dir/lines.txt"
     echo "$out: $(grep -c '^points ' "$out") points line(s), $(grep -c '^rays ' "$out") rays line(s); probe.bench is $(cat "$dir/lines.txt") lines"
+    ;;
+  run)
+    "$0" prepare "$leg" > /dev/null
+    # The leg's own settings.json, with the adapter folder where the leg folder was: the same fence (writes only there, no network, no web, the checkout unreadable).
+    [ -f "$run/settings.json" ] || { echo "no $run/settings.json: the adapter needs a Claude leg's sandbox settings (a Qwen leg has none: run it by hand)"; exit 2; }
+    sed "s|$leg|$dir|g" "$run/settings.json" > "$run/adapter-settings.json"
+    status=0
+    ( cd "$dir" && PATH="$dir/bin:$PATH" perl "$here/../with-timeout.pl" "${ADAPTER_TIMEOUT:-1800}" \
+        claude -p --model sonnet --output-format stream-json --verbose --permission-mode dontAsk --settings "$run/adapter-settings.json" --add-dir "$dir" \
+        --setting-sources project --strict-mcp-config --disable-slash-commands --disallowedTools WebFetch WebSearch -- "$(cat PROMPT.md)" \
+        > transcript.jsonl 2> stderr.txt ) || status=$?
+    echo "$status" > "$dir/exit.txt"
+    [ -f "$dir/probe.bench" ] || { echo "the adapter exited $status and wrote no probe.bench (see $dir/stderr.txt)"; exit 1; }
+    "$0" collect "$leg"
     ;;
   *) echo "$usage"; exit 2 ;;
 esac

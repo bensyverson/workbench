@@ -623,3 +623,27 @@ test("adapter.sh prepare builds the folder the adapter works in, and collect rea
   assert.equal(sh("ladder/adapter.sh", ["prepare", leg], w.env).status, 2, "prepare twice is refused");
   assert.equal(sh("ladder/adapter.sh", ["collect", leg], w.env).status, 2, "no probe.bench yet");
 });
+
+test("adapter.sh run: the adapter is a sandboxed Sonnet confined to its own folder, and its probe is collected", () => {
+  const w = world();
+  assert.equal(sh("setup.sh", ["cad", "sonnet"], w.env).status, 0);
+  const leg = join(w.trial, "cad-sonnet");
+  mkdirSync(join(leg, "packages", "cad"), { recursive: true });
+  writeFileSync(join(leg, "packages", "cad", "cad.bench"), "bench 1\n");
+  const a = `${leg}.run/adapter`;
+  // a claude that records its arguments and writes the probe, as the adapter would
+  const fake = join(w.root, "fakebin", "claude");
+  writeFileSync(fake, `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(join(w.root, "args.txt"))}\nprintf 'pub let probe = 1\\n' > probe.bench\n`);
+  const r = sh("ladder/adapter.sh", ["run", leg], { ...w.env, ADAPTER_TIMEOUT: "60" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const args = readFileSync(join(w.root, "args.txt"), "utf8");
+  assert.match(args, /--model\nsonnet\n/);
+  assert.match(args, new RegExp(`--settings\\n${leg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.run/adapter-settings\\.json\\n`));
+  const settings = JSON.parse(readFileSync(`${leg}.run/adapter-settings.json`, "utf8"));
+  assert.deepEqual(settings.sandbox.filesystem.allowWrite, [a], "writes only in the adapter folder, not the leg's");
+  assert.equal(readFileSync(join(a, "exit.txt"), "utf8").trim(), "0");
+  assert.ok(existsSync(join(a, "probe.out")), "collect ran");
+  // an adapter that writes nothing is reported, not collected
+  const again = sh("ladder/adapter.sh", ["run", leg], w.env);
+  assert.equal(again.status, 2, "run prepares afresh: an existing adapter folder is refused");
+});

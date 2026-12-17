@@ -18,8 +18,8 @@ The harness for [the ambition ladder](../../../project/2026-12-16-ambition-ladde
     scripts/guide-trial/setup.sh cad sonnet          # the leg folder, parts.md in it
     scripts/guide-trial/run.sh cad sonnet            # a Qwen leg runs under the blind-strict sandbox profile (the default)
     scripts/guide-trial/check.sh <leg>               # the guide-trial steps, then ladder/check-cad.js: 1.2, 1.5, 1.6 now
-    scripts/guide-trial/ladder/adapter.sh prepare <leg>   # makes <leg>.run/adapter/ and prints the command that runs the adapter (a fresh Sonnet)
-    scripts/guide-trial/ladder/adapter.sh collect <leg>   # plays probe.bench, writes probe.out
+    scripts/guide-trial/ladder/adapter.sh run <leg>       # prepare, the adapter (a fresh Sonnet under the leg's sandbox settings, ADAPTER_TIMEOUT s, default 1800), then collect
+    scripts/guide-trial/ladder/adapter.sh prepare <leg>   # (by hand: makes <leg>.run/adapter/ and prints the command that runs the adapter) then `collect <leg>`: plays probe.bench, writes probe.out
     scripts/guide-trial/check.sh --recheck <leg>     # now 1.3 and 1.4 too
     node scripts/guide-trial/ladder/audit.js <leg>   # CLEAN or CONTAMINATED; tally.sh marks a contaminated leg with a !
     node scripts/guide-trial/ladder/carry-diff.js <leg>   # for a leg that was handed packages (tasks/<task>.carry)
