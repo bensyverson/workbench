@@ -587,3 +587,11 @@ MIDI out, the microphone as a stream (`max` is the credit, `last <n>` for a sour
 ## 2026-12-16: macOS export, two quit edge cases and a dead workaround
 
 A review found that a save requested while the Open panel is up leaves a Quit hung with no dialog showing (forced from code; a person would need Save on a large picture, then Command-O), and that SIGHUP (closing the launching terminal) kills the app with an empty record. `applicationShouldTerminate:` also still cancels an attached sheet, which the 2026-12-16 ruling (a save dialog blocking Quit is correct) makes unnecessary. Parked: Ben, quitting is not a complicated problem. Un-park when someone hits either one, or when `platform_macos.m`'s quit path is next edited.
+
+## 2026-12-17: extension seams for packages (an open `Step` union, a wrap hook, a visibility between `pub` and `export`)
+
+What it is: three agents asked to extend the carried CAD package (a point and ray query, a torus step, mirror and array steps) all edited it in place for the new steps, and two of three for the query; the language gave them no way to add a case to another package's union (E001), wrap a function (no mechanism), reach a `pub` item (A005) or declare a `pub language` outside the builder's package (A067). Their wishes: open unions or a shape registry, a `wrap` hook, `Solid.from(material:, steps:)`, a visibility level between `pub` and `export`. Evidence: [the extension note](2026-12-17-package-extension-dream-code.md).
+
+Why parked (Ben, 2026-12-17): packages are treated as freely writable, with origin, license and hash handled by leaf `uU1Bpx`. An open union also removes the exhaustive `match` (A022) that made the in-place edits safe and guided, and a registry or wrap hook of function values cannot lower to the GPU or C backends, which lower a closed list.
+
+What would un-park it: an agent or a person needing an extension they cannot make by editing (a delivered or locked package, or a license that forbids modifying it), or the same edit to a closed union recurring across unrelated packages. The question to bring then is how an extensible shape table can coexist with closed-list backends (a Fable-high design review was offered, not run).

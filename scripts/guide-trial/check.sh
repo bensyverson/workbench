@@ -182,8 +182,10 @@ if [ -n "$page" ]; then
     step FAIL "headless load: sleepy is not installed"
   else
     url="file://$page"
-    # The page checks its files after it first paints; wait past that, as page-cadence does by time.
-    wait=(--wait-for 'js:performance.now()>4000' --budget 30000)
+    # The page checks its files after it first paints; wait past that, as page-cadence does by time. 10 s, not 4: a heavy Program
+    # (three lenses cut in half) was still checking at 4 s, and then drew its panes after the status line said ok, so shot.png caught
+    # only the editor (the 2026-12-17 rung 3 Haiku leg).
+    wait=(--wait-for 'js:performance.now()>10000' --budget 30000)
     # The page prints each finding to the console; a note (a layout finding, Ben 2026-12-08) is information, not a failure.
     if con="$(sleepy console "$url" "${wait[@]}" --format text 2>&1)"; then
       bad="$(printf '%s\n' "$con" | grep -E '^(error|warn)' || true)"

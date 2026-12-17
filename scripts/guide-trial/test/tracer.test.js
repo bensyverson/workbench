@@ -48,7 +48,8 @@ test("tasks/tracer.md is the design's request, and the given files are scenes.md
   assert.equal(readFileSync(join(dir, "tasks", "tracer.files", "glasses.csv"), "utf8"), readFileSync(join(dir, "tasks", "lens.files", "glasses.csv"), "utf8"), "the same ten glasses as the lens task");
   assert.equal(readFileSync(join(dir, "tasks", "tracer.files", "parts.md"), "utf8"), readFileSync(join(dir, "tasks", "cad.files", "parts.md"), "utf8"), "scene 5 names the biconvex lens of parts.md");
   const scenes = readFileSync(join(dir, "tasks", "tracer.files", "scenes.md"), "utf8");
-  for (const name of ["white room", "clear ball", "prism", "marbles", "burning glass"]) assert.match(scenes, new RegExp(`\\*\\*${name}\\*\\*`), name);
+  for (const name of ["gray room", "clear ball", "prism", "marbles", "burning glass"]) assert.match(scenes, new RegExp(`\\*\\*${name}\\*\\*`), name);
+  assert.match(scenes, /a medium gray, about half as bright as white/, "a room at half of white cannot clip, so a ball that loses light shows");
   assert.match(scenes, /Both of the first two balls should vanish into the room: that is how I will know the light is right\./);
   assert.match(scenes, /a 60° F2 prism/);
   assert.match(scenes, /forty glass marbles in a glass bowl on a table under one lamp/);

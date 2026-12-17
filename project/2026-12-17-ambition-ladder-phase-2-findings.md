@@ -38,3 +38,19 @@ Qwen's walls are one third of phase 1's (84 and 51 min), on tasks of similar siz
 - Rung 4's GPU against CPU (check 4.4, reported not passed): the command is in each leg's check output; the main thread has not run it on the Mac GPU. The same goes for scene 2 and the other scenes of the furnace, which the check cannot select.
 - The pictures of the nine legs were not read (only the judge's scores and checks). Read each part's own views before choosing a carry for rung 4b.
 - The rung 3 carry (r2a Sonnet's lens package) and rung 4's (r1a Sonnet's CAD package) are my choices; a Haiku swap is a one-line change in `tasks/*.carry`.
+
+## Rung 4 rerun with a gray room (`~/wb-trials/2026-12-17-r4b`, same day)
+
+Ben's question about the furnace: a flat white picture cannot separate a vanishing ball, a clipped exposure and a blank page. `tasks/tracer.files/scenes.md` scene 1 now says "a medium gray, about half as bright as white" (renamed "gray room"; a test holds it), so a room cannot clip and a ball that loses light shows. Rerun, one leg per model; `r4a` stays the baseline.
+
+| Leg | Wall | Checks | Judge R/W/L (r4a) | Furnace 4.2 | One function (4.3) | CAD package |
+|---|---|---|---|---|---|---|
+| Sonnet | 45 min, hit the 45-min cap (TIMEOUT) but delivered | 7/7 | 4/4/4 (4/3/4) | passes, scenes 1 and 2 at 187.5, 0.00% noise | one function | **edited**: exported `Prim` and `flatten` (two words, rehashed) rather than copy 60 lines |
+| Haiku | 13.8 | 7/7 | 2/2/2 (4/4/4) | passes, scenes 1 and 2 at 187.3, flat | two copies | **not used**: built its own geometry; "needs the CAD package to export its geometry, which I did not change" |
+| Qwen | 57 (r4a 27) | 6/6 | 4/3/4 (2/3/2) | passes at -0.83% (SE 1.47%), read through the surface's reference floats | two copies, no CPU picture | not read |
+
+- **Sonnet's audit is CONTAMINATED, and the hit is real**: the leg ran `ls /Applications | head -30; ls ~/Library/Caches` early on (looking at the machine). The sandbox denies home reads, so it learned nothing; by the audit's rule the leg is not carried.
+- **The furnace result at 187 is believable, and also not airtight**: 187 of 255 is half-white after display gamma, and every path in a furnace returns the room's level exactly, so zero noise is right. A fill that never traced would look the same. Not yet done: render with a ball that keeps 90% and see that its patch darkens.
+- **Composition on rung 4 split by model with the same text.** Sonnet edited the carried package to export what it needed; Haiku treated it as read-only and wrote its own geometry. The tracer request lacks the clause the motion request has ("it is mine to change"); adding it, or not, is Ben's call. Qwen's improvement over r4a (judge 4/3/4, page and report left) is one run against one run, so I do not attribute it to the gray room.
+- **A screenshot defect, fixed**: `check.sh` took `shot.png` at 4 s, and a heavy Program (rung 3's Haiku, three lenses cut in half) was still checking, so the shot showed only the editor. The wait is 10 s now; that leg's `shot.png` was replaced by a 10-second capture.
+- Pictures read so far (Ben): the rung A shots look like plausible workbenches that all roughly match; rung 3 Sonnet's page is right; rung 3 Qwen's is rough (small shared scale and banding; not traced).
