@@ -236,7 +236,7 @@ pub(crate) fn notes_of(header: &Header) -> Vec<String> {
 pub(crate) fn not_adjustable_doc(notes: &[String]) -> String {
     let mut s = String::new();
     if !notes.is_empty() {
-        s.push_str("\nNot adjustable (these `to:` Controls have no `_adjust_` function):\n\n");
+        s.push_str("\nNot adjustable (these have no `_adjust_` function):\n\n");
         for line in notes {
             s.push_str(&format!("  {line}\n"));
         }

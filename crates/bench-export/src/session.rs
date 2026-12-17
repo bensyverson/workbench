@@ -240,6 +240,133 @@ const NONE: &str = "BS_NONE";
 
 /// The exported Program's C. `budgets` is what the build does with the step and cell budgets
 /// (`Budgets::Keep` is the interpreter's accounting).
+/// The C of the adjustable top-level params (leaf wyPlxM): the `bs_<p>_qcfg` table and one
+/// `<p>_adjust_<param>` per param. A param is adjustable only on a Program with a `step` (a stepless
+/// Program's params are omitted by `adjust::targets` with why). The adjust writes the live value into
+/// the param table slot (what the step reads) and the builder's value slot (what `<p>_builder` reads),
+/// marks it dirty and wakes the step; the record logs it at the instant that takes it. Returns the
+/// table and functions (C), and the `bs_prog` tail (`params`, `nparams`).
+// the glue for one Program's params needs the header, both lowered programs, the built value and the
+// builder's home; bundling them would hide more than it saves.
+#[allow(clippy::too_many_arguments)]
+fn param_glue(
+    header: &Header,
+    ir: &bench_ir::Program,
+    lir: &bench_lir::lir::Program,
+    eval: &EvalProgram<'_>,
+    program: &str,
+    p_ty: bench_ir::TypeId,
+    p_home: u32,
+    prefix: &str,
+) -> Result<(String, String, String), SessionError> {
+    let params = &header.targets.params;
+    if params.is_empty() {
+        return Ok((String::new(), String::new(), ",\n  NULL, 0u, NULL".to_string()));
+    }
+    // the builder's field shapes and the built value, to find each param's value slot in p_home
+    let p_parts = match &layout(&ir.types, p_ty)
+        .map_err(|e| SessionError::new(format!("{e:?}")))?
+        .shape
+    {
+        Shape::Fields(f) => f.clone(),
+        _ => return Err(SessionError::new("the Program's builder is no record")),
+    };
+    let built = eval.program_value(program);
+    let mut rows: Vec<String> = Vec::new();
+    let mut api = String::new();
+    for (i, pa) in params.iter().enumerate() {
+        let id = bench_rt::ParamId(pa.id as u32);
+        let Some(slot) = lir.params.iter().find(|s| s.id == id) else {
+            return Err(SessionError::new(format!(
+                "the param `{}` has no place in the param table",
+                pa.name
+            )));
+        };
+        let mem = if matches!(slot.mem, bench_lir::lir::Mem::F64) {
+            0
+        } else {
+            1
+        };
+        // the builder's value slot: the field holding a reference to this param; its value is the
+        // field's first scalar. 0 when the builder holds no reference to it (nothing reads it back).
+        let mut builder_at = 0u32;
+        if let Some(Val::Record(r)) = built
+            && let Some(pos) = r
+                .fields
+                .iter()
+                .position(|f| matches!(f, Val::Param(pid, _) if pid.index() == pa.id))
+        {
+            let off = match &p_parts[pos] {
+                Shape::Fields(sub) => match sub.first() {
+                    Some(Shape::Scalar { offset, .. }) => *offset,
+                    _ => 0,
+                },
+                Shape::Scalar { offset, .. } => *offset,
+                _ => 0,
+            };
+            builder_at = p_home + off;
+        }
+        rows.push(format!(
+            "  {{ {}, {}u, {}u, {}u }}",
+            c_str(&pa.name),
+            slot.at,
+            builder_at,
+            mem
+        ));
+        let fname = &header.param_adjusts[i];
+        let proto = header
+            .protos
+            .iter()
+            .find(|pr| pr.name == *fname)
+            .ok_or_else(|| SessionError::new("the header declares no adjust for a param"))?
+            .clone();
+        let sig: Vec<String> = proto.params.iter().map(|a| format!("{} {}", a.ty, a.name)).collect();
+        // the value is refused as wb-run's `misfit` refuses it: not finite, past the `in:` range
+        let cnum = |x: f64| format!("{:e}", x);
+        let check = match (pa.int, pa.range) {
+            (_, Some((lo, hi))) => format!(
+                "if (!(value >= {} && value <= {})) return WB_REFUSED;",
+                cnum(lo),
+                cnum(hi)
+            ),
+            (false, None) => "if (!(value == value) || value - value != 0.0) return WB_REFUSED;".to_string(),
+            (true, None) => String::new(),
+        };
+        let (write_t, write_b) = if pa.int {
+            (
+                "st_i32(&r->x, q->table_at, (u32)value);",
+                "st_i32(&r->x, q->builder_at, (u32)value);",
+            )
+        } else {
+            (
+                "st_f64(&r->x, q->table_at, value);",
+                "st_f64(&r->x, q->builder_at, value);",
+            )
+        };
+        let _ = write!(
+            api,
+            "wb_status {name}({sig}) {{\n  bs_run *r;\n  const bs_qcfg *q;\n  if (!run || run->bs.trapped || run->bs.closed) return WB_BAD_CALL;\n  r = &run->bs;\n  q = &bs_{prefix}_qcfg[{i}];\n  {check}\n  {write_t}\n  if (q->builder_at) {write_b}\n  r->padj |= (1u << {i});\n  r->due = 1;\n  return WB_OK;\n}}\n\n",
+            name = proto.name,
+            sig = sig.join(", "),
+            prefix = prefix,
+            i = i,
+            check = check,
+            write_t = write_t,
+            write_b = write_b,
+        );
+    }
+    let code = format!(
+        "static const bs_qcfg bs_{prefix}_qcfg[] = {{\n{}\n}};\n\n",
+        rows.join(",\n")
+    );
+    let tail = format!(
+        ",\n  bs_{prefix}_qcfg, {}u, {}",
+        params.len(),
+        c_str(&header.targets.record_params)
+    );
+    Ok((code, api, tail))
+}
+
 pub fn session(
     ck: &Checked,
     eval: &mut EvalProgram<'_>,
@@ -621,6 +748,7 @@ pub fn session(
         areas: &areas,
         symbol: &entry_fn,
     })?;
+    let (param_code, param_api, param_tail) = param_glue(&header, &ir, &lir, eval, program, p_ty, p_home, &prefix)?;
 
     // the public functions
     let run_c = header.run_ty.clone();
@@ -688,8 +816,9 @@ pub fn session(
     );
 
     api.push_str(&std::mem::take(&mut adjusting.api));
+    api.push_str(&param_api);
     let prog_tail = format!(
-        "{}{}{}",
+        "{}{}{}{}",
         inputs.tail,
         host::tail(
             program,
@@ -697,7 +826,8 @@ pub fn session(
             requests.as_ref().map(|r| (r.table.as_str(), r.n)),
             &prefix
         ),
-        adjusting.tail
+        adjusting.tail,
+        param_tail
     );
     let (kind, pn, pd) = clock;
     let facts = Facts {
@@ -741,6 +871,7 @@ pub fn session(
     c.push_str("\n\n");
     c.push_str(&inputs.code);
     c.push_str(&adjusting.code);
+    c.push_str(&param_code);
     if let Some(k) = &kept {
         c.push_str(&k.code);
     }

@@ -145,6 +145,8 @@ pub struct Header {
     pub(crate) targets: crate::adjust::Targets,
     /// The `<p>_adjust_<control>` names, one for each live target, in order.
     pub(crate) adjusts: Vec<String>,
+    /// The `<p>_adjust_<param>` names, one for each top-level param, in order.
+    pub(crate) param_adjusts: Vec<String>,
     /// How C reads each live target from `<p>_builder`, in the targets' order; `None` for one it cannot.
     pub(crate) reads: Vec<Option<TargetRead>>,
 }

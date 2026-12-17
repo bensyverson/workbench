@@ -434,3 +434,241 @@ fn a_new_init_reads_a_held_value_again_and_logs_it_once() {
     same_hashes(&rec, &want);
     replays(&fix, &rec);
 }
+
+// ---- top-level params (leaf wyPlxM): a `param` a person adjusts in the app ----
+
+/// A demand Program with a step whose top-level param the builder holds and the step reads, so the
+/// adjust must reach both the param table (what the step reads) and the builder (what `<p>_builder`
+/// reads). Not a game.
+const GAIN: &str = "
+let gain = param(1.0, in: 0.0...10.0)
+pub builder B { k: int = 2, g: Param<f64> }
+record State { total: f64 = 0.0, steps: int = 0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .demand }
+  fn init(p: B) -> State { return State(total: f64(p.k) * gain.value) }
+  fn step(st: inout State, p: B) {
+    st.steps += 1
+    st.total += p.g.value
+  }
+  fn text(st: State, p: B) -> String { return \"{st.total:.2} {p.g.value:.2}\" }
+}
+pub let b = B().g(gain)
+";
+
+/// The record `wb-run` writes of the same run: each `param` at its instant, then every instant run.
+fn param_oracle(fix: &Fixture, program: &str, params: &[(i64, &str, &str)]) -> RunRecord {
+    let mut run = Run::start(fix.ck, program, RunOptions::default()).expect("a run");
+    for (t, name, value) in params {
+        run.input(Input::param(ms(*t), name, parse(value).expect("json")))
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    }
+    while run.step().expect("steps").is_some() {}
+    run.record()
+}
+
+/// The instants and the hashes each kept, compared only where the record kept one (a stepped
+/// Program's param instant is the step's own, hashed as any step is, at a checkpoint).
+fn same_instants(got: &RunRecord, want: &RunRecord) {
+    assert_eq!(got.init, want.init, "init");
+    let t = |r: &RunRecord| r.hashes.iter().map(|h| h.t).collect::<Vec<_>>();
+    assert_eq!(t(got), t(want), "the instants");
+    for (g, w) in got.hashes.iter().zip(&want.hashes) {
+        if let Some(h) = g.hash {
+            assert_eq!(Some(h), w.hash, "the hash at {}", g.t.text());
+        }
+    }
+}
+
+#[test]
+fn a_top_level_param_is_adjustable_in_the_app() {
+    let mut fix = Fixture::source("gain", GAIN);
+    fix.program = "b".to_string();
+    let body = r#"
+  S(b_adjust_gain(run, 5.0));
+  printf("builder %.2f\n", b_builder(run).g);
+  show(run, "moved");
+  S(b_step(run));
+  show(run, "stepped");
+  S(b_adjust_gain(run, 20.0));
+  S(b_adjust_gain(run, 0.0 / 0.0));
+  printf("builder %.2f\n", b_builder(run).g);
+  S(b_adjust_gain(run, 3.0));
+  S(b_step(run));
+  show(run, "twice");
+  S(b_step(run));
+"#;
+    let Some((out, rec)) = drive(&mut fix, body, 1 << 24) else {
+        return;
+    };
+    assert!(out.contains("builder 5.00"), "the builder reads the param live: {out}");
+    assert!(out.contains("moved text 2.00 5.00"), "{out}");
+    assert!(out.contains("stepped text 7.00 5.00"), "{out}");
+    assert!(out.contains("twice text 10.00 3.00"), "{out}");
+    // 20.0 is past the range and NaN is not finite: both refused, nothing changed
+    assert_eq!(out.matches(") 3\n").count(), 2, "{out}");
+    assert!(
+        out.contains("builder 5.00\nmoved"),
+        "the refusals changed nothing: {out}"
+    );
+    // the record: each param once, at the instant that took it, at the value in force
+    let want = param_oracle(&fix, "b", &[(1, "gain", "5.0"), (2, "gain", "3.0")]);
+    assert_eq!(inputs(&rec), inputs(&want), "{:?}", inputs(&rec));
+    same_instants(&rec, &want);
+    assert_eq!(
+        rec.params,
+        Some([("gain".to_string(), 1.0)].into_iter().collect()),
+        "the record's params are the build values"
+    );
+    replays(&fix, &rec);
+}
+
+/// A Program with no `step`: a param is left out of the adjust set — there is no instant to take it —
+/// and the header says so (leaf wyPlxM's ruling, overruling the instant + re-init design).
+const NO_STEP_C: &str = "
+let gain = param(1.0, in: 0.0...10.0)
+pub builder B { k: int = 2 }
+record State { total: f64 = 0.0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .demand }
+  fn init(p: B) -> State { return State(total: f64(p.k) * gain.value) }
+  fn text(st: State, p: B) -> String { return \"{st.total:.2}\" }
+}
+pub let b = B()
+";
+
+#[test]
+fn a_param_on_a_program_with_no_step_is_left_out_and_is_said_so() {
+    let mut fix = Fixture::source("nostep", NO_STEP_C);
+    fix.program = "b".to_string();
+    let h = bench_export::header::header(fix.ck, &mut fix.eval, "b").expect("header");
+    // No `<p>_adjust_<param>` function: a param is not adjustable on a Program with no `step`, since
+    // the adjust has no instant to wake (the old test drove `b_adjust_gain` and failed to compile).
+    assert!(!h.text.contains("b_adjust_gain"), "{}", h.text);
+    let said = h.not_adjustable();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].0, "gain", "{:?}", said[0]);
+    assert_eq!(
+        said[0].1, "a Program with no `step` has no instant to take it",
+        "{:?}",
+        said[0]
+    );
+}
+
+/// A `Param<int>`: the adjust takes an `int32_t`, and the entry is the whole number.
+const TICKS: &str = "
+let ticks = param(3, in: 0...9)
+pub builder B { g: Param<int> }
+record State { total: int = 0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .demand }
+  fn init(p: B) -> State { return State(total: int(ticks.value)) }
+  fn step(st: inout State, p: B) { st.total += int(p.g.value) }
+  fn text(st: State, p: B) -> String { return \"{st.total}\" }
+}
+pub let b = B().g(ticks)
+";
+
+#[test]
+fn a_param_int_is_adjustable_in_the_app() {
+    let mut fix = Fixture::source("ticks", TICKS);
+    fix.program = "b".to_string();
+    let body = r#"
+  S(b_adjust_ticks(run, 7));
+  printf("builder %d\n", (int)b_builder(run).g);
+  S(b_step(run));
+  show(run, "stepped");
+  S(b_adjust_ticks(run, 12));
+"#;
+    let Some((out, rec)) = drive(&mut fix, body, 1 << 24) else {
+        return;
+    };
+    assert!(out.contains("builder 7"), "{out}");
+    // init ran at open on the build value (3); the step reads the adjusted value (7): 3 + 7 = 10
+    assert!(out.contains("stepped text 10"), "the step read the new param: {out}");
+    assert!(out.contains(") 3\n"), "12 is past the range 0...9: {out}");
+    let want = param_oracle(&fix, "b", &[(1, "ticks", "7")]);
+    assert_eq!(inputs(&rec), inputs(&want), "{:?}", inputs(&rec));
+    same_instants(&rec, &want);
+    replays(&fix, &rec);
+}
+
+/// A param a build-time constant reads: moving it rebuilds the Program, which a C run cannot do, so
+/// the export leaves it out and says why. The Program has a `step` so the param is adjustable at all
+/// (a stepless Program leaves every param out for want of an instant, which would mask this reason).
+const READ_BY_CONSTANT: &str = "
+let speed = param(10.0, in: 0.0...100.0)
+let doubled: f64 = speed.value * 2.0
+pub builder B { k: int = 2 }
+record State { total: f64 = 0.0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .demand }
+  fn init(p: B) -> State { return State(total: doubled) }
+  fn step(st: inout State, p: B) { st.total += f64(p.k) * 0.0 }
+  fn text(st: State, p: B) -> String { return \"{st.total:.1}\" }
+}
+pub let b = B()
+";
+
+#[test]
+fn a_param_a_constant_reads_is_not_adjustable_and_is_said_so() {
+    let mut fix = Fixture::source("rdconst", READ_BY_CONSTANT);
+    fix.program = "b".to_string();
+    let h = bench_export::header::header(fix.ck, &mut fix.eval, "b").expect("header");
+    assert!(!h.text.contains("b_adjust_speed"), "{}", h.text);
+    let said = h.not_adjustable();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].1.contains("speed"), "{:?}", said[0].1);
+}
+
+/// Every top-level param is in a record's `params`, adjustable or not (a replay lists them all and
+/// refuses a record that lacks one): `gain` is adjusted through the Control `level` (`to:` over its
+/// `.value`), `speed` is read by a constant (left out), `alias` holds another param (no place of its own).
+const MIXED: &str = "
+use view { Node, View, el, text }
+let gain = param(1.0, in: 0.0...10.0)
+let alias: Param<f64> = gain
+let speed = param(10.0, in: 0.0...100.0)
+let doubled: f64 = speed.value * 2.0
+pub builder B { k: int = 2, g: Param<f64> }
+record State { total: f64 = 0.0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .demand }
+  fn init(p: B) -> State { return State(total: doubled) }
+  fn step(st: inout State, p: B) { st.total += p.g.value }
+  fn text(st: State, p: B) -> String { return \"{st.total:.1}\" }
+}
+pub ui B {
+  fn face(st: State, p: B, v: View) -> Node { return el(.div, .(), [text(\"x\")]) }
+  control level = .number(to: (p) => p.g.value)
+}
+pub let b = B().g(gain)
+";
+
+#[test]
+fn a_record_lists_every_param_and_a_control_over_a_params_value_adjusts_the_param() {
+    let mut fix = Fixture::source("mixed", MIXED);
+    fix.program = "b".to_string();
+    let h = bench_export::header::header(fix.ck, &mut fix.eval, "b").expect("header");
+    assert!(
+        h.text.contains("b_adjust_level"),
+        "the Control names the param's adjust: {}",
+        h.text
+    );
+    assert!(!h.text.contains("b_adjust_gain"), "{}", h.text);
+    assert!(!h.text.contains("b_adjust_speed"), "{}", h.text);
+    let body = r#"
+  S(b_adjust_level(run, 4.0));
+  S(b_step(run));
+  show(run, "stepped");
+"#;
+    let Some((out, rec)) = drive(&mut fix, body, 1 << 24) else {
+        return;
+    };
+    assert!(out.contains("stepped text 24.0"), "init 20 + the step's 4: {out}");
+    let want = param_oracle(&fix, "b", &[(1, "gain", "4.0")]);
+    assert_eq!(inputs(&rec), inputs(&want), "{:?}", inputs(&rec));
+    assert_eq!(rec.params, want.params, "every param, in wb-run's form");
+    assert_eq!(rec.params.as_ref().map(|p| p.len()), Some(3));
+    replays(&fix, &rec);
+}

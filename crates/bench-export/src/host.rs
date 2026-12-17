@@ -82,6 +82,7 @@ pub fn json_unit(prefix: &str) -> String {
     for name in [
         "bj_write",
         "bj_read",
+        "bj_f64_text",
         "bj_parse",
         "bj_doc_parse",
         "bj_doc_empty",

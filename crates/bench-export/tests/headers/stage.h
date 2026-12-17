@@ -125,6 +125,14 @@ wb_status stage_give_ask(stage_run *run, int32_t which);
 uint32_t stage_focusRequest_count(const stage_run *run);
 
 stage_FocusRequest stage_focusRequest_at(const stage_run *run, uint32_t i);
+/* Adjusting the Program while it runs. An adjust writes the builder at once (stage_builder reads it back) and reaches the state at the next instant, where the record logs it once, at the value in force then. A value outside the place's type answers WB_REFUSED and changes nothing; WB_TRAPPED is the run's memory filling. */
+
+/* fnumber: sets the param `fnumber`, from 0.7 to 22. The next step reads it; the state stands. */
+wb_status stage_adjust_fnumber(stage_run *run, double value);
+
+/* objdist: sets the param `objdist`, from 150 to 1000000 (mm). The next step reads it; the state stands. */
+wb_status stage_adjust_objdist(stage_run *run, double value);
+
 /* Reading values. An _at, _key or _value past the end answers a zero value; a map's _get answers whether the key is in it and sets *value when it is. */
 uint32_t stage_Bytes_count(const stage_run *run, stage_Bytes b);
 const uint8_t *stage_Bytes_data(const stage_run *run, stage_Bytes b);

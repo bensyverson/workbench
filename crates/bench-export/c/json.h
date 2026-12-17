@@ -47,6 +47,10 @@ int bj_write(const bh_desc *d, const uint8_t *mem, uint32_t mem_len, uint32_t at
              bj_alloc alloc, void *actx, bj_sink sink, void *sctx, char *err, uint32_t err_len,
              uint32_t *err_off);
 
+/* The number text of an f64, as wb_base::json::number_text spells it: the shortest digits that read
+ * back as `x`, in JavaScript's layout (`buf` needs 40 bytes). The record's `params` write with it. */
+int bj_f64_text(char *buf, double x);
+
 /* The value `text` (of `len` bytes) reads as, laid out in memory from `alloc`. On return `*out` names
  * the value's bytes and `*out_len` their length within the arena; `*root_at` is where the root value
  * lies (the address to hand the C walker). A refusal sets `*err_off` to the byte the text stopped at

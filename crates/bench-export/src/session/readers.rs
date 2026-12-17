@@ -249,7 +249,8 @@ impl<'a, 'g> Readers<'a, 'g> {
         }
         if c == "int32_t" || c == "double" {
             // a held `Param`: its value is the record's one field (the reference slot after it is no
-            // field); a run of the export holds every param at its build-time value, so the copy is it
+            // field); the param's adjust writes the live value into this slot, so this reads what the
+            // run holds now (leaf wyPlxM; before it the slot stayed at the build-time value)
             let k = kids
                 .first()
                 .copied()

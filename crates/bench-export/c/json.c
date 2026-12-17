@@ -395,6 +395,10 @@ static int f64_text(char *buf, double x) {
   }
 }
 
+/* The number text of an f64, exposed for the record's `params` (c/record.c): the form
+ * wb_base::json::number_text gives, so a record's params read as the page's do. */
+int bj_f64_text(char *buf, double x) { return f64_text(buf, x); }
+
 /* The number text of an f32: the shortest decimal that reads back as the f32 (bench-rt's js_f32). */
 static int f32_text(char *buf, float x) {
   char digits[16];

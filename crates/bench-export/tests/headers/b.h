@@ -141,6 +141,11 @@ wb_trap b_trap(const b_run *run);
 /* Ends the run and finishes its record. The buffer is the caller's again. */
 wb_status b_close(b_run *run);
 
+/* Adjusting the Program while it runs. An adjust writes the builder at once (b_builder reads it back) and reaches the state at the next instant, where the record logs it once, at the value in force then. A value outside the place's type answers WB_REFUSED and changes nothing; WB_TRAPPED is the run's memory filling. */
+
+/* boost: sets the param `boost`, from 0 to 100. The next step reads it; the state stands. */
+wb_status b_adjust_boost(b_run *run, int32_t value);
+
 /* Reading values. An _at, _key or _value past the end answers a zero value; a map's _get answers whether the key is in it and sets *value when it is. */
 uint32_t b_list_int_count(const b_run *run, b_list_int l);
 int32_t b_list_int_at(const b_run *run, b_list_int l, uint32_t i);

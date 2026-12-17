@@ -186,7 +186,15 @@ static wb_status bs_rec_open(bs_run *r) {
   r->rec_on = 1;
   bs_rec_text(r, bs_rec_out, "{\"catchUp\":\"1/15\",\"format\":\"wb-run-record\",\"hashEvery\":\"checkpoints\",\"init\":\"");
   bs_rec_hex(r, bs_rec_out, h, 32);
-  bs_rec_text(r, bs_rec_out, "\",\"pacing\":\"nominal\",\"rebuildInits\":[],\"hashes\":[");
+  if (r->prog->nparams) {
+    /* every top-level param's build-time value, by name, as the export wrote it in wb-run's form: a replay
+     * lists all of them (an adjustable one or not) and a record that lacks one is refused */
+    bs_rec_text(r, bs_rec_out, "\",\"params\":");
+    bs_rec_text(r, bs_rec_out, r->prog->params_json);
+    bs_rec_text(r, bs_rec_out, ",\"pacing\":\"nominal\",\"rebuildInits\":[],\"hashes\":[");
+  } else {
+    bs_rec_text(r, bs_rec_out, "\",\"pacing\":\"nominal\",\"rebuildInits\":[],\"hashes\":[");
+  }
   return WB_OK;
 }
 
@@ -247,6 +255,20 @@ static void bs_rec_port_value(bs_run *r, u32 i, u32 at, const char *kind) {
 static void bs_rec_target(bs_run *r, u32 i) {
   const bs_tcfg *c = &r->prog->targets[i];
   bs_rec_written(r, "target", c->name, c->desc, bs_ts(r, i)->q);
+}
+
+/* The instant about to run takes the value set at param `i`: read from its table slot at the value in
+ * force then, written as wb_base's number text, the form wb-run's record writes a param in. */
+static void bs_rec_param(bs_run *r, u32 i) {
+  const bs_qcfg *q = &r->prog->params[i];
+  char num[40];
+  double v;
+  if (!r->rec_on || r->rec_dead) return;
+  v = q->mem == 0u ? bs_rdf64(r, q->table_at) : (double)(int32_t)bs_rd32(r->x.mem, q->table_at);
+  bs_rec_input_head(r, "param", q->name, r->rec_at, bs_rec_den(r));
+  bj_f64_text(num, v);
+  bs_rec_text(r, bs_rec_buf, num);
+  bs_rec_input_end(r);
 }
 
 /* A step is about to take the event at `at` of port `i`. */

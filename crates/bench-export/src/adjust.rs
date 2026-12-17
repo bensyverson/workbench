@@ -3,13 +3,18 @@
 //! one into the builder and carry `keep` and `persist` across a new `init`. Both are Bench IR, lowered with the
 //! hooks, so copy-on-write and reference counts are the lowering's.
 
-use bench_check::{Checked, TyId, TyKind, UiEntryKind};
+use bench_check::{Checked, DeclInfo, TyId, TyKind, UiEntryKind};
 use bench_eval::Program as EvalProgram;
 use bench_ir::{ExprKind, FuncBuilder, ParamMode, Place, Program as IrProgram, SrcSpan, Step, StmtKind, Ty, TypeId};
-use wb_run::{Language, Liveness};
+use bench_rt::Val;
+use std::collections::HashMap;
+use wb_run::{Language, Liveness, ParamInfo};
 
 /// The most places a Program may have: each takes 16 bytes of the run object.
 const MAX_TARGETS: usize = 64;
+
+/// The most params a Program may adjust: each holds one bit of the run's `padj` mask.
+const MAX_PARAMS: usize = 32;
 
 /// One place a person adjusts.
 #[derive(Clone, Debug)]
@@ -22,10 +27,32 @@ pub(crate) struct Target {
     pub unit: Option<String>,
 }
 
+/// One top-level `param` a person adjusts (the live params design, project/2026-12-16-live-to-controls-design.md
+/// §3): the record logs it as a `param` entry under its `let`'s name, as wb-run applies one.
+#[derive(Clone, Debug)]
+pub(crate) struct ParamAdjust {
+    /// The name the record logs it under: the `let`'s name.
+    pub name: String,
+    /// The `to:` Control that names the function when one targets the param; else `None`, and the
+    /// function is `<p>_adjust_<name>`.
+    pub control: Option<String>,
+    /// Its place in the param table: the position of its `let` in `ck.const_order` (a `ParamId`).
+    pub id: usize,
+    pub int: bool,
+    pub range: Option<(f64, f64)>,
+    pub unit: Option<String>,
+    /// The build-time value: what the record's `params` starts the run at.
+    pub build: f64,
+}
+
 /// A Program's adjustable places, and the Controls with `to:` that have none, each with why.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Targets {
     pub live: Vec<Target>,
+    pub params: Vec<ParamAdjust>,
+    /// Every top-level param's build value as the JSON object wb-run's record writes under `params`
+    /// (adjustable or not: a replay lists them all). Empty when no param is adjustable.
+    pub record_params: String,
     pub omitted: Vec<(String, String)>,
 }
 
@@ -52,18 +79,115 @@ fn no_argument(ck: &Checked, ty: TyId) -> Option<&'static str> {
     (!ok).then_some("its value has no adjust function in C yet (a list, a record or a name)")
 }
 
+/// Whether `address` is the place of a top-level param — the builder's field that holds a reference
+/// to it, with or without its `.value` — and the param's `ParamId` when it is. A `to:` Control over
+/// such a place adjusts the param itself (the record logs a `param` entry), not the builder's copy.
+fn param_place(ck: &Checked, p: &Val, lang: &Language, address: &str) -> Option<usize> {
+    let segs = segments(address);
+    let name = match segs.as_slice() {
+        [Seg::Field(name)] => *name,
+        [Seg::Field(name), Seg::Field("value")] => *name,
+        _ => return None,
+    };
+    let Val::Record(b) = p else {
+        return None;
+    };
+    let DeclInfo::Record { fields } = ck.decl(lang.info.root)? else {
+        return None;
+    };
+    let i = fields.iter().position(|f| f.name == name)?;
+    match b.fields.get(i) {
+        Some(Val::Param(id, _)) => Some(id.index()),
+        _ => None,
+    }
+}
+
+/// Whether a build-time constant reads the param: moving it would build the Program again (wb-run's
+/// `param_tried`), which no C run can follow (the composition's slider check, compose/parts.rs).
+fn rebuilds(ck: &Checked, eval: &EvalProgram<'_>, lang: &Language, info: &ParamInfo) -> Option<String> {
+    let at = |x: f64| (info.decl, if info.int { Val::Int(x as i64) } else { Val::F64(x) });
+    let (lo, hi) = info.range.unwrap_or((0.0, 1.0));
+    for x in [lo, hi] {
+        let Ok(trial) = EvalProgram::new_with_params(ck, bench_rt::Budget::default(), &[at(x)]) else {
+            return Some(format!("the constants do not build with `{}` at {x}", info.name));
+        };
+        let differs = ck.const_order.iter().any(|d| {
+            !lang.params.iter().any(|p| p.decl == *d)
+                && eval.constant_value(*d).map(Val::show_ids) != trial.constant_value(*d).map(Val::show_ids)
+        });
+        if differs {
+            return Some(format!(
+                "a constant the build computes reads the param `{}`, so moving it builds the Program again, which a C run cannot",
+                info.name
+            ));
+        }
+    }
+    None
+}
+
 pub(crate) fn targets(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, lang: &Language) -> Targets {
     let mut out = Targets::default();
     let root = lang.info.root;
     let Some(p) = eval.program_value(program).cloned() else {
         return out;
     };
+    // the top-level params, each with the build values the record starts at; one a build-time constant
+    // reads, or past the cap, is left out with why
+    let mut params: Vec<ParamAdjust> = Vec::new();
+    let mut left_out: HashMap<usize, String> = HashMap::new();
+    // a param is adjustable only on a Program with a `step`: the adjust wakes the step, which reads the
+    // new value. A Program with no `step` has no instant to take it, so its params are left out with why.
+    let stepless = lang.step.is_none();
+    for info in &lang.params {
+        let Some(pos) = ck.const_order.iter().position(|d| *d == info.decl) else {
+            continue;
+        };
+        // only the `let` that IS the param has a place in the table: a made param's constant is a
+        // plain record of a param type, while a `let` that reads another param holds a reference to
+        // that one (`Val::Param`) and has no place of its own. `ParamId` is the position in
+        // `const_order` (bench-ir's `lower_const_inits`, compose's `slots_of`).
+        let made = match eval.constant_value(info.decl) {
+            Some(Val::Record(r)) => match r.fields.first() {
+                Some(Val::F64(x)) => Some((pos, *x)),
+                Some(Val::Int(i)) => Some((pos, *i as f64)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some((pid, build)) = made else {
+            continue;
+        };
+        let why = if stepless {
+            "a Program with no `step` has no instant to take it".to_string()
+        } else {
+            match rebuilds(ck, eval, lang, info) {
+                Some(why) => why,
+                None if params.len() >= MAX_PARAMS => format!("a run adjusts at most {MAX_PARAMS} params"),
+                None => {
+                    params.push(ParamAdjust {
+                        name: info.name.clone(),
+                        control: None,
+                        id: pid,
+                        int: info.int,
+                        range: info.range,
+                        unit: info.unit.clone(),
+                        build,
+                    });
+                    continue;
+                }
+            }
+        };
+        left_out.insert(pid, why.clone());
+        out.omitted.push((info.name.clone(), why));
+    }
     let names: Vec<String> = eval
         .ui_items_of(root)
         .iter()
         .filter(|i| i.entry.kind == UiEntryKind::Control)
         .map(|i| i.entry.name.clone())
         .collect();
+    // the Control that names a param's function: the first `to:` over its place, by param id
+    let mut routed: HashMap<usize, String> = HashMap::new();
     for control in names {
         // a `to:` that does not read over this Program is no Control of it
         let Ok(Some(decl)) = eval.control_decl_for(&control, program) else {
@@ -78,6 +202,29 @@ pub(crate) fn targets(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, l
             .and_then(|a| a.strip_prefix('.'))
             .unwrap_or(&target.address)
             .to_string();
+        if let Some(id) = param_place(ck, &p, lang, &address) {
+            match routed.entry(id) {
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(control.clone());
+                    match params.iter_mut().find(|pa| pa.id == id) {
+                        Some(pa) => pa.control = Some(control),
+                        None => {
+                            let why = left_out
+                                .get(&id)
+                                .cloned()
+                                .unwrap_or_else(|| "it is a param".to_string());
+                            out.omitted
+                                .push((control, format!("the param it adjusts is left out: {why}")));
+                        }
+                    }
+                }
+                std::collections::hash_map::Entry::Occupied(_) => {
+                    out.omitted
+                        .push((control, "another Control adjusts the same place".to_string()));
+                }
+            }
+            continue;
+        }
         if out.live.iter().any(|t| t.address == address) {
             out.omitted
                 .push((control, "another Control adjusts the same place".to_string()));
@@ -102,6 +249,23 @@ pub(crate) fn targets(ck: &Checked, eval: &mut EvalProgram<'_>, program: &str, l
             }
         }
     }
+    if !params.is_empty() {
+        let all: std::collections::BTreeMap<String, f64> = lang
+            .params
+            .iter()
+            .filter_map(|i| {
+                let x = match eval.constant_value(i.decl)? {
+                    Val::Record(r) | Val::Param(_, r) => r.fields.first()?.as_f64(),
+                    v => v.as_f64(),
+                };
+                Some((i.name.clone(), x))
+            })
+            .collect();
+        out.record_params = wb_base::canonical(&wb_base::Value::object(
+            all.iter().map(|(n, x)| (n.as_str(), wb_base::Value::Number(*x))),
+        ));
+    }
+    out.params = params;
     out
 }
 

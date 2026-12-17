@@ -334,6 +334,10 @@ may call `{program}_adjust_*` and `{program}_builder`, and never `{program}_step
 `wb_macos.h` says what each is given and when. The platform calls every seam on the run's thread between steps:
 main.c never sees a thread, and reads the state through the Program's header (`{program}.h`, whose comments are the
 Program's own). `wb_canvas_resize` changes the canvas's size (a decoded photograph is not 256 pixels square).
+
+A handle or pointer the header's accessors give (a list's items, a text) is valid only until the next call that runs the Program (a step, `text` or close): copy what
+you keep. The canvas is raw RGBA with no font, line or fill helper: drawing a line, a label or the Program's `text` is
+main.c's own job.
 ",
         cc = folder.cc
     );
@@ -378,7 +382,9 @@ has nothing to do otherwise. Instants are a millisecond apart, the first at 1/10
     }
     r.push_str(
         "\nA `--headless` run ends only by `--frames <n>`, after `n` instants (a demand clock's run ends sooner when nothing
-is left to give it): without `--frames` it runs until a signal.\n\n",
+is left to give it): without `--frames` it runs until a signal. A demand Program that has nothing to step ends after 0
+steps under `--frames 1`; `--do 0:<control>=<value>` is the way to make its first instant (`--do 1:` is refused: the
+run \"did not reach step 1\"), for example `--do 0:<a Control's name>=<a value in its range>`.\n\n",
     );
     if !files.is_empty() {
         r.push_str("## Files in\n\n");

@@ -86,6 +86,26 @@ pub(crate) fn memory_need(
                 }
             }
         }
+        // a param's extremes are set through the interpreter, which a place's probes cannot reach (a
+        // Param place is refused there), so each end is built and measured the same way
+        for pa in &targets.params {
+            let Some(&decl) = ck.const_order.get(pa.id) else {
+                continue;
+            };
+            let (lo, hi) = pa.range.unwrap_or((pa.build, pa.build));
+            for v in [lo, hi] {
+                let val = if pa.int {
+                    bench_rt::Val::Int(v as i64)
+                } else {
+                    bench_rt::Val::F64(v)
+                };
+                if let Ok(trial) = EvalProgram::new_with_params(ck, bench_rt::Budget::default(), &[(decl, val)])
+                    && let Some(p) = trial.program_value(program).cloned()
+                {
+                    extremes.push((pa.name.clone(), wb_base::Value::Number(v), p));
+                }
+            }
+        }
     }
     let mut ir = bench_ir::lower_program_with(ck, program, &hooks, eval)
         .map_err(|e| no("does not lower, so its memory cannot be read", e.message))?;
@@ -163,7 +183,7 @@ pub(crate) fn memory_need(
             set_by = Some(format!("`{control}` at {}", wb_base::canonical(value)));
         }
     }
-    let again = if reinit && !targets.live.is_empty() {
+    let again = if reinit && (!targets.live.is_empty() || !targets.params.is_empty()) {
         init + grow - footprint
     } else {
         0
@@ -550,6 +570,16 @@ pub fn build(
         let doc = adjust_doc(ck, t, lang.step.is_some(), clock, optional);
         adjusts.push(g.fixed("wb_status", &name, &params, doc)?);
     }
+    // the top-level params: one adjust each, named for the `to:` Control that targets it when there is one
+    let mut param_adjusts: Vec<Proto> = Vec::new();
+    for pa in &targets.params {
+        let name = pa.control.clone().unwrap_or_else(|| pa.name.clone());
+        let c = if pa.int { "int32_t" } else { "double" };
+        let params = vec![(run_ptr.as_str(), "run"), (c, "value")];
+        let fname = g.global(&format!("adjust_{name}"))?;
+        let doc = param_adjust_doc(pa);
+        param_adjusts.push(g.fixed("wb_status", &fname, &params, doc)?);
+    }
 
     let reads = targets
         .live
@@ -641,12 +671,13 @@ pub fn build(
         ),
         &ports,
     );
+    let all_adjusts: Vec<Proto> = adjusts.iter().chain(param_adjusts.iter()).cloned().collect();
     section(
         &mut t,
         Some(&format!(
             "Adjusting the Program while it runs. An adjust writes the builder at once ({p}_builder reads it back) and reaches the state at the next instant, where the record logs it once, at the value in force then. A value outside the place's type answers WB_REFUSED and changes nothing; WB_TRAPPED is the run's memory filling."
         )),
-        &adjusts,
+        &all_adjusts,
     );
     if !targets.omitted.is_empty() {
         let lines: String = targets
@@ -656,7 +687,7 @@ pub fn build(
             .collect();
         t.push_str(&comment(
             "",
-            &format!("Not adjustable: these `to:` Controls have no function.{lines}"),
+            &format!("Not adjustable: these names have no function.{lines}"),
         ));
     }
     section(
@@ -670,7 +701,9 @@ pub fn build(
     let mut protos = fixed;
     protos.extend(ports);
     let adjust_names = adjusts.iter().map(|a| a.name.clone()).collect();
+    let param_adjust_names = param_adjusts.iter().map(|a| a.name.clone()).collect();
     protos.extend(adjusts);
+    protos.extend(param_adjusts);
     protos.extend(readers);
     Ok(Header {
         prefix: p,
@@ -684,6 +717,7 @@ pub fn build(
         run_ty: run_c,
         targets,
         adjusts: adjust_names,
+        param_adjusts: param_adjust_names,
         reads,
     })
 }
@@ -782,6 +816,27 @@ fn adjust_doc(ck: &Checked, t: &Target, steps: bool, clock: &ClockNote, optional
     } else {
         " This Program runs on demand, so `init` runs again at the next instant (keep and persist fields are carried)."
     });
+    s
+}
+
+/// The comment on one `<p>_adjust_<param>`: what the param is, its range and unit, and that the next
+/// step reads it. A param is adjustable only on a Program with a `step`, and the adjust never re-runs
+/// `init`: it wakes the step, which reads the new value (leaf wyPlxM's ruling).
+fn param_adjust_doc(pa: &adjust::ParamAdjust) -> String {
+    let head = pa.control.as_deref().unwrap_or(&pa.name);
+    let mut s = format!("{head}: sets the param `{}`", pa.name);
+    if let Some((lo, hi)) = pa.range {
+        s.push_str(&format!(
+            ", from {} to {}",
+            wb_base::canonical(&wb_base::Value::Number(lo)),
+            wb_base::canonical(&wb_base::Value::Number(hi))
+        ));
+    }
+    if let Some(u) = &pa.unit {
+        s.push_str(&format!(" ({u})"));
+    }
+    s.push('.');
+    s.push_str(" The next step reads it; the state stands.");
     s
 }
 

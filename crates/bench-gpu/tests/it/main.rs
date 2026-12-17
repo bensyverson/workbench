@@ -4,6 +4,7 @@
 mod aggregates;
 mod common;
 mod compare;
+mod csg_probe;
 mod emit;
 mod frame;
 mod generated;

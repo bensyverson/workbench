@@ -160,6 +160,16 @@ typedef struct bs_tstate {
   uint8_t dirty; /* set since the last instant: the next one logs it */
 } bs_tstate;
 
+/* One top-level param a person adjusts: its `let` name (the record logs it under it), the param table
+ * slot the step reads the live value from, the builder's value slot `<p>_builder` reads (0 when the
+ * builder holds no reference to it), and whether the value is an f64 or an i32. */
+typedef struct bs_qcfg {
+  const char *name;
+  u32 table_at;
+  u32 builder_at;
+  uint8_t mem; /* 0: f64, 1: i32 */
+} bs_qcfg;
+
 /* Everything the Program fixes at export. */
 typedef struct bs_prog {
   u32 memory_min;           /* the header's <P>_MEMORY_MIN */
@@ -203,6 +213,9 @@ typedef struct bs_prog {
   u32 ntargets;
   u32 ts_at;                /* where the bs_tstate array lies in the run object */
   bs_fnc carry;             /* (new state, old state) -> new state with `keep` and `persist` of the old */
+  const bs_qcfg *params;    /* the top-level params a person adjusts (a Program with a `step`) */
+  u32 nparams;
+  const char *params_json;  /* every top-level param's build value, as wb-run's `params` object */
 } bs_prog;
 
 typedef struct bs_run {
@@ -257,6 +270,8 @@ typedef struct bs_run {
   /* outcomes that are not due yet, on a tick under a millisecond: a raw array of `clate` entries, in the order
    * answered */
   u32 late, nlate, clate;
+  u32 padj; /* bit i: param i was adjusted since the last instant, which logs it (at most 32: it sits in the
+             * padding before rec_at, so the run object keeps its size) */
   u64 rec_at, rec_p_at, rec_cp, rec_reached, rec_stop;
   uint8_t rec_p_hash[32];
 } bs_run;
@@ -277,6 +292,7 @@ static void bs_rec_pic(bs_run *r, const bs_req *q, u32 item, u32 slot);
 static void bs_rec_late(bs_run *r, u32 port, u32 slot, u64 asked);
 static void bs_rec_value(bs_run *r, u32 port);
 static void bs_rec_target(bs_run *r, u32 i);
+static void bs_rec_param(bs_run *r, u32 i);
 static void bs_rec_wall(bs_run *r, i64 ms);
 static void bs_rec_store(bs_run *r, u32 applied);
 static void bs_rec_close(bs_run *r);
@@ -1876,6 +1892,19 @@ static void bs_take_targets(bs_run *r) {
   r->rec_force = 1;
 }
 
+/* The instant about to run takes the params that were adjusted: each is logged once, at the value in
+ * force then (read from its table slot). A param of a Program with a `step` wakes the step, so this runs at
+ * a step's instant; the step's own hash is kept at the record's checkpoints, as any step's is. */
+static void bs_take_params(bs_run *r) {
+  u32 i;
+  if (!r->padj) return;
+  bs_rec_begin(r);
+  for (i = 0; i < r->prog->nparams; i++) {
+    if (r->padj & (1u << i)) bs_rec_param(r, i);
+  }
+  r->padj = 0;
+}
+
 /* On demand, the instant that takes an adjust runs `init` again on the new p, carrying `keep` and `persist`
  * fields of the old state; the new state has read none of the held values. A trap leaves the old state. */
 static wb_status bs_reinit(bs_run *r) {
@@ -1945,6 +1974,7 @@ BFUNC wb_status bs_step(bs_run *r, const wb_WallTime *now) {
   } else if (r->retarget) {
     bs_take_targets(r);
   }
+  if (r->padj) bs_take_params(r);
   if (!bs_would_step(r)) {
     bs_ports_clear(r);
     r->due = 0;

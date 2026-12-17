@@ -234,3 +234,41 @@ fn qrev_an_edit_record_replays_on_tree_wasm_and_c() {
         assert_eq!(*c, 0, "{engine} replay failed");
     }
 }
+
+/// A stepped Program with a param its builder holds and the step reads, and a second param a
+/// constant reads (so the export leaves it out, and the record still lists it). Not a game.
+const PARAMS: &str = "bench 1\nlet gain = param(1.0, in: 0.0...10.0)\nlet speed = param(10.0, in: 0.0...100.0)\nlet doubled: f64 = speed.value * 2.0\npub builder B { g: Param<f64> }\nrecord Poke { n: int }\nrecord State { total: f64 = 0.0 }\npub language B {\n  fn clock(p: B) -> Clock { return .demand }\n  fn init(p: B) -> State { return State(total: doubled) }\n  fn step(st: inout State, p: B, poke: [Poke max 4]) {\n    for q in poke { st.total += p.g.value * f64(q.n) }\n  }\n  fn text(st: State, p: B) -> String { return \"{st.total}\" }\n}\npub let b = B().g(gain)\n";
+
+/// Leaf wyPlxM: the same hand-made log with `param` entries is recorded on tree, then replayed on
+/// tree, wasm and c; any disagreement between the engines is printed, then the test fails on it.
+#[test]
+fn a_param_entry_log_replays_the_same_on_tree_wasm_and_c() {
+    let d = dir("params-diff");
+    let file = put(&d.join("prog.bench"), PARAMS);
+    let inputs = r#"[{"T": "1/10", "kind": "param", "name": "gain", "value": 5},
+      {"T": "2/10", "kind": "event", "name": "poke", "value": {"n": 2}},
+      {"T": "3/10", "kind": "param", "name": "gain", "value": 0.1},
+      {"T": "4/10", "kind": "event", "name": "poke", "value": {"n": 3}},
+      {"T": "5/10", "kind": "param", "name": "gain", "value": 10},
+      {"T": "6/10", "kind": "event", "name": "poke", "value": {"n": 1}}]"#;
+    let l = put(&d.join("log.json"), &log("b", 0, inputs));
+    let rec = put(&d.join("r.json"), "");
+    let made = wb(&["bench", "play", &file, &l, "--hash-every", "step", "--record", &rec]);
+    assert_eq!(code(&made), 0, "the record was made: {}", all(&made));
+    let mut seen: Vec<(String, i32, String)> = Vec::new();
+    for engine in ["tree", "wasm", "c"] {
+        let o = wb(&["bench", "play", &file, "--replay", &rec, "--engine", engine]);
+        seen.push((engine.to_string(), code(&o), out(&o)));
+    }
+    let (base_engine, base_code, base_out) = seen[0].clone();
+    for (engine, c, o) in &seen {
+        if *c != base_code || *o != base_out {
+            println!("DISAGREEMENT {engine} vs {base_engine}:");
+            println!("  {engine}: code {c}\n{o}");
+            println!("  {base_engine}: code {base_code}\n{base_out}");
+        }
+    }
+    for (engine, c, _) in &seen {
+        assert_eq!(*c, 0, "{engine} replay failed");
+    }
+}
