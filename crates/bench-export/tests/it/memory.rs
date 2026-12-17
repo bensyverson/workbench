@@ -207,7 +207,17 @@ fn build_with(exe: &str, label: &str, s: &Session, floor: bool, driver: &str, fl
     }
 }
 
-/// Every Program of the corpus and the examples that exports, with its label.
+/// The sweep's Programs that are not single Programs: a `Workbench()` composition, which `session` refuses
+/// ("no `init` hook") and the compose leaf exports whole instead (parity.rs exports it as a composition, so it
+/// is not in parity's `REFUSED`). Skipped by name, with the reason, so a composition that stops being one panics.
+const COMPOSITIONS: &[(&str, &str)] = &[(
+    "lens-bench:lensBench",
+    "a Workbench() composition: exported whole by the compose leaf",
+)];
+
+/// Every Program of the corpus and the examples that exports, with its label. A Program the export is known to
+/// refuse (`parity::REFUSED`) or a known composition is skipped and counted; any other refusal is a panic naming
+/// the Program and the reason, so a Program that stops exporting cannot vanish from the sweep unseen.
 fn exported() -> Vec<(String, Session)> {
     let mut fixtures = Fixture::corpus();
     // reaction-diffusion is absent on purpose: its first step builds a 256x256 picture, which MEMORY_MIN leaves to the caller.
@@ -231,13 +241,29 @@ fn exported() -> Vec<(String, Session)> {
     }
     fixtures.push(Fixture::source("slice", crate::ports::SLICE));
     let mut v = Vec::new();
+    let (mut swept, mut refused) = (0usize, 0usize);
     for mut fix in fixtures {
         for name in fix.eval.programs() {
-            if let Ok(s) = session(fix.ck, &mut fix.eval, &name, Budgets::Keep) {
-                v.push((format!("{}:{name}", fix.name), s));
+            let label = format!("{}:{name}", fix.name);
+            swept += 1;
+            match session(fix.ck, &mut fix.eval, &name, Budgets::Keep) {
+                Ok(s) => v.push((label, s)),
+                Err(e) => {
+                    if crate::parity::REFUSED.iter().any(|(l, _)| *l == label)
+                        || COMPOSITIONS.iter().any(|(l, _)| *l == label)
+                    {
+                        refused += 1;
+                    } else {
+                        panic!("{label} is refused by the export for an unlisted reason: {e}");
+                    }
+                }
             }
         }
     }
+    eprintln!(
+        "swept {swept} Programs: {} exported, {refused} refused by export",
+        v.len()
+    );
     v
 }
 

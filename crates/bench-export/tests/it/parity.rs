@@ -1672,7 +1672,8 @@ fn wplay(
 /// The targets `export_c` refuses, each with a fragment of its reason. A target that should be in the list and is
 /// not (it exports now), or one in the list that exports, or a reason that changed, fails the test: the list is the
 /// harness's statement of what the export cannot do yet, and it is explicit so nothing is skipped silently.
-const REFUSED: &[(&str, &str)] = &[
+/// `pub(crate)`: memory.rs's MEMORY_MIN sweep skips exactly these Programs and no others.
+pub(crate) const REFUSED: &[(&str, &str)] = &[
     ("data-desk:roastery", "port `act` holds `Col?`"),
     ("page-layout:book", "port `metrics` holds `[f64 max 95]`, a list"),
     (
