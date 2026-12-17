@@ -18,6 +18,7 @@ use super::resolve::{listener, point_arg, resolve, some, unresolved};
 use super::{Row, Status};
 use wb_abi::schema::{event, key_mods};
 use wb_abi::{Event, KeyTable};
+use wb_ui::drag::DRAG_SLOP;
 
 /// The pointers held on views and the next id one is given.
 #[derive(Default)]
@@ -473,10 +474,14 @@ pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>
             Ok(p) => p,
             Err(e) => return e,
         };
-        let mut from = t.start();
+        let press = t.start();
+        let mut from = press;
         let mut last = from;
+        // the farthest the pointer gets from the press: a drag begins only once it is DRAG_SLOP px away
+        let mut reach = 0.0_f64;
         for to in points {
             let to = t.to_px(to);
+            reach = reach.max((to[0] - press[0]).hypot(to[1] - press[1]));
             for k in 1..=steps {
                 let f = k as f64 / steps as f64;
                 moved_to(
@@ -490,10 +495,19 @@ pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>
         }
         // what a person's pointer finds where the drag is let go: a record drag over no `over:` target in a view
         // that declares one names the view and its targets, rather than being silent
-        let missed = if record { missed_target(host, &t, last) } else { None };
+        // a drag that never began is a click, and the kit sends it no record (`[drag.slop]`): say so, not "missed"
+        let note = if !record {
+            None
+        } else if reach < DRAG_SLOP {
+            Some(format!(
+                "the pointer moved {reach:.1} px, under the {DRAG_SLOP} px slop, so this was a click and not a drag: no record was sent. Drag farther than {DRAG_SLOP} px, or `press` for a click"
+            ))
+        } else {
+            missed_target(host, &t, last)
+        };
         up(host, p);
         rows.push(Row::At(super::exec::run_t(host)));
-        match missed {
+        match note {
             Some(note) => Status::Note(note),
             None => Status::Ok,
         }

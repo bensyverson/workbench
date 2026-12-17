@@ -145,4 +145,4 @@ pub ui Pendulum {
 }
 ```
 
-The trail is a capped list of points in the state, one `.line` per segment. Its fade is a typed `let <fade>: f64 in 0...1 = (<value>).clamped()`, since `opacity` takes a range. `r: 14.0` is pixels: a lifted element is drawn in pixels around its `at:`.
+The trail is a capped list of points in the state, one `.line` per segment. Its fade is a typed `let <fade>: f64 in 0...1 = (<value>).clamped()`, since `opacity` takes a range. `r: 14.0` is pixels: a lifted element is drawn in pixels around its `at:`. A drag sends records only once the pointer is 3 px from where it went down; a shorter press-and-release is a click and sends none, so a step that reads only `.preview` (as here) never hears a flick that short.

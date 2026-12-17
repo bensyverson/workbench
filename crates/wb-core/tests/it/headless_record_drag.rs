@@ -381,3 +381,53 @@ fn a_drag_let_go_over_no_hit_testable_target_names_the_view_and_its_targets() {
         b.blocks[0].status
     );
 }
+
+#[test]
+fn a_drag_shorter_than_the_slop_says_it_was_a_click_and_not_a_missed_target() {
+    // a record drag that never began (under DRAG_SLOP px) sends no record: the note says so with the distance,
+    // and does not blame the targets the pointer was never carried to (leaf YNbs0n)
+    let mut page = Page::open(cards(&format!(
+        "{CARD}\nel(.circle, .(at: vec2(50.0, 50.0), r: 14.0, over: over(2)), []),"
+    )));
+    let b = page.run_script(
+        "drag el=board/0/0/0 by=0.5,0\n\
+         expect text=pad lacks=commit\n",
+    );
+    assert!(!b.failed(), "{}", batch_text(&b));
+    assert!(
+        matches!(
+            &b.blocks[0].status,
+            Status::Note(n)
+                if n.contains("under the 3 px slop") && n.contains("click") && !n.contains("no target")
+        ),
+        "the note names the slop and the click: {:?}",
+        b.blocks[0].status
+    );
+}
+
+#[test]
+fn a_short_drag_on_a_view_with_no_targets_says_it_was_a_click_too() {
+    let mut page = Page::open(pad());
+    let b = page.run_script(
+        "drag el=board/1/0/0 by=0.01,0\n\
+         expect text=pad lacks=\"3 \"\n",
+    );
+    assert!(!b.failed(), "{}", batch_text(&b));
+    assert!(
+        matches!(&b.blocks[0].status, Status::Note(n) if n.contains("under the 3 px slop")),
+        "{:?}",
+        b.blocks[0].status
+    );
+}
+
+#[test]
+fn a_drag_past_the_slop_gets_no_click_note() {
+    let mut page = Page::open(pad());
+    let b = page.run_script("drag el=board/1/0/0 by=0.5,0.2\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+    assert!(
+        !matches!(&b.blocks[0].status, Status::Note(n) if n.contains("slop")),
+        "{:?}",
+        b.blocks[0].status
+    );
+}
