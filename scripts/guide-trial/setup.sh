@@ -16,6 +16,13 @@ here="$(cd "$(dirname "$0")" && pwd)"
 check_task "$task" || exit 2
 check_model "$model" || exit 2
 check_arm || exit 2
+# A ladder rung (tasks/<task>.ladder names it): its request and given files must hold no word of a later rung.
+if is_ladder "$task"; then
+  rung="$(ladder_rung "$task")"
+  leak_files=("$here/tasks/$task.md")
+  if [ -d "$here/tasks/$task.files" ]; then while IFS= read -r f; do leak_files+=("$f"); done < <(find "$here/tasks/$task.files" -type f | LC_ALL=C sort); fi
+  if ! leaks="$(node "$here/ladder/leak.js" "$rung" "${leak_files[@]}")"; then echo "$task holds words of a later rung, so it is not blind:"; echo "$leaks"; exit 2; fi
+fi
 
 leg="$(leg_dir "$task" "$model")"
 if [ -e "$leg" ]; then echo "$leg exists already: a leg starts from an empty folder"; exit 2; fi
@@ -89,11 +96,28 @@ fi
 if [ "$model" = deepseek ]; then
   if [ "$(trial_arm)" = e ]; then cp "$here/opencode-e.json" "$leg/opencode.json"; else cp "$here/opencode.json" "$leg/opencode.json"; fi
 fi
+# The person's given files (tasks/<task>.files/) go in the leg folder as plain files.
+if [ -d "$here/tasks/$task.files" ]; then cp -R "$here/tasks/$task.files/." "$leg/"; fi
 run="$(run_dir "$leg")"
 mkdir -p "$run"
+# Carried packages (tasks/<task>.carry: one path per line, `<leg folder>/packages/<name>`; a relative path is under the trial dir)
+# are copied into the leg's packages/, and their sha256 per file goes to <leg>.run/carried.json for ladder/carry-diff.js.
+if [ -f "$here/tasks/$task.carry" ]; then
+  mkdir -p "$leg/packages"
+  carried=()
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    case "$c" in /*) ;; *) c="$(dirname "$leg")/$c" ;; esac
+    [ -d "$c" ] || { rm -rf "$leg" "$run"; echo "carried package $c does not exist"; exit 2; }
+    cp -R "$c" "$leg/packages/$(basename "$c")"
+    carried+=("$c")
+  done < "$here/tasks/$task.carry"
+  node "$here/ladder/carry-diff.js" manifest "$leg" "$run/carried.json" "${carried[@]}"
+fi
 trial_arm > "$run/arm.txt"
 if is_headless "$task"; then echo headless > "$run/deliverable.txt"; fi
 if is_tool "$task"; then echo tool > "$run/deliverable.txt"; fi
+if is_ladder "$task"; then ladder_rung "$task" > "$run/ladder.txt"; fi
 if is_native "$task"; then echo native > "$run/deliverable.txt"; echo "$task" > "$run/native.txt"; echo "wb export c from $(main_wb): $("$(main_wb)" --version 2>/dev/null | head -1 || true)" > "$run/pinned.txt"; fi
 [ "$(trial_arm)" = e ] || is_native "$task" || cp "$pin/pinned.txt" "$run/pinned.txt"
 

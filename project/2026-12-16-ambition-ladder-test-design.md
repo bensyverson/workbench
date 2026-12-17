@@ -126,6 +126,15 @@ Closed-form cross-checks the checker's own tests hold: the thin-lens singlet `f 
 
 **Withheld:** CAD, 3D, rendering. Kept pure, as Ben ruled: no requirement that the toolkit run on a GPU or in `f32`.
 
+> **Corrections to rungs 1 and 2 (s-harness, 2026-12-17, phase 0; every figure here is `node scripts/guide-trial/ladder/derive.js`).** Every volume, mass, EFL and BFL above reproduces to the last digit. These do not:
+> - **The color shifts.** -0.754 mm and -0.086 mm are the F-to-C change of the focal *length* (-0.7537, -0.0863). The back focal distance, which check 2.3 reads, moves -0.745 and -0.107 mm: the doublet is 6.9 times better than the singlet, not 9. The check compares the back focal distances.
+> - **Rung 2 had no text format.** The sentence in the request does not say how a number is written, so a check would have parsed prose. `lenses.md` now ends with a section "How I want the numbers written": `<lens> <wavelength> nm: focal <number> mm, back <number> mm` and `<lens> spot: <number> um`.
+> - **The 5% spot bar fails an honest leg.** The singlet's RMS spot is 76.6 um over a uniform pupil, 82.7 um over 19 hexapolar rings (1,141 rays, the design's own pattern), 88.0 over 10 rings and 95.1 over 6: the equal-count rings weight the rim. Check 2.4 passes a value within 5% of the uniform figure or of the 19-ring one.
+> - **The meniscus box.** The back surface bends out to z = 4.85 at the rim, past the 4 mm vertex, so a bounding box ending at the center thickness cuts the part (6.8% of its volume). The edge is 3.1235 mm, as written.
+> - **`wb run` cannot read eight parts.** It opens only the first Program of a file (`names` lists one `program open`), and it needs views. Each Program's text is read with `wb bench play <file> --program <name>` (`wb bench play <file>` lists them), and the adapter's probe needs no views.
+> - **The Sonnar's focal length is 98.34 mm with the substituted glasses**, 1.66% under 100: inside the 2% sanity bound, with little to spare.
+> - **N-SF8's Sellmeier set recalled for `glasses.csv` gives Vd 31.31, the catalog 31.18** (nd is right); the other eight extra glasses match their six-digit codes. Densities other than N-BK7's and F2's are from memory.
+
 ### Rung A: motion for the CAD language (blind to the plan; extends a package it did not write)
 
 **Request (`tasks/motion.md`):**

@@ -204,6 +204,24 @@ if [ -n "$page" ]; then
   fi
 fi
 
+# A ladder task (tasks/<task>.ladder): the rung's own checks (ladder/check-<rung>.js: the text contract, the oracles, the adapter's probe when it ran).
+# PASS and FAIL lines are steps; NOTE lines are findings the log keeps and the count leaves out.
+if [ -f "$leg.run/ladder.txt" ]; then
+  rung="$(cat "$leg.run/ladder.txt")"
+  if [ -z "$run_entry" ]; then
+    step FAIL "ladder $rung checks: no Program file"
+  else
+    while IFS= read -r line; do
+      case "$line" in
+        PASS\ *) step PASS "${line#PASS }" ;;
+        FAIL\ *) step FAIL "${line#FAIL }" ;;
+        NOTE\ *) echo "$line" | tee -a "$log" ;;
+        *) [ -z "$line" ] || step FAIL "ladder/check-$rung.js: $line" ;;
+      esac
+    done < <(node "$here/ladder/check-$rung.js" "$leg" "$wb" "$run_entry" "$leg.run" 2>&1)
+  fi
+fi
+
 result="RESULT: $pass/$total steps passed (mechanical only: a pass does not mean the page is good; read shot.png and REPORT.md)"
 echo "$result" | tee -a "$log"
 [ "$pass" = "$total" ]

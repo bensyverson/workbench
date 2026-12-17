@@ -1,0 +1,9 @@
+{
+  "name": "lens",
+  "version": "0.1.0",
+  "description": "A small lens toolkit: surfaces with catalog glasses, paraxial focal lengths and an exact-ray spot radius.",
+  "modules": ["lens.bench"],
+  "files": {
+    "lens.bench": "sha256-zxAEcHRQL3RTjm9ckoPXWbRF5yXcyHZqlHTdyswM5Yw="
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "cad",
+  "version": "0.1.0",
+  "description": "A small solid-modeling language: shapes joined, overlapped and cut, with a volume and mass per part.",
+  "modules": ["cad.bench"],
+  "files": {
+    "cad.bench": "sha256-8YihWo4iC9jD17l7Q8vqmKd9xo0XUPbYfQazn94xy6E="
+  }
+}

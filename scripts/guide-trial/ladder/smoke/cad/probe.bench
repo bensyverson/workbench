@@ -1,0 +1,85 @@
+bench 1
+use cad { Cad, Shape, Piece, Material, Axis, Rule, inside }
+
+// The smoke adapter's stand-in probe, written by hand: what a fresh Sonnet would write from probe-spec.md. One Program
+// per part (a Program's step budget is its own), each printing `points <key> <bits>` and `rays <key> none`.
+
+pub builder Probe {
+  index: int = 0,
+}
+
+record State {
+  bits: String,
+}
+
+fn partOf(i: int) -> Cad {
+  return match i {
+    0 => Cad().title("ball").piece(shape: .ball(x: 0.0, r: 10.0), material: .steel)
+    1 => Cad().title("drilled-block").piece(shape: .box(half: 10.0), material: .aluminum).piece(shape: .rod(axis: .z, r: 4.0, half: 12.0), cut: true)
+    2 => Cad().title("two-balls").piece(shape: .ball(x: -5.0, r: 10.0)).piece(shape: .ball(x: 5.0, r: 10.0))
+    3 => Cad().title("overlap").rule(.common).piece(shape: .ball(x: -5.0, r: 10.0)).piece(shape: .ball(x: 5.0, r: 10.0))
+    4 => Cad().title("tri-rod").rule(.common).piece(shape: .rod(axis: .x, r: 5.0, half: 6.0)).piece(shape: .rod(axis: .y, r: 5.0, half: 6.0)).piece(shape: .rod(axis: .z, r: 5.0, half: 6.0))
+    5 => Cad().title("biconvex-lens").piece(shape: .lens(z0: 0.0, r0: 50.0, z1: 6.0, r1: -50.0, a: 12.5), material: .nbk7)
+    6 => Cad().title("meniscus-lens").piece(shape: .lens(z0: 0.0, r0: 30.0, z1: 4.0, r1: 60.0, a: 10.0), material: .nbk7)
+    _ => Cad().title("cemented-doublet").piece(shape: .lens(z0: 0.0, r0: 44.78, z1: 6.0, r1: -44.78, a: 12.5), material: .nbk7).piece(shape: .lens(z0: 6.0, r0: -44.78, z1: 9.0, r1: -812.0, a: 12.5), material: .f2)
+  }
+}
+
+/// The padded box of each part, as (min x, y, z, max x, y, z): the numbers of probe-spec.md.
+fn boxOf(i: int) -> [f64] {
+  return match i {
+    0 => [-11.0, -11.0, -11.0, 11.0, 11.0, 11.0]
+    1 => [-11.0, -11.0, -11.0, 11.0, 11.0, 11.0]
+    2 => [-16.5, -11.0, -11.0, 16.5, 11.0, 11.0]
+    3 => [-5.5, -9.526, -9.526, 5.5, 9.526, 9.526]
+    4 => [-5.5, -5.5, -5.5, 5.5, 5.5, 5.5]
+    5 => [-13.75, -13.75, -0.3, 13.75, 13.75, 6.3]
+    6 => [-11.0, -11.0, -0.24196, 11.0, 11.0, 5.081162]
+    _ => [-13.75, -13.75, -0.45, 13.75, 13.75, 9.45]
+  }
+}
+
+/// The spec's stream: x = 16807 x mod (2^31 - 1), u = x / (2^31 - 1).
+fn next(x: f64) -> f64 {
+  return (16807.0 * x) % 2147483647.0
+}
+
+pub language Probe {
+  fn clock(p: Probe) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Probe) -> State {
+    let part = partOf(p.index)
+    let b = boxOf(p.index)
+    var x = 12345.0
+    var bits = ""
+    for _ in 0 ..< 20000 {
+      x = next(x)
+      let px = b[0] + x / 2147483647.0 * (b[3] - b[0])
+      x = next(x)
+      let py = b[1] + x / 2147483647.0 * (b[4] - b[1])
+      x = next(x)
+      let pz = b[2] + x / 2147483647.0 * (b[5] - b[2])
+      bits += if inside(part, px, py, pz) { "1" } else { "0" }
+    }
+    return State(bits: bits)
+  }
+
+  fn step(st: inout State, p: Probe) {
+  }
+
+  fn text(st: State, p: Probe) -> String {
+    let key = partOf(p.index).title
+    return "points {key} {st.bits}\nrays {key} none"
+  }
+}
+
+pub let p0 = Probe().index(0)
+pub let p1 = Probe().index(1)
+pub let p2 = Probe().index(2)
+pub let p3 = Probe().index(3)
+pub let p4 = Probe().index(4)
+pub let p5 = Probe().index(5)
+pub let p6 = Probe().index(6)
+pub let p7 = Probe().index(7)

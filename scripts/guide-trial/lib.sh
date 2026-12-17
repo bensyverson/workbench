@@ -35,6 +35,11 @@ is_headless() { [ -f "$trial_here/tasks/$1.headless" ]; }
 # names no route: the leg may build it natively, as a batch run or as anything else the guide offers.
 is_tool() { [ -f "$trial_here/tasks/$1.tool" ]; }
 
+# A ladder task (tasks/<task>.ladder: one word, the rung's checker, `cad` or `lens`) is a blind page task whose given files
+# (tasks/<task>.files/) go in the leg folder, and whose check.sh adds ladder/check-<rung>.js. Arm a only.
+is_ladder() { [ -f "$trial_here/tasks/$1.ladder" ]; }
+ladder_rung() { tr -d '[:space:]' < "$trial_here/tasks/$1.ladder"; }
+
 # A native task (tasks/<task>.native: line one the repo-relative Bench file, line two the Program's prefix in C) gives the
 # leg the folder `wb export c` writes from that file, with the source hidden; it delivers main.c, no page.
 is_native() { [ -f "$trial_here/tasks/$1.native" ]; }
@@ -47,6 +52,7 @@ macos_program() { sed -n 3p "$trial_here/tasks/$1.native" | cut -d' ' -f2; }
 leg_note() { # leg_note <task>
   if is_headless "${1:-}"; then echo "$trial_here/LEG-NOTE-headless.md"; return; fi
   if is_tool "${1:-}"; then echo "$trial_here/LEG-NOTE-tool.md"; return; fi
+  if is_ladder "${1:-}"; then echo "$trial_here/LEG-NOTE-ladder.md"; return; fi
   if is_macos "${1:-}"; then echo "$trial_here/LEG-NOTE-macos.md"; return; fi
   if is_native "${1:-}"; then echo "$trial_here/LEG-NOTE-native.md"; return; fi
   case "$(trial_arm)" in b) echo "$trial_here/LEG-NOTE-b.md" ;; e) echo "$trial_here/LEG-NOTE-e.md" ;; *) echo "$trial_here/LEG-NOTE.md" ;; esac
@@ -60,6 +66,7 @@ check_task() {
   if is_headless "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a headless task: arm a only"; return 2; fi
   if is_native "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a native task: arm a only"; return 2; fi
   if is_tool "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a tool task: arm a only"; return 2; fi
+  if is_ladder "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a ladder task: arm a only"; return 2; fi
 }
 
 check_model() {

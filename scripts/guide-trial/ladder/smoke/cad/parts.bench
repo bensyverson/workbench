@@ -1,0 +1,34 @@
+bench 1
+use cad { Cad, Shape, Piece, Material, Axis, Rule }
+
+// The eight parts of the CAD task, each a Program.
+
+pub let ball = Cad().title("ball")
+  .piece(shape: .ball(x: 0.0, r: 10.0), material: .steel)
+
+pub let drilled_block = Cad().title("drilled block")
+  .piece(shape: .box(half: 10.0), material: .aluminum)
+  .piece(shape: .rod(axis: .z, r: 4.0, half: 12.0), cut: true)
+
+pub let two_balls = Cad().title("two balls")
+  .piece(shape: .ball(x: -5.0, r: 10.0), material: .steel)
+  .piece(shape: .ball(x: 5.0, r: 10.0), material: .steel)
+
+pub let overlap = Cad().title("overlap").rule(.common)
+  .piece(shape: .ball(x: -5.0, r: 10.0), material: .steel)
+  .piece(shape: .ball(x: 5.0, r: 10.0), material: .steel)
+
+pub let tri_rod = Cad().title("tri-rod").rule(.common)
+  .piece(shape: .rod(axis: .x, r: 5.0, half: 6.0), material: .steel)
+  .piece(shape: .rod(axis: .y, r: 5.0, half: 6.0), material: .steel)
+  .piece(shape: .rod(axis: .z, r: 5.0, half: 6.0), material: .steel)
+
+pub let biconvex = Cad().title("biconvex lens")
+  .piece(shape: .lens(z0: 0.0, r0: 50.0, z1: 6.0, r1: -50.0, a: 12.5), material: .nbk7)
+
+pub let meniscus = Cad().title("meniscus lens")
+  .piece(shape: .lens(z0: 0.0, r0: 30.0, z1: 4.0, r1: 60.0, a: 10.0), material: .nbk7)
+
+pub let doublet = Cad().title("cemented doublet")
+  .piece(shape: .lens(z0: 0.0, r0: 44.78, z1: 6.0, r1: -44.78, a: 12.5), material: .nbk7)
+  .piece(shape: .lens(z0: 6.0, r0: -44.78, z1: 9.0, r1: -812.0, a: 12.5), material: .f2)

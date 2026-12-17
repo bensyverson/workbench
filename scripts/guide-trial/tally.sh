@@ -18,6 +18,7 @@ for dir in "$@"; do [ -d "$dir" ] || { echo "no $dir"; exit 2; }; done
 
 printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-4s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' run arm model task checks wall diff guesses reads words learn rub report in ctx out wb-err wb-ok err% dream
 partial=0
+contaminated=0
 for dir in "$@"; do
 for leg in "$dir"/*/; do
   is_leg "$leg" || continue
@@ -33,6 +34,9 @@ for leg in "$dir"/*/; do
     checks="$(sed -n 's/^RESULT: \([0-9]*\/[0-9]*\) steps.*/\1/p' "$run/check.txt" | tail -1)"
     [ -n "$checks" ] || checks="-"
   fi
+
+  # A ladder leg whose audit (ladder/audit.js) found a leak or a path outside the folder: a ! after the checks.
+  if [ -f "$run/audit.txt" ] && [ "$(head -1 "$run/audit.txt")" = CONTAMINATED ]; then checks="$checks!"; contaminated=1; fi
 
   wall="-"
   if [ -f "$run/exit.txt" ] && [ "$(cat "$run/exit.txt")" = 124 ]; then
@@ -89,4 +93,5 @@ for leg in "$dir"/*/; do
   printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-4s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' "$(basename "${dir%/}")" "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$rub" "$size" $metrics
 done
 done
+[ "$contaminated" = 0 ] || echo "! the leg's audit (ladder/audit.js) says it is contaminated: read its findings, never carry it forward (<leg>.run/audit.txt)"
 [ "$partial" = 0 ] || echo "! the judge had fewer answering calls than JUDGE_CALLS: that score is thinner than a full one (judge.sh rejudges it)"

@@ -1,0 +1,274 @@
+bench 1
+
+use view { Node, View, Extent, el }
+
+// A small solid-modeling language, written by hand as the smoke leg for the CAD checks (not a model's work): parts are
+// shapes joined or overlapped, with pieces cut out, each piece of one material; a part says its volume and mass.
+
+/// What a piece is made of.
+export enum Material { steel, aluminum, nbk7, f2 }
+
+/// An axis of a rod.
+export enum Axis { x, y, z }
+
+/// How a part's solid pieces combine: `join` is where any is, `common` only where all are.
+export enum Rule { join, common }
+
+/// A basic shape, in millimeters.
+export union Shape {
+  ball(x: f64, r: f64),
+  box(half: f64),
+  rod(axis: Axis, r: f64, half: f64),
+  lens(z0: f64, r0: f64, z1: f64, r1: f64, a: f64),
+}
+
+/// One piece of a part: a shape of a material, or (`cut`) a shape taken out of the rest.
+export record Piece {
+  shape: Shape,
+  material: Material = .steel,
+  cut: bool = false,
+}
+
+/// A part: its name, how its solid pieces combine, and the pieces.
+export builder Cad {
+  title: String = "part",
+  rule: Rule = .join,
+  piece: [Piece max 4],
+}
+
+/// What the run keeps: each material's volume.
+record State {
+  volume: [f64 max 4],
+}
+
+fn density(m: Material) -> f64 {
+  return match m {
+    .steel => 7.85
+    .aluminum => 2.7
+    .nbk7 => 2.51
+    .f2 => 3.61
+  }
+}
+
+fn label(m: Material) -> String {
+  return match m {
+    .steel => "steel"
+    .aluminum => "aluminum"
+    .nbk7 => "N-BK7"
+    .f2 => "F2"
+  }
+}
+
+/// How far a sphere of signed radius `r` (0: flat) sits from its vertex plane at distance `h` from the axis.
+export fn sag(r: f64, h: f64) -> f64 {
+  if r == 0.0 {
+    return 0.0
+  }
+  return r - sign(r) * sqrt(r * r - h * h)
+}
+
+/// Whether the point (x, y, z) is inside one shape.
+export fn inShape(s: Shape, x: f64, y: f64, z: f64) -> bool {
+  match s {
+    .ball(x: cx, r) => {
+      return (x - cx) * (x - cx) + y * y + z * z <= r * r
+    }
+    .box(half) => {
+      return abs(x) <= half && abs(y) <= half && abs(z) <= half
+    }
+    .rod(axis, r, half) => {
+      match axis {
+        .x => {
+          return abs(x) <= half && y * y + z * z <= r * r
+        }
+        .y => {
+          return abs(y) <= half && x * x + z * z <= r * r
+        }
+        .z => {
+          return abs(z) <= half && x * x + y * y <= r * r
+        }
+      }
+    }
+    .lens(z0, r0, z1, r1, a) => {
+      let h = hypot(x, y)
+      return h <= a && z >= z0 + sag(r0, h) && z <= z1 + sag(r1, h)
+    }
+  }
+}
+
+/// Whether the point is inside the part: in its solid pieces (any, or all, by the rule) and in none that are cut.
+export fn inside(p: Cad, x: f64, y: f64, z: f64) -> bool {
+  var any = false
+  var all = true
+  var hasSolid = false
+  for it in p.piece {
+    if it.cut {
+      if inShape(it.shape, x, y, z) {
+        return false
+      }
+    } else {
+      hasSolid = true
+      if inShape(it.shape, x, y, z) {
+        any = true
+      } else {
+        all = false
+      }
+    }
+  }
+  return hasSolid && (if p.rule == .join { any } else { all })
+}
+
+/// The part's smallest box, as (low, high) per axis x, y, z: all its solid pieces' boxes together.
+fn box(p: Cad) -> [f64] {
+  var lo = [1000.0, 1000.0, 1000.0]
+  var hi = [-1000.0, -1000.0, -1000.0]
+  for it in p.piece {
+    if it.cut {
+      continue
+    }
+    var a = [0.0, 0.0, 0.0]
+    var b = [0.0, 0.0, 0.0]
+    match it.shape {
+      .ball(x, r) => {
+        a = [x - r, -r, -r]
+        b = [x + r, r, r]
+      }
+      .box(half) => {
+        a = [-half, -half, -half]
+        b = [half, half, half]
+      }
+      .rod(axis, r, half) => {
+        a = [-r, -r, -r]
+        b = [r, r, r]
+        let i = match axis {
+          .x => 0
+          .y => 1
+          .z => 2
+        }
+        a[i] = -half
+        b[i] = half
+      }
+      .lens(z0, r0, z1, r1, a: edge) => {
+        var zlo = z0
+        var zhi = z1
+        for k in 0 ..< 101 {
+          let h = edge * f64(k) / 100.0
+          zlo = min(zlo, z0 + sag(r0, h))
+          zhi = max(zhi, z1 + sag(r1, h))
+        }
+        a = [-edge, -edge, zlo]
+        b = [edge, edge, zhi]
+      }
+    }
+    for i in 0 ..< 3 {
+      lo[i] = min(lo[i], a[i])
+      hi[i] = max(hi[i], b[i])
+    }
+  }
+  return [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]
+}
+
+/// The part's volume of one material, by a fixed low-discrepancy sample of its box (the plastic-number sequence).
+fn measure(p: Cad, m: Material, n: int) -> f64 {
+  let b = box(p)
+  var hits = 0
+  var u = 0.5
+  var v = 0.5
+  var w = 0.5
+  for _ in 0 ..< n {
+    u = (u + 0.8191725133961645) % 1.0
+    v = (v + 0.6710436067037893) % 1.0
+    w = (w + 0.5497004779019703) % 1.0
+    let x = b[0] + u * (b[3] - b[0])
+    let y = b[1] + v * (b[4] - b[1])
+    let z = b[2] + w * (b[5] - b[2])
+    var mine = false
+    for it in p.piece {
+      if !it.cut && it.material == m && inShape(it.shape, x, y, z) {
+        mine = true
+      }
+    }
+    if mine && inside(p, x, y, z) {
+      hits += 1
+    }
+  }
+  return (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]) * f64(hits) / f64(n)
+}
+
+pub language Cad {
+  fn clock(p: Cad) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Cad) -> State {
+    var volume: [f64 max 4] = []
+    for m in [Material.steel, Material.aluminum, Material.nbk7, Material.f2] {
+      var used = false
+      for it in p.piece {
+        if !it.cut && it.material == m {
+          used = true
+        }
+      }
+      volume.push(if used { measure(p, m, 40000) } else { 0.0 })
+    }
+    return State(volume: volume)
+  }
+
+  fn step(st: inout State, p: Cad) {
+  }
+
+  /// One line, `<name>: <volume> mm3, <mass> g`; a part of two materials says each on its own line.
+  fn text(st: State, p: Cad) -> String {
+    var lines: [String] = []
+    var total = 0.0
+    var mass = 0.0
+    var kinds = 0
+    for (i, m) in [Material.steel, Material.aluminum, Material.nbk7, Material.f2].indexed() {
+      if st.volume[i] > 0.0 {
+        kinds += 1
+        total += st.volume[i]
+        mass += st.volume[i] * density(m) / 1000.0
+        lines.push("{p.title}: {st.volume[i]:.3} mm3, {st.volume[i] * density(m) / 1000.0:.3} g ({label(m)})")
+      }
+    }
+    if kinds == 1 {
+      return "{p.title}: {total:.3} mm3, {mass:.3} g"
+    }
+    return lines.join("\n")
+  }
+}
+
+frame section: 2
+
+pub ui Cad {
+  page = .row(items: [(2, .editor), (3, .pane(view: cut))])
+
+  frame section(st: State, p: Cad) -> Extent {
+    let b = box(p)
+    return Extent(min: vec2(b[0], b[2]), max: vec2(b[3], b[5]), y: .up)
+  }
+
+  /// Cut
+  /// A cut through the part's middle (the plane y = 0): a cell is filled where the part is.
+  fn cut(st: State, p: Cad, v: View) -> Node @ section {
+    let b = box(p)
+    var cells: [Node] = []
+    let n = 40
+    let dx = (b[3] - b[0]) / f64(n)
+    let dz = (b[5] - b[2]) / f64(n)
+    for i in 0 ..< n {
+      for k in 0 ..< n {
+        let x = b[0] + (f64(i) + 0.5) * dx
+        let z = b[2] + (f64(k) + 0.5) * dz
+        if inside(p, x, 0.0, z) {
+          cells.push(el(.rect, .(x: b[0] + f64(i) * dx, y: b[2] + f64(k) * dz, width: dx, height: dz, fill: .ink(of: .accent)), []))
+        }
+      }
+    }
+    return el(.svg, .(), cells)
+  }
+
+  preview ball() -> (State, Cad) {
+    return (State(volume: [4188.79, 0.0, 0.0, 0.0]), Cad().title("ball").piece(shape: .ball(x: 0.0, r: 10.0), material: .steel))
+  }
+}

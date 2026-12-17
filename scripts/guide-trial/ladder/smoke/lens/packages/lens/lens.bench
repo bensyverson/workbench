@@ -1,0 +1,244 @@
+bench 1
+
+use view { Node, View, Extent, el }
+
+// A small lens toolkit, written by hand as the smoke leg for the lens checks (not a model's work): surfaces from the
+// front to the back with catalog glasses, the paraxial focal length and back focal distance at a wavelength, and
+// the RMS spot radius of a collimated beam traced exactly through spherical surfaces.
+
+/// One catalog glass: Schott's Sellmeier coefficients (wavelength in micrometers).
+record Glass { name: String, b1: f64, b2: f64, b3: f64, c1: f64, c2: f64, c3: f64 }
+
+let GLASSES: [Glass] = [
+  Glass(name: "N-BK7", b1: 1.03961212, b2: 0.231792344, b3: 1.01046945, c1: 0.00600069867, c2: 0.0200179144, c3: 103.560653),
+  Glass(name: "F2", b1: 1.34533359, b2: 0.209073176, b3: 0.937357162, c1: 0.00997743871, c2: 0.0470450767, c3: 111.886764),
+  Glass(name: "N-SK16", b1: 1.34317774, b2: 0.241144399, b3: 0.994317969, c1: 0.00704687339, c2: 0.0229005, c3: 92.7508526),
+  Glass(name: "N-BAF10", b1: 1.5851495, b2: 0.143559385, b3: 1.08521269, c1: 0.00926681282, c2: 0.0424489805, c3: 105.613573),
+  Glass(name: "N-SF8", b1: 1.55075812, b2: 0.209816918, b3: 1.46205491, c1: 0.0114338344, c2: 0.0582725652, c3: 133.24165),
+  Glass(name: "N-SK11", b1: 1.17963631, b2: 0.229817295, b3: 0.935789652, c1: 0.00680282081, c2: 0.0219737205, c3: 101.513232),
+  Glass(name: "N-FK5", b1: 0.844309338, b2: 0.344147824, b3: 0.910790213, c1: 0.00475111955, c2: 0.0149814849, c3: 97.8600293),
+  Glass(name: "N-LAK9", b1: 1.46231905, b2: 0.344399589, b3: 1.15508372, c1: 0.00724270156, c2: 0.0243353131, c3: 85.4686868),
+  Glass(name: "SF2", b1: 1.40301821, b2: 0.231767504, b3: 0.939056586, c1: 0.0105795466, c2: 0.0493226978, c3: 112.405955),
+  Glass(name: "N-SF5", b1: 1.52481889, b2: 0.187085527, b3: 1.42729015, c1: 0.011254756, c2: 0.0588995392, c3: 129.141675)
+]
+
+/// One surface: its radius (0 is flat), the glass behind it ("air" for none), the distance to the next surface, and its clear radius.
+export record Surface {
+  r: f64,
+  glass: String = "air",
+  t: f64 = 0.0,
+  semi: f64 = 12.5,
+}
+
+/// A lens: the surfaces from the front to the back; the first is the stop. `spot` asks for the RMS spot radius at f/`fnumber`.
+export builder Lens {
+  title: String = "lens",
+  fnumber: f64 = 4.0,
+  spot: bool = false,
+  surface: [Surface max 12],
+}
+
+/// The numbers the text prints: focal length and back focal distance at 486.1, 587.6 and 656.3 nm, then the spot.
+record State {
+  focal: [f64 max 3],
+  back: [f64 max 3],
+  rms: f64,
+}
+
+let WAVES: [f64] = [486.1, 587.6, 656.3]
+
+/// The index of refraction of a glass at a wavelength in nanometers.
+fn index(name: String, nm: f64) -> f64 {
+  let g = GLASSES.find((x) => x.name == name)
+  if g == none {
+    return 1.0
+  }
+  let k = g ?? GLASSES[0]
+  let l2 = (nm / 1000.0) * (nm / 1000.0)
+  return sqrt(1.0 + k.b1 * l2 / (l2 - k.c1) + k.b2 * l2 / (l2 - k.c2) + k.b3 * l2 / (l2 - k.c3))
+}
+
+/// The paraxial trace of a ray parallel to the axis at height 1: [focal length, back focal distance].
+fn paraxial(p: Lens, nm: f64) -> [f64] {
+  var y = 1.0
+  var u = 0.0
+  var nIn = 1.0
+  var yLast = 1.0
+  for s in p.surface {
+    let nOut = index(s.glass, nm)
+    yLast = y
+    let power = if s.r == 0.0 { 0.0 } else { (nOut - nIn) / s.r }
+    u = (nIn * u - y * power) / nOut
+    y += s.t * u
+    nIn = nOut
+  }
+  return [-1.0 / u, -yLast / u]
+}
+
+/// One exact ray from height (x, y) at z = -10 heading +z, to the plane z = zImage: [x, y], or [nan, nan] when it is lost.
+fn castRay(p: Lens, nm: f64, x0: f64, y0: f64, zImage: f64) -> [f64] {
+  var px = x0
+  var py = y0
+  var pz = -10.0
+  var dx = 0.0
+  var dy = 0.0
+  var dz = 1.0
+  var nIn = 1.0
+  var v = 0.0
+  let lost = [0.0 / 0.0, 0.0 / 0.0]
+  for s in p.surface {
+    let nOut = index(s.glass, nm)
+    var t = 0.0
+    if s.r == 0.0 {
+      t = (v - pz) / dz
+    } else {
+      let oz = pz - (v + s.r)
+      let b = px * dx + py * dy + oz * dz
+      let c = px * px + py * py + oz * oz - s.r * s.r
+      let disc = b * b - c
+      if disc < 0.0 {
+        return lost
+      }
+      let q = sqrt(disc)
+      let root = if b > 0.0 { -b - q } else { -b + q }
+      let other = c / root
+      t = if s.r > 0.0 { min(root, other) } else { max(root, other) }
+    }
+    px += t * dx
+    py += t * dy
+    pz += t * dz
+    if hypot(px, py) > s.semi {
+      return lost
+    }
+    var nx = 0.0
+    var ny = 0.0
+    var nz = 1.0
+    if s.r != 0.0 {
+      nx = px / s.r
+      ny = py / s.r
+      nz = (pz - (v + s.r)) / s.r
+    }
+    if nx * dx + ny * dy + nz * dz > 0.0 {
+      nx = -nx
+      ny = -ny
+      nz = -nz
+    }
+    let mu = nIn / nOut
+    let cosI = -(dx * nx + dy * ny + dz * nz)
+    let k = 1.0 - mu * mu * (1.0 - cosI * cosI)
+    if k < 0.0 {
+      return lost
+    }
+    let f = mu * cosI - sqrt(k)
+    dx = mu * dx + f * nx
+    dy = mu * dy + f * ny
+    dz = mu * dz + f * nz
+    nIn = nOut
+    v += s.t
+  }
+  let t = (zImage - pz) / dz
+  return [px + t * dx, py + t * dy]
+}
+
+/// The RMS spot radius in micrometers at the 587.6 nm paraxial focus: 19 hexapolar rings (1,141 rays) filling a beam of diameter focal length / f-number at the first surface.
+fn spotRadius(p: Lens) -> f64 {
+  let nm = 587.6
+  let fb = paraxial(p, nm)
+  var zImage = fb[1]
+  for (i, s) in p.surface.indexed() {
+    if i < p.surface.count - 1 {
+      zImage += s.t
+    }
+  }
+  let radius = fb[0] / p.fnumber / 2.0
+  var sx = 0.0
+  var sy = 0.0
+  var sxx = 0.0
+  var n = 0
+  var pts: [f64] = []
+  for k in 0 ..< 20 {
+    let count = if k == 0 { 1 } else { 6 * k }
+    for j in 0 ..< count {
+      let r = radius * f64(k) / 19.0
+      let a = 2.0 * pi * f64(j) / f64(count)
+      let h = castRay(p, nm, r * cos(a), r * sin(a), zImage)
+      if h[0] != h[0] {
+        return 0.0 / 0.0
+      }
+      pts.push(h[0])
+      pts.push(h[1])
+      sx += h[0]
+      sy += h[1]
+      n += 1
+    }
+  }
+  let cx = sx / f64(n)
+  let cy = sy / f64(n)
+  var ms = 0.0
+  for i in 0 ..< n {
+    ms += (pts[2 * i] - cx) * (pts[2 * i] - cx) + (pts[2 * i + 1] - cy) * (pts[2 * i + 1] - cy)
+  }
+  sxx = ms / f64(n)
+  return sqrt(sxx) * 1000.0
+}
+
+pub language Lens {
+  fn clock(p: Lens) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Lens) -> State {
+    var focal: [f64 max 3] = []
+    var back: [f64 max 3] = []
+    for nm in WAVES {
+      let fb = paraxial(p, nm)
+      focal.push(fb[0])
+      back.push(fb[1])
+    }
+    return State(focal: focal, back: back, rms: if p.spot { spotRadius(p) } else { 0.0 })
+  }
+
+  fn step(st: inout State, p: Lens) {
+  }
+
+  fn text(st: State, p: Lens) -> String {
+    var lines: [String] = []
+    for (i, nm) in WAVES.indexed() {
+      lines.push("{p.title} {nm:.1} nm: focal {st.focal[i]:.4} mm, back {st.back[i]:.4} mm")
+    }
+    if p.spot {
+      lines.push("{p.title} spot: {st.rms:.2} um")
+    }
+    return lines.join("\n")
+  }
+}
+
+frame section: 2
+
+pub ui Lens {
+  page = .row(items: [(2, .editor), (3, .pane(view: layout))])
+
+  frame section(st: State, p: Lens) -> Extent {
+    var total = 0.0
+    for s in p.surface {
+      total += s.t
+    }
+    return Extent(min: vec2(-5.0, -30.0), max: vec2(total + 5.0, 30.0), y: .up)
+  }
+
+  /// Layout
+  /// Each surface as a tick at its place along the axis, as tall as its clear radius.
+  fn layout(st: State, p: Lens, v: View) -> Node @ section {
+    var marks: [Node] = []
+    var z = 0.0
+    for s in p.surface {
+      marks.push(el(.rect, .(x: z - 0.1, y: -s.semi, width: 0.2, height: 2.0 * s.semi, fill: .ink(of: .accent)), []))
+      z += s.t
+    }
+    return el(.svg, .(), marks)
+  }
+
+  preview singlet() -> (State, Lens) {
+    return (State(focal: [48.7, 49.2, 49.4], back: [47.0, 47.5, 47.8], rms: 0.0), Lens().title("thick singlet").surface(r: 50.0, glass: "N-BK7", t: 5.0).surface(r: -50.0))
+  }
+}

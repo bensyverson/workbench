@@ -1,0 +1,25 @@
+bench 1
+use lens { Lens }
+
+// The three lenses of the lens task, each a Program.
+
+pub let thick_singlet = Lens().title("thick singlet").spot(true)
+  .surface(r: 50.0, glass: "N-BK7", t: 5.0)
+  .surface(r: -50.0)
+
+pub let cemented_doublet = Lens().title("cemented doublet")
+  .surface(r: 44.78, glass: "N-BK7", t: 6.0)
+  .surface(r: -44.78, glass: "F2", t: 3.0)
+  .surface(r: -812.0)
+
+pub let sonnar = Lens().title("Sonnar")
+  .surface(r: 57.0, glass: "N-SK16", t: 8.0, semi: 34.5)
+  .surface(r: 146.3, t: 0.4, semi: 31.5)
+  .surface(r: 36.2, glass: "N-BAF10", t: 10.0, semi: 31.5)
+  .surface(r: 110.0, glass: "N-FK5", t: 6.0, semi: 25.5)
+  .surface(r: -300.0, glass: "N-SF8", t: 6.8, semi: 21.5)
+  .surface(r: 23.7, t: 7.5, semi: 18.0)
+  .surface(r: 0.0, t: 7.5, semi: 15.0)
+  .surface(r: 200.0, glass: "N-SK11", t: 2.0, semi: 16.0)
+  .surface(r: 30.7, glass: "N-BAF10", t: 12.0, semi: 16.5)
+  .surface(r: -152.64, semi: 17.0)
