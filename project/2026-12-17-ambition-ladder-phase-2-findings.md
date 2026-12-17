@@ -1,0 +1,40 @@
+# Ambition ladder, phase 2: rungs A, 3 and 4 as blind legs (2026-12-17)
+
+Design: [the ladder test](2026-12-16-ambition-ladder-test-design.md). Phase 1: [findings](2026-12-17-ambition-ladder-phase-1-findings.md). Harness: `scripts/guide-trial/ladder/` (README). Trial dirs `~/wb-trials/2026-12-17-ra` (motion), `-r3a` (lens in 3D), `-r4a` (tracer). Every figure is `scripts/guide-trial/tally.sh <dir>` or the leg's `<leg>.run/check.txt`. Carried: r1a Sonnet's `packages/cad` (all three rungs), r2a Sonnet's `packages/lens` (rung 3). One leg per model per rung (Sonnet, Haiku, Qwen).
+
+## Results
+
+| Rung | Leg | Wall | Checks | Judge R/W/L | Carry diff | Note |
+|---|---|---|---|---|---|---|
+| A motion | Sonnet | 3.4 min | 6/7 | 4/4/4 | cad P, 226 lines | A.2 fails: no query exported |
+| A motion | Haiku | 8.8 | 6/8 | 5/4/4 | cad P, 155 | A.2 fails; the leg's own `checks/bad.bench` (a deliberate negative test) trips the page-diagnostics step |
+| A motion | Qwen | 27 | 5/7 | 4/4/4 | cad P, 10 | A.2 fails; no `page.html`, no `REPORT.md` |
+| 3 lens in 3D | Sonnet | 11.6 | 9/9 | 4/4/4 | cad P 127, lens P 60 | 3.2, 3.3 (worst 0.000%), 3.4 (worst 0.083%) pass |
+| 3 lens in 3D | Haiku | 21 | 9/9 | 4/4/5 | cad P 53, lens P 10 | all pass (volumes worst 0.051%) |
+| 3 lens in 3D | Qwen | 33 | 7/10 | 3/2/3 | cad P 426, lens E | adapter got no points (no query exported) and a volume line the reader could not parse: 3.2 to 3.4 absent |
+| 4 tracer | Sonnet | 27 | 6/6 | 4/3/4 | n/a | furnace 4.2 passes (-0.02%, read from the surface's reference floats; no CPU image); one function |
+| 4 tracer | Haiku | 16 | 6/6 | 4/4/4 | n/a | furnace passes, but on a flat 255 white image: the check said nothing |
+| 4 tracer | Qwen | 27 | 4/6 | 2/3/2 | n/a | furnace fails (-7.3%); no CPU path; no `page.html`, no `REPORT.md` |
+
+Qwen's walls are one third of phase 1's (84 and 51 min), on tasks of similar size: the variance is large, so the phase 1 figures are not a rate.
+
+## Findings
+
+1. **The carried CAD package exports only types, so rung A's membership check cannot run for any model.** Its time functions (`placedAt`, `volumeOf`, `flatten`) are `pub`, which is private to the package (A005); no leg exported them. The adapter's report names the two edits it wanted (export `placedAt`, add an exported point test). This is the rung 1 finding again, now across an extension. **Open decision**: let the adapter patch its own copy of the package (its changed lines are its cost), or rerun rung A after a one-line massage of the carried package. Rung 3 legs (Sonnet, Haiku) did export a query while editing cad, so it is not impossible: it depends on whether the leg's own scene needs one.
+2. **Extension is cheap for Sonnet and Haiku, by edit.** Rung 3 changed both packages in place (P) in every leg: nobody forked. Qwen edited cad by 426 lines and left the lens package alone (E).
+3. **No Qwen leg left a `REPORT.md` or a `page.html`** in rungs A and 4 (rung 3's Qwen leg built a page). Its tracer had no CPU path at all although the request asks to render without a graphics card, and its furnace fails by 7%. The judge's 2/3/2 agrees with the checks. Pattern across all phases: Qwen is correct where an oracle checks and weak on a broad request.
+4. **The furnace check passes a flat white image** (Haiku's tracer). Fixed in the harness: a picture at the top of the range is now reported as saturated. A flat white room is still a pass, since it is a furnace; the main thread reads the image.
+5. **Haiku's rung A leg tripped the mechanical page-diagnostics step** with its own deliberate negative-test file under `checks/`. Not fixed: it is the leg's litter, and the check reads what it finds.
+
+## Harness defects found and fixed
+
+- `audit.js` marked Sonnet's and Haiku's rung 3 legs contaminated for Claude Code's own tool-result spill (`~/.claude/projects/<leg slug>/…`) and sandbox placeholder (`~/.claude/tmp/placeholder`). Both are the harness's. A regression test (another leg's project folder still counts) was written first.
+- `adapter.sh collect` for rung A read its lines through `probe-spec.js extract`; the merge of three agents' versions dropped that and a test caught it.
+- The furnace saturation note above.
+
+## Not done
+
+- Rung 4b (the tracer as a Mac app) and rung 6 (the ESP32), per the design's phase 3 (the 4b task files do not exist).
+- Rung 4's GPU against CPU (check 4.4, reported not passed): the command is in each leg's check output; the main thread has not run it on the Mac GPU. The same goes for scene 2 and the other scenes of the furnace, which the check cannot select.
+- The pictures of the nine legs were not read (only the judge's scores and checks). Read each part's own views before choosing a carry for rung 4b.
+- The rung 3 carry (r2a Sonnet's lens package) and rung 4's (r1a Sonnet's CAD package) are my choices; a Haiku swap is a one-line change in `tasks/*.carry`.

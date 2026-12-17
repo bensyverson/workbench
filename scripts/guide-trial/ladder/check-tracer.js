@@ -57,9 +57,10 @@ export function ratioVerdict(s) {
   if (s.corners <= unit * 0.004) return { ok: false, text: `the corners are black (mean ${s.corners.toFixed(3)} of ${unit}): a black picture shows nothing about the light` };
   const diff = (s.center - s.corners) / s.corners;
   const ok = Math.abs(diff) <= FURNACE_TOL;
+  const saturated = s.corners >= unit * 0.995 ? "; saturated at the top of the range: a clipped exposure or a blank picture passes this by being flat, so the main thread reads the image" : "";
   return {
     ok,
-    text: `center patch ${s.center.toFixed(3)} against corners ${s.corners.toFixed(3)} (${diff >= 0 ? "+" : ""}${(diff * 100).toFixed(2)}%, ${ok ? "within" : "outside"} ${FURNACE_TOL * 100}%; standard error of the center ${((s.centerSe / s.corners) * 100).toFixed(2)}% of the corners; corner spread ${((s.cornerSpread / s.corners) * 100).toFixed(2)}%)`,
+    text: `center patch ${s.center.toFixed(3)} against corners ${s.corners.toFixed(3)} (${diff >= 0 ? "+" : ""}${(diff * 100).toFixed(2)}%, ${ok ? "within" : "outside"} ${FURNACE_TOL * 100}%; standard error of the center ${((s.centerSe / s.corners) * 100).toFixed(2)}% of the corners; corner spread ${((s.cornerSpread / s.corners) * 100).toFixed(2)}%${saturated})`,
   };
 }
 

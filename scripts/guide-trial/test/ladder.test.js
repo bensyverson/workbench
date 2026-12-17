@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BLANK, DRAWN } from "./png-fixture.js";
@@ -536,6 +536,10 @@ test("transcriptStrings reads Claude, OpenCode and pi events, and outsidePaths f
   // a .. path that names nothing outside the leg is a leg's cd into its own folders; only a founding example by name leaks.
   assert.deepEqual(outsidePaths(['"examples": ["examples/<preset>.bench"]', "cat examples/thick-singlet.bench", "cat ../reference/LANGUAGE.md", "grep -r examples/ ."], legDir), []);
   assert.deepEqual(outsidePaths(["lines ~139-162 of it", "cd packages/cad && ls ../..", "cat examples/sonnar.bench"], legDir), [], "a tilde before a number, a bare .., and the task's own Sonnar preset are not leaks");
+  // Claude Code's own spill of a long tool result lands in ~/.claude/projects/<the leg's slug>/, and its sandbox placeholder in ~/.claude/tmp: the harness's, not the leg's.
+  const slug = legDir.replace(/[/.]/g, "-");
+  assert.deepEqual(outsidePaths([`cat ${homedir()}/.claude/projects/${slug}/f56d/tool-results/x.txt`, `ls ${homedir()}/.claude/tmp/placeholder`], legDir), []);
+  assert.deepEqual(outsidePaths([`cat ${homedir()}/.claude/projects/-Users-other-leg/x.txt`], legDir), [`${homedir()}/.claude/projects/-Users-other-leg/x.txt`], "another leg's folder is still a reach");
   assert.deepEqual(outsidePaths(["cat examples/lens-bench/packages/lensbench/examples/sonnar.bench"], legDir), ["examples/lens-bench/packages/lensbench/examples/sonnar.bench"]);
   // inside the leg, system folders and the leg's own relative paths are all fine
   assert.deepEqual(outsidePaths(["cat /Users/x/wb-trials/a/cad-sonnet/wb/SETUP.md", "ls /usr/bin > /dev/null", "wb bench check packages/cad/cad.bench", "cd /tmp && ls"], "/Users/x/wb-trials/a/cad-sonnet"), []);

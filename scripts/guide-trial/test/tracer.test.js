@@ -134,6 +134,8 @@ test("a noisy furnace reports its standard error beside the value, and an image 
   assert.match(black.text, /black/);
   const flat = stats(png(64, 64, () => [255, 255, 255]));
   assert.equal(ratioVerdict(flat).ok, true, "a flat white room is a furnace: whether it is a picture is the judge's");
+  assert.match(ratioVerdict(flat).text, /saturated/, "a picture at the top of the range may be a clipped exposure or a blank page: the verdict says so");
+  assert.doesNotMatch(ratioVerdict(stats(png(64, 64, () => [200, 200, 200]))).text, /saturated/);
 });
 
 test("a float image (the interpreter's reference floats) is read on the same statistic", () => {

@@ -78,6 +78,8 @@ export function outsidePaths(inputs, leg) {
     for (const m of s.matchAll(/(?:^|[\s"'=:(<>|;&`])((?:~|\$HOME|\$\{HOME\}|\.\.|\/)[^\s"'`;|&)<>]*)/g)) {
       let p = m[1].replace(/^(~|\$HOME|\$\{HOME\})/, home).replace(/[.,:]+$/, "");
       if (p === "/" || p === "") continue;
+      // Claude Code's own spill of a long tool result (~/.claude/projects/<this leg's slug>/) and its sandbox placeholder are the harness's.
+      if (p.startsWith(`${home}/.claude/projects/${leg.replace(/[/.]/g, "-")}/`) || p === `${home}/.claude/tmp/placeholder`) continue;
       if (/^~[^/]/.test(m[1])) continue; // `~139-162`: a tilde before a number is "about", not a home folder
       if (p.startsWith("..")) {
         if (/^(\.\.\/?)+$/.test(p)) continue; // a bare `..` or `../..` names nothing
