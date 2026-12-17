@@ -279,6 +279,7 @@ test("the motion task files: the request is the design's, the marker names the r
   assert.equal(req.split("\n")[0], "Add motion to my CAD tool using bensyverson/wb.");
   assert.match(req, /packages\/ \(I did not write it, but it is mine to change\)/);
   assert.match(req, /the little scene I want first is in motion\.md\./);
+  assert.match(req, /animations of scenes built with my CAD tool, and my other programs will import it\./, "the purpose, in the person's words, names no query and no later rung");
   assert.equal(readFileSync(join(dir, "tasks", "motion.ladder"), "utf8").trim(), "motion");
   const scene = readFileSync(join(dir, "tasks", "motion.files", "motion.md"), "utf8");
   for (const s of [/20 mm on a side/, /8 mm across/, /30 mm/, /2 seconds/, /circle of radius 25 mm/, /smoothstep/, /\+z/, /counterclockwise/, /loops/, /20 mm across/]) assert.match(scene, s);
