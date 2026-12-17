@@ -55,6 +55,7 @@ const TASKS = /** @type {[string, string, string | null][]} */ ([
   ["photo-mac", "photo", "sample.png"],
   ["chip8-mac", "machine", "sample.ch8"],
   ["reaction-mac", "dish", null],
+  ["loan-mac", "first", null],
 ]);
 
 for (const [task, program, sample] of TASKS) {

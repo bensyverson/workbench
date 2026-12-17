@@ -102,3 +102,51 @@ export function findScreen(shot, ref) {
   }
   return null;
 }
+
+/**
+ * Whether the shot is a payoff curve: a line (or the top of a filled area) that falls from the upper left to the lower
+ * right, in any colors. The ink is every pixel that is not the shot's most common color; a gridline or an axis (a row or
+ * column more than 60% ink) is not the curve and is left out, and the curve is the top edge of what is left, which must
+ * sit at least 8% of the shot's height lower in its right quarter than in its left quarter. `ink` is the count of ink
+ * pixels, to be compared with the reference's.
+ * @param {Image} img
+ * @returns {{ ink: number, falls: boolean }}
+ */
+export function payoffCurve(img) {
+  /** @type {Map<number, number>} */
+  const count = new Map();
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) count.set(rgb(img, x, y), (count.get(rgb(img, x, y)) ?? 0) + 1);
+  const bg = [...count].sort((a, b) => b[1] - a[1])[0][0];
+  const isInk = (/** @type {number} */ x, /** @type {number} */ y) => rgb(img, x, y) !== bg;
+  let ink = 0;
+  const rows = new Array(img.height).fill(0);
+  const cols = new Array(img.width).fill(0);
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      if (isInk(x, y)) {
+        ink++;
+        rows[y]++;
+        cols[x]++;
+      }
+    }
+  }
+  /** @type {number[]} the top edge of each column that holds curve ink, -1 for none */
+  const top = new Array(img.width).fill(-1);
+  for (let x = 0; x < img.width; x++) {
+    if (cols[x] > 0.6 * img.height) continue;
+    for (let y = 0; y < img.height; y++) {
+      if (rows[y] <= 0.6 * img.width && isInk(x, y)) {
+        top[x] = y;
+        break;
+      }
+    }
+  }
+  const xs = top.flatMap((y, x) => (y >= 0 ? [x] : []));
+  if (xs.length < img.width * 0.3) return { ink, falls: false };
+  const [first, last] = [xs[0], xs[xs.length - 1]];
+  const quarter = Math.max(1, Math.floor((last - first + 1) / 4));
+  const mean = (/** @type {number[]} */ from) => from.reduce((s, x) => s + top[x], 0) / from.length;
+  const left = mean(xs.filter((x) => x < first + quarter));
+  const right = mean(xs.filter((x) => x > last - quarter));
+  return { ink, falls: right - left >= 0.08 * img.height };
+}

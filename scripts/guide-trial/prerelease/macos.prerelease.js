@@ -36,7 +36,7 @@ const leg = (/** @type {string} */ task, /** @type {string} */ main) => {
 
 const BLANK = '#include "wb_macos.h"\nvoid wb_macos_setup(wb_macos_config *c) { c->width = 64; c->height = 32; }\n';
 
-for (const task of ["photo-mac", "chip8-mac", "reaction-mac"]) {
+for (const task of ["photo-mac", "chip8-mac", "reaction-mac", "loan-mac"]) {
   test(`${task}: the reference main.c passes every macOS step`, { skip, timeout: 900000 }, () => {
     const { r, log } = leg(task, join(dir, `test/fixtures/${task}-main.c`));
     assert.equal(r.status, 0, log);
@@ -60,6 +60,26 @@ test("reaction-mac: a main.c that draws the dish but takes no pointer fails the 
   const { r, log } = leg("reaction-mac", noPointer);
   assert.equal(r.status, 1, log);
   assert.match(log, /FAIL a drag on the dish changes the dish/);
+  assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
+});
+
+// The loan curve drawn from nothing the Program holds (a fixed picture): a plot that falls, but the Controls change nothing.
+test("loan-mac: a main.c that draws a fixed curve fails the live-Controls step alone", { skip, timeout: 900000 }, () => {
+  const main = `#include "wb_macos.h"
+void wb_macos_setup(wb_macos_config *c) { c->width = 480; c->height = 300; }
+void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {
+  (void)run;
+  for (int x = 20; x < 460; x++) {
+    double t = (x - 20) / 440.0;
+    int y = 10 + (int)(t * t * 260);
+    for (int d = 0; d < 3; d++) canvas->rgba[((size_t)(y + d) * canvas->width + x) * 4 + 1] = 255;
+  }
+}
+`;
+  const { r, log } = leg("loan-mac", main);
+  assert.equal(r.status, 1, log);
+  assert.match(log, /PASS the plot's curve falls/);
+  assert.match(log, /FAIL a loan of 15 years draws another curve/);
   assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
 });
 

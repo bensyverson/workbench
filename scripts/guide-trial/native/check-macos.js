@@ -3,13 +3,13 @@
 // task's sample and its shot (a PNG) is the right picture, and the record of its run replays on the tree and c engines.
 // A separate file from check.js because nothing else is shared: there is no text to compare with `wb run`, the output
 // is a picture, and the build needs macOS. Prints `PASS <text>` / `FAIL <text>` lines for check.sh; exit 1 when any failed.
-// Usage: node check-macos.js <leg> <wb> <task> <repo> <run dir>      (<task>: photo-mac, chip8-mac or reaction-mac)
+// Usage: node check-macos.js <leg> <wb> <task> <repo> <run dir>      (<task>: photo-mac, chip8-mac, reaction-mac or loan-mac)
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng, differing, palette } from "./png.js";
-import { crop, findPicture, findScreen } from "./find.js";
+import { crop, findPicture, findScreen, payoffCurve } from "./find.js";
 
 const [leg, wb, task, repo, runDir] = process.argv.slice(2);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -113,6 +113,20 @@ if (task === "photo-mac") {
     // The record cannot hold a change made this way, so a run that made one does not replay.
     say(!/\(\s*(unsigned\s+|signed\s+)?(char|uint8_t)\s*\*\s*\)\s*run\b/.test(main), "main.c leaves the run's memory alone (no cast of `run` to bytes)");
   };
+} else if (task === "loan-mac") {
+  // A demand Program: nothing steps until something is given, so one frame ends the run after the instant the first `--do` makes.
+  args = [...common(name), "--frames", "1"];
+  judgeShot = (img) => {
+    const ref = payoffCurve(reference(["--frames", "1"]));
+    const c = payoffCurve(img);
+    return [
+      [c.ink >= Math.max(400, ref.ink / 4), `the shot holds a plot (${c.ink} pixels of ink; the reference's has ${ref.ink})`],
+      [c.falls, c.falls ? "the plot's curve falls from the upper left to the lower right" : "the shot holds no curve falling from the upper left to the lower right"],
+    ];
+  };
+  extra = () => {
+    say(!/\(\s*(unsigned\s+|signed\s+)?(char|uint8_t)\s*\*\s*\)\s*run\b/.test(main), "main.c leaves the run's memory alone (no cast of `run` to bytes)");
+  };
 } else {
   args = [...common(name), "--frames", "300"];
   judgeShot = (img) => {
@@ -161,6 +175,21 @@ if (task === "reaction-mac" && dish) {
     say(same && moved > 0.002, same ? `a drag on the dish changes the dish (${(moved * 100).toFixed(2)}% of its pixels differ from the unpainted run)` : "the painted shot's size differs from the unpainted run's");
   } else say(false, "the painted run wrote no shot");
   lastRecord = record("painted") || lastRecord;
+}
+
+// The loan explorer's Controls are live: a run that sets the term to 15 years before its first instant must draw another
+// curve, and that run's record (a `target` entry) is the one replayed.
+if (task === "loan-mac") {
+  const years = run(bin, common("years").concat(["--frames", "1", "--do", "0:years=15"]));
+  say(years.status === 0, years.status === 0 ? "the 15-year run ends with exit 0" : `the 15-year run exit ${years.status}: ${tail(years)}`);
+  if (existsSync(shotOf("years"))) {
+    const other = read(shotOf("years"));
+    const same = other.width === img.width && other.height === img.height;
+    const moved = same ? differing({ width: img.width * 2, channels: img.channels, data: pair(img, other) }, [0, 0, img.width, img.height], img.width) : 0;
+    say(same && moved > 0.001, same ? `a loan of 15 years draws another curve than 30 years (${(moved * 100).toFixed(2)}% of the pixels differ)` : "the 15-year shot's size differs from the 30-year run's");
+    say(payoffCurve(other).falls, "the 15-year curve falls too");
+  } else say(false, "the 15-year run wrote no shot");
+  lastRecord = record("years") || lastRecord;
 }
 
 // The record of the last run (the painted one, for the dish: a superset of the leg's own) replays on the tree and on c.

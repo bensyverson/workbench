@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFil
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { crop, findPicture, findScreen } from "../native/find.js";
+import { crop, findPicture, findScreen, payoffCurve } from "../native/find.js";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -136,4 +136,30 @@ test("the macOS leg note asks for no window, no screen capture and nothing left 
   assert.match(note, /Do not open a window/);
   assert.match(note, /capture the screen/);
   assert.match(note, /leave nothing running/);
+});
+
+/** A dark plot with a curve falling from the top left to the bottom right (`line` of them thick), and optional axes. */
+const plot = (/** @type {(x: number) => number} */ f, axes = false) =>
+  image(240, 150, (x, y) => {
+    if (Math.abs(y - f(x)) < 1.5 && x > 10 && x < 230) return [255, 196, 64];
+    if (axes && (x === 10 || y === 140)) return [120, 130, 150];
+    return [18, 24, 38];
+  });
+const fall = (/** @type {number} */ x) => 10 + ((x - 10) / 220) ** 2 * 120;
+
+test("payoffCurve takes a falling line, with axes or not, in any colors", () => {
+  for (const axes of [false, true]) {
+    const c = payoffCurve(plot(fall, axes));
+    assert.ok(c.ink > 400, `ink ${c.ink}`);
+    assert.ok(c.falls, `falls (axes ${axes})`);
+  }
+  const dark = image(240, 150, (x, y) => (Math.abs(y - fall(x)) < 1.5 && x > 10 && x < 230 ? [20, 20, 20] : [235, 235, 235]));
+  assert.ok(payoffCurve(dark).falls);
+});
+
+test("payoffCurve refuses a blank shot, a flat line and a line that rises", () => {
+  assert.equal(payoffCurve(image(240, 150, () => [0, 0, 0])).falls, false);
+  assert.equal(payoffCurve(plot(() => 70)).falls, false);
+  assert.equal(payoffCurve(plot((x) => 140 - (fall(x) - 10))).falls, false);
+  assert.ok(payoffCurve(plot(() => 70)).ink > 400);
 });
