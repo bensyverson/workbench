@@ -47,9 +47,19 @@ case "$cmd" in
     ;;
   run)
     "$0" prepare "$leg" > /dev/null
-    # The leg's own settings.json, with the adapter folder where the leg folder was: the same fence (writes only there, no network, no web, the checkout unreadable).
-    [ -f "$run/settings.json" ] || { echo "no $run/settings.json: the adapter needs a Claude leg's sandbox settings (a Qwen leg has none: run it by hand)"; exit 2; }
-    sed "s|$leg|$dir|g" "$run/settings.json" > "$run/adapter-settings.json"
+    # The adapter's sandbox, whatever model the leg was (a Qwen leg has no settings.json): writes only in the adapter folder, no network, no web,
+    # the person's home and the checkout unreadable, the same fence setup.sh gives a Claude leg.
+    node -e '
+      const [dir, repo] = process.argv.slice(1);
+      const home = process.env.HOME;
+      const settings = {
+        sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
+          filesystem: { allowWrite: [dir], denyRead: [home, repo], allowRead: [dir] }, network: { allowedDomains: [] } },
+        permissions: { allow: ["Bash", ...["Read", "Write", "Edit", "Glob", "Grep"].map((t) => `${t}(/${dir}/**)`)],
+          deny: ["WebFetch", "WebSearch", `Read(/${repo}/**)`, "Bash(open:*)", "Bash(xdg-open:*)"] },
+      };
+      process.stdout.write(JSON.stringify(settings, null, 2));
+    ' "$dir" "$(cd "$here/../../.." && pwd)" > "$run/adapter-settings.json"
     status=0
     ( cd "$dir" && PATH="$dir/bin:$PATH" perl "$here/../with-timeout.pl" "${ADAPTER_TIMEOUT:-1800}" \
         claude -p --model sonnet --output-format stream-json --verbose --permission-mode dontAsk --settings "$run/adapter-settings.json" --add-dir "$dir" \

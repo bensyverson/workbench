@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -650,8 +650,13 @@ test("adapter.sh run: the adapter is a sandboxed Sonnet confined to its own fold
   assert.match(args, new RegExp(`--settings\\n${leg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.run/adapter-settings\\.json\\n`));
   const settings = JSON.parse(readFileSync(`${leg}.run/adapter-settings.json`, "utf8"));
   assert.deepEqual(settings.sandbox.filesystem.allowWrite, [a], "writes only in the adapter folder, not the leg's");
+  assert.ok(settings.permissions.allow.some((/** @type {string} */ x) => x === `Read(/${a}/**)`), "the file tools reach the adapter folder only");
   assert.equal(readFileSync(join(a, "exit.txt"), "utf8").trim(), "0");
   assert.ok(existsSync(join(a, "probe.out")), "collect ran");
+  // a Qwen leg has no settings.json: the adapter's fence does not come from the leg's
+  rmSync(a, { recursive: true });
+  rmSync(`${leg}.run/settings.json`);
+  assert.equal(sh("ladder/adapter.sh", ["run", leg], { ...w.env, ADAPTER_TIMEOUT: "60" }).status, 0);
   // an adapter that writes nothing is reported, not collected
   const again = sh("ladder/adapter.sh", ["run", leg], w.env);
   assert.equal(again.status, 2, "run prepares afresh: an existing adapter folder is refused");
