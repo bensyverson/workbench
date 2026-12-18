@@ -35,6 +35,22 @@ export class FakeGl {
     this.TEXTURE_MIN_FILTER = 0x2801;
     this.TEXTURE_MAG_FILTER = 0x2800;
     this.NEAREST = 0x2600;
+    this.TEXTURE0 = 0x84c0;
+    this.TEXTURE_WRAP_S = 0x2802;
+    this.TEXTURE_WRAP_T = 0x2803;
+    this.CLAMP_TO_EDGE = 0x812f;
+    this.RGBA8 = 0x8058;
+    this.UNSIGNED_BYTE = 0x1401;
+    this.UNPACK_ALIGNMENT = 0x0cf5;
+    this.UNPACK_FLIP_Y_WEBGL = 0x9240;
+    /** The active texture unit, and the texture bound to each unit. */
+    this.unit = 0;
+    this.units = new Map();
+    /** Every texture upload: the texture, the unit it was bound to, its size, a copy of its bytes and the unpack state in force. */
+    this.uploads = [];
+    this.pixelStore = new Map();
+    /** Each texture's last `texParameteri`, by id. */
+    this.params = new Map();
   }
 
   /** The calls named `name`, in order. */
@@ -87,6 +103,7 @@ export class FakeGl {
   uniform2uiv(l, v) { this.setUniform("uniform2uiv", l, v); }
   uniform3uiv(l, v) { this.setUniform("uniform3uiv", l, v); }
   uniform4uiv(l, v) { this.setUniform("uniform4uiv", l, v); }
+  uniform1i(l, v) { this.setUniform("uniform1i", l, [v]); }
   setUniform(method, loc, values) {
     const copy = values.slice();
     this.uniforms.set(loc.name, { method, values: copy, type: copy.constructor.name });
@@ -100,14 +117,34 @@ export class FakeGl {
   }
 
   createTexture() { this.rec("createTexture"); return { id: ++ids }; }
-  bindTexture() { this.rec("bindTexture"); }
-  texImage2D(...a) { this.rec("texImage2D", ...a); }
-  texParameteri() { this.rec("texParameteri"); }
+  activeTexture(u) { this.rec("activeTexture", u); this.unit = u - this.TEXTURE0; }
+  bindTexture(_target, t) { this.rec("bindTexture", this.unit, t?.id ?? null); this.units.set(this.unit, t ?? null); }
+  pixelStorei(name, v) { this.rec("pixelStorei", name, v); this.pixelStore.set(name, v); }
+  texImage2D(...a) {
+    this.rec("texImage2D", ...a);
+    const bytes = a[a.length - 1];
+    this.uploads.push({
+      texture: this.units.get(this.unit)?.id ?? null,
+      unit: this.unit,
+      internalFormat: a[2],
+      width: a[3],
+      height: a[4],
+      format: a[6],
+      type: a[7],
+      bytes: bytes ? new Uint8Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)) : null,
+      unpack: new Map(this.pixelStore),
+    });
+  }
+  texParameteri(_target, name, v) {
+    this.rec("texParameteri", name, v);
+    const t = this.units.get(this.unit);
+    if (t) this.params.set(t.id, { ...this.params.get(t.id), [name]: v });
+  }
   createFramebuffer() { this.rec("createFramebuffer"); return { id: ++ids }; }
   bindFramebuffer(_t, fb) { this.rec("bindFramebuffer", fb === null ? null : "fbo"); this.target = fb === null ? "canvas" : "fbo"; }
   framebufferTexture2D() { this.rec("framebufferTexture2D"); }
   checkFramebufferStatus() { this.rec("checkFramebufferStatus"); return this.opts.framebufferStatus ?? this.FRAMEBUFFER_COMPLETE; }
-  deleteTexture() { this.rec("deleteTexture"); }
+  deleteTexture(t) { this.rec("deleteTexture", t?.id ?? null); }
   deleteFramebuffer() { this.rec("deleteFramebuffer"); }
   readPixels(x, y, w, h, format, type, out) {
     this.rec("readPixels", x, y, w, h, format, type);

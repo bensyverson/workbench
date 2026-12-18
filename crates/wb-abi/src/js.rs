@@ -5,7 +5,7 @@ use crate::schema as s;
 use std::fmt::Write;
 
 /// Group name in JS, and its table.
-const GROUPS: [(&str, &[(&str, u32)]); 23] = [
+const GROUPS: [(&str, &[(&str, u32)]); 24] = [
     ("HEADER", s::header::ALL),
     ("FLAGS", s::flags::ALL),
     ("SENTINEL", s::sentinel::ALL),
@@ -28,6 +28,7 @@ const GROUPS: [(&str, &[(&str, u32)]); 23] = [
     ("KEY_MODS", s::key_mods::ALL),
     ("GPU_TYPE", s::gpu_type::ALL),
     ("GPU_ANSWER", s::gpu_answer::ALL),
+    ("GPU_TEXTURE_FORMAT", s::gpu_texture_format::ALL),
     ("MESSAGE_KIND", s::message_kind::ALL),
 ];
 
@@ -204,6 +205,8 @@ export function encodeOpen(open) {
 }
 
 const utf8 = new TextDecoder();
+/** A wire message's strings: bytes that are not UTF-8 refuse the message, as the core's decoder does. */
+const wireUtf8 = new TextDecoder("utf-8", { fatal: true });
 const utf16 = new TextDecoder("utf-16le");
 
 /**
@@ -273,7 +276,12 @@ function wireReader(bytes, kind, what) {
   const str = () => {
     const n = word();
     if (at + n > bytes.length) throw new Error(`malformed ${what}: a string runs past the end`);
-    const text = utf8.decode(bytes.subarray(at, at + n));
+    let text;
+    try {
+      text = wireUtf8.decode(bytes.subarray(at, at + n));
+    } catch {
+      throw new Error(`malformed ${what}: a string is not UTF-8`);
+    }
     at += n;
     return text;
   };
@@ -288,6 +296,7 @@ function wireReader(bytes, kind, what) {
       if (n * min > bytes.length - at) throw new Error(`malformed ${what}: a count runs past the end`);
       return n;
     },
+    done: () => at === bytes.length,
     end: () => { if (at !== bytes.length) throw new Error(`malformed ${what}: bytes after its end`); },
   };
 }
@@ -309,16 +318,18 @@ export function readKeyTable(bytes) {
 }
 
 /**
- * What a GPU program's uniform words mean (the core's `wb_abi::GpuTable`), from the bytes of a `GPU_PROGRAM` request.
+ * What a GPU program's draw means (the core's `wb_abi::GpuTable`), from the bytes of a `GPU_PROGRAM` request: the uniforms,
+ * whose words come first in a draw, and the textures, whose texels follow them as words, in this order.
  * @typedef {{ name: string, ty: number, size: number, len: number }} GpuUniform
+ * @typedef {{ name: string, format: number, width: number, height: number }} GpuTexture
  * @param {Uint8Array} bytes
- * @returns {GpuUniform[]}
+ * @returns {{ uniforms: GpuUniform[], textures: GpuTexture[] }}
  */
 export function readGpuTable(bytes) {
   const r = wireReader(bytes, MESSAGE_KIND.GPU_TABLE, "uniform table");
   const n = r.count(16);
   /** @type {GpuUniform[]} */
-  const out = [];
+  const uniforms = [];
   let total = 0;
   for (let i = 0; i < n; i++) {
     const name = r.str(), ty = r.word(), size = r.word(), len = r.word();
@@ -327,10 +338,27 @@ export function readGpuTable(bytes) {
     // a draw's uniform words are addressed in bytes by one u32 of the request record
     total += size * len;
     if (total > 0x3fffffff) throw new Error("malformed uniform table: too many words");
-    out.push({ name, ty, size, len });
+    uniforms.push({ name, ty, size, len });
+  }
+  /** @type {GpuTexture[]} */
+  const textures = [];
+  if (!r.done()) {
+    // the rows are present only when there is one: a zero count would not encode back
+    const t = r.count(16);
+    if (t === 0) throw new Error("malformed uniform table: a zero texture count");
+    for (let i = 0; i < t; i++) {
+      const name = r.str(), format = r.word(), width = r.word(), height = r.word();
+      if (uniforms.some((u) => u.name === name) || textures.some((x) => x.name === name)) throw new Error(`malformed uniform table: texture name ${name} is another row's`);
+      if (format !== GPU_TEXTURE_FORMAT.RGBA8 && format !== GPU_TEXTURE_FORMAT.RGBA32F && format !== GPU_TEXTURE_FORMAT.RGBA32UI) throw new Error(`malformed uniform table: texture format ${format}`);
+      if (width === 0 || height === 0 || width > 2048 || height > 2048) throw new Error(`malformed uniform table: texture size ${width} by ${height}`);
+      // an RGBA8 texel is one word of a draw, the 16-byte formats four
+      total += width * height * (format === GPU_TEXTURE_FORMAT.RGBA8 ? 1 : 4);
+      if (total > 0x3fffffff) throw new Error("malformed uniform table: too many words");
+      textures.push({ name, format, width, height });
+    }
   }
   r.end();
-  return out;
+  return { uniforms, textures };
 }
 
 /**

@@ -561,3 +561,39 @@ fn a_pixel_refusal_says_what_to_do_next() {
     assert_eq!(code(&both), 2, "{}{}", out(&both), err(&both));
     assert!(err(&both).contains("--pixel"), "{}", err(&both));
 }
+
+/// The picture blur example beside the kit's `view` and `shade` packages.
+fn setup_blur(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-gpu-tests").join(test);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::copy(here("../../bench/examples/blur-gpu.bench"), dir.join("blur.bench")).expect("copy");
+    for p in ["view", "shade", "host"] {
+        copy_dir(
+            &here(&format!("../../bench/packages/{p}")),
+            &dir.join(format!("packages/{p}")),
+        );
+    }
+    dir
+}
+
+#[test]
+fn a_picture_surfaces_words_end_with_its_texels_as_the_page_is_sent_them() {
+    let dir = setup_blur("blur");
+    let o = wb(&dir, &["gpu", "blur.bench", "--grid", "8", "--json"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let v = parse(&out(&o)).expect("json");
+    let words: Vec<f64> = v.get("sets").unwrap().as_array().unwrap()[0]
+        .get("words")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w.as_f64().expect("number"))
+        .collect();
+    // 8 by 8 RGBA8 texels, one word each, after the uniforms'; texel (0, 0) is (240, 0, 0, 255)
+    let texels = &words[words.len() - 64..];
+    assert_eq!(texels[0], f64::from(0xFF00_00F0u32));
+    // (1, 0): red 20, green 32, blue 0, alpha 255
+    assert_eq!(texels[1], f64::from(0xFF00_2014u32));
+}

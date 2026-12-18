@@ -39,7 +39,7 @@ function oneUniform(size, len) {
 
 test("a table whose words a draw's byte length cannot address is refused, as the core refuses it", () => {
   assert.throws(() => readGpuTable(oneUniform(4, 0x4000_0001)), /too many words/);
-  assert.deepEqual(readGpuTable(oneUniform(4, 0x0fff_ffff)), [{ name: "u", ty: 1, size: 4, len: 0x0fff_ffff }]);
+  assert.deepEqual(readGpuTable(oneUniform(4, 0x0fff_ffff)).uniforms, [{ name: "u", ty: 1, size: 4, len: 0x0fff_ffff }]);
 });
 
 test("every call that leaves work asks for a loop, and only one loop runs", () => {

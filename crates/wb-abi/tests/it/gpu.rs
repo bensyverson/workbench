@@ -71,6 +71,45 @@ fn a_table_with_textures_round_trips_and_the_textures_add_no_words() {
 }
 
 #[test]
+fn a_textures_texels_are_words_after_the_uniforms_and_the_cap_counts_both() {
+    let t = with_textures();
+    // RGBA8 is one word a texel: 8 by 6 and 1 by 1
+    assert_eq!(t.textures[0].words(), 48);
+    assert_eq!(t.texture_words(), 49);
+    assert_eq!(t.words(), 1, "the uniforms' words are unchanged");
+    // sixteen-byte texels are four words each; 70 of them at the largest side pass the draw's byte length
+    let big = GpuTable {
+        uniforms: Vec::new(),
+        textures: (0..70)
+            .map(|i| GpuTexture {
+                name: format!("t{i}"),
+                format: gpu_texture_format::RGBA32F,
+                width: 2048,
+                height: 2048,
+            })
+            .collect(),
+    };
+    assert_eq!(
+        GpuTable::decode(&big.encode()),
+        Err(RunDecodeError::Corrupt("draw words"))
+    );
+    let fits = GpuTable {
+        textures: big.textures[..16].to_vec(),
+        ..big
+    };
+    assert!(GpuTable::decode(&fits.encode()).is_ok());
+}
+
+#[test]
+fn a_name_that_is_not_utf_8_is_refused_as_the_page_refuses_it() {
+    // `web/test/gpu-textures.test.mjs` holds `readGpuTable` to the same bytes
+    let mut bytes = table().encode();
+    bytes[16] = 0xff;
+    bytes[17] = 0xfe;
+    assert!(matches!(GpuTable::decode(&bytes), Err(RunDecodeError::Corrupt(_))));
+}
+
+#[test]
 fn a_texture_row_that_cannot_be_a_texture_is_refused() {
     let mut t = with_textures();
     t.textures[0].format = 9;
@@ -265,6 +304,7 @@ fn fixture(name: &str) -> String {
 #[test]
 fn the_bytes_are_the_ones_the_page_reads_and_writes() {
     assert_eq!(hex(&table().encode()), fixture("gpu-table-bytes.hex"));
+    assert_eq!(hex(&with_textures().encode()), fixture("gpu-texture-table-bytes.hex"));
     let pixels = GpuAnswer {
         tag: 5,
         outcome: GpuOutcome::Pixels {

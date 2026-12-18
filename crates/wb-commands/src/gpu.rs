@@ -263,7 +263,7 @@ fn uniform_rows(b: &Built, words: &[u32]) -> Vec<String> {
             ));
         }
     }
-    // texture rows beside the uniform rows: a picture's bytes ride the draws, not the table's words
+    // texture rows beside the uniform rows: a picture's texels follow the uniforms' words in a draw
     for t in &b.shader.table().textures {
         rows.push(format!(
             "  {} {} {}x{} (the draw's bytes)",
@@ -449,7 +449,13 @@ fn describe_json(a: &Args, built: &[Built], r: &Reference) -> String {
             ("label", Value::string(s.label.clone())),
             (
                 "words",
-                Value::Array(b.shader.words().iter().map(|w| Value::Number(f64::from(*w))).collect()),
+                Value::Array(
+                    b.shader
+                        .draw_words()
+                        .iter()
+                        .map(|w| Value::Number(f64::from(*w)))
+                        .collect(),
+                ),
             ),
             (
                 "reference",

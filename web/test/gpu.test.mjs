@@ -57,12 +57,13 @@ const NODE = 1 << 24;
 
 test("the messages are the bytes the core writes: a table reads back, and an answer is what the core decodes", () => {
   const read = readGpuTable(Uint8Array.from(fixture("gpu-table-bytes.hex").match(/../g), (h) => parseInt(h, 16)));
-  assert.deepEqual(read, [
+  assert.deepEqual(read.uniforms, [
     { name: "u_t", ty: GPU_TYPE.F32, size: 1, len: 1 },
     { name: "u_pts", ty: GPU_TYPE.F32, size: 2, len: 3 },
     { name: "u_n", ty: GPU_TYPE.I32, size: 3, len: 1 },
     { name: "u_mask", ty: GPU_TYPE.U32, size: 4, len: 2 },
   ]);
+  assert.deepEqual(read.textures, [], "a table without textures ends after its uniforms");
   const pixels = encodeGpuAnswer({ tag: 5, kind: GPU_ANSWER.PIXELS, width: 2, height: 1, data: Float32Array.of(0, 0.25, 0.5, 1, -1.5, 2, 3, 4) });
   assert.equal(hexOf(pixels), fixture("gpu-answer-bytes.hex"));
   const failed = encodeGpuAnswer({ tag: 3, kind: GPU_ANSWER.COMPILE_FAILED, log: "0:4: 'x' : undeclared identifier\n" });

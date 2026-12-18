@@ -1,6 +1,6 @@
 //! A `surface` whose shader captures a `host.Picture`: the table carries one texture row beside the
 //! uniform rows, the picture's size stays two `int` uniform rows, and the draw's words hold them.
-//! The texture's bytes ride the draws, which is the page's half of textures, not this test's.
+//! The texture's texels ride the draws as words after the uniforms'.
 
 use crate::common;
 use std::collections::HashMap;
@@ -81,7 +81,10 @@ fn a_picture_capture_reaches_the_page_as_a_texture_row_beside_the_uniforms() {
     let at = |name: &str| table.uniforms.iter().position(|u| u.name == name).expect(name);
     assert_eq!(words[at("u_image_width")], 2);
     assert_eq!(words[at("u_image_height")], 2);
-    assert_eq!(words.len(), table.words());
+    // the picture's texels follow the uniforms' words: 2 by 2 RGBA8 texels are four words, all zero
+    assert_eq!(words.len(), table.words() + table.texture_words());
+    assert_eq!(table.texture_words(), 4);
+    assert_eq!(words[table.words()..], [0, 0, 0, 0]);
 }
 
 /// The picture's width, height and byte count are three params, so a new value is a new frame of
@@ -170,6 +173,9 @@ fn an_empty_picture_is_a_one_texel_texture_with_size_uniforms_of_zero() {
     let at = |name: &str| table.uniforms.iter().position(|u| u.name == name).expect(name);
     assert_eq!(words[at("u_image_width")], 0);
     assert_eq!(words[at("u_image_height")], 0);
+    // the one-texel texture is one zero word after the uniforms'
+    assert_eq!(words.len(), table.words() + 1);
+    assert_eq!(words[table.words()..], [0]);
 }
 
 fn assert_finding(out: &wb_ui::surface::Update, what: &str) {
@@ -202,4 +208,29 @@ fn a_picture_the_table_cannot_hold_is_a_finding_not_a_draw() {
     let (out, table) = frame(&mut gpu, &sized(3, 1, 12));
     assert!(out.refused.is_empty(), "{:?}", out.refused);
     assert_eq!(table.map(|t| (t.textures[0].width, t.textures[0].height)), Some((3, 1)));
+}
+
+#[test]
+fn the_draws_texels_are_the_pictures_bytes_as_little_endian_words() {
+    // a picture of distinct nonzero bytes: an all-zero one could not show a byte-order error
+    let src = SOURCE.replace(
+        "Bytes(count: 16)",
+        "Bytes([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255])",
+    );
+    let mut gpu = Surfaces::new();
+    let (out, table) = frame(&mut gpu, &src);
+    assert!(out.refused.is_empty(), "{:?}", out.refused);
+    let table = table.expect("a program");
+    let words = out
+        .requests
+        .iter()
+        .find_map(|r| match r {
+            Request::GpuDraw { words, .. } => Some(words.clone()),
+            _ => None,
+        })
+        .expect("a draw");
+    assert_eq!(
+        words[table.words()..],
+        [0x0403_0201, 0x0807_0605, 0x0c0b_0a09, 0xff0f_0e0d]
+    );
 }

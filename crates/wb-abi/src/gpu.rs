@@ -4,8 +4,8 @@
 //!
 //! Version 10 adds texture rows ([`GpuTexture`]): the texture a `Picture` capture became. The
 //! rows are additive and come after the uniforms', so a table without textures encodes to the
-//! bytes a version-9 page reads; a draw carries each texture's bytes after its words (the page's
-//! half of textures reads them).
+//! bytes a version-9 page reads; a draw carries each texture's texels as words after the uniforms'
+//! (an RGBA8 texel is one word), in table order, so a draw with no textures is what it was.
 
 use crate::schema::{gpu_answer, gpu_texture_format, gpu_type};
 use crate::wire::{KIND_GPU_ANSWER, KIND_GPU_TABLE, Reader, RunDecodeError, Writer};
@@ -42,6 +42,15 @@ pub struct GpuTexture {
     pub height: u32,
 }
 
+impl GpuTexture {
+    /// How many words this texture's texels are in a draw: one for an RGBA8 texel, four for the
+    /// 16-byte formats. The bytes of a texture are whole words, so no padding is ever needed.
+    pub fn words(&self) -> usize {
+        let per = if self.format == gpu_texture_format::RGBA8 { 1 } else { 4 };
+        self.width as usize * self.height as usize * per
+    }
+}
+
 /// A program's uniforms, in the order its draw's words hold them, and its textures.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GpuTable {
@@ -51,10 +60,15 @@ pub struct GpuTable {
 }
 
 impl GpuTable {
-    /// How many words a draw carries for this table: the uniforms only; a texture's bytes ride
-    /// after them and are not counted here.
+    /// How many words of uniforms a draw carries for this table; the textures' texels follow
+    /// them ([`GpuTable::texture_words`]), in table order.
     pub fn words(&self) -> usize {
         self.uniforms.iter().map(|u| u.size as usize * u.len as usize).sum()
+    }
+
+    /// How many words of texels follow the uniforms' in a draw: the sum of each texture's.
+    pub fn texture_words(&self) -> usize {
+        self.textures.iter().map(GpuTexture::words).sum()
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -129,12 +143,18 @@ impl GpuTable {
                 if width == 0 || height == 0 || width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
                     return Err(RunDecodeError::Corrupt("texture size"));
                 }
-                textures.push(GpuTexture {
+                let texture = GpuTexture {
                     name,
                     format,
                     width,
                     height,
-                });
+                };
+                // the draw's one byte length covers the uniforms' words and every texture's texels
+                total += texture.words() as u64;
+                if total > MAX_WORDS {
+                    return Err(RunDecodeError::Corrupt("draw words"));
+                }
+                textures.push(texture);
             }
             textures
         };

@@ -110,6 +110,8 @@ pub struct Shader {
     compiled: Rc<Compiled>,
     table: GpuTable,
     words: Vec<u32>,
+    /// The texels of each picture capture as words, in table order: what follows `words` in a draw.
+    texels: Vec<u32>,
     captured: Vec<Val>,
 }
 
@@ -133,9 +135,15 @@ impl Shader {
     pub fn table(&self) -> &GpuTable {
         &self.table
     }
-    /// The words of a draw, in the table's order.
+    /// The uniforms' words of a draw, in the table's order.
     pub fn words(&self) -> &[u32] {
         &self.words
+    }
+    /// What the page is sent as a draw's words: the uniforms', then each picture's texels.
+    pub fn draw_words(&self) -> Vec<u32> {
+        let mut all = self.words.clone();
+        all.extend_from_slice(&self.texels);
+        all
     }
     /// The captured values that become uniforms, in the order of the lifted function's leading parameters.
     pub fn captured(&self) -> &[Val] {
@@ -225,7 +233,7 @@ impl Surfaces {
                     continue;
                 }
             };
-            let made = table_for(&compiled, c.canvas).and_then(|t| Ok((words_of(&compiled, c.canvas, size)?, t)));
+            let made = table_for(&compiled, c.canvas).and_then(|t| Ok((draw_words(&compiled, c.canvas, size)?, t)));
             let (words, table) = match made {
                 Ok(x) => x,
                 Err(message) => {
@@ -269,6 +277,7 @@ impl Surfaces {
         let compiled = self.compile(ck, canvas)?;
         let table = table_for(&compiled, canvas)?;
         let words = words_of(&compiled, canvas, size)?;
+        let texels = texels_of(&compiled, canvas)?;
         let captured = match &canvas.shader {
             Val::Func(f) => match &**f {
                 FuncVal::Lambda { captures, .. } => compiled.captured.iter().map(|i| captures[*i].1.clone()).collect(),
@@ -282,6 +291,7 @@ impl Surfaces {
             compiled,
             table,
             words,
+            texels,
             captured,
         })
     }
@@ -537,6 +547,44 @@ fn capture_words(m: &bench_gpu::Module, u: &Uniform, v: &Val) -> Result<Vec<u32>
     crate::uniform_words::words(m, u.ty, v).map_err(|e| format!("the captured `{}`: {e}", u.leaf))
 }
 
+/// A picture's rgba bytes as the words a draw carries: each texel's four bytes are one word,
+/// little-endian, so the page reads the bytes back as they were. An empty picture is one zero
+/// texel, as its texture row says.
+fn texel_words(rgba: Option<&[u8]>) -> Vec<u32> {
+    match rgba {
+        Some(b) if !b.is_empty() => b.as_chunks::<4>().0.iter().map(|t| u32::from_le_bytes(*t)).collect(),
+        _ => vec![0],
+    }
+}
+
+/// The words of a draw the page is sent: [`words_of`], then each texture's texels.
+fn draw_words(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>, String> {
+    let mut words = words_of(k, canvas, size)?;
+    words.extend(texels_of(k, canvas)?);
+    Ok(words)
+}
+
+/// The texels of each picture capture as words, in table order.
+fn texels_of(k: &Compiled, canvas: &Canvas) -> Result<Vec<u32>, String> {
+    let captured = captures_of(canvas);
+    let mut texels = Vec::new();
+    for p in k.module.picture_captures() {
+        let at = k
+            .captured
+            .get(p.capture)
+            .ok_or_else(|| format!("the capture {} of the shader is missing", p.capture))?;
+        let rgba = match &captured[*at].1 {
+            Val::Record(r) => match r.fields.get(2) {
+                Some(Val::Bytes(b)) => Some(&b[..]),
+                _ => None,
+            },
+            _ => None,
+        };
+        texels.extend(texel_words(rgba));
+    }
+    Ok(texels)
+}
+
 /// The words of a draw: the module's uniforms, then the resolution and the frame.
 fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>, String> {
     let captured = captures_of(canvas);
@@ -573,4 +621,19 @@ fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>,
     words.extend([(size.0 as f32).to_bits(), (size.1 as f32).to_bits()]);
     words.extend(canvas.frame.iter().map(|x| (*x as f32).to_bits()));
     Ok(words)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::texel_words;
+
+    #[test]
+    fn a_texel_is_one_little_endian_word_and_an_empty_picture_one_zero_texel() {
+        assert_eq!(
+            texel_words(Some(&[1, 2, 3, 4, 255, 0, 0, 128])),
+            [0x0403_0201, 0x8000_00ff]
+        );
+        assert_eq!(texel_words(Some(&[])), [0]);
+        assert_eq!(texel_words(None), [0]);
+    }
 }

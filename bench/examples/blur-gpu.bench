@@ -1,0 +1,86 @@
+bench 1
+// A fixed 8 by 8 picture read by a 3 by 3 blur of `shade.texel`, for the GPU parity check (scripts/gpu-parity): the
+// picture is a captured `host.Picture`, so it reaches the GPU as an RGBA8 texture the page uploads and the shader reads
+// with `texelFetch`. The picture's checker and ramps are hard edges between texels, but each pixel center falls inside
+// one texel (the grid's centers are `(i + 0.5) / 64` of the picture), so the check measures the blur, not a tie. It
+// lives here because `use shade` is found in a `packages/` folder above the file.
+
+use view { Node, View, Extent, el, text, surface }
+use host { Picture }
+use shade { texel }
+
+pub builder Blur {
+  /// How much of the blurred picture shows.
+  gain: Param<f64>,
+}
+
+record State { shown: bool }
+
+pub language Blur {
+  fn clock(p: Blur) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Blur) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Blur) -> String {
+    return "{p.name}"
+  }
+}
+
+/// The picture: a checker in red, a ramp across in green and a ramp down in blue, 8 by 8 texels, top row first.
+fn photo() -> Picture {
+  var rgba = Bytes(count: 256)
+  for j in 0 ..< 8 {
+    for i in 0 ..< 8 {
+      let o = (j * 8 + i) * 4
+      var r = 20
+      if (i + j) % 2 == 0 {
+        r = 240
+      }
+      rgba[o] = u8(r)
+      rgba[o + 1] = u8(i * 32)
+      rgba[o + 2] = u8(j * 32)
+      rgba[o + 3] = 255
+    }
+  }
+  return Picture(width: 8, height: 8, rgba: rgba)
+}
+
+/// The mean of the 3 by 3 texels around the one `uv` falls in, edges held to the picture by `texel`.
+fn blurred(pic: Picture, uv: vec2f, gain: f32) -> vec4f {
+  let fx: f32 in 0.0...2147483520.0 = (uv.x * 8.0).clamped()
+  let fy: f32 in 0.0...2147483520.0 = (uv.y * 8.0).clamped()
+  let ci = min(int(floor(fx)), 7)
+  let cj = min(int(floor(fy)), 7)
+  var sum = vec4f(0.0, 0.0, 0.0, 0.0)
+  for dj in 0 ..< 3 {
+    for di in 0 ..< 3 {
+      sum = sum + texel(pic, ci +% di -% 1, cj +% dj -% 1)
+    }
+  }
+  let m = sum * (1.0 / 9.0)
+  return vec4f(min(m.x * gain, 1.0), min(m.y * gain, 1.0), min(m.z * gain, 1.0), 1.0)
+}
+
+pub let blur = Blur()
+  .gain(param(1.0, in: 0.5...2.0))
+
+frame picture: 2
+
+pub ui Blur {
+  frame picture(st: State, p: Blur) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Blur
+  /// A fixed picture under a 3 by 3 blur.
+  fn show(st: State, p: Blur, v: View) -> Node @ picture {
+    let k = f32(p.gain.value)
+    let pic = photo()
+    return el(.svg, .(), [
+      surface((uv) => blurred(pic, uv, k), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+    ])
+  }
+}

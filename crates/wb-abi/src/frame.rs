@@ -295,7 +295,7 @@ pub enum Request {
         glsl: String,
         table: Vec<u8>,
     },
-    /// Draw program `program` to canvas node `node` at `width` by `height`; `words` are the uniforms' bits, in the table's order.
+    /// Draw program `program` to canvas node `node` at `width` by `height`; `words` are the uniforms' bits, in the table's order, then each texture's texels (one word for an RGBA8 texel) in the table's order.
     GpuDraw {
         program: u32,
         node: u32,

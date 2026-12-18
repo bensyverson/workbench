@@ -236,6 +236,8 @@ The leaves (a `tasks:` block for `job import --parent p6EXn9`) are written after
 - **4.3 ("one function, two backends") gains a sharper reading:** does the CPU route sum the same function over the same pass indices (section 4), so that it renders the *same* picture?
 - **Rung 4b's speed ratio** stays CPU against the page until M1. Rung 4c's 4.10 supplies the page's half of that ratio, which phase 2 could not measure.
 
+> **Ben, 2026-12-18:** a full GPU-to-CPU readback every frame is not acceptable; readbacks must be opt-in or as-needed. The recommendation (O3) already has none in the normal path: the picture is drawn on the GPU and shown, and only an explicit `GPU_READ` (the parity driver, tests, the pixel debugger, `wb gpu --readback`) reads floats back. O2-GPU (state read back every frame) was passed over for exactly this stall. Binding constraints for slice 3 and later: no code path may read back unless a caller asked for that read; a Program that later needs GPU results on the CPU gets an explicit request whose answer is a logged input, delivered asynchronously (a pixel buffer and a fence, not a blocking `readPixels` in the draw path); the page's per-draw copies of the words buffer and per-paint texture compare (slice 1b review, O(picture size)) are a separate, CPU-to-GPU cost to bound when pictures grow.
+
 ## 11. For Ben: each question, the recommendation, and what another ruling changes
 
 | # | Question | Recommendation | If you pick another option |

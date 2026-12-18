@@ -1,9 +1,9 @@
 // Draws the GPU programs the core asks for and reads them back. The core decides what a program is and what its numbers
 // mean (`GPU_PROGRAM`, `GPU_DRAW`, `GPU_READ`); this file compiles the GLSL it is handed, sets uniforms by the table's
-// generic rule, draws one triangle that covers the canvas, and on a read draws the same job into a float framebuffer
+// generic rule, makes each texture row's texture from the texels the draw carries (it moves the bytes and decides nothing), draws one triangle that covers the canvas, and on a read draws the same job into a float framebuffer
 // and reads the floats. It runs on the main thread beside the canvas (a WebGL context cannot be in the run worker's
 // frame), and every branch here is about the browser. A failed build or read is answered, never thrown.
-import { GPU_ANSWER, GPU_TYPE, encodeGpuAnswer, readGpuTable } from "./abi.js";
+import { GPU_ANSWER, GPU_TEXTURE_FORMAT, GPU_TYPE, encodeGpuAnswer, readGpuTable } from "./abi.js";
 
 /** One triangle that covers the viewport, made from the vertex index: no buffers, no attributes. */
 const FULL_SCREEN_VERTEX = `#version 300 es
@@ -35,7 +35,7 @@ const MAX_READ_PIXELS = 1 << 23;
 /**
  * @typedef {object} Program what the core sent for an id
  * @property {string} glsl
- * @property {import("./abi.js").GpuUniform[]} table
+ * @property {{ uniforms: import("./abi.js").GpuUniform[], textures: import("./abi.js").GpuTexture[] }} table
  * @property {boolean} failed it did not build: nothing is drawn with it
  */
 
@@ -43,6 +43,13 @@ const MAX_READ_PIXELS = 1 << 23;
  * @typedef {object} Built a program in one context
  * @property {WebGLProgram} handle
  * @property {Map<string, WebGLUniformLocation | null>} locations
+ * @property {Map<string, Texel>} textures the texture of each of the program's texture rows, made at its first draw
+ */
+
+/**
+ * @typedef {object} Texel one texture in one context, and what it holds
+ * @property {WebGLTexture} handle
+ * @property {Uint8Array | null} held the bytes last uploaded; null before the first
  */
 
 /**
@@ -50,7 +57,7 @@ const MAX_READ_PIXELS = 1 << 23;
  * @property {number} program
  * @property {number} width
  * @property {number} height
- * @property {ArrayBuffer} words the uniforms' bits, in the table's order
+ * @property {ArrayBuffer} words the uniforms' bits, in the table's order, then each texture's texels
  */
 
 /**
@@ -106,6 +113,12 @@ export function createGpu(hooks) {
     built.delete(gl);
     for (const [node, d] of draws) if (hooks.canvasOf(node) === canvas) paint(node, d);
   }
+
+  /** Lets go of a program built in `gl` and the textures made for it. @param {any} gl @param {Built} b */
+  const release = (gl, b) => {
+    for (const t of b.textures.values()) gl.deleteTexture(t.handle);
+    gl.deleteProgram(b.handle);
+  };
 
   /** The context that checks programs and reads, made on the first need. */
   const scratch = () => {
@@ -192,7 +205,7 @@ export function createGpu(hooks) {
     gl.deleteShader(vertex);
     gl.deleteShader(fragment);
     /** @type {Built} */
-    const b = { handle, locations: new Map() };
+    const b = { handle, locations: new Map(), textures: new Map() };
     mine.set(id, b);
     return b;
   };
@@ -209,7 +222,7 @@ export function createGpu(hooks) {
     for (const gl of [checking, ...liveContexts]) {
       const old = gl && built.get(gl)?.get(id);
       if (old) {
-        gl.deleteProgram(old.handle);
+        release(gl, old);
         built.get(gl)?.delete(id);
       }
     }
@@ -217,8 +230,15 @@ export function createGpu(hooks) {
     try {
       table = readGpuTable(tableBytes);
     } catch (err) {
-      programs.set(id, { glsl, table: [], failed: true });
+      programs.set(id, { glsl, table: { uniforms: [], textures: [] }, failed: true });
       say(id, GPU_ANSWER.COMPILE_FAILED, String(/** @type {Error} */ (err).message));
+      return;
+    }
+    const unsupported = table.textures.find((t) => t.format !== GPU_TEXTURE_FORMAT.RGBA8);
+    if (unsupported) {
+      // a 16-byte texel is four words and not an RGBA8 upload: reading it as one would shift every later texture
+      programs.set(id, { glsl, table: { uniforms: [], textures: [] }, failed: true });
+      say(id, GPU_ANSWER.COMPILE_FAILED, `the texture ${unsupported.name} has a format that is not supported yet (only RGBA8 is)`);
       return;
     }
     programs.set(id, { glsl, table, failed: false });
@@ -232,6 +252,13 @@ export function createGpu(hooks) {
     build(gl, id);
   }
 
+  /** Whether two runs of bytes are the same bytes. @param {Uint8Array} a @param {Uint8Array} b */
+  const sameBytes = (a, b) => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  };
+
   /**
    * Sets the program's uniforms from the draw's words, in the table's order, and draws the triangle.
    * @param {any} gl
@@ -244,13 +271,39 @@ export function createGpu(hooks) {
   const render = (gl, b, p, buf, width, height) => {
     gl.useProgram(b.handle);
     let at = 0;
-    for (const u of p.table) {
+    for (const u of p.table.uniforms) {
       const n = u.size * u.len;
       let loc = b.locations.get(u.name);
       if (loc === undefined) b.locations.set(u.name, (loc = gl.getUniformLocation(b.handle, u.name)));
       if (loc) gl[`uniform${u.size}${UNIFORM_SUFFIX[u.ty]}v`](loc, VIEW_OF[u.ty](buf, at, n));
       at += n;
     }
+    // each texture's texels follow the uniforms' words, in the table's order; its unit is its row's order
+    p.table.textures.forEach((row, unit) => {
+      let loc = b.locations.get(row.name);
+      if (loc === undefined) b.locations.set(row.name, (loc = gl.getUniformLocation(b.handle, row.name)));
+      const n = row.width * row.height * 4;
+      const texels = new Uint8Array(buf, at * 4, n);
+      // the texels are in the draw whether or not the driver kept the sampler, so the next texture starts after them
+      at += row.width * row.height;
+      if (!loc) return;
+      let t = b.textures.get(row.name);
+      if (!t) b.textures.set(row.name, (t = { handle: gl.createTexture(), held: null }));
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, t.handle);
+      if (!t.held || !sameBytes(t.held, texels)) {
+        // no hardware filtering: the kit's own arithmetic reads texels, so every edge is `texelFetch`
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, row.width, row.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        t.held = texels.slice();
+      }
+      gl.uniform1i(loc, unit);
+    });
     gl.viewport(0, 0, width, height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
@@ -267,10 +320,10 @@ export function createGpu(hooks) {
   function draw(id, node, width, height, wordBytes) {
     const p = programs.get(id);
     if (!p || p.failed) return;
-    const need = p.table.reduce((n, u) => n + u.size * u.len, 0) * 4;
+    const need = (p.table.uniforms.reduce((n, u) => n + u.size * u.len, 0) + p.table.textures.reduce((n, t) => n + t.width * t.height, 0)) * 4;
     // a draw built for another table (an older one, a newer one) would read its words as other uniforms
     if (wordBytes.length !== need) {
-      console.error(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms; its table needs ${need}`);
+      console.error(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms and texels; its table needs ${need}`);
       draws.delete(node);
       return;
     }
@@ -317,6 +370,9 @@ export function createGpu(hooks) {
     if (!gl.getExtension(FLOAT_EXTENSION)) return fail(`${FLOAT_EXTENSION} is not available: a float color buffer cannot be drawn to`);
     const b = build(gl, d.program);
     if (!b) return fail("the program did not build");
+    // a texture of the program is bound to its own unit for the draw; the target is made on unit 0 and let go of there, since a
+    // draw to a texture that any unit still holds is a feedback loop the browser refuses
+    gl.activeTexture(gl.TEXTURE0);
     const texture = gl.createTexture();
     const target = gl.createFramebuffer();
     try {
@@ -327,6 +383,7 @@ export function createGpu(hooks) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return fail("the float framebuffer is not complete");
+      gl.bindTexture(gl.TEXTURE_2D, null);
       render(gl, b, p, d.words, d.width, d.height);
       const data = new Float32Array(d.width * d.height * 4);
       gl.readPixels(0, 0, d.width, d.height, gl.RGBA, gl.FLOAT, data);
@@ -340,6 +397,9 @@ export function createGpu(hooks) {
 
   /** The core was restarted: whatever it sent is gone, and it sends its programs again. */
   function reset() {
+    for (const gl of [checking, ...liveContexts]) {
+      if (gl && !lost.has(gl)) for (const b of built.get(gl)?.values() ?? []) release(gl, b);
+    }
     programs = new Map();
     draws = new Map();
     built = new WeakMap();

@@ -20,6 +20,11 @@ const NOISE_SETS = ["scale=6", "scale=23.7", "scale=1"];
 const LENS = "bench/examples/lens-gpu.bench";
 const LENS_SETS = ["power=0.02", "power=0.045", "power=0.005"];
 
+// A fixed 8 by 8 `host.Picture` under a 3 by 3 blur of `shade.texel`: the first case with a texture, so the page's upload,
+// unit binding and `texelFetch` are held to the interpreter's `texel`. Each pixel center falls inside one texel, so there is no tie.
+const BLUR = "bench/examples/blur-gpu.bench";
+const BLUR_SETS = ["gain=1", "gain=1.7", "gain=0.6"];
+
 // The other fields sketches, one file each (a package has one `language`), at the harness's recorded grids and param sets
 // (the retired JS harness/cases.js, the JS kit's shader-diff): bulge at the book's 150-pixel panel; domain-warp at 132 by 90 over every
 // palette crossed with every level, each with its own t, seed and k; coverage at 64 by 48. Bulge's picture is piecewise
@@ -54,6 +59,7 @@ export const CASES = [
   { name: "noise-64", file: NOISE, grid: "64", sets: NOISE_SETS },
   { name: "lens-64", file: LENS, grid: "64", sets: LENS_SETS },
   { name: "chart-64", file: CHART, grid: "64", view: "chartImage", sets: CHART_SETS },
+  { name: "blur-64", file: BLUR, grid: "64", sets: BLUR_SETS },
   { name: "swirl-150", file: SWIRL, grid: "150", sets: SWIRL_SETS },
   { name: "bulge-150", file: BULGE, grid: "150", sets: BULGE_SETS },
   { name: "domain-warp-132x90", file: WARP, grid: "132x90", sets: WARP_SETS },
