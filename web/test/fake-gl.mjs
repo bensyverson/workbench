@@ -9,6 +9,7 @@ export class FakeGl {
    * @param {object} [opts]
    * @param {Record<string, string>} [opts.compileLogs] a log by the stage that fails to compile (`fragment`)
    * @param {string} [opts.linkLog] makes every link fail with this log
+   * @param {boolean} [opts.lost] the browser took the context: every build fails, its log empty unless another option says otherwise, and `isContextLost` says so
    * @param {boolean} [opts.floatBuffers] whether `EXT_color_buffer_float` is there (default true)
    * @param {number} [opts.framebufferStatus] what `checkFramebufferStatus` answers (default complete)
    * @param {(w: number, h: number, uniforms: Map<string, any>) => number[]} [opts.paint] the RGBA floats a draw makes, row by row from the bottom
@@ -49,18 +50,26 @@ export class FakeGl {
   createShader(kind) { const s = { id: ++ids, kind }; this.rec("createShader", kind); return s; }
   shaderSource(s, text) { s.text = text; this.rec("shaderSource", s.kind, text); }
   compileShader(s) { this.rec("compileShader", s.kind); }
+  /** A lost context fails every build with an empty log, as the browser does; `lost` is that context. */
+  isContextLost() { return this.opts.lost === true; }
+
   getShaderParameter(s, what) {
     this.rec("getShaderParameter", s.kind, what);
+    if (this.opts.lost) return false;
     const log = this.opts.compileLogs?.[s.kind === this.FRAGMENT_SHADER ? "fragment" : "vertex"];
     return log === undefined;
   }
-  getShaderInfoLog(s) { return this.opts.compileLogs?.[s.kind === this.FRAGMENT_SHADER ? "fragment" : "vertex"] ?? ""; }
+  getShaderInfoLog(s) {
+    const log = this.opts.compileLogs?.[s.kind === this.FRAGMENT_SHADER ? "fragment" : "vertex"];
+    // the WebGL spec: a lost context answers null, not an empty string
+    return log ?? (this.opts.lost ? null : "");
+  }
   deleteShader(s) { this.rec("deleteShader", s.kind); }
   createProgram() { const p = { id: ++ids }; this.rec("createProgram"); return p; }
   attachShader(p, s) { this.rec("attachShader", s.kind); }
   linkProgram() { this.rec("linkProgram"); }
-  getProgramParameter(_p, what) { this.rec("getProgramParameter", what); return this.opts.linkLog === undefined; }
-  getProgramInfoLog() { return this.opts.linkLog ?? ""; }
+  getProgramParameter(_p, what) { this.rec("getProgramParameter", what); return this.opts.lost ? false : this.opts.linkLog === undefined; }
+  getProgramInfoLog() { return this.opts.linkLog ?? (this.opts.lost ? null : ""); }
   deleteProgram() { this.rec("deleteProgram"); }
   getUniformLocation(p, name) { this.rec("getUniformLocation", name); return name === "missing" ? null : { name }; }
   useProgram(p) { this.bound = p; this.rec("useProgram"); }

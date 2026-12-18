@@ -11,6 +11,7 @@ import { createGpu } from "../gpu.js";
 import { FakeGl, fakeCanvas } from "./fake-gl.mjs";
 
 const GLSL = "#version 300 es\nprecision highp float;\nout vec4 o;\nvoid main() { o = vec4(1.0); }\n";
+const LOST_CONTEXT = "the browser lost the GPU context: the program may be too heavy for this GPU, or the page holds too many WebGL canvases";
 const hexOf = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8").trim();
 
@@ -41,12 +42,12 @@ function readAnswer(bytes) {
   return { tag: w[2], kind, log: new TextDecoder().decode(bytes.subarray(20, 20 + w[4])) };
 }
 
-function rig({ gl = new FakeGl(), scratch = new FakeGl(), canvases = new Map(), refuse = false } = {}) {
+function rig({ gl = new FakeGl(), scratch = new FakeGl(), canvases = new Map(), refuse = false, moreScratches = [] } = {}) {
   const answers = [];
   const made = [];
   const gpu = createGpu({
     canvasOf: (node) => canvases.get(node) ?? null,
-    makeCanvas: () => { const c = fakeCanvas(scratch, { refuse }); made.push(c); return c; },
+    makeCanvas: () => { const c = fakeCanvas(made.length && moreScratches.length ? moreScratches.shift() : scratch, { refuse }); made.push(c); return c; },
     answer: (bytes) => answers.push(readAnswer(bytes)),
   });
   return { gpu, gl, scratch, answers, made, canvases };
@@ -102,6 +103,52 @@ test("a program that does not compile or link is answered with the browser's log
   link.canvases.set(NODE, node);
   link.gpu.draw(9, NODE, 4, 4, words());
   assert.equal(link.gl.named("drawArrays").length, 0);
+});
+
+test("a lost context under a build says the browser lost it, and the build is retried once on a fresh canvas", () => {
+  const first = new FakeGl({ lost: true });
+  const again = new FakeGl({ lost: true });
+  const { gpu, answers, made } = rig({ scratch: first, moreScratches: [again] });
+  gpu.program(3, GLSL, table([]));
+  assert.deepEqual(answers, [{ tag: 3, kind: GPU_ANSWER.COMPILE_FAILED, log: LOST_CONTEXT }], "said once, as the browser's doing, not the program's");
+  assert.equal(made.length, 2, "the build is retried on a fresh canvas");
+  assert.ok(first.named("createProgram").length === 0 && again.named("createProgram").length === 0, "no link is asked of a lost context");
+  assert.ok(again.named("createShader").length >= 1, "the retry tried the build in the fresh context");
+});
+
+test("a lost context whose retry builds is a working program, and the fresh context checks the next one", () => {
+  const fresh = new FakeGl();
+  const { gpu, gl, canvases, answers, made } = rig({ scratch: new FakeGl({ lost: true }), moreScratches: [fresh] });
+  gpu.program(3, GLSL, table([]));
+  assert.deepEqual(answers, [], "a program that builds on the retry says nothing");
+  assert.equal(fresh.named("createProgram").length, 1);
+  assert.equal(made.length, 2, "the retry is one fresh canvas");
+  gpu.program(4, GLSL, table([]));
+  assert.equal(made.length, 2, "the fresh context is the checking one now, no second retry");
+  assert.equal(fresh.named("createProgram").length, 2);
+  canvases.set(NODE, fakeCanvas(gl));
+  gpu.draw(3, NODE, 4, 4, words());
+  assert.equal(gl.named("drawArrays").length, 1, "the program draws");
+});
+
+test("an empty log with the context there is the page's own text, and earns no retry", () => {
+  const { gpu, answers, made } = rig({ scratch: new FakeGl({ compileLogs: { fragment: "" } }) });
+  gpu.program(3, GLSL, table([]));
+  assert.deepEqual(answers, [{ tag: 3, kind: GPU_ANSWER.COMPILE_FAILED, log: "the program did not compile" }]);
+  assert.equal(made.length, 1, "a context that is there does not earn a retry");
+});
+
+test("a driver's log goes through unchanged, the context lost or not", () => {
+  const compile = rig({ scratch: new FakeGl({ compileLogs: { fragment: "0:4: 'x' : undeclared identifier\n" } }) });
+  compile.gpu.program(1, GLSL, table([]));
+  assert.deepEqual(compile.answers, [{ tag: 1, kind: GPU_ANSWER.COMPILE_FAILED, log: "0:4: 'x' : undeclared identifier\n" }]);
+  const link = rig({ scratch: new FakeGl({ linkLog: "varying mismatch" }) });
+  link.gpu.program(2, GLSL, table([]));
+  assert.deepEqual(link.answers, [{ tag: 2, kind: GPU_ANSWER.COMPILE_FAILED, log: "varying mismatch" }]);
+  const lost = rig({ scratch: new FakeGl({ lost: true, compileLogs: { vertex: "0:1: 'x': syntax error\n" } }) });
+  lost.gpu.program(3, GLSL, table([]));
+  assert.deepEqual(lost.answers, [{ tag: 3, kind: GPU_ANSWER.COMPILE_FAILED, log: "0:1: 'x': syntax error\n" }], "the driver said something, so that is the answer");
+  assert.equal(lost.made.length, 1, "and a log earned no retry");
 });
 
 test("no WebGL2 is a failed program, said once with why", () => {

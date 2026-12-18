@@ -26,6 +26,9 @@ const VIEW_OF = /** @type {Record<number, (buf: ArrayBuffer, at: number, n: numb
 /** The float extension a read needs: without it a float color buffer is not renderable. */
 const FLOAT_EXTENSION = "EXT_color_buffer_float";
 
+/** What a failed build says when the browser lost the context under it: the context's doing, not the program's. */
+const LOST_CONTEXT = "the browser lost the GPU context: the program may be too heavy for this GPU, or the page holds too many WebGL canvases";
+
 /** The most pixels one read allocates floats for (16 bytes each): a read asked for more is a failed read, not an allocation. */
 const MAX_READ_PIXELS = 1 << 23;
 
@@ -117,7 +120,7 @@ export function createGpu(hooks) {
   const say = (tag, kind, log) => hooks.answer(encodeGpuAnswer({ tag, kind, log }));
 
   /**
-   * One stage, built; throws the browser's log when it does not compile.
+   * One stage, built; throws the browser's log, empty when it says nothing, when it does not compile.
    * @param {any} gl
    * @param {number} kind
    * @param {string} text
@@ -127,7 +130,7 @@ export function createGpu(hooks) {
     gl.shaderSource(stage, text);
     gl.compileShader(stage);
     if (!gl.getShaderParameter(stage, gl.COMPILE_STATUS)) {
-      const log = gl.getShaderInfoLog(stage) || "the program did not compile";
+      const log = gl.getShaderInfoLog(stage) || "";
       gl.deleteShader(stage);
       throw new Error(log);
     }
@@ -135,12 +138,15 @@ export function createGpu(hooks) {
   };
 
   /**
-   * The program in `gl`, built the first time and kept; null, and answered once, when it does not build there.
+   * The program in `gl`, built the first time and kept; null, and answered once, when it does not build there. A build
+   * that failed with an empty log in a context the browser has lost is retried once on a fresh canvas (`retried` marks
+   * that retry, so a retry is never retried again); the retry answers its own failure.
    * @param {any} gl
    * @param {number} id
+   * @param {boolean} [retried]
    * @returns {Built | null}
    */
-  const build = (gl, id) => {
+  const build = (gl, id, retried = false) => {
     const p = programs.get(id);
     if (!p || lost.has(gl)) return null;
     let mine = built.get(gl);
@@ -153,15 +159,17 @@ export function createGpu(hooks) {
     let fragment = null;
     /** @type {any} */
     let handle = null;
+    let blank = "the program did not compile";
     try {
       vertex = compile(gl, gl.VERTEX_SHADER, FULL_SCREEN_VERTEX);
       fragment = compile(gl, gl.FRAGMENT_SHADER, p.glsl);
+      blank = "the program did not link";
       handle = gl.createProgram();
       gl.attachShader(handle, vertex);
       gl.attachShader(handle, fragment);
       gl.linkProgram(handle);
       if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
-        const log = gl.getProgramInfoLog(handle) || "the program did not link";
+        const log = gl.getProgramInfoLog(handle) || "";
         gl.deleteProgram(handle);
         handle = null;
         throw new Error(log);
@@ -169,8 +177,16 @@ export function createGpu(hooks) {
     } catch (err) {
       if (vertex) gl.deleteShader(vertex);
       if (fragment) gl.deleteShader(fragment);
+      const log = String(/** @type {Error} */ (err).message);
+      if (!retried && !log && gl.isContextLost?.() && gl === checking) {
+        // the browser lost the context under the build and its log says nothing: one retry on a fresh canvas, and the
+        // program is checked in it from now on
+        const retry = contextOf(hooks.makeCanvas());
+        checking = retry;
+        if (retry) return build(retry, id, true);
+      }
       p.failed = true;
-      say(id, GPU_ANSWER.COMPILE_FAILED, String(/** @type {Error} */ (err).message));
+      say(id, GPU_ANSWER.COMPILE_FAILED, log || (gl.isContextLost?.() ? LOST_CONTEXT : blank));
       return null;
     }
     gl.deleteShader(vertex);
