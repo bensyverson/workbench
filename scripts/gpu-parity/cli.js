@@ -8,7 +8,10 @@ import { caseArgs, compareReadback, draw, findSleepy, findWb, gridLabel, jobOf, 
 
 const USAGE = `gpu-parity: the browser parity check for Bench's GLSL, the GPU against the IR interpreter.
 
-  check    [--json]   every recorded case (noise, lens, the fields sketches) over its param sets: GLSL within the kit's figure of the interpreter
+  check    [--json] [--passes <n>]
+                      every recorded case (noise, lens, the fields sketches, an accumulating surface) over its param sets: GLSL within the
+                      kit's figure of the interpreter. --passes <n> sums n passes in the accumulating cases (the interpreter's reference
+                      is the mean of the shader over passes 0 to n - 1, VIEWS.md [gpu.accumulate]); a deterministic shader keeps the figure
   faults   [--json]   planted faults in the emitted GLSL (operator, constant, swizzle, rounding, ...): which the figure catches
   pixel <file.bench> --grid <n> --pixel <i>,<j> [--set <p>=<v>,...]...
                       one pixel: the interpreter's steps with their Bench spans beside the GPU's value (wb gpu --pixel)
@@ -26,6 +29,18 @@ const worstLine = (text) => {
 };
 
 /**
+ * `--passes <n>` of a line: the number, undefined when it is not there, or an Error that says what is wrong.
+ * @param {string[]} args
+ * @returns {number | Error | undefined}
+ */
+function passesFlag(args) {
+  const at = args.indexOf("--passes");
+  if (at < 0) return undefined;
+  const n = Number(args[at + 1]);
+  return Number.isInteger(n) && n >= 1 && n <= 1_000_000 ? n : new Error("`--passes` needs a whole number of passes from 1 to 1000000");
+}
+
+/**
  * @param {string[]} args
  * @returns {number}
  */
@@ -37,12 +52,19 @@ function check(args) {
     return 2;
   }
   const wb = findWb();
-  const { renderer, results } = runCases(wb, p.sleepy, CASES);
+  const passes = passesFlag(args);
+  if (passes instanceof Error) {
+    console.error(`${passes.message}\n\n${USAGE}`);
+    return 2;
+  }
+  const cases = CASES.map((c) => (c.passes !== undefined && passes !== undefined ? { ...c, passes } : c));
+  const { renderer, results } = runCases(wb, p.sleepy, cases);
   if (json) console.log(JSON.stringify({ renderer, results: results.map((r) => ({ case: r.case.name, ok: r.ok, text: r.text })) }));
   else {
     console.log(rendererLine(p.renderer));
     for (const r of results) {
-      console.log(`\n${r.case.name}  ${gridLabel(r.case.grid)}, ${r.case.sets.length} param sets (${r.case.sets.join("; ")})`);
+      const passes = r.case.passes === undefined ? "" : `, ${r.case.passes} passes`;
+      console.log(`\n${r.case.name}  ${gridLabel(r.case.grid)}${passes}, ${r.case.sets.length} param sets (${r.case.sets.join("; ")})`);
       console.log(r.text.trimEnd());
     }
   }

@@ -31,15 +31,41 @@ fn lowering_refusals(c: &Checked, found: &[bench_ir::ProfileFinding]) -> Vec<Fil
         if found.iter().any(|f| f.site == slot.span) {
             continue;
         }
-        // the lifted function's leading parameters are the captures; its last is the point the shader is called with
+        let (role, inputs) = role_of(&program, func);
+        // the lifted function's leading parameters are the captures; its last `inputs` are what the page calls it with
         let captures = program
             .funcs
             .get(func.index())
-            .map_or(0, |f| f.params.len().saturating_sub(1));
+            .map_or(0, |f| f.params.len().saturating_sub(inputs));
         let entry = bench_gpu::Entry { func, captures };
-        out.extend(entry_diagnostics(&program, entry, slot.span));
+        out.extend(entry_diagnostics(&program, entry, role, slot.span));
     }
     out
+}
+
+/// Which of a surface's functions a slot holds, and how many parameters the page calls it with, read from its trailing
+/// parameters: `(vec2f, int)` is an accumulating surface's shader, `(vec4f)` its `show`, anything else a pixel shader (so a
+/// function of no role is refused as one, with the pixel role's message).
+fn role_of(program: &bench_ir::Program, func: bench_ir::FuncId) -> (bench_gpu::Role, usize) {
+    use bench_ir::{FloatTy, IntTy, Ty};
+    let Some(f) = program.funcs.get(func.index()) else {
+        return (bench_gpu::Role::Pixel, 1);
+    };
+    let ty = |i: usize| {
+        f.params
+            .get(i)
+            .and_then(|p| f.local(p.local))
+            .and_then(|l| program.types.get(l.ty))
+    };
+    let n = f.params.len();
+    let is_vec = |t: Option<&Ty>, k: u8| matches!(t, Some(Ty::Vec(v)) if v.n == k && v.of == FloatTy::F32);
+    if n >= 2 && is_vec(ty(n - 2), 2) && matches!(ty(n - 1), Some(Ty::Int(IntTy::I32))) {
+        (bench_gpu::Role::Pass, 2)
+    } else if n >= 1 && is_vec(ty(n - 1), 4) {
+        (bench_gpu::Role::Show, 1)
+    } else {
+        (bench_gpu::Role::Pixel, 1)
+    }
 }
 
 /// What the page's compile of one shader refuses, as the page does it: the lowering's refusals, a bug in the lowering, and a
@@ -47,9 +73,10 @@ fn lowering_refusals(c: &Checked, found: &[bench_ir::ProfileFinding]) -> Vec<Fil
 fn entry_diagnostics(
     program: &bench_ir::Program,
     entry: bench_gpu::Entry,
+    role: bench_gpu::Role,
     site: bench_ir::SrcSpan,
 ) -> Vec<FileDiagnostic> {
-    match bench_gpu::compile_framed(program, entry) {
+    match bench_gpu::compile_role(program, entry, role) {
         Err(failure) => failure_diagnostics(site, failure),
         Ok((module, _)) => match wb_ui::surface::fixed_param_words(program, &module) {
             Ok(_) => Vec::new(),
@@ -116,7 +143,21 @@ pub let p = Shader().pixel((uv) => vec4f(uv.x * f32(gain.value), uv.y, 0.0, 1.0)
         let c = bench_check::check_source(SHADER);
         assert!(c.ok(), "{:?}", c.diagnostics);
         let (program, entry, span) = slot_entry(&c);
-        assert!(entry_diagnostics(&program, entry, span).is_empty());
+        assert!(entry_diagnostics(&program, entry, bench_gpu::Role::Pixel, span).is_empty());
+    }
+
+    #[test]
+    fn a_function_held_to_a_role_it_does_not_fit_is_refused_in_that_roles_words() {
+        let c = bench_check::check_source(SHADER);
+        let (program, entry, span) = slot_entry(&c);
+        let d = entry_diagnostics(&program, entry, bench_gpu::Role::Pass, span);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(
+            d[0].diagnostic.message.contains("a vec2f and an int"),
+            "{}",
+            d[0].diagnostic.message
+        );
+        assert_eq!(role_of(&program, entry.func), (bench_gpu::Role::Pixel, 1));
     }
 
     #[test]
@@ -146,7 +187,7 @@ pub let p = Shader().pixel((uv) => vec4f(uv.x * f32(gain.value), uv.y, 0.0, 1.0)
         for k in &mut program.consts {
             k.value = None;
         }
-        let d = entry_diagnostics(&program, entry, span);
+        let d = entry_diagnostics(&program, entry, bench_gpu::Role::Pixel, span);
         assert_eq!(d.len(), 1, "{d:?}");
         assert_eq!(d[0].diagnostic.severity, Severity::Error);
         assert!(d[0].diagnostic.message.contains("gain"), "{}", d[0].diagnostic.message);

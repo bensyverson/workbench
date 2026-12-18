@@ -320,3 +320,55 @@ fn the_bytes_are_the_ones_the_page_reads_and_writes() {
     };
     assert_eq!(hex(&failed.encode()), fixture("gpu-failed-bytes.hex"));
 }
+
+/// The accumulator's row (`GPU_ACCUMULATOR`, VIEWS.md `[gpu.accumulate]`): a program that reads the sum so far lists the
+/// texture the page owns. It carries no texels, so a draw's words are what they were without it.
+fn with_accumulator() -> GpuTable {
+    GpuTable {
+        uniforms: vec![GpuUniform {
+            name: "u_n".into(),
+            ty: gpu_type::I32,
+            size: 1,
+            len: 1,
+        }],
+        textures: vec![
+            GpuTexture {
+                name: "u_pic".into(),
+                format: gpu_texture_format::RGBA8,
+                width: 2,
+                height: 2,
+            },
+            GpuTexture {
+                name: wb_abi::GPU_ACCUMULATOR.into(),
+                format: gpu_texture_format::RGBA32F,
+                width: 1,
+                height: 1,
+            },
+        ],
+    }
+}
+
+#[test]
+fn the_accumulator_row_round_trips_and_carries_no_texels() {
+    let t = with_accumulator();
+    assert_eq!(wb_abi::GPU_ACCUMULATOR, "wb_acc");
+    assert_eq!(GpuTable::decode(&t.encode()).expect("decodes"), t);
+    // the picture's four words and the uniform's one; the host's texture adds none
+    assert_eq!(t.textures[1].words(), 0);
+    assert_eq!(t.texture_words(), 4);
+}
+
+#[test]
+fn the_accumulator_row_must_be_a_float_texture() {
+    for format in [gpu_texture_format::RGBA8, gpu_texture_format::RGBA32UI] {
+        let mut t = with_accumulator();
+        t.textures[1].format = format;
+        assert!(
+            matches!(
+                GpuTable::decode(&t.encode()),
+                Err(RunDecodeError::Corrupt("accumulator format"))
+            ),
+            "{format}"
+        );
+    }
+}

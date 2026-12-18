@@ -36,6 +36,13 @@ export class FakeGl {
     this.TEXTURE_MAG_FILTER = 0x2800;
     this.NEAREST = 0x2600;
     this.TEXTURE0 = 0x84c0;
+    this.COLOR_BUFFER_BIT = 0x4000;
+    this.SYNC_GPU_COMMANDS_COMPLETE = 0x9117;
+    this.ALREADY_SIGNALED = 0x911a;
+    this.TIMEOUT_EXPIRED = 0x911b;
+    this.fences = [];
+    /** How many polls a new fence stays pending for (set it between frames to change the GPU's pace). */
+    this.fenceLag = 0;
     this.TEXTURE_WRAP_S = 0x2802;
     this.TEXTURE_WRAP_T = 0x2803;
     this.CLAMP_TO_EDGE = 0x812f;
@@ -52,6 +59,9 @@ export class FakeGl {
     /** Every texture upload: the texture, the unit it was bound to, its size, a copy of its bytes and the unpack state in force. */
     this.uploads = [];
     this.pixelStore = new Map();
+    /** Every draw, in order: the texture it went into (or `"canvas"`), the units' textures and the uniforms. */
+    this.draws = [];
+    this.fb = null;
     /** Each texture's last `texParameteri`, by id. */
     this.params = new Map();
   }
@@ -91,7 +101,8 @@ export class FakeGl {
   getProgramInfoLog() { return this.opts.linkLog ?? (this.opts.lost ? null : ""); }
   deleteProgram() { this.rec("deleteProgram"); }
   getUniformLocation(p, name) { this.rec("getUniformLocation", name); return name === "missing" ? null : { name }; }
-  useProgram(p) { this.bound = p; this.rec("useProgram"); }
+  // a program keeps its own uniforms, as a real one does
+  useProgram(p) { this.bound = p; this.uniforms = p.uniforms ??= new Map(); this.rec("useProgram"); }
 
   // `uniform1fv` ... `uniform4uiv`: recorded with a copy of the values and the type they were given as
   uniform1fv(l, v) { this.setUniform("uniform1fv", l, v); }
@@ -107,16 +118,31 @@ export class FakeGl {
   uniform3uiv(l, v) { this.setUniform("uniform3uiv", l, v); }
   uniform4uiv(l, v) { this.setUniform("uniform4uiv", l, v); }
   uniform1i(l, v) { this.setUniform("uniform1i", l, [v]); }
+  uniform1f(l, v) { this.setUniform("uniform1f", l, [v]); }
   setUniform(method, loc, values) {
     const copy = values.slice();
     this.uniforms.set(loc.name, { method, values: copy, type: copy.constructor.name });
     this.rec(method, loc.name, [...copy]);
   }
 
+  // fences: signaled once `fenceLag` polls have passed (read when the fence is made), the polls being a frame's start each
+  fenceSync() { this.rec("fenceSync"); const f = { id: ++ids, polls: 0, lag: this.fenceLag ?? 0, deleted: false }; this.fences.push(f); return f; }
+  clientWaitSync(f) { this.rec("clientWaitSync"); return f.polls++ >= f.lag ? this.ALREADY_SIGNALED : this.TIMEOUT_EXPIRED; }
+  deleteSync(f) { this.rec("deleteSync"); f.deleted = true; }
+  finish() { this.rec("finish"); }
+
   viewport(...a) { this.rec("viewport", ...a); this.size = [a[2], a[3]]; }
   drawArrays(...a) {
     this.rec("drawArrays", ...a);
     this.last = { size: this.size, uniforms: new Map(this.uniforms), target: this.target ?? "canvas" };
+    // the whole state of one draw: where it went (the texture of the bound framebuffer, or the canvas), and which texture
+    // each unit held (a texture a draw both reads and writes is the feedback loop a browser refuses)
+    this.draws.push({
+      into: this.target === "fbo" ? (this.fb?.tex ?? null) : "canvas",
+      units: new Map(this.units),
+      uniforms: new Map(this.uniforms),
+      program: this.bound,
+    });
   }
 
   createTexture() { this.rec("createTexture"); return { id: ++ids }; }
@@ -143,9 +169,11 @@ export class FakeGl {
     const t = this.units.get(this.unit);
     if (t) this.params.set(t.id, { ...this.params.get(t.id), [name]: v });
   }
-  createFramebuffer() { this.rec("createFramebuffer"); return { id: ++ids }; }
-  bindFramebuffer(_t, fb) { this.rec("bindFramebuffer", fb === null ? null : "fbo"); this.target = fb === null ? "canvas" : "fbo"; }
-  framebufferTexture2D() { this.rec("framebufferTexture2D"); }
+  createFramebuffer() { this.rec("createFramebuffer"); return { id: ++ids, tex: null }; }
+  bindFramebuffer(_t, fb) { this.rec("bindFramebuffer", fb === null ? null : "fbo"); this.fb = fb; this.target = fb === null ? "canvas" : "fbo"; }
+  framebufferTexture2D(_target, _attachment, _texTarget, tex) { this.rec("framebufferTexture2D", tex?.id ?? null); if (this.fb) this.fb.tex = tex?.id ?? null; }
+  clearColor(...a) { this.rec("clearColor", ...a); }
+  clear(bits) { this.rec("clear", bits, this.fb?.tex ?? null); }
   checkFramebufferStatus() { this.rec("checkFramebufferStatus"); return this.opts.framebufferStatus ?? this.FRAMEBUFFER_COMPLETE; }
   deleteTexture(t) { this.rec("deleteTexture", t?.id ?? null); }
   deleteFramebuffer() { this.rec("deleteFramebuffer"); }

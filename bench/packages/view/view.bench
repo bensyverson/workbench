@@ -83,6 +83,8 @@ export record Attrs {
   // the kit's own ([gesture.one], [land.at], [node.key], [drag.over])
   at: vec2? = none, on: Gesture? = none, drag: Drag? = none, over: Over? = none, drop: Drop? = none,
   from: vec2? = none, key: String? = none,
+  // an accumulating surface's pass count ([gpu.accumulate])
+  passes: int? = none,
 }
 
 /// What a view's function returns ([node.surface]): an element, text, a GPU surface or an image. Text is data,
@@ -91,6 +93,8 @@ export union Node {
   el(tag: Tag, attrs: Attrs, kids: [Node]),
   text(value: String),
   surface(shader: gpu (vec2f) -> vec4f, attrs: Attrs),
+  accumulate(shader: gpu (vec2f, int) -> vec4f, attrs: Attrs),
+  accumulateShown(shader: gpu (vec2f, int) -> vec4f, show: gpu (vec4f) -> vec4f, attrs: Attrs),
   image(width: int, height: int, rgba: Bytes),
 }
 
@@ -103,6 +107,19 @@ export fn el(tag: Tag, attrs: Attrs, kids: [Node]) -> Node {
 /// `<shader>` call per pixel ([gpu.surface], draft). The one node that holds a function.
 export fn surface(shader: gpu (vec2f) -> vec4f, attrs: Attrs) -> Node {
   return .surface(shader: shader, attrs: attrs)
+}
+
+/// `accumulate(<shader>, .(x: <x>, y: <y>, width: <w>, height: <h>, passes: <n>))`: a surface whose picture is the mean of
+/// `<shader>` over the passes 0 to `<n>` - 1, `<shader>` taking the point and the pass index ([gpu.accumulate]). The mean is
+/// drawn as it is.
+export fn accumulate(shader: gpu (vec2f, int) -> vec4f, attrs: Attrs) -> Node {
+  return .accumulate(shader: shader, attrs: attrs)
+}
+
+/// `accumulateShown(<shader>, <show>, .(…, passes: <n>))`: as `accumulate`, with `<show>`, a `gpu (vec4f) -> vec4f`, run on
+/// the mean (a tone curve, an exposure) ([gpu.accumulate]).
+export fn accumulateShown(shader: gpu (vec2f, int) -> vec4f, show: gpu (vec4f) -> vec4f, attrs: Attrs) -> Node {
+  return .accumulateShown(shader: shader, show: show, attrs: attrs)
 }
 
 /// `image(width: <w>, height: <h>, rgba: <bytes>)`: `<w>` by `<h>` pixels the Program computed, row-major RGBA, four

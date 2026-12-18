@@ -265,6 +265,14 @@ fn uniform_rows(b: &Built, words: &[u32]) -> Vec<String> {
     }
     // texture rows beside the uniform rows: a picture's texels follow the uniforms' words in a draw
     for t in &b.shader.table().textures {
+        if t.name == wb_abi::GPU_ACCUMULATOR {
+            rows.push(format!(
+                "  {} {} (the page's own: the sum so far, as big as the canvas)",
+                t.name,
+                format_name(t.format)
+            ));
+            continue;
+        }
         rows.push(format!(
             "  {} {} {}x{} (the draw's bytes)",
             t.name,
@@ -347,12 +355,42 @@ pub(crate) fn gpu_verb(args: &[&str], host: &dyn Host) -> Output {
     }
     let first = &built[0];
     for b in &built[1..] {
-        if b.shader.glsl().source != first.shader.glsl().source || b.shader.table() != first.shader.table() {
+        if b.shader.glsl().source != first.shader.glsl().source
+            || b.shader.table() != first.shader.table()
+            || shows(&b.shader) != shows(&first.shader)
+        {
             return failed(
                 Exit::No,
                 format!(
                     "the param sets `{}` and `{}` compile to different shaders, so one program cannot be drawn for both; a `--set` may change only a value the shader reads as a uniform.\n",
                     first.label, b.label
+                ),
+            );
+        }
+    }
+    // `--passes` is for a surface that accumulates: the one that does not has no passes to sum
+    let accumulating = first.shader.accumulation().is_some();
+    if a.passes.is_some() && !accumulating {
+        return Output::usage(format!(
+            "`--passes` needs an accumulating surface, and surface {} of `{}` does not accumulate: it is drawn by `surface(...)`, not `accumulate(...)`.\n",
+            a.surface, first.view
+        ));
+    }
+    if let Some(acc) = first.shader.accumulation() {
+        if a.pixel.is_some() {
+            return Output::usage(
+                "the pixel debugger has no pass index for accumulate surfaces yet: `--pixel` cannot trace one pixel of a picture that is a mean of passes.\n"
+                    .to_string(),
+            );
+        }
+        // a count the page cannot run (W020) is not summed as some other number: the verb's own `--passes` is the way to look anyway
+        if a.passes.is_none() && !(1..=i64::from(wb_ui::findings::MAX_PASSES as i32)).contains(&acc.passes) {
+            return failed(
+                Exit::No,
+                format!(
+                    "W020 the surface's `passes` is {}, and an accumulating surface sums from 1 to {} passes; fix it in the view, or give `--passes <n>` to look at the shader anyway.\n",
+                    acc.passes,
+                    wb_ui::findings::MAX_PASSES
                 ),
             );
         }
@@ -363,7 +401,7 @@ pub(crate) fn gpu_verb(args: &[&str], host: &dyn Host) -> Output {
     let mut froms = Froms::default();
     let mut sets = Vec::new();
     for b in &built {
-        match reference(&b.shader, b.frame, a.grid, &mut froms) {
+        match reference(&b.shader, b.frame, a.grid, a.passes, &mut froms) {
             Ok(r) => sets.push(RefSet {
                 label: b.label.clone(),
                 pixels: r.colors,
@@ -386,6 +424,12 @@ pub(crate) fn gpu_verb(args: &[&str], host: &dyn Host) -> Output {
         return Output::ok(describe_json(&a, &built, &reference));
     }
     Output::ok(describe(&a, &built, &reference, &texts[0]))
+}
+
+/// An accumulating surface's display program and table, which must be one for every set as the shader is.
+fn shows(s: &Shader) -> Option<(String, Vec<u8>)> {
+    let show = s.accumulation()?.show.as_deref()?;
+    Some((show.glsl().source.clone(), show.table().encode()))
 }
 
 fn compared(
@@ -445,7 +489,7 @@ fn compared(
 fn describe_json(a: &Args, built: &[Built], r: &Reference) -> String {
     let first = &built[0];
     let sets = built.iter().zip(&r.sets).map(|(b, s)| {
-        Value::object([
+        let mut set = vec![
             ("label", Value::string(s.label.clone())),
             (
                 "words",
@@ -467,9 +511,32 @@ fn describe_json(a: &Args, built: &[Built], r: &Reference) -> String {
                         .collect(),
                 ),
             ),
+        ];
+        // the second program's words follow, as the draw carries them after the passes
+        if let Some(acc) = b.shader.accumulation() {
+            let words = acc.show_words().iter().map(|w| Value::Number(f64::from(*w))).collect();
+            set.push(("showWords", Value::Array(words)));
+        }
+        Value::object(set)
+    });
+    // an accumulating surface: the count of passes the reference sums and the page's second program (the pass program is
+    // the top-level `glsl`); each set's `showWords` are that program's words, which follow `words` and the passes in a draw
+    let accumulate = first.shader.accumulation().map(|acc| {
+        Value::object([
+            (
+                "passes",
+                Value::Number(f64::from(a.passes.unwrap_or(acc.passes as u32))),
+            ),
+            (
+                "show",
+                Value::object([
+                    ("glsl", Value::string(acc.show_glsl())),
+                    ("table", Value::string(hex(&acc.show_table().encode()))),
+                ]),
+            ),
         ])
     });
-    canonical(&Value::object([
+    let mut fields = vec![
         ("target", Value::string(a.target)),
         ("program", Value::string(first.program.clone())),
         ("view", Value::string(first.view.clone())),
@@ -487,7 +554,11 @@ fn describe_json(a: &Args, built: &[Built], r: &Reference) -> String {
             ]),
         ),
         ("sets", Value::Array(sets.collect())),
-    ])) + "\n"
+    ];
+    if let Some(x) = accumulate {
+        fields.push(("accumulate", x));
+    }
+    canonical(&Value::object(fields)) + "\n"
 }
 
 /// How many sample pixels a set prints without `--pixels`.

@@ -396,6 +396,17 @@ strings! {
 }
 
 strings! {
+    /// The names an accumulating surface's programs share with the page (`bench_gpu::role`): the texture row of the sum so
+    /// far (`GpuTable`'s accumulator row), the pass index (an `int`) and the number of passes the sum holds (a `float`).
+    /// The page sets the last two itself, so neither is in a table's words.
+    gpu_name {
+        ACCUMULATOR = "wb_acc",
+        PASS = "wb_pass",
+        PASSES = "wb_passes",
+    }
+}
+
+strings! {
     /// The attribute whose change empties a text box, even one a person is in (the core changes its value each time the box's
     /// words were taken, as the box's own `value` is not written under a person's typing). Its first value empties nothing.
     clear_mark {

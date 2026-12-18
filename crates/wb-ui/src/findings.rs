@@ -5,10 +5,14 @@
 use crate::node::{Element, GestureKind, Node, Transform, Value};
 use crate::table::attr_id;
 
+/// The most passes an accumulating surface may ask for: its sum is an `f32` count of passes, exact below 2^24, and a page
+/// that draws a million passes of a picture is not a picture a view meant.
+pub const MAX_PASSES: i64 = 1_000_000;
+
 /// One finding of the render check.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
-    /// `W007`, `W016` or `G008` (VIEW-CODES.md).
+    /// `W007`, `W016`, `W020` or `G008` (VIEW-CODES.md).
     pub code: &'static str,
     pub message: String,
     pub fix: String,
@@ -24,6 +28,15 @@ impl Finding {
     pub fn w016(message: impl Into<String>, fix: impl Into<String>) -> Finding {
         Finding {
             code: "W016",
+            message: message.into(),
+            fix: fix.into(),
+        }
+    }
+
+    /// An accumulating surface whose `passes` the page cannot run (`[gpu.accumulate]`).
+    pub fn w020(message: impl Into<String>, fix: impl Into<String>) -> Finding {
+        Finding {
+            code: "W020",
             message: message.into(),
             fix: fix.into(),
         }
@@ -75,11 +88,32 @@ pub fn misplaced(n: &Node) -> Vec<Finding> {
         }
         for (id, _) in s.attrs.iter() {
             let name = id.info().name;
-            if !rect.contains(&name) && name != "key" && name != "title" {
+            if name == "passes" && s.accumulate.is_some() {
+                continue;
+            }
+            if name == "passes" {
+                out.push(Finding::w007(
+                    "`passes` is not an attribute of a `surface`: only `accumulate` takes it",
+                    "write `accumulate(<shader>, .(…, passes: <n>))` with a shader of `(uv, pass)`, or drop `passes`",
+                ));
+            } else if !rect.contains(&name) && name != "key" && name != "title" {
                 out.push(Finding::w007(
                     format!("`{name}` is not an attribute of a surface"),
-                    "a surface takes `x`, `y`, `width`, `height`, `key` and `title`; draw anything else in the shader, or over it with a sibling",
+                    "a surface takes `x`, `y`, `width`, `height`, `key` and `title` (and `passes` on `accumulate`); draw anything else in the shader, or over it with a sibling",
                 ));
+            }
+        }
+        if s.accumulate.is_some() {
+            match s.attrs.get("passes") {
+                Some(Value::Int(n)) if (1..=MAX_PASSES).contains(n) => {}
+                Some(Value::Int(n)) => out.push(Finding::w020(
+                    format!("`passes` is {n}, and an accumulating surface sums from 1 to {MAX_PASSES} passes"),
+                    format!("compute `passes` from 1 to {MAX_PASSES}, `.clamped()` if it comes from a param"),
+                )),
+                _ => out.push(Finding::w020(
+                    "an accumulating surface needs `passes: <n>`, how many passes its picture is the mean of",
+                    "write `passes: <n>` among its attributes, an `int` from 1",
+                )),
             }
         }
     });

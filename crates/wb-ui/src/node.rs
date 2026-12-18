@@ -225,13 +225,31 @@ pub struct Element {
 pub struct Surface {
     pub shader: Val,
     pub attrs: Attrs,
+    /// `Some` for an accumulating surface (`accumulate`, `[gpu.accumulate]`): its shader takes the pass index too.
+    pub accumulate: Option<Accumulate>,
+}
+
+/// What an accumulating surface adds to a surface: the display function run on the mean, if it has one.
+#[derive(Clone, Debug)]
+pub struct Accumulate {
+    pub show: Option<Val>,
 }
 
 impl PartialEq for Surface {
     /// The attributes by their data; the shader by bench-rt's `==`, which says two functions are never equal (not even a
     /// function and itself), so a surface equals no surface.
     fn eq(&self, other: &Surface) -> bool {
-        bench_rt::val_eq(&self.shader, &other.shader) && self.attrs == other.attrs
+        bench_rt::val_eq(&self.shader, &other.shader)
+            && self.attrs == other.attrs
+            && match (&self.accumulate, &other.accumulate) {
+                (None, None) => true,
+                (Some(a), Some(b)) => match (&a.show, &b.show) {
+                    (None, None) => true,
+                    (Some(x), Some(y)) => bench_rt::val_eq(x, y),
+                    _ => false,
+                },
+                _ => false,
+            }
     }
 }
 

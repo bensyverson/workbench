@@ -31,6 +31,7 @@ export const GPU_TYPE = Object.freeze({ F32: 1, I32: 2, U32: 3 });
 export const GPU_ANSWER = Object.freeze({ PIXELS: 1, COMPILE_FAILED: 2, READ_FAILED: 3 });
 export const GPU_TEXTURE_FORMAT = Object.freeze({ RGBA8: 1, RGBA32F: 2, RGBA32UI: 3 });
 export const MESSAGE_KIND = Object.freeze({ JOB: 1, REPORT: 2, LOG: 3, SLOTS: 4, KEYS: 5, GPU_TABLE: 6, GPU_ANSWER: 7 });
+export const GPU_NAME = Object.freeze({ ACCUMULATOR: "wb_acc", PASS: "wb_pass", PASSES: "wb_passes" });
 export const GESTURE_MARK = Object.freeze({ ATTR: "wb-gesture" });
 export const HOLD_MARK = Object.freeze({ ATTR: "data-hold", HELD: "data-held" });
 export const KEY_MARK = Object.freeze({ ATTR: "data-wb-keys", OWN: "own", SLIDER: "slider" });
@@ -345,9 +346,10 @@ export function readGpuTable(bytes) {
       const name = r.str(), format = r.word(), width = r.word(), height = r.word();
       if (uniforms.some((u) => u.name === name) || textures.some((x) => x.name === name)) throw new Error(`malformed uniform table: texture name ${name} is another row's`);
       if (format !== GPU_TEXTURE_FORMAT.RGBA8 && format !== GPU_TEXTURE_FORMAT.RGBA32F && format !== GPU_TEXTURE_FORMAT.RGBA32UI) throw new Error(`malformed uniform table: texture format ${format}`);
+      if (name === GPU_NAME.ACCUMULATOR && format !== GPU_TEXTURE_FORMAT.RGBA32F) throw new Error("malformed uniform table: the accumulator is a float texture");
       if (width === 0 || height === 0 || width > 2048 || height > 2048) throw new Error(`malformed uniform table: texture size ${width} by ${height}`);
-      // an RGBA8 texel is one word of a draw, the 16-byte formats four
-      total += width * height * (format === GPU_TEXTURE_FORMAT.RGBA8 ? 1 : 4);
+      // an RGBA8 texel is one word of a draw, the 16-byte formats four; the accumulator is the page's own and carries none
+      if (name !== GPU_NAME.ACCUMULATOR) total += width * height * (format === GPU_TEXTURE_FORMAT.RGBA8 ? 1 : 4);
       if (total > 0x3fffffff) throw new Error("malformed uniform table: too many words");
       textures.push({ name, format, width, height });
     }

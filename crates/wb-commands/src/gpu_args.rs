@@ -3,7 +3,7 @@
 use crate::Output;
 use bench_gpu::compare::Figure;
 
-pub(crate) const USAGE: &str = "usage: wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]... [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]\nSee `wb gpu --help`.\n";
+pub(crate) const USAGE: &str = "usage: wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]... [--passes <n>] [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]\nSee `wb gpu --help`.\n";
 
 /// The most a side of the grid may be.
 const MOST: u32 = 4096;
@@ -20,6 +20,8 @@ pub(crate) struct Args<'a> {
     /// set, the text as written.
     pub(crate) sets: Vec<Vec<(&'a str, f64)>>,
     pub(crate) readback: Option<&'a str>,
+    /// How many passes the reference of an accumulating surface sums (`--passes`); none is the surface's own `passes:`.
+    pub(crate) passes: Option<u32>,
     pub(crate) figure: Figure,
     pub(crate) pixels: bool,
     /// One pixel to trace (column, row from the bottom), instead of the whole report.
@@ -71,6 +73,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
     let mut words = Vec::new();
     let (mut program, mut view, mut readback, mut reason) = (None, None, None, None);
     let (mut surface, mut grid_text, mut tolerance) = (0usize, None, None::<&str>);
+    let mut passes = None::<u32>;
     let (mut sets, mut pixels, mut json) = (Vec::new(), false, false);
     let mut pixel_text = None::<&str>;
     let mut it = args.iter().copied().peekable();
@@ -90,6 +93,20 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
                 surface = v
                     .parse()
                     .map_err(|_| bad(format!("`--surface {v}` is not a whole number.")))?;
+            }
+            "--passes" => {
+                let v = value("--passes", "a number of passes")?;
+                passes = Some(
+                    v.parse::<u32>()
+                        .ok()
+                        .filter(|n| (1..=wb_ui::findings::MAX_PASSES as u32).contains(n))
+                        .ok_or_else(|| {
+                            bad(format!(
+                                "`--passes {v}` is not a number of passes: write a whole number from 1 to {}.",
+                                wb_ui::findings::MAX_PASSES
+                            ))
+                        })?,
+                );
             }
             "--grid" => grid_text = Some(value("--grid", "a size, `<n>` or `<w>x<h>`")?),
             "--set" => {
@@ -173,6 +190,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
         grid,
         sets,
         readback,
+        passes,
         figure,
         pixels,
         pixel,

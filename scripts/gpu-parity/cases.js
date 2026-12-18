@@ -34,6 +34,13 @@ const DATA_SETS = ["gain=1", "gain=1.7", "gain=0.6"];
 // high, so the shader's `(k & 2047, k >> 11)` wrap and the page's upload of a tall texture are held to the interpreter.
 const DATA_WRAP = "bench/examples/data-wrap-gpu.bench";
 
+// An accumulating surface (`accumulate`, VIEWS.md `[gpu.accumulate]`): a jittered supersample of a disc and a checker, the jitter a
+// function of the pass index in integer arithmetic (so the interpreter and the GPU use the same offsets exactly), 16 passes. The
+// reference is the interpreter's f32 mean over the passes; the GPU adds in f32, in pass order, so a deterministic shader keeps the
+// kit's figure. The page's progressive job (ping-pong, restart) is held by web/test/gpu-accumulate.test.mjs; the draw here is a read.
+const ACCUM = "bench/examples/accum-gpu.bench";
+const ACCUM_SETS = ["gain=1", "gain=1.7", "gain=0.6"];
+
 // The other fields sketches, one file each (a package has one `language`), at the harness's recorded grids and param sets
 // (the retired JS harness/cases.js, the JS kit's shader-diff): bulge at the book's 150-pixel panel; domain-warp at 132 by 90 over every
 // palette crossed with every level, each with its own t, seed and k; coverage at 64 by 48. Bulge's picture is piecewise
@@ -71,6 +78,7 @@ export const CASES = [
   { name: "blur-64", file: BLUR, grid: "64", sets: BLUR_SETS },
   { name: "data-64", file: DATA, grid: "64", sets: DATA_SETS },
   { name: "data-wrap-64", file: DATA_WRAP, grid: "64", sets: DATA_SETS },
+  { name: "accum-64", file: ACCUM, grid: "64", sets: ACCUM_SETS, passes: 16 },
   { name: "swirl-150", file: SWIRL, grid: "150", sets: SWIRL_SETS },
   { name: "bulge-150", file: BULGE, grid: "150", sets: BULGE_SETS },
   { name: "domain-warp-132x90", file: WARP, grid: "132x90", sets: WARP_SETS },

@@ -422,6 +422,7 @@ fn a_surface_in_a_uniform_frame_says_its_rectangle_as_fractions_of_the_drawing()
         vec![Node::Surface(wb_ui::node::Surface {
             shader: bench_rt::Val::Int(0),
             attrs,
+            accumulate: None,
         })],
     );
     let canvas_box = |d: &DomNode| d.kids[1].kids[0].clone();

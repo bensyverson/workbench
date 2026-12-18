@@ -28,6 +28,7 @@ mod export_macos;
 mod fix;
 mod format;
 mod gpu;
+mod gpu_accum;
 mod gpu_check;
 mod guide;
 mod help;

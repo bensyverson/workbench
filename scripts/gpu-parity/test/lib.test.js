@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASES, FAULTS } from "../cases.js";
-import { caseArgs, gridLabel, outsideFigure, pageHtml, parsePixel, plain, readbackBytes, softwareRenderer } from "../lib.js";
+import { caseArgs, gridLabel, jobOf, outsideFigure, pageHtml, parsePixel, plain, readbackBytes, softwareRenderer } from "../lib.js";
 
 test("a fault counts as caught only by wb's verdict (exit 1), never by a failure to compare", () => {
   assert.equal(outsideFigure({ ok: false, status: 1, text: "" }), true);
@@ -53,7 +53,7 @@ test("a case's arguments name its file, grid and each param set, and its overrid
 
 test("the recorded cases cover every fields sketch and the picture blur and the data textures (swirl at 74 last), and only the warp's stress case overrides the figure, with a reason", () => {
   assert.deepEqual(CASES.map((c) => [c.name, c.grid]), [
-    ["noise-64", "64"], ["lens-64", "64"], ["chart-64", "64"], ["blur-64", "64"], ["data-64", "64"], ["data-wrap-64", "64"], ["swirl-150", "150"], ["bulge-150", "150"], ["domain-warp-132x90", "132x90"],
+    ["noise-64", "64"], ["lens-64", "64"], ["chart-64", "64"], ["blur-64", "64"], ["data-64", "64"], ["data-wrap-64", "64"], ["accum-64", "64"], ["swirl-150", "150"], ["bulge-150", "150"], ["domain-warp-132x90", "132x90"],
     ["domain-warp-stress", "132x90"], ["coverage-64x48", "64x48"], ["swirl-74", "74"],
   ]);
   assert.deepEqual(CASES.filter((c) => c.figure).map((c) => c.name), ["domain-warp-stress"]);
@@ -101,4 +101,25 @@ test("the pixel command's line becomes a case and a pixel, and refuses what wb g
   assert.throws(() => parsePixel(["f.bench", "--grid", "8"]), /--pixel/);
   assert.throws(() => parsePixel(["--grid", "8", "--pixel", "1,1"]), /file/);
   assert.throws(() => parsePixel(["f.bench", "--pixel", "1,1"]), /--grid/);
+});
+
+test("an accumulating case asks wb gpu for its passes, and its job carries the show program and each set's show words", () => {
+  const c = CASES.find((x) => x.name === "accum-64");
+  assert.ok(c && c.passes === 16);
+  const args = caseArgs(c);
+  assert.deepEqual(args.slice(args.indexOf("--passes"), args.indexOf("--passes") + 2), ["--passes", "16"]);
+  assert.ok(!caseArgs({ ...c, passes: undefined }).includes("--passes"), "a plain case adds none");
+  const shader = {
+    glsl: "pass", table: "aa", width: 2, height: 2,
+    accumulate: { passes: 3, show: { glsl: "show", table: "bb" } },
+    sets: [{ label: "a", words: [1], showWords: [7, 8], reference: [] }, { label: "b", words: [2], reference: [] }],
+  };
+  assert.deepEqual(jobOf(shader).accumulate, { passes: 3, show: { glsl: "show", table: "bb" }, showWords: [[7, 8], []] });
+  assert.equal(jobOf({ ...shader, accumulate: undefined }).accumulate, undefined);
+});
+
+test("the page holds the accumulation's targets as well as gpu.js, and composes an accumulating draw after the passes", () => {
+  const html = pageHtml([{ glsl: "p", table: "00", width: 1, height: 1, words: [[1]], accumulate: { passes: 2, show: { glsl: "s", table: "00" }, showWords: [[9]] } }]);
+  assert.match(html, /function makeTargets\(/);
+  assert.match(html, /\[\.\.\.words, showId, job\.accumulate\.passes, \.\.\.job\.accumulate\.showWords\[s\]\]/);
 });

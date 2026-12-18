@@ -13,6 +13,8 @@ use wb_ui::surface::Shader;
 
 /// The entry name the reference run is called by.
 const ENTRY: &str = "wb_gpu_parity";
+/// The entry name of an accumulating surface's `show`.
+const SHOW: &str = "wb_gpu_show";
 
 /// One `return` the interpreter ran: where it is, and whether its value is a call's result (so the color came
 /// from further in).
@@ -78,15 +80,23 @@ pub(crate) struct Reference {
 
 /// Runs the shader's pixel function on every pixel of a `size` grid over `frame` and gives the colors. `froms` collects the
 /// returns taken, shared by every set so that a report names each once.
+///
+/// An accumulating surface's reference is its DEFINITION (`[gpu.accumulate]`): at each pixel the shader runs for the passes
+/// 0 to `passes` - 1 and the colors are summed in `f32`, in pass order, then divided once by `passes` and given to `show`.
 pub(crate) fn reference(
     shader: &Shader,
     frame: [f64; 4],
     size: (u32, u32),
+    passes: Option<u32>,
     froms: &mut Froms,
 ) -> Result<Reference, String> {
     let entry = shader.entry();
     let mut prog = shader.program().clone();
     prog.entries.push((ENTRY.to_string(), entry.func));
+    let show = shader.accumulation().and_then(|a| a.show.as_deref());
+    if let Some(s) = show {
+        prog.entries.push((SHOW.to_string(), s.entry().func));
+    }
     let log = Rc::new(RefCell::new(Vec::new()));
     let mut it = Interp::with_tracer(
         &prog,
@@ -101,22 +111,46 @@ pub(crate) fn reference(
     let mut from = Vec::with_capacity(w * h);
     for y in 0..h {
         for x in 0..w {
-            let mut args: Vec<Val> = shader.captured().to_vec();
-            args.push(pixel_val(pixel_input(frame, size, x as u32, y as u32)));
-            log.borrow_mut().clear();
-            let done = it.execute(ENTRY, args, Budget::default());
-            let color = match &done.result {
-                Ok(Outcome::Value(Val::VecF(n, a))) if *n >= 3 => [
-                    a[0] as f32,
-                    a[1] as f32,
-                    a[2] as f32,
-                    if *n == 4 { a[3] as f32 } else { 1.0 },
-                ],
-                other => {
-                    return Err(format!(
+            let point = pixel_val(pixel_input(frame, size, x as u32, y as u32));
+            let mut run = |entry: &str, args: Vec<Val>| -> Result<[f32; 4], String> {
+                log.borrow_mut().clear();
+                match &it.execute(entry, args, Budget::default()).result {
+                    Ok(Outcome::Value(Val::VecF(n, a))) if *n >= 3 => Ok([
+                        a[0] as f32,
+                        a[1] as f32,
+                        a[2] as f32,
+                        if *n == 4 { a[3] as f32 } else { 1.0 },
+                    ]),
+                    other => Err(format!(
                         "the IR interpreter gave {other:?} at pixel ({x}, {y}), not a color"
-                    ));
+                    )),
                 }
+            };
+            let color = if let Some(a) = shader.accumulation() {
+                let n = passes.unwrap_or(a.passes.clamp(1, i64::from(u32::MAX)) as u32);
+                let mut sum = [0.0f32; 4];
+                for k in 0..n {
+                    let mut args: Vec<Val> = shader.captured().to_vec();
+                    args.push(point.clone());
+                    args.push(Val::Int(i64::from(k)));
+                    let c = run(ENTRY, args)?;
+                    for (s, c) in sum.iter_mut().zip(c) {
+                        *s += c;
+                    }
+                }
+                let mean = sum.map(|s| s / n as f32);
+                match show {
+                    Some(s) => {
+                        let mut args: Vec<Val> = s.captured().to_vec();
+                        args.push(Val::VecF(4, std::rc::Rc::new(mean.map(f64::from))));
+                        run(SHOW, args)?
+                    }
+                    None => mean,
+                }
+            } else {
+                let mut args: Vec<Val> = shader.captured().to_vec();
+                args.push(point);
+                run(ENTRY, args)?
             };
             let log = log.borrow();
             let origin = log.iter().rev().find(|r| !r.passes_through).or(log.last());

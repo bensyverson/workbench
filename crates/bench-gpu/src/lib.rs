@@ -13,13 +13,15 @@ pub mod lir;
 pub mod lower;
 pub mod names;
 pub mod refuse;
+pub mod role;
 pub mod trace;
 pub mod verify;
 
-pub use glsl::{FRAME, Glsl, LineOrigin, OUTPUT, RESOLUTION, emit, emit_framed};
+pub use glsl::{FRAME, Glsl, LineOrigin, OUTPUT, RESOLUTION, emit, emit_framed, emit_role};
 pub use lir::*;
-pub use lower::{Entry, Failure, HOST_UNIFORM_ROWS, MAX_UNIFORMS, lower};
+pub use lower::{Entry, Failure, HOST_UNIFORM_ROWS, MAX_UNIFORMS, lower, lower_role};
 pub use refuse::{Code, NotLowered};
+pub use role::{ACC, PASS, PASSES, Role, emit_mean};
 pub use trace::{
     MAX_STEPS, PixelTrace, Step, color_of, pixel_at, pixel_input, pixel_val, trace_pixel, trace_pixel_capped,
 };
@@ -36,5 +38,12 @@ pub fn compile(prog: &bench_ir::Program, entry: Entry) -> Result<(Module, Glsl),
 pub fn compile_framed(prog: &bench_ir::Program, entry: Entry) -> Result<(Module, Glsl), Failure> {
     let module = lower(prog, entry)?;
     let glsl = emit_framed(&module);
+    Ok((module, glsl))
+}
+
+/// Lowers and emits one of an accumulating surface's programs ([`Role`]).
+pub fn compile_role(prog: &bench_ir::Program, entry: Entry, role: Role) -> Result<(Module, Glsl), Failure> {
+    let module = lower_role(prog, entry, role)?;
+    let glsl = emit_role(&module, role);
     Ok((module, glsl))
 }

@@ -18,6 +18,11 @@ const MAX_WORDS: u64 = (u32::MAX / 4) as u64;
 /// finding: the surface draws nothing and says why.
 pub const MAX_TEXTURE_SIZE: u32 = 2048;
 
+/// The texture row an accumulating surface's programs list for the sum so far (`bench_gpu::ACC`, VIEWS.md
+/// `[gpu.accumulate]`): an `RGBA32F` texture the page owns, sized to the canvas, so the row's own size is nominal and it
+/// carries no texels in a draw. A draw of a program with this row is an accumulating draw ([`GpuTable::accumulates`]).
+pub const GPU_ACCUMULATOR: &str = crate::schema::gpu_name::ACCUMULATOR;
+
 /// One uniform of a program: the page sets it by the generic rule `uniform{size}{f|i|ui}v` with
 /// `len` values of `size` words each, read from the draw's words in table order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,12 +51,18 @@ impl GpuTexture {
     /// How many words this texture's texels are in a draw: one for an RGBA8 texel, four for the
     /// 16-byte formats. The bytes of a texture are whole words, so no padding is ever needed.
     pub fn words(&self) -> usize {
+        if self.name == GPU_ACCUMULATOR {
+            return 0;
+        }
         let per = if self.format == gpu_texture_format::RGBA8 { 1 } else { 4 };
         self.width as usize * self.height as usize * per
     }
 }
 
-/// A program's uniforms, in the order its draw's words hold them, and its textures.
+/// A program's uniforms, in the order its draw's words hold them, and its textures. A program with the accumulator row
+/// (`GPU_ACCUMULATOR`) is one of an accumulating surface's two; a draw of it carries, after its own uniforms' words and
+/// texels, the words of the surface's `show` program: its id, the number of passes, then that program's uniforms' words and
+/// texels (its own table says how many). The page runs the passes and draws the show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GpuTable {
     pub uniforms: Vec<GpuUniform>,
@@ -60,6 +71,11 @@ pub struct GpuTable {
 }
 
 impl GpuTable {
+    /// Whether this is a program of an accumulating surface: it reads the sum so far.
+    pub fn accumulates(&self) -> bool {
+        self.textures.iter().any(|t| t.name == GPU_ACCUMULATOR)
+    }
+
     /// How many words of uniforms a draw carries for this table; the textures' texels follow
     /// them ([`GpuTable::texture_words`]), in table order.
     pub fn words(&self) -> usize {
@@ -131,6 +147,9 @@ impl GpuTable {
                     return Err(RunDecodeError::Corrupt("duplicate texture name"));
                 }
                 let (format, width, height) = (r.word()?, r.word()?, r.word()?);
+                if name == GPU_ACCUMULATOR && format != gpu_texture_format::RGBA32F {
+                    return Err(RunDecodeError::Corrupt("accumulator format"));
+                }
                 if ![
                     gpu_texture_format::RGBA8,
                     gpu_texture_format::RGBA32F,

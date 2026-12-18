@@ -11,8 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** @typedef {{ name: string, file: string, grid: string, sets: string[], view?: string, figure?: { tolerance: number, reason: string } }} Case */
-/** @typedef {{ glsl: string, table: string, width: number, height: number, sets: { label: string, words: number[], reference: number[] }[] }} Shader what `wb gpu --json` says of a case (the fields this file reads) */
+/** @typedef {{ name: string, file: string, grid: string, sets: string[], view?: string, passes?: number, figure?: { tolerance: number, reason: string } }} Case a recorded case; `passes` marks an accumulating surface and says how many passes the check sums (`wb gpu --passes`) */
+/** @typedef {{ glsl: string, table: string, width: number, height: number, sets: { label: string, words: number[], showWords?: number[], reference: number[] }[], accumulate?: { passes: number, show: { glsl: string, table: string } } }} Shader what `wb gpu --json` says of a case (the fields this file reads): for an accumulating surface `glsl`, `table` and `words` are the pass program's */
 /** @typedef {{ vendor: string, renderer: string, version: string, floatReadback: boolean }} Renderer */
 /** @typedef {{ id: number, error: string | null, sets: string[] }} Drawn one job's answer: the base64 of each set's RGBA32F floats */
 
@@ -64,6 +64,7 @@ export function gridLabel(grid) {
 export function caseArgs(c) {
   const args = ["gpu", c.file, "--grid", c.grid];
   if (c.view) args.push("--view", c.view);
+  if (c.passes !== undefined) args.push("--passes", String(c.passes));
   for (const s of c.sets) args.push("--set", s);
   if (c.figure) args.push("--tolerance", String(c.figure.tolerance), "--reason", c.figure.reason);
   return args;
@@ -141,7 +142,11 @@ export function plain(text) {
 /** @param {string} name */
 const web = (name) => readFileSync(join(ROOT, "web", name), "utf8");
 
-/** One job for the page: a program and the words of each set drawn with it. @typedef {{ glsl: string, table: string, width: number, height: number, words: number[][] }} Job */
+/**
+ * One job for the page: a program and the words of each set drawn with it. An accumulating surface's job also has its show program, its
+ * passes and each set's show words (`GpuTable.accumulates`: a draw is the pass program's words, the show's id, the passes, then the show's words).
+ * @typedef {{ glsl: string, table: string, width: number, height: number, words: number[][], accumulate?: { passes: number, show: { glsl: string, table: string }, showWords: number[][] } }} Job
+ */
 
 /**
  * The page that runs `jobs` with the real web/gpu.js at load and writes the verdict into `#result` (JSON: the renderer, and per job its error or the base64 of each set's floats).
@@ -186,12 +191,15 @@ try {
   const gpu = createGpu({ canvasOf: () => null, makeCanvas: () => document.createElement("canvas"), answer: (b) => answers.push(readAnswer(b)) });
   const jobs = JOBS.map((job, j) => {
     const id = j + 1;
+    const showId = 1000000 + j;
+    if (job.accumulate) gpu.program(showId, job.accumulate.show.glsl, bytesOfHex(job.accumulate.show.table));
     gpu.program(id, job.glsl, bytesOfHex(job.table));
-    const failed = answers.find((a) => a.tag === id);
+    const failed = answers.find((a) => a.tag === id || a.tag === showId);
     if (failed) return { id, error: failed.log, sets: [] };
     const sets = job.words.map((words, s) => {
       const node = j * 1000 + s + 1, tag = 100000 + node;
-      gpu.draw(id, node, job.width, job.height, new Uint8Array(new Uint32Array(words).buffer));
+      const all = job.accumulate ? [...words, showId, job.accumulate.passes, ...job.accumulate.showWords[s]] : words;
+      gpu.draw(id, node, job.width, job.height, new Uint8Array(new Uint32Array(all).buffer));
       gpu.read(node, tag);
       const got = answers.find((a) => a.tag === tag);
       return got && got.data ? base64(got.data) : "ERROR " + (got ? got.log : "no answer");
@@ -211,6 +219,7 @@ try {
 <pre id="result">running</pre>
 <script>
 ${plain(web("abi.js"))}
+${plain(web("gpu-accum.js"))}
 ${plain(web("gpu.js"))}
 ${run}
 </script>
@@ -340,7 +349,9 @@ export function outsideFigure(r) {
  * @returns {Job}
  */
 export function jobOf(s, glsl) {
-  return { glsl: glsl ?? s.glsl, table: s.table, width: s.width, height: s.height, words: s.sets.map((x) => x.words) };
+  const job = { glsl: glsl ?? s.glsl, table: s.table, width: s.width, height: s.height, words: s.sets.map((x) => x.words) };
+  if (!s.accumulate) return job;
+  return { ...job, accumulate: { passes: s.accumulate.passes, show: s.accumulate.show, showWords: s.sets.map((x) => x.showWords ?? []) } };
 }
 
 /**

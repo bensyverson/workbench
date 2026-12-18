@@ -12,10 +12,12 @@
 //! the same text: the program is the one the page already has and only the words change. The page owns the canvas,
 //! its size and the draw; nothing here knows what a picture is for.
 
+mod accum;
+
 use crate::dom::Canvas;
 use crate::view::View;
 use bench_check::{Checked, DeclRef, FileId, Res};
-use bench_gpu::{Entry, Failure, GType, Glsl, Module, Uniform, UniformSource};
+use bench_gpu::{Entry, Failure, GType, Glsl, Module, Role, Uniform, UniformSource};
 use bench_ir::{GpuSlot, Value};
 use bench_rt::{FuncVal, Val};
 use std::collections::HashMap;
@@ -95,7 +97,7 @@ pub struct Surfaces {
     /// How many times a file was lowered: a drag step is not one.
     lowerings: u32,
     lowered: Option<Rc<Lowered>>,
-    compiled: HashMap<Place, Result<Rc<Compiled>, String>>,
+    compiled: HashMap<(Place, Role), Result<Rc<Compiled>, String>>,
     /// The programs the page holds, by the text and table it was sent.
     programs: HashMap<(String, Vec<u8>), u32>,
     /// What each canvas was last drawn with, by the scope (the view) it is in and its node.
@@ -113,9 +115,47 @@ pub struct Shader {
     /// The texels of each picture capture as words, in table order: what follows `words` in a draw.
     texels: Vec<u32>,
     captured: Vec<Val>,
+    accumulate: Option<Accumulation>,
+}
+
+/// What an accumulating surface adds to its shader: how many passes its picture is the mean of, and its `show`, if it has
+/// one (the shader's own entry then takes the pass index too).
+pub struct Accumulation {
+    pub passes: i64,
+    pub show: Option<Box<Shader>>,
+}
+
+impl Accumulation {
+    /// The GLSL of the program that draws the mean: the `show`'s, or the one that draws the mean as it is.
+    pub fn show_glsl(&self) -> String {
+        match &self.show {
+            Some(s) => s.glsl().source.clone(),
+            None => bench_gpu::emit_mean().source,
+        }
+    }
+
+    /// That program's table (it lists the accumulator, as the pass program's does).
+    pub fn show_table(&self) -> GpuTable {
+        match &self.show {
+            Some(s) => s.table().clone(),
+            None => GpuTable {
+                uniforms: Vec::new(),
+                textures: vec![accum::accumulator_row()],
+            },
+        }
+    }
+
+    /// That program's words in a draw: its uniforms', then its texels (none for the mean as it is).
+    pub fn show_words(&self) -> Vec<u32> {
+        self.show.as_ref().map_or_else(Vec::new, |s| s.draw_words())
+    }
 }
 
 impl Shader {
+    /// The accumulation of an accumulating surface (`[gpu.accumulate]`).
+    pub fn accumulation(&self) -> Option<&Accumulation> {
+        self.accumulate.as_ref()
+    }
     /// The lowered Bench IR the shader was made from (its lifted functions included).
     pub fn program(&self) -> &bench_ir::Program {
         &self.lowered.program
@@ -225,7 +265,11 @@ impl Surfaces {
             let Some(size) = size_of(c.id).filter(|(w, h)| *w > 0 && *h > 0) else {
                 continue;
             };
-            let compiled = match self.compile(ck, c.canvas) {
+            if let Some(acc) = &c.canvas.accumulate {
+                self.update_accumulating(scope, ck, &c, acc, size, &mut out);
+                continue;
+            }
+            let compiled = match self.compile(ck, &c.canvas.shader, Role::Pixel) {
                 Ok(k) => k,
                 Err(message) => {
                     out.refused.push(Refusal { node: c.id, message });
@@ -233,7 +277,9 @@ impl Surfaces {
                     continue;
                 }
             };
-            let made = table_for(&compiled, c.canvas).and_then(|t| Ok((draw_words(&compiled, c.canvas, size)?, t)));
+            let captured = captures_of(&c.canvas.shader);
+            let made = table_for(&compiled, captured)
+                .and_then(|t| Ok((draw_words(&compiled, captured, Some(c.canvas.frame), size)?, t)));
             let (words, table) = match made {
                 Ok(x) => x,
                 Err(message) => {
@@ -274,17 +320,41 @@ impl Surfaces {
     /// The shader of `canvas` as the page would be sent it, whole: what the parity check holds to the interpreter.
     pub fn shader(&mut self, ck: &Checked, canvas: &Canvas, size: (u32, u32)) -> Result<Shader, String> {
         self.on_build(ck);
-        let compiled = self.compile(ck, canvas)?;
-        let table = table_for(&compiled, canvas)?;
-        let words = words_of(&compiled, canvas, size)?;
-        let texels = texels_of(&compiled, canvas)?;
-        let captured = match &canvas.shader {
-            Val::Func(f) => match &**f {
-                FuncVal::Lambda { captures, .. } => compiled.captured.iter().map(|i| captures[*i].1.clone()).collect(),
-                _ => Vec::new(),
-            },
-            _ => Vec::new(),
+        let role = if canvas.accumulate.is_some() {
+            Role::Pass
+        } else {
+            Role::Pixel
         };
+        let mut shader = self.shader_of(ck, &canvas.shader, Some(canvas.frame), size, role)?;
+        if let Some(a) = &canvas.accumulate {
+            let show = match &a.show {
+                Some(f) => Some(Box::new(self.shader_of(ck, f, None, size, Role::Show)?)),
+                None => None,
+            };
+            shader.accumulate = Some(Accumulation { passes: a.passes, show });
+        }
+        Ok(shader)
+    }
+
+    /// One function value as the page would be sent it: `frame` is the surface's, and none for a `show`, which has no pixel.
+    fn shader_of(
+        &mut self,
+        ck: &Checked,
+        f: &Val,
+        frame: Option<[f64; 4]>,
+        size: (u32, u32),
+        role: Role,
+    ) -> Result<Shader, String> {
+        let compiled = self.compile(ck, f, role)?;
+        let held = captures_of(f);
+        let mut table = table_for(&compiled, held)?;
+        if role != Role::Pixel {
+            // both programs of an accumulating surface read the sum so far
+            table.textures.push(accum::accumulator_row());
+        }
+        let words = words_of(&compiled, held, frame, size)?;
+        let texels = texels_of(&compiled, held)?;
+        let captured = compiled.captured.iter().map(|i| held[*i].1.clone()).collect();
         let lowered = self.lowered(ck)?;
         Ok(Shader {
             lowered,
@@ -293,6 +363,7 @@ impl Surfaces {
             words,
             texels,
             captured,
+            accumulate: None,
         })
     }
 
@@ -333,8 +404,8 @@ impl Surfaces {
         Ok(l)
     }
 
-    fn compile(&mut self, ck: &Checked, canvas: &Canvas) -> Result<Rc<Compiled>, String> {
-        let Val::Func(f) = &canvas.shader else {
+    fn compile(&mut self, ck: &Checked, shader: &Val, role: Role) -> Result<Rc<Compiled>, String> {
+        let Val::Func(f) = shader else {
             return Err("a surface's shader is not a function".to_owned());
         };
         let (place, captured) = match &**f {
@@ -344,11 +415,11 @@ impl Surfaces {
             FuncVal::Fn(d) => (Place::Named(d.file.0, d.index), &[][..]),
             FuncVal::Core(_) => return Err("a core function is not a shader".to_owned()),
         };
-        if let Some(done) = self.compiled.get(&place) {
+        if let Some(done) = self.compiled.get(&(place, role)) {
             return done.clone();
         }
-        let done = self.compile_place(ck, place, captured);
-        self.compiled.insert(place, done.clone());
+        let done = self.compile_place(ck, place, captured, role);
+        self.compiled.insert((place, role), done.clone());
         done
     }
 
@@ -357,6 +428,7 @@ impl Surfaces {
         ck: &Checked,
         place: Place,
         captured: &[(bench_check::LocalId, Val)],
+        role: Role,
     ) -> Result<Rc<Compiled>, String> {
         let lowered = self.lowered(ck)?;
         let slot = lowered
@@ -388,7 +460,7 @@ impl Surfaces {
             func,
             captures: non_func.len(),
         };
-        let (module, glsl) = match bench_gpu::compile_framed(&lowered.program, entry) {
+        let (module, glsl) = match bench_gpu::compile_role(&lowered.program, entry, role) {
             Ok(x) => x,
             Err(Failure::Refused(rs)) => {
                 return Err(rs
@@ -401,8 +473,11 @@ impl Surfaces {
         };
         // a record or list capture is one GLSL struct; the page sets it by its leaves (`u_scene.items[3].c`)
         let mut uniforms: Vec<GpuUniform> = crate::uniform_words::table_rows(&module);
-        uniforms.push(host_row(bench_gpu::RESOLUTION, 2));
-        uniforms.push(host_row(bench_gpu::FRAME, 4));
+        // a `show` has no pixel: the page's size and frame are for the surface's own shader
+        if role != Role::Show {
+            uniforms.push(host_row(bench_gpu::RESOLUTION, 2));
+            uniforms.push(host_row(bench_gpu::FRAME, 4));
+        }
         let fixed = fixed_param_words(&lowered.program, &module)?;
         Ok(Rc::new(Compiled {
             glsl,
@@ -418,9 +493,9 @@ impl Surfaces {
     }
 }
 
-/// The captured values of a canvas's lambda.
-fn captures_of(canvas: &Canvas) -> &[(bench_check::LocalId, Val)] {
-    match &canvas.shader {
+/// The captured values of a function value.
+fn captures_of(shader: &Val) -> &[(bench_check::LocalId, Val)] {
+    match shader {
         Val::Func(f) => match &**f {
             FuncVal::Lambda { captures, .. } => captures,
             _ => &[],
@@ -477,8 +552,7 @@ fn texture_size(name: &str, (w, h, len): (i64, i64, usize)) -> Result<(u32, u32)
 
 /// The table of one draw: the build's uniform rows and one texture row per `Picture` capture, sized
 /// by this frame's picture (a size change is a new table, so a new program for the page).
-fn table_for(k: &Compiled, canvas: &Canvas) -> Result<GpuTable, String> {
-    let captured = captures_of(canvas);
+fn table_for(k: &Compiled, captured: &[(bench_check::LocalId, Val)]) -> Result<GpuTable, String> {
     let mut table = k.table.clone();
     for p in k.module.picture_captures() {
         let at = k
@@ -571,15 +645,19 @@ fn texel_words(rgba: Option<&[u8]>) -> Vec<u32> {
 }
 
 /// The words of a draw the page is sent: [`words_of`], then each texture's texels.
-fn draw_words(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>, String> {
-    let mut words = words_of(k, canvas, size)?;
-    words.extend(texels_of(k, canvas)?);
+fn draw_words(
+    k: &Compiled,
+    captured: &[(bench_check::LocalId, Val)],
+    frame: Option<[f64; 4]>,
+    size: (u32, u32),
+) -> Result<Vec<u32>, String> {
+    let mut words = words_of(k, captured, frame, size)?;
+    words.extend(texels_of(k, captured)?);
     Ok(words)
 }
 
 /// The texels of each picture capture as words, in table order.
-fn texels_of(k: &Compiled, canvas: &Canvas) -> Result<Vec<u32>, String> {
-    let captured = captures_of(canvas);
+fn texels_of(k: &Compiled, captured: &[(bench_check::LocalId, Val)]) -> Result<Vec<u32>, String> {
     let mut out = Vec::new();
     for p in k.module.picture_captures() {
         let at = k
@@ -620,8 +698,12 @@ fn list_words(k: &Compiled, d: &bench_gpu::DataCapture, v: &Val) -> Result<(u32,
 }
 
 /// The words of a draw: the module's uniforms, then the resolution and the frame.
-fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>, String> {
-    let captured = captures_of(canvas);
+fn words_of(
+    k: &Compiled,
+    captured: &[(bench_check::LocalId, Val)],
+    frame: Option<[f64; 4]>,
+    size: (u32, u32),
+) -> Result<Vec<u32>, String> {
     let mut words = vec![0u32; k.module.words() as usize];
     let pics = k.module.picture_captures();
     let data = k.module.data_captures();
@@ -662,8 +744,10 @@ fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>,
     for (at, w) in &k.fixed {
         words[*at..*at + w.len()].copy_from_slice(w);
     }
-    words.extend([(size.0 as f32).to_bits(), (size.1 as f32).to_bits()]);
-    words.extend(canvas.frame.iter().map(|x| (*x as f32).to_bits()));
+    if let Some(frame) = frame {
+        words.extend([(size.0 as f32).to_bits(), (size.1 as f32).to_bits()]);
+        words.extend(frame.iter().map(|x| (*x as f32).to_bits()));
+    }
     Ok(words)
 }
 

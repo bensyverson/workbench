@@ -11,6 +11,7 @@ mod stmt;
 use crate::lir::*;
 use crate::names::safe_name;
 use crate::refuse::{Code, NotLowered};
+use crate::role::Role;
 use crate::verify::{Finding, verify};
 use bench_ir::{FloatTy, FuncId, Function, IntTy, LocalId, ParamMode, SrcSpan, Ty, TypeId};
 use std::collections::{HashMap, HashSet};
@@ -51,9 +52,15 @@ pub enum Failure {
 /// into a data texture, and the next, until the table fits. A program that fits is lowered once, as
 /// it always was; R008 is what is left when nothing more can move.
 pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> {
+    lower_role(prog, entry, Role::Pixel)
+}
+
+/// [`lower`] for an entry of another shape: an accumulating surface's pass shader takes the point and the pass index, and
+/// its display function the mean ([`Role`]).
+pub fn lower_role(prog: &bench_ir::Program, entry: Entry, role: Role) -> Result<Module, Failure> {
     let mut spill: Vec<usize> = Vec::new();
     loop {
-        let (result, lists) = lower_once(prog, entry, &spill);
+        let (result, lists) = lower_once(prog, entry, role, &spill);
         let over = matches!(&result, Err(Failure::Refused(r)) if r.iter().any(|n| n.code == Code::R008));
         // the largest list capture still a uniform, the first of equals
         let next =
@@ -73,8 +80,14 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
 
 /// One lowering with the list captures `spill` held in data textures. The second value is every
 /// list capture that was made a uniform, with its rows: what the next attempt may move.
-fn lower_once(prog: &bench_ir::Program, entry: Entry, spill: &[usize]) -> (Result<Module, Failure>, Vec<(usize, u64)>) {
+fn lower_once(
+    prog: &bench_ir::Program,
+    entry: Entry,
+    role: Role,
+    spill: &[usize],
+) -> (Result<Module, Failure>, Vec<(usize, u64)>) {
     let mut lw = Lowering {
+        role,
         spill,
         lists: Vec::new(),
         prog,
@@ -197,6 +210,8 @@ struct Fcx<'p> {
 }
 
 struct Lowering<'p> {
+    /// The shape the entry must have.
+    role: Role,
     /// The list captures (by parameter index) this attempt holds in data textures.
     spill: &'p [usize],
     /// Each list capture made a uniform, with the rows it takes.
@@ -312,14 +327,10 @@ impl<'p> Lowering<'p> {
         // The pixel's input is one vec2f and the color a vec4f or vec3f.
         let lowered = &self.funcs[idx];
         let span = lowered.span;
-        let params_ok = lowered.params == 1 && lowered.vars[0].ty == GType::Vec(2);
+        let params_ok = self.role.input_ok(lowered.params, |i| lowered.vars[i].ty);
         let ret_ok = matches!(lowered.ret, GType::Vec(3) | GType::Vec(4));
         if !params_ok {
-            self.refuse(
-                Code::R002,
-                span,
-                "the pixel input must be exactly one vec2f after the captures (the position)",
-            );
+            self.refuse(Code::R002, span, self.role.input_message());
             return None;
         }
         if !ret_ok {

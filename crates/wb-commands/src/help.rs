@@ -161,7 +161,7 @@ example
 #[cfg(feature = "gpu")]
 pub(crate) const GPU_HELP: &str = "\
 wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]...
-       [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]
+       [--passes <n>] [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]
 
 The GPU parity check's half that needs no GPU. For a surface of a Bench file's view (the first Program's first view's first
 surface, unless named) drawn on a grid of pixels, prints the GLSL with its line map, the uniform table and the words a draw
@@ -179,6 +179,9 @@ without one it is refused.
 --set <p>=<v>,...     one param set: each name is written as the literal of that param in the Program (`angle=2.4`, or
                       an address like `swirl.angle.value`), the way a slider writes it; repeat for more sets (default:
                       the file as written, one set). Every set must compile to the same shader
+--passes <n>          for an `accumulate` surface: the reference is the f32 mean of the shader
+                      over the passes 0 to n - 1, summed in pass order, then `show` (default: the surface's own `passes`;
+                      a surface that does not accumulate refuses it). It runs n x pixels interpreter calls
 --readback <file>     compare this readback with the reference; exit 1 when it is not within the figure
 --tolerance <x>       another figure than the kit's, with --reason
 --reason <text>       why this case cannot meet the kit's figure

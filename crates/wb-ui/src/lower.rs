@@ -2,7 +2,7 @@
 //! the CSS ones gathered into one `style`, colors and enums spelled as CSS and SVG spell them, and the
 //! event kinds each node's gestures ask the page to forward.
 
-use crate::dom::{Canvas, DomNode, Gestures};
+use crate::dom::{Accumulating, Canvas, DomNode, Gestures};
 use crate::node::{Color, Element, GestureKind, Node, Surface, Transform, Value};
 use crate::table::{AttrTy, Dom, Ns};
 use bench_rt::fmt::js_f64;
@@ -129,6 +129,13 @@ impl<'a> Lowering<'a> {
         canvas.canvas = Some(Canvas {
             shader: s.shader.clone(),
             frame,
+            accumulate: s.accumulate.as_ref().map(|a| Accumulating {
+                passes: match s.attrs.get("passes") {
+                    Some(Value::Int(n)) => *n,
+                    _ => 0,
+                },
+                show: a.show.clone(),
+            }),
         });
         canvas
             .attrs

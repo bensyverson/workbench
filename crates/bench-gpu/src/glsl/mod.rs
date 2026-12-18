@@ -8,6 +8,7 @@ mod prelude;
 mod text;
 
 use crate::lir::*;
+use crate::role::{ACC, PASS, PASSES, Role};
 use bench_ir::SrcSpan;
 use prelude::Preludes;
 use text::{Printer, declare, type_name};
@@ -67,16 +68,23 @@ impl Glsl {
 
 /// Emits `m`, which must have passed [`crate::verify`]: the pixel's input is the unit square, y up.
 pub fn emit(m: &Module) -> Glsl {
-    emit_with(m, false)
+    emit_with(m, false, Role::Pixel)
 }
 
 /// Emits `m` with the pixel's input in a frame the host sets (`wb_frame`, a `vec4` beside `wb_resolution`, neither in the
 /// uniform table): a surface's own units (VIEWS.md `[gpu.pixel]`). The same functions as [`emit`], another `main`.
 pub fn emit_framed(m: &Module) -> Glsl {
-    emit_with(m, true)
+    emit_with(m, true, Role::Pixel)
 }
 
-fn emit_with(m: &Module, framed: bool) -> Glsl {
+/// Emits `m` as one of an accumulating surface's two programs ([`Role`]): the pass program adds the shader's color at the
+/// frame's point and the pass index (`wb_pass`) to the sum so far (`wb_acc`, the pixel's texel), and the show program draws
+/// `show(sum / wb_passes)`. A [`Role::Pixel`] module is [`emit_framed`]'s.
+pub fn emit_role(m: &Module, role: Role) -> Glsl {
+    emit_with(m, true, role)
+}
+
+fn emit_with(m: &Module, framed: bool, role: Role) -> Glsl {
     let mut body = Lines::default();
     let mut preludes = Preludes::default();
     for f in &m.funcs {
@@ -89,9 +97,10 @@ fn emit_with(m: &Module, framed: bool) -> Glsl {
     out.scaffold("precision highp int;");
     // a fragment shader's `sampler2D` defaults to `lowp`: say it, but only where there is one, so a
     // program without a texture keeps the text it always had
-    if m.uniforms
-        .iter()
-        .any(|u| u.ty.is_texture() && u.ty != GType::Texture(TexFormat::Rgba32UI))
+    if role != Role::Pixel
+        || m.uniforms
+            .iter()
+            .any(|u| u.ty.is_texture() && u.ty != GType::Texture(TexFormat::Rgba32UI))
     {
         out.scaffold("precision highp sampler2D;");
     }
@@ -109,9 +118,22 @@ fn emit_with(m: &Module, framed: bool) -> Glsl {
     for u in &m.uniforms {
         out.scaffold(&format!("uniform {} {};", type_name(m, u.ty), u.name));
     }
-    out.scaffold(&format!("uniform vec2 {RESOLUTION};"));
-    if framed {
+    if role != Role::Show {
+        out.scaffold(&format!("uniform vec2 {RESOLUTION};"));
+    }
+    if framed && role != Role::Show {
         out.scaffold(&format!("uniform vec4 {FRAME};"));
+    }
+    match role {
+        Role::Pixel => {}
+        Role::Pass => {
+            out.scaffold(&format!("uniform sampler2D {ACC};"));
+            out.scaffold(&format!("uniform int {PASS};"));
+        }
+        Role::Show => {
+            out.scaffold(&format!("uniform sampler2D {ACC};"));
+            out.scaffold(&format!("uniform float {PASSES};"));
+        }
     }
     out.scaffold(&format!("out vec4 {OUTPUT};"));
     for (name, block) in preludes.blocks() {
@@ -123,17 +145,27 @@ fn emit_with(m: &Module, framed: bool) -> Glsl {
     out.append(body);
     out.blank();
     out.scaffold("void main() {");
-    out.scaffold(&if framed {
-        format!("  vec2 wb_uv = {FRAME}.xy + gl_FragCoord.xy / {RESOLUTION} * {FRAME}.zw;")
-    } else {
-        format!("  vec2 wb_uv = gl_FragCoord.xy / {RESOLUTION};")
-    });
+    if role != Role::Show {
+        out.scaffold(&if framed {
+            format!("  vec2 wb_uv = {FRAME}.xy + gl_FragCoord.xy / {RESOLUTION} * {FRAME}.zw;")
+        } else {
+            format!("  vec2 wb_uv = gl_FragCoord.xy / {RESOLUTION};")
+        });
+    }
     if let Some(e) = m.entry() {
-        let call = format!("{}(wb_uv)", e.name);
-        let value = if e.ret == GType::Vec(3) {
+        let call = match role {
+            Role::Pixel => format!("{}(wb_uv)", e.name),
+            Role::Pass => format!("{}(wb_uv, {PASS})", e.name),
+            Role::Show => format!("{}(texelFetch({ACC}, ivec2(gl_FragCoord.xy), 0) / {PASSES})", e.name),
+        };
+        let color = if e.ret == GType::Vec(3) {
             format!("vec4({call}, 1.0)")
         } else {
             call
+        };
+        let value = match role {
+            Role::Pass => format!("texelFetch({ACC}, ivec2(gl_FragCoord.xy), 0) + {color}"),
+            _ => color,
         };
         out.scaffold(&format!("  {OUTPUT} = {value};"));
     }

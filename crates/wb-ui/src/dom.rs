@@ -26,6 +26,16 @@ pub struct Gestures {
 pub struct Canvas {
     pub shader: Val,
     pub frame: [f64; 4],
+    /// An accumulating surface's pass count and display function (`[gpu.accumulate]`); `None` for a surface of one pass.
+    pub accumulate: Option<Accumulating>,
+}
+
+/// What a canvas of an accumulating surface adds: the number of passes its view asked for (as the run wrote it, so it
+/// may be wrong: `findings` says so) and the function run on the mean, if there is one.
+#[derive(Clone, Debug)]
+pub struct Accumulating {
+    pub passes: i64,
+    pub show: Option<Val>,
 }
 
 /// An element, or text.

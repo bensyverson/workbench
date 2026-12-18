@@ -207,20 +207,22 @@ fn each_attributes_tags_are_the_docs() {
         let segments: Vec<&str> = cell.split(';').collect();
         for (k, name) in row.names.iter().enumerate() {
             let a = attr(name).expect("attr");
-            let want: BTreeSet<&str> =
-                if segments.len() == row.names.len() && segments.len() > 1 && !cell.contains("also") {
-                    clause(segments[k])
-                } else if let Some((base, extra)) = cell.split_once(';') {
-                    // `rect`, `svg`, `foreignObject`; `x`, `y` also `text`, `tspan`
-                    let (who, more) = extra.split_once("also").expect("also");
-                    let mut s = clause(base);
-                    if ticked(who).iter().any(|w| w == name) {
-                        s.extend(clause(more));
-                    }
-                    s
-                } else {
-                    clause(cell)
-                };
+            let want: BTreeSet<&str> = if cell.starts_with("none") {
+                // a surface's attribute (`passes`): no element takes it
+                BTreeSet::new()
+            } else if segments.len() == row.names.len() && segments.len() > 1 && !cell.contains("also") {
+                clause(segments[k])
+            } else if let Some((base, extra)) = cell.split_once(';') {
+                // `rect`, `svg`, `foreignObject`; `x`, `y` also `text`, `tspan`
+                let (who, more) = extra.split_once("also").expect("also");
+                let mut s = clause(base);
+                if ticked(who).iter().any(|w| w == name) {
+                    s.extend(clause(more));
+                }
+                s
+            } else {
+                clause(cell)
+            };
             let got: BTreeSet<&str> = TAGS.iter().filter(|t| a.tags.takes(t)).map(|t| t.name).collect();
             assert_eq!(got, want, "{name}: {cell}");
         }

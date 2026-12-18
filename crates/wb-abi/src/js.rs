@@ -33,7 +33,8 @@ const GROUPS: [(&str, &[(&str, u32)]); 24] = [
 ];
 
 /// Groups of text constants: the JS object holds strings.
-const STRING_GROUPS: [(&str, &[(&str, &str)]); 8] = [
+const STRING_GROUPS: [(&str, &[(&str, &str)]); 9] = [
+    ("GPU_NAME", s::gpu_name::ALL),
     ("GESTURE_MARK", s::gesture_mark::ALL),
     ("HOLD_MARK", s::hold_mark::ALL),
     ("KEY_MARK", s::key_mark::ALL),
@@ -350,9 +351,10 @@ export function readGpuTable(bytes) {
       const name = r.str(), format = r.word(), width = r.word(), height = r.word();
       if (uniforms.some((u) => u.name === name) || textures.some((x) => x.name === name)) throw new Error(`malformed uniform table: texture name ${name} is another row's`);
       if (format !== GPU_TEXTURE_FORMAT.RGBA8 && format !== GPU_TEXTURE_FORMAT.RGBA32F && format !== GPU_TEXTURE_FORMAT.RGBA32UI) throw new Error(`malformed uniform table: texture format ${format}`);
+      if (name === GPU_NAME.ACCUMULATOR && format !== GPU_TEXTURE_FORMAT.RGBA32F) throw new Error("malformed uniform table: the accumulator is a float texture");
       if (width === 0 || height === 0 || width > 2048 || height > 2048) throw new Error(`malformed uniform table: texture size ${width} by ${height}`);
-      // an RGBA8 texel is one word of a draw, the 16-byte formats four
-      total += width * height * (format === GPU_TEXTURE_FORMAT.RGBA8 ? 1 : 4);
+      // an RGBA8 texel is one word of a draw, the 16-byte formats four; the accumulator is the page's own and carries none
+      if (name !== GPU_NAME.ACCUMULATOR) total += width * height * (format === GPU_TEXTURE_FORMAT.RGBA8 ? 1 : 4);
       if (total > 0x3fffffff) throw new Error("malformed uniform table: too many words");
       textures.push({ name, format, width, height });
     }

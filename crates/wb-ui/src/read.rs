@@ -3,7 +3,7 @@
 //! the package does not misread, and an attribute the table lacks is refused, never dropped.
 
 use crate::node::{
-    Attrs, Color, Element, Extent, Fit, Gesture, GestureKind, Image, Ink, Node, Surface, Transform, Value,
+    Accumulate, Attrs, Color, Element, Extent, Fit, Gesture, GestureKind, Image, Ink, Node, Surface, Transform, Value,
 };
 use crate::table::{AttrId, AttrTy, attr_id, tag};
 use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, UiEntryKind};
@@ -95,9 +95,28 @@ impl<'a> Reader<'a> {
                 (Some(shader @ Val::Func(_)), Some(attrs)) => Ok(Node::Surface(Surface {
                     shader: shader.clone(),
                     attrs: self.attrs(attrs)?,
+                    accumulate: None,
                 })),
                 _ => Err(ReadError::NotANode(v.show())),
             },
+            "accumulate" | "accumulateShown" => {
+                let show = match (case, field(&rec.fields, fields, "show")) {
+                    ("accumulate", _) => None,
+                    (_, Some(show @ Val::Func(_))) => Some(show.clone()),
+                    _ => return Err(ReadError::NotANode(v.show())),
+                };
+                match (
+                    field(&rec.fields, fields, "shader"),
+                    field(&rec.fields, fields, "attrs"),
+                ) {
+                    (Some(shader @ Val::Func(_)), Some(attrs)) => Ok(Node::Surface(Surface {
+                        shader: shader.clone(),
+                        attrs: self.attrs(attrs)?,
+                        accumulate: Some(Accumulate { show }),
+                    })),
+                    _ => Err(ReadError::NotANode(v.show())),
+                }
+            }
             "image" => match (
                 field(&rec.fields, fields, "width"),
                 field(&rec.fields, fields, "height"),

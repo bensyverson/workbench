@@ -3,7 +3,8 @@
 // generic rule, makes each texture row's texture from the texels the draw carries (it moves the bytes and decides nothing), draws one triangle that covers the canvas, and on a read draws the same job into a float framebuffer
 // and reads the floats. It runs on the main thread beside the canvas (a WebGL context cannot be in the run worker's
 // frame), and every branch here is about the browser. A failed build or read is answered, never thrown.
-import { GPU_ANSWER, GPU_TEXTURE_FORMAT, GPU_TYPE, encodeGpuAnswer, readGpuTable } from "./abi.js";
+import { GPU_ANSWER, GPU_NAME, GPU_TEXTURE_FORMAT, GPU_TYPE, encodeGpuAnswer, readGpuTable } from "./abi.js";
+import { FLOAT_EXTENSION, clearTargets, makeTargets, releaseTargets } from "./gpu-accum.js";
 
 /** One triangle that covers the viewport, made from the vertex index: no buffers, no attributes. */
 const FULL_SCREEN_VERTEX = `#version 300 es
@@ -26,8 +27,20 @@ const VIEW_OF = /** @type {Record<number, (buf: ArrayBuffer, at: number, n: numb
 /** How many words one texel of a texture takes in a draw: one for RGBA8, four for the 16-byte formats. @param {number} format */
 const wordsPerTexel = (format) => (format === GPU_TEXTURE_FORMAT.RGBA8 ? 1 : 4);
 
-/** The float extension a read needs: without it a float color buffer is not renderable. */
-const FLOAT_EXTENSION = "EXT_color_buffer_float";
+/** The most passes an accumulating surface asks for (`wb_ui::findings::MAX_PASSES`): a draw asking for more is refused. */
+const MAX_PASSES = 1_000_000;
+
+/** The most pixel-passes one `GPU_READ` of an accumulating draw is asked for (passes times pixels): a read is one job, and a page that long is a page the browser's GPU watchdog ends. */
+const MAX_READ_WORK = 2 ** 32;
+
+/** The pixel-passes between two `finish` calls of a read, so no one submission is long. */
+const READ_CHUNK_WORK = 1 << 22;
+
+/** The most passes one frame issues: a job starts at one and doubles while the GPU keeps up (a fence says whether it has). */
+const MAX_PASSES_PER_FRAME = 64;
+
+/** How many words a texture row takes in a draw: the accumulator is the page's own and takes none. @param {{ name: string, format: number, width: number, height: number }} row */
+const rowWords = (row) => (row.name === GPU_NAME.ACCUMULATOR ? 0 : row.width * row.height * wordsPerTexel(row.format));
 
 /** What a failed build says when the browser lost the context under it: the context's doing, not the program's. */
 const LOST_CONTEXT = "the browser lost the GPU context: the program may be too heavy for this GPU, or the page holds too many WebGL canvases";
@@ -40,6 +53,7 @@ const MAX_READ_PIXELS = 1 << 23;
  * @property {string} glsl
  * @property {{ uniforms: import("./abi.js").GpuUniform[], textures: import("./abi.js").GpuTexture[] }} table
  * @property {boolean} failed it did not build: nothing is drawn with it
+ * @property {boolean} [unsaid] it cannot accumulate here, and that was answered
  */
 
 /**
@@ -61,6 +75,20 @@ const MAX_READ_PIXELS = 1 << 23;
  * @property {number} width
  * @property {number} height
  * @property {ArrayBuffer} words the uniforms' bits, in the table's order, then each texture's texels
+ * @property {{ show: number, passes: number, words: ArrayBuffer } | null} accumulate an accumulating draw: the show program, the passes, and the show's words
+ */
+
+/**
+ * @typedef {object} Job an accumulating surface's progress in its canvas's context
+ * @property {number} node
+ * @property {Draw} draw
+ * @property {any} canvas
+ * @property {any} gl
+ * @property {import("./gpu-accum.js").Targets} targets
+ * @property {number} done passes run since the last restart
+ * @property {number} batch passes the next frame issues
+ * @property {number} waited frames the fence has been pending
+ * @property {any} fence a fence after the last frame's passes, or null
  */
 
 /**
@@ -68,12 +96,17 @@ const MAX_READ_PIXELS = 1 << 23;
  * @param {(node: number) => any} hooks.canvasOf the canvas the core made for a node, or null
  * @param {() => any} hooks.makeCanvas a canvas that is never shown, for checking programs and for reads
  * @param {(bytes: Uint8Array) => void} hooks.answer takes the encoded `GpuAnswer`; the page hands it to the core
+ * @param {(callback: (time: number) => void) => void} [hooks.frame] calls back before the next paint (default `requestAnimationFrame`)
  */
 export function createGpu(hooks) {
   /** @type {Map<number, Program>} */
   let programs = new Map();
   /** @type {Map<number, Draw>} */
   let draws = new Map();
+  /** The accumulating surfaces in progress, by node. @type {Map<number, Job>} */
+  let jobs = new Map();
+  let framed = false;
+  const nextFrame = hooks.frame ?? ((/** @type {(time: number) => void} */ f) => globalThis.requestAnimationFrame(f));
   /** The programs built in each context. @type {WeakMap<object, Map<number, Built>>} */
   let built = new WeakMap();
   /** The context of each canvas, and the one that is never shown. @type {WeakMap<object, any>} */
@@ -104,6 +137,7 @@ export function createGpu(hooks) {
   function lose(gl) {
     lost.add(gl);
     built.delete(gl);
+    for (const [node, j] of jobs) if (j.gl === gl) jobs.delete(node);
     if (gl === checking) {
       checking = undefined;
       checkingMade = false;
@@ -237,7 +271,7 @@ export function createGpu(hooks) {
       say(id, GPU_ANSWER.COMPILE_FAILED, String(/** @type {Error} */ (err).message));
       return;
     }
-    const unsupported = table.textures.find((t) => t.format === GPU_TEXTURE_FORMAT.RGBA32F);
+    const unsupported = table.textures.find((t) => t.format === GPU_TEXTURE_FORMAT.RGBA32F && t.name !== GPU_NAME.ACCUMULATOR);
     if (unsupported) {
       // a float texture has no upload here: reading its texels as another format would shift every later texture
       programs.set(id, { glsl, table: { uniforms: [], textures: [] }, failed: true });
@@ -245,7 +279,12 @@ export function createGpu(hooks) {
       return;
     }
     programs.set(id, { glsl, table, failed: false });
-    for (const [node, d] of draws) if (d.program === id) draws.delete(node);
+    for (const [node, d] of draws) {
+      if (d.program === id || d.accumulate?.show === id) {
+        draws.delete(node);
+        dropJob(node);
+      }
+    }
     const gl = scratch();
     if (!gl) {
       /** @type {Program} */ (programs.get(id)).failed = true;
@@ -270,8 +309,9 @@ export function createGpu(hooks) {
    * @param {ArrayBuffer} buf
    * @param {number} width
    * @param {number} height
+   * @param {{ acc?: any, pass?: number, passes?: number }} [host] what the page itself sets: the sum so far, the pass index, the passes the sum holds
    */
-  const render = (gl, b, p, buf, width, height) => {
+  const render = (gl, b, p, buf, width, height, host = {}) => {
     gl.useProgram(b.handle);
     let at = 0;
     for (const u of p.table.uniforms) {
@@ -285,9 +325,18 @@ export function createGpu(hooks) {
     p.table.textures.forEach((row, unit) => {
       let loc = b.locations.get(row.name);
       if (loc === undefined) b.locations.set(row.name, (loc = gl.getUniformLocation(b.handle, row.name)));
+      if (row.name === GPU_NAME.ACCUMULATOR) {
+        // the sum so far is the page's own texture: no texels in the draw, bound to its row's unit
+        if (loc && host.acc) {
+          gl.activeTexture(gl.TEXTURE0 + unit);
+          gl.bindTexture(gl.TEXTURE_2D, host.acc);
+          gl.uniform1i(loc, unit);
+        }
+        return;
+      }
       // the words of this texture in the draw: one a texel for RGBA8, four for a data texture; they are skipped whole
       // whether or not the driver kept the sampler, so the next texture starts after them
-      const words = row.width * row.height * wordsPerTexel(row.format);
+      const words = rowWords(row);
       const texels = new Uint8Array(buf, at * 4, words * 4);
       const data = row.format === GPU_TEXTURE_FORMAT.RGBA32UI ? new Uint32Array(buf, at * 4, words) : null;
       at += words;
@@ -310,6 +359,14 @@ export function createGpu(hooks) {
       }
       gl.uniform1i(loc, unit);
     });
+    /** @type {[string, number | undefined, "uniform1i" | "uniform1f"][]} */
+    const hostUniforms = [[GPU_NAME.PASS, host.pass, "uniform1i"], [GPU_NAME.PASSES, host.passes, "uniform1f"]];
+    for (const [name, value, set] of hostUniforms) {
+      if (value === undefined) continue;
+      let loc = b.locations.get(name);
+      if (loc === undefined) b.locations.set(name, (loc = gl.getUniformLocation(b.handle, name)));
+      if (loc) gl[set](loc, value);
+    }
     gl.viewport(0, 0, width, height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
@@ -324,17 +381,34 @@ export function createGpu(hooks) {
    * @param {Uint8Array} wordBytes the words, little-endian, at any offset
    */
   function draw(id, node, width, height, wordBytes) {
+    sweepJobs();
     const p = programs.get(id);
     if (!p || p.failed) return;
-    const need = (p.table.uniforms.reduce((n, u) => n + u.size * u.len, 0) + p.table.textures.reduce((n, t) => n + t.width * t.height * wordsPerTexel(t.format), 0)) * 4;
-    // a draw built for another table (an older one, a newer one) would read its words as other uniforms
-    if (wordBytes.length !== need) {
-      console.error(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms and texels; its table needs ${need}`);
+    const own = (/** @type {Program} */ q) => (q.table.uniforms.reduce((n, u) => n + u.size * u.len, 0) + q.table.textures.reduce((n, t) => n + rowWords(t), 0)) * 4;
+    const need = own(p);
+    const accumulates = p.table.textures.some((t) => t.name === GPU_NAME.ACCUMULATOR);
+    const refuse = (/** @type {string} */ why) => {
+      console.error(why);
       draws.delete(node);
-      return;
+      dropJob(node);
+    };
+    const slice = (/** @type {number} */ from, /** @type {number} */ to) => /** @type {ArrayBuffer} */ (wordBytes.buffer.slice(wordBytes.byteOffset + from, wordBytes.byteOffset + to));
+    /** @type {Draw} */
+    let d;
+    if (accumulates) {
+      // the program's own words, then the show program's id, the passes, and the show's own words (its table says how many)
+      if (wordBytes.length < need + 8) return refuse(`a draw of program ${id} accumulates, and carries ${wordBytes.length} bytes: its words need ${need} and then the show's`);
+      const tail = new Uint32Array(slice(need, need + 8));
+      const show = programs.get(tail[0]);
+      if (!show || show.failed || !show.table.textures.some((t) => t.name === GPU_NAME.ACCUMULATOR)) return refuse(`a draw of program ${id} names ${tail[0]} to show it, and that is no program that shows an accumulation`);
+      if (!(tail[1] >= 1 && tail[1] <= MAX_PASSES)) return refuse(`a draw of program ${id} asks for ${tail[1]} passes, and the page runs from 1 to ${MAX_PASSES}`);
+      if (wordBytes.length !== need + 8 + own(show)) return refuse(`a draw of program ${id} carries ${wordBytes.length} bytes; its table and its show's need ${need + 8 + own(show)}`);
+      d = { program: id, width, height, words: slice(0, need), accumulate: { show: tail[0], passes: tail[1], words: slice(need + 8, wordBytes.length) } };
+    } else {
+      // a draw built for another table (an older one, a newer one) would read its words as other uniforms
+      if (wordBytes.length !== need) return refuse(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms and texels; its table needs ${need}`);
+      d = { program: id, width, height, words: slice(0, wordBytes.length), accumulate: null };
     }
-    const buf = /** @type {ArrayBuffer} */ (wordBytes.buffer.slice(wordBytes.byteOffset, wordBytes.byteOffset + wordBytes.byteLength));
-    const d = { program: id, width, height, words: buf };
     draws.set(node, d);
     paint(node, d);
   }
@@ -353,8 +427,118 @@ export function createGpu(hooks) {
     liveContexts.add(gl);
     if (canvas.width !== d.width) canvas.width = d.width;
     if (canvas.height !== d.height) canvas.height = d.height;
+    if (d.accumulate) return restart(node, d, canvas, gl);
+    dropJob(node);
     const b = build(gl, d.program);
     if (b) render(gl, b, p, d.words, d.width, d.height);
+  }
+
+  /** Deletes the job's pending fence, if it has one. @param {Job} j */
+  function dropFence(j) {
+    if (j.fence && !lost.has(j.gl)) j.gl.deleteSync(j.fence);
+    j.fence = null;
+  }
+
+  /** Lets go of a node's job, its fence and its targets. @param {number} node */
+  function dropJob(node) {
+    const j = jobs.get(node);
+    if (!j) return;
+    jobs.delete(node);
+    dropFence(j);
+    if (!lost.has(j.gl)) releaseTargets(j.gl, j.targets);
+  }
+
+  /** Lets go of the jobs whose canvas the page no longer shows: a finished job asks for no frame, so nothing else would see. */
+  function sweepJobs() {
+    for (const [node, j] of [...jobs]) if (hooks.canvasOf(node) !== j.canvas) dropJob(node);
+  }
+
+  /**
+   * A new draw to an accumulating node: the sum starts over from pass 0 (the core sends a draw exactly when what the surface's
+   * function reads, its passes or its show changed), in targets kept if the size is the same.
+   * @param {number} node
+   * @param {Draw} d
+   * @param {any} canvas
+   * @param {any} gl
+   */
+  function restart(node, d, canvas, gl) {
+    let job = jobs.get(node);
+    if (job && (job.gl !== gl || job.canvas !== canvas || job.targets.width !== d.width || job.targets.height !== d.height)) {
+      dropJob(node);
+      job = undefined;
+    }
+    if (!job) {
+      const made = makeTargets(gl, d.width, d.height);
+      if ("why" in made) {
+        // said once for a program: a page that cannot accumulate would repeat it on every draw
+        const p = /** @type {Program} */ (programs.get(d.program));
+        if (!p.unsaid) say(d.program, GPU_ANSWER.COMPILE_FAILED, `this GPU cannot accumulate: ${made.why}`);
+        p.unsaid = true;
+        return;
+      }
+      job = { node, draw: d, canvas, gl, targets: made.targets, done: 0, batch: 1, waited: 0, fence: null };
+      jobs.set(node, job);
+    }
+    job.draw = d;
+    job.done = 0;
+    job.batch = 1;
+    job.waited = 0;
+    dropFence(job);
+    clearTargets(gl, job.targets);
+    schedule();
+  }
+
+  /** Asks for a frame to advance every job, once. */
+  function schedule() {
+    if (framed) return;
+    framed = true;
+    nextFrame(() => {
+      framed = false;
+      for (const [node, job] of [...jobs]) {
+        if (hooks.canvasOf(node) !== job.canvas || lost.has(job.gl) || !advance(job)) dropJob(node);
+      }
+      if ([...jobs.values()].some((j) => j.done < /** @type {NonNullable<Draw["accumulate"]>} */ (j.draw.accumulate).passes)) schedule();
+    });
+  }
+
+  /**
+   * One frame of a job: the passes this frame's batch allows, then the show on the sum so far. The batch is a measure of the
+   * GPU's pace, made without reading any pixel: it doubles only when the last batch's fence had already signaled at the very
+   * next frame, holds when it signaled a frame late, and halves (to one at least) while it is still pending after that. A frame
+   * with a pending fence issues nothing, so work never queues up behind work. False when a program does not build here.
+   * @param {Job} job
+   * @returns {boolean}
+   */
+  function advance(job) {
+    const { gl, draw: d, targets: t } = job;
+    const acc = /** @type {NonNullable<Draw["accumulate"]>} */ (d.accumulate);
+    const pass = build(gl, d.program), show = build(gl, acc.show);
+    if (!pass || !show) return false;
+    if (job.fence) {
+      if (gl.clientWaitSync(job.fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
+        job.waited++;
+        if (job.waited >= 2) job.batch = Math.max(1, job.batch >> 1);
+        return true;
+      }
+      if (job.waited === 0) job.batch = Math.min(job.batch * 2, MAX_PASSES_PER_FRAME);
+      job.waited = 0;
+      dropFence(job);
+    }
+    const run = Math.min(job.batch, acc.passes - job.done);
+    const p = /** @type {Program} */ (programs.get(d.program)), s = /** @type {Program} */ (programs.get(acc.show));
+    for (let i = 0; i < run; i++) {
+      const dst = 1 - t.cur;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbos[dst]);
+      render(gl, pass, p, d.words, d.width, d.height, { acc: t.textures[t.cur], pass: job.done });
+      t.cur = dst;
+      job.done++;
+    }
+    if (run > 0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      render(gl, show, s, acc.words, d.width, d.height, { acc: t.textures[t.cur], passes: job.done });
+      if (gl.fenceSync) job.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    }
+    return true;
   }
 
   /**
@@ -373,6 +557,7 @@ export function createGpu(hooks) {
     const p = /** @type {Program} */ (programs.get(d.program));
     const gl = scratch();
     if (!gl) return fail("WebGL2 is not available in this browser");
+    if (d.accumulate) return readAccumulated(gl, d, d.accumulate, tag);
     if (!gl.getExtension(FLOAT_EXTENSION)) return fail(`${FLOAT_EXTENSION} is not available: a float color buffer cannot be drawn to`);
     const b = build(gl, d.program);
     if (!b) return fail("the program did not build");
@@ -401,11 +586,57 @@ export function createGpu(hooks) {
     }
   }
 
+  /**
+   * The definition of an accumulating draw, which is what a read of it answers: every pass in the scratch context, then the
+   * show, into a float target and read. The picture on screen (a partial mean, maybe) is not what is read, and is not touched.
+   * @param {any} gl
+   * @param {Draw} d
+   * @param {NonNullable<Draw["accumulate"]>} acc
+   * @param {number} tag
+   */
+  function readAccumulated(gl, d, acc, tag) {
+    const fail = (/** @type {string} */ why) => say(tag, GPU_ANSWER.READ_FAILED, why);
+    const work = acc.passes * d.width * d.height;
+    if (work > MAX_READ_WORK) return fail(`a read of ${acc.passes} passes of ${d.width} by ${d.height} pixels is ${work} pixel passes, over the limit of ${MAX_READ_WORK}: read fewer passes or a smaller grid`);
+    const chunk = Math.max(1, Math.floor(READ_CHUNK_WORK / (d.width * d.height)));
+    const pass = build(gl, d.program), show = build(gl, acc.show);
+    if (!pass || !show) return fail("the program did not build");
+    const made = makeTargets(gl, d.width, d.height);
+    if ("why" in made) return fail(made.why);
+    const t = made.targets;
+    // the result is a third float target: the show draws into it, and the pixels are read from it
+    const result = makeTargets(gl, d.width, d.height);
+    if ("why" in result) {
+      releaseTargets(gl, t);
+      return fail(result.why);
+    }
+    const p = /** @type {Program} */ (programs.get(d.program)), s = /** @type {Program} */ (programs.get(acc.show));
+    try {
+      clearTargets(gl, t);
+      for (let k = 0; k < acc.passes; k++) {
+        const dst = 1 - t.cur;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbos[dst]);
+        render(gl, pass, p, d.words, d.width, d.height, { acc: t.textures[t.cur], pass: k });
+        t.cur = dst;
+        if ((k + 1) % chunk === 0 || k + 1 === acc.passes) gl.finish();
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, result.targets.fbos[0]);
+      render(gl, show, s, acc.words, d.width, d.height, { acc: t.textures[t.cur], passes: acc.passes });
+      const data = new Float32Array(d.width * d.height * 4);
+      gl.readPixels(0, 0, d.width, d.height, gl.RGBA, gl.FLOAT, data);
+      hooks.answer(encodeGpuAnswer({ tag, kind: GPU_ANSWER.PIXELS, width: d.width, height: d.height, data }));
+    } finally {
+      releaseTargets(gl, t);
+      releaseTargets(gl, result.targets);
+    }
+  }
+
   /** The core was restarted: whatever it sent is gone, and it sends its programs again. */
   function reset() {
     for (const gl of [checking, ...liveContexts]) {
       if (gl && !lost.has(gl)) for (const b of built.get(gl)?.values() ?? []) release(gl, b);
     }
+    for (const node of [...jobs.keys()]) dropJob(node);
     programs = new Map();
     draws = new Map();
     built = new WeakMap();

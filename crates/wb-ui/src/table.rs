@@ -283,6 +283,7 @@ attrs! {
     23: "over" Over Kit, TagSel::NotNative;
     24: "drop" Drop Kit, TagSel::Any;
     25: "key" Str Kit, TagSel::Any;
+    26: "passes" Int Kit, TagSel::Only(&[]);
 }
 
 /// The attribute named `name` (a field of `Attrs`), if there is one.
