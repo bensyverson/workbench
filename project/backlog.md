@@ -597,3 +597,7 @@ What it is: three agents asked to extend the carried CAD package (a point and ra
 Why parked (Ben, 2026-12-17): packages are treated as freely writable, with origin, license and hash handled by leaf `uU1Bpx`. An open union also removes the exhaustive `match` (A022) that made the in-place edits safe and guided, and a registry or wrap hook of function values cannot lower to the GPU or C backends, which lower a closed list.
 
 What would un-park it: an agent or a person needing an extension they cannot make by editing (a delivered or locked package, or a license that forbids modifying it), or the same edit to a closed union recurring across unrelated packages. The question to bring then is how an extensible shape table can coexist with closed-list backends (a Fable-high design review was offered, not run).
+
+## 2026-12-18: reaction-diffusion and other history-reading shaders (a surface that reads its own previous frame)
+
+**What:** a `gpu` surface whose picture depends on the previous frame's output (reaction-diffusion, a fluid step), not on a mean of independent passes. **Why parked:** the GPU textures and accumulation design ([the design](2026-12-18-gpu-textures-and-accumulation-design.md), option O3) defines accumulation as a derived output over passes 0 to n-1, so history is not Program state; O4 would add it at the cost of pacing the GPU to the clock and a whole-log reference. **What would un-park it:** a workbench that needs a surface to read its own last frame. Ben has not ruled on the design yet (section 11).
