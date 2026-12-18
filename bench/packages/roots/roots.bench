@@ -1,0 +1,524 @@
+bench 1
+
+// The kit's `roots` package: the REAL roots of a quadratic, cubic and quartic, in Bench, so each
+// lowers to every backend like any function of yours (there are no host calls here, only Bench
+// arithmetic). Each answer is sorted ascending, a double root is listed once, a leading
+// coefficient that is exactly 0.0 reduces the degree (all coefficients 0 gives the empty list).
+//
+// WHAT IS PROMISED (the stress run `scripts/roots-stress/` checks it against an exact Sturm
+// reference):
+// - Never inf or nan, and NO RETURNED VALUE IS A NON-ROOT, by construction: every value is
+//   checked against the polynomial itself (its residual within 1e-11 of the sum of its terms'
+//   sizes, each term held as mantissa and exponent so nothing overflows or underflows), and a
+//   value that fails is dropped. Dropping a root is allowed and documented below; returning a
+//   non-root is not. Coefficients may be any finite f64. The variable is scaled by a power of
+//   two near the root size from the coefficients' logs (exact, nothing overflows), and a root
+//   too large for an f64 is left out.
+// - Each root returned is a sign change of the polynomial, found to adjacent doubles by
+//   bisection (as accurate as the computed polynomial lets it be), or a critical point where the
+//   polynomial is zero within rounding (a double or higher root).
+// - No root is missing, with ONE RESOLVABILITY WALL: two roots are told apart when the polynomial
+//   between them rises above about 1e-14 of the sum of its terms' sizes there (Horner's rule
+//   itself is only good to about 1e-15 of that sum). For two roots of size 1 with the others a
+//   distance 1 away that is a gap of about 1e-7 (sqrt of the rounding unit); a pair or a cluster
+//   far from 0 compared with its width, or three roots together (a triple root's roots split
+//   by about 1e-5), needs more. Roots closer than that are f64-indistinguishable from a
+//   multiple root and are listed once (a run of critical points inside the noise is one root).
+// - The quadratic finds BOTH roots whatever their ratio (a small root keeps its relative
+//   accuracy: `c / q` of the stable form), and whatever the coefficients' sizes, down to a root
+//   that is itself too small for an f64. The cubic and quartic find every root whose size is at
+//   least about 1e-60 times the largest root's (a probe held 1e-100); a smaller root can be
+//   DROPPED (the scaled constant term underflows) but never replaced by a wrong value.
+//
+// The method (no closed-form cubic or Ferrari: those drop and split multiple roots at an exact
+// `disc == 0.0` test and lose a root whose resolvent is huge or tiny): the roots of a polynomial
+// lie between the roots of its derivative, so the quadratic's closed form (stable
+// `q = -(b + sign(b) * sqrt(disc)) / 2`, roots `q / a` and `c / q`) gives the cubic's critical
+// points, the cubic's give the quartic's, and each stretch between critical points holds at most
+// one root, found by bisection where the sign changes. A critical point where the polynomial is
+// within rounding of 0 is the double root itself.
+//
+// Import by name (`use roots { solveQuadratic }`).
+
+/// Two roots within this relative distance count as the same root, listed once. It is relative
+/// (to the larger size) so roots 1e-12 and 3e-12 stay two.
+let sameRootEps: f64 = 1e-8
+
+/// A critical point is a multiple root when the polynomial there is within this many times the
+/// sum of its terms' sizes: a few units of rounding in Horner's rule, which is what keeps a
+/// double root from splitting into two or vanishing.
+let zeroTolerance: f64 = 1.8e-15
+
+/// A returned root's residual must be within this fraction of the sum of its terms' sizes (the
+/// bisected roots are within about 1e-15; a value that fails is not a root).
+let residualTolerance: f64 = 1e-11
+
+/// The most halvings a bisection takes (adjacent doubles meet long before, even for a root near 0).
+let bisectLimit: int = 1200
+
+/// The quadratic scales its variable by a power of two near its root size, and the cubic and
+/// quartic likewise; `2^32`, the step the powers of two are built from.
+let twoTo32: f64 = 4294967296.0
+
+/// Whether `<x>` is a finite number (neither inf nor nan).
+fn finite(x: f64) -> bool {
+  return x - x == 0.0
+}
+
+/// Whether `<x>` and `<y>` are within `sameRootEps` of each other, relative to the larger size.
+/// Zero is the same as zero only; a non-finite value is never the same as anything.
+fn sameRoot(x: f64, y: f64) -> bool {
+  if finite(x) == false || finite(y) == false {
+    return false
+  }
+  if x == y {
+    return true
+  }
+  return abs(x - y) <= sameRootEps * max(abs(x), abs(y))
+}
+
+/// 2 to the power `<e>`, exact (built by multiplying), inf past 1023 and 0 below -1074.
+fn pow2(e: int) -> f64 {
+  var r = 1.0
+  var n = e
+  while n >= 32 {
+    r = r * twoTo32
+    n -= 32
+  }
+  while n <= -32 {
+    r = r / twoTo32
+    n += 32
+  }
+  while n > 0 {
+    r = r * 2.0
+    n -= 1
+  }
+  while n < 0 {
+    r = r / 2.0
+    n += 1
+  }
+  return r
+}
+
+/// `<x>` times 2 to the power `<e>`, exact unless it leaves the f64 range; split in two so a
+/// power of two of 2^1074 does not overflow by itself.
+fn ldexp(x: f64, e: int) -> f64 {
+  if e < -2400 {
+    return 0.0 * x
+  }
+  if e > 2400 {
+    return x * pow2(1100) * pow2(1100)
+  }
+  let half = e / 2
+  return x * pow2(half) * pow2(e - half)
+}
+
+/// The exponent of the power of two at or just below `<x>`'s size (`<x>` is not 0).
+fn exponent2(x: f64) -> int {
+  return int(floor(log(abs(x)) / 0.6931471805599453))
+}
+
+/// `<xs>` sorted ascending, roots within `sameRootEps` of one listed once.
+fn sortedUnique(xs: [f64]) -> [f64] {
+  var out: [f64] = []
+  for x in xs {
+    var pos = out.count
+    var dup = false
+    var i = 0
+    while dup == false && i < out.count {
+      if sameRoot(x, out[i]) {
+        dup = true
+      } else {
+        // the first place this root sorts before: out is sorted, so it is the only one
+        if pos == out.count && x < out[i] {
+          pos = i
+        }
+        i += 1
+      }
+    }
+    if dup == false {
+      // insert at `pos`, shifting the tail one place right
+      out.push(x)
+      var j = out.count - 1
+      while j > pos {
+        out[j] = out[j - 1]
+        j -= 1
+      }
+      out[pos] = x
+    }
+  }
+  return out
+}
+
+/// `xs` gathered into a list of at most two, three or four roots, one per degree the package
+/// solves (a list with no max never fits a max place; a count past the max is cut, which the
+/// solvers never reach).
+fn gather2(xs: [f64]) -> [f64 max 2] {
+  var out: [f64 max 2] = []
+  for x in xs {
+    if out.count < 2 {
+      out.push(x)
+    }
+  }
+  return out
+}
+
+fn gather3(xs: [f64]) -> [f64 max 3] {
+  var out: [f64 max 3] = []
+  for x in xs {
+    if out.count < 3 {
+      out.push(x)
+    }
+  }
+  return out
+}
+
+fn gather4(xs: [f64]) -> [f64 max 4] {
+  var out: [f64 max 4] = []
+  for x in xs {
+    if out.count < 4 {
+      out.push(x)
+    }
+  }
+  return out
+}
+
+/// `<co>`'s value at `<x>` by Horner's rule, the coefficients highest degree first.
+fn horner(co: [f64], x: f64) -> f64 {
+  var v: f64 = 0.0
+  for c in co {
+    v = v * x + c
+  }
+  return v
+}
+
+/// The sum of the sizes of `<co>`'s terms at `<x>`: what the rounding in `horner` is relative to.
+fn hornerSize(co: [f64], x: f64) -> f64 {
+  var v: f64 = 0.0
+  let ax = abs(x)
+  for c in co {
+    v = v * ax + abs(c)
+  }
+  return v
+}
+
+/// The root of the monic polynomial `<k>` between `<lo>` and `<hi>`, where it has the opposite
+/// sign at the two ends (`<vlo>` is its value at `<lo>`): bisection until the two ends are
+/// adjacent doubles, then the end with the smaller value.
+fn bisect(k: [f64], lo0: f64, hi0: f64, vlo: f64) -> f64 {
+  var lo = lo0
+  var hi = hi0
+  var n = 0
+  var done = false
+  while done == false && n < bisectLimit {
+    let mid = (lo + hi) / 2.0
+    if mid <= lo || mid >= hi {
+      done = true
+    } else {
+      let v = horner(k, mid)
+      if v == 0.0 {
+        lo = mid
+        hi = mid
+        done = true
+      } else if (v < 0.0) == (vlo < 0.0) {
+        lo = mid
+      } else {
+        hi = mid
+      }
+    }
+    n += 1
+  }
+  if abs(horner(k, lo)) <= abs(horner(k, hi)) {
+    return lo
+  }
+  return hi
+}
+
+/// The real roots of the monic polynomial `<k>` (highest degree first, leading 1.0), given the
+/// ascending distinct real roots `<crit>` of its derivative. Roots are bounded by
+/// `1 + max |coefficient|`; between consecutive critical points the polynomial is monotone, so a
+/// sign change is exactly one root; a critical point where it is zero within rounding is a
+/// multiple root and takes its neighbors' stretches with it.
+fn bracketRoots(k: [f64], crit: [f64]) -> [f64] {
+  var big = 0.0
+  for i in 1 ..< k.count {
+    big = max(big, abs(k[i]))
+  }
+  let bound = 1.0 + big
+  var pts: [f64] = [-bound]
+  for c in crit {
+    if c > pts[pts.count - 1] && c < bound {
+      pts.push(c)
+    }
+  }
+  pts.push(bound)
+  var vals: [f64] = []
+  var zero: [bool] = []
+  for i in 0 ..< pts.count {
+    let v = horner(k, pts[i])
+    vals.push(v)
+    let inner = i > 0 && i < pts.count - 1
+    zero.push(v == 0.0 || (inner && abs(v) <= zeroTolerance * hornerSize(k, pts[i])))
+  }
+  var out: [f64] = []
+  for i in 0 ..< pts.count {
+    // a run of neighboring critical points all within rounding of 0 is one cluster of
+    // multiple roots (the derivative's own roots there are noise): it is listed once
+    if zero[i] && (i == 0 || zero[i - 1] == false) {
+      out.push(pts[i])
+    }
+    if i + 1 < pts.count && zero[i] == false && zero[i + 1] == false {
+      if (vals[i] < 0.0) != (vals[i + 1] < 0.0) {
+        out.push(bisect(k, pts[i], pts[i + 1], vals[i]))
+      }
+    }
+  }
+  return sortedUnique(out)
+}
+
+/// The real roots of the monic `t^2 + <b>t + <c>`, ascending (the stable form; `<b>` and `<c>`
+/// are of size about 1, so nothing here overflows).
+fn quadMonic(b: f64, c: f64) -> [f64] {
+  let disc = b * b - 4.0 * c
+  if disc < 0.0 {
+    return []
+  }
+  if b == 0.0 {
+    let s = sqrt(-c)
+    if s == 0.0 {
+      return [0.0]
+    }
+    return [-s, s]
+  }
+  if c == 0.0 {
+    return sortedUnique([0.0, -b])
+  }
+  let q = -(b + sign(b) * sqrt(disc)) / 2.0
+  return sortedUnique([q, c / q])
+}
+
+/// The real roots of the monic `t^3 + <k1>t^2 + <k2>t + <k3>`, ascending.
+fn cubicMonic(k1: f64, k2: f64, k3: f64) -> [f64] {
+  if k3 == 0.0 {
+    // t (t^2 + k1 t + k2)
+    var out: [f64] = [0.0]
+    for r in quadMonic(k1, k2) {
+      out.push(r)
+    }
+    return sortedUnique(out)
+  }
+  return bracketRoots([1.0, k1, k2, k3], quadMonic(2.0 * k1 / 3.0, k2 / 3.0))
+}
+
+/// The real roots of the monic `t^4 + <k1>t^3 + <k2>t^2 + <k3>t + <k4>`, ascending.
+fn quarticMonic(k1: f64, k2: f64, k3: f64, k4: f64) -> [f64] {
+  if k4 == 0.0 {
+    // t (t^3 + k1 t^2 + k2 t + k3)
+    var out: [f64] = [0.0]
+    for r in cubicMonic(k1, k2, k3) {
+      out.push(r)
+    }
+    return sortedUnique(out)
+  }
+  // the derivative over 4 is the monic cubic t^3 + 3/4 k1 t^2 + 1/2 k2 t + 1/4 k3
+  return bracketRoots([1.0, k1, k2, k3, k4], cubicMonic(0.75 * k1, 0.5 * k2, 0.25 * k3))
+}
+
+/// Whether `<p>` (highest degree first, every term finite) has only its leading coefficient.
+fn onlyLeading(p: [f64]) -> bool {
+  for j in 1 ..< p.count {
+    if p[j] != 0.0 {
+      return false
+    }
+  }
+  return true
+}
+
+/// The exponent of the power of two near the size of `<p>`'s largest root (`<p>` highest degree
+/// first, leading coefficient not 0, some other coefficient not 0), from the coefficients' logs so
+/// nothing overflows or underflows: the bound of the term of degree `n - j` is `(|p_j / p_0|)^(1 / j)`.
+fn rootScale(p: [f64]) -> int {
+  var best = 0.0
+  var any = false
+  for j in 1 ..< p.count {
+    if p[j] != 0.0 {
+      let l = (log(abs(p[j])) - log(abs(p[0]))) / f64(j)
+      if any == false || l > best {
+        best = l
+        any = true
+      }
+    }
+  }
+  return min(1000, max(-1000, int(floor(best / 0.6931471805599453)) + 1))
+}
+
+/// `<p_j> / (<p_0> 2^(<es> j))` for each `j` from 1: the coefficients after the leading one of
+/// `<p>` as a monic polynomial in `t = x / 2^<es>`. Each coefficient is split into its mantissa and
+/// exponent, so a value is 0.0 only when it truly underflows, never from an intermediate step.
+fn monicOf(p: [f64], es: int) -> [f64] {
+  let e0 = exponent2(p[0])
+  let m0 = ldexp(p[0], -e0)
+  var out: [f64] = []
+  for j in 1 ..< p.count {
+    if p[j] == 0.0 {
+      out.push(0.0)
+    } else {
+      let ej = exponent2(p[j])
+      out.push(ldexp(ldexp(p[j], -ej) / m0, ej - e0 - es * j))
+    }
+  }
+  return out
+}
+
+/// Whether `<x>` is a root of `<p>` (highest degree first) within `1e-11` of the sum of its terms'
+/// sizes: each term is held as a mantissa and exponent and summed against the largest exponent,
+/// so no power of `<x>` overflows and a term that truly vanishes against the others is dropped.
+/// A root of exactly 0 needs a constant term of exactly 0.
+fn residualOk(p: [f64], x: f64) -> bool {
+  let n = p.count - 1
+  if x == 0.0 {
+    return p[n] == 0.0
+  }
+  let ex = exponent2(x)
+  let mx = ldexp(x, -ex)
+  var mants: [f64] = []
+  var exps: [int] = []
+  var top = -100000
+  for j in 0 ..< p.count {
+    if p[j] == 0.0 {
+      mants.push(0.0)
+      exps.push(-100000)
+    } else {
+      let ej = exponent2(p[j])
+      var m = ldexp(p[j], -ej)
+      var step = 0
+      while step < n - j {
+        m = m * mx
+        step += 1
+      }
+      mants.push(m)
+      exps.push(ej + (n - j) * ex)
+      top = max(top, ej + (n - j) * ex)
+    }
+  }
+  var v = 0.0
+  var size = 0.0
+  for j in 0 ..< p.count {
+    if p[j] != 0.0 {
+      let term = ldexp(mants[j], exps[j] - top)
+      v += term
+      size += abs(term)
+    }
+  }
+  return abs(v) <= residualTolerance * size
+}
+
+/// `<xs>` without the values that are not roots of `<p>`.
+fn onlyRootsOf(p: [f64], xs: [f64]) -> [f64] {
+  var out: [f64] = []
+  for x in xs {
+    if finite(x) && residualOk(p, x) {
+      out.push(x)
+    }
+  }
+  return out
+}
+
+/// The real roots of the cubic or quartic `<p>` (leading coefficient not 0), ascending, finite,
+/// each checked against `<p>` itself (a value that fails is dropped).
+fn realRoots(p: [f64]) -> [f64] {
+  let n = p.count - 1
+  if onlyLeading(p) {
+    return [0.0]
+  }
+  let es = rootScale(p)
+  let s = pow2(es)
+  let k = monicOf(p, es)
+  var ts: [f64] = []
+  if n == 3 {
+    ts = cubicMonic(k[0], k[1], k[2])
+  } else {
+    ts = quarticMonic(k[0], k[1], k[2], k[3])
+  }
+  var xs: [f64] = []
+  for t in ts {
+    xs.push(t * s)
+  }
+  return onlyRootsOf(p, xs)
+}
+
+/// The real root of `<b>x + <c> = 0`, or the empty list when `<b>` is also zero (every
+/// coefficient zero: no roots) or the root is too large for an f64.
+fn solveLinear(b: f64, c: f64) -> [f64 max 2] {
+  if b == 0.0 {
+    return []
+  }
+  return gather2(onlyRootsOf([b, c], [-c / b]))
+}
+
+/// The real roots of `<a>x^2 + <b>x + <c> = 0`, sorted ascending, a double root listed once. A
+/// leading `<a>` of exactly 0.0 reduces the degree to linear (and all-zero coefficients give
+/// the empty list); a negative discriminant gives the empty list (the roots are imaginary).
+///
+/// The stable form on the polynomial rescaled by powers of two: `q = -(b + sign(b) * sqrt(disc)) / 2`,
+/// the roots `q / a` and `c / q`, so each root is accurate in its own size whatever the ratio of
+/// the two, and nothing overflows (a root too large for an f64 is left out).
+export fn solveQuadratic(a: f64, b: f64, c: f64) -> [f64 max 2] {
+  if a == 0.0 {
+    return solveLinear(b, c)
+  }
+  let p = [a, b, c]
+  if onlyLeading(p) {
+    return [0.0]
+  }
+  let es = rootScale(p)
+  let s = pow2(es)
+  let k = monicOf(p, es)
+  let disc = k[0] * k[0] - 4.0 * k[1]
+  if disc < 0.0 {
+    return []
+  }
+  if k[0] == 0.0 {
+    // symmetric about zero: the roots are +-sqrt(-c/a), one when c is zero
+    let t = sqrt(-k[1])
+    return gather2(onlyRootsOf(p, [-t * s, t * s]))
+  }
+  let q = -(k[0] + sign(k[0]) * sqrt(disc)) / 2.0
+  // the second root as c / (a q) in mantissas and exponents, so a root far below `s` does not
+  // underflow on the way
+  var second = 0.0
+  if c != 0.0 {
+    let ea = exponent2(a)
+    let ec = exponent2(c)
+    second = ldexp(ldexp(c, -ec) / (ldexp(a, -ea) * q), ec - ea - es)
+  }
+  return gather2(sortedUnique(onlyRootsOf(p, [q * s, second])))
+}
+
+/// The real roots of `<a>x^3 + <b>x^2 + <c>x + <d> = 0`, sorted ascending, a double root listed
+/// once. A leading `<a>` of exactly 0.0 reduces the degree (and all-zero coefficients give the
+/// empty list).
+///
+/// Solved between the roots of the derivative (see the head of the file for the method and what
+/// is promised): a multiple root is found as the critical point it is, not through an exact zero
+/// test, and every root is a sign change refined to adjacent doubles.
+export fn solveCubic(a: f64, b: f64, c: f64, d: f64) -> [f64 max 3] {
+  if a == 0.0 {
+    return solveQuadratic(b, c, d)
+  }
+  return gather3(realRoots([a, b, c, d]))
+}
+
+/// The real roots of `<a>x^4 + <b>x^3 + <c>x^2 + <d>x + <e> = 0`, sorted ascending, a double
+/// root listed once. A leading `<a>` of exactly 0.0 reduces the degree (and all-zero
+/// coefficients give the empty list).
+///
+/// Solved between the roots of the derivative, a cubic solved the same way (see the head of the
+/// file for the method and what is promised); no resolvent cubic, so no root goes missing when a
+/// resolvent root is huge, tiny or doubled.
+export fn solveQuartic(a: f64, b: f64, c: f64, d: f64, e: f64) -> [f64 max 4] {
+  if a == 0.0 {
+    return solveCubic(b, c, d, e)
+  }
+  return gather4(realRoots([a, b, c, d, e]))
+}

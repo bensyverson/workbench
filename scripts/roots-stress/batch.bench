@@ -1,0 +1,23 @@
+bench 1
+
+use roots { solveQuadratic, solveCubic, solveQuartic }
+
+// Runs `deg`'s solver over every polynomial in `flat` (deg + 1 coefficients each, highest degree
+// first) and answers five numbers per polynomial: the root count, then four roots (0.0 padding).
+fn batch(deg: int, flat: [f64]) -> [f64] {
+  var out: [f64] = []
+  let n = deg + 1
+  var i = 0
+  while i + n <= flat.count {
+    var rs: [f64] = []
+    if deg == 2 { rs = solveQuadratic(flat[i], flat[i + 1], flat[i + 2]) }
+    if deg == 3 { rs = solveCubic(flat[i], flat[i + 1], flat[i + 2], flat[i + 3]) }
+    if deg == 4 { rs = solveQuartic(flat[i], flat[i + 1], flat[i + 2], flat[i + 3], flat[i + 4]) }
+    out.push(f64(rs.count))
+    for k in 0 ..< 4 {
+      if k < rs.count { out.push(rs[k]) } else { out.push(0.0) }
+    }
+    i += n
+  }
+  return out
+}

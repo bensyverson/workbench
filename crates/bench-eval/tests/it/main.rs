@@ -51,6 +51,7 @@ mod review51b_probes;
 mod review51c_probes;
 mod review52_probes;
 mod review60c_probes;
+mod roots;
 mod stack;
 mod stack_reuse;
 mod strings;

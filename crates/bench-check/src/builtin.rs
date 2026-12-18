@@ -1,5 +1,5 @@
 //! The kit's own packages, built in (WORKBENCH.md `[wb.kit-package]`): `use workbench`,
-//! `use view`, `use units`, `use shade`, `use host`, and the standard library's `png`, `csv`, `date`, `json`, `regex`, `text` and `wav` resolve to these before any package a host holds, so a
+//! `use view`, `use units`, `use shade`, `use roots`, `use host`, and the standard library's `png`, `csv`, `date`, `json`, `regex`, `text` and `wav` resolve to these before any package a host holds, so a
 //! program needs no folder for them. The text is the kit's, `bench/packages/<package>/`: `<package>.bench` for a package
 //! of one file, and for one of several (`png`, `json`, `text`) the files its manifest's `modules` list, in that order.
 
@@ -22,6 +22,7 @@ pub(crate) fn files(name: &str) -> Option<&'static [File]> {
         "units" => Some(&[("units", include_str!("../../../bench/packages/units/units.bench"))]),
         "host" => Some(&[("host", include_str!("../../../bench/packages/host/host.bench"))]),
         "shade" => Some(&[("shade", include_str!("../../../bench/packages/shade/shade.bench"))]),
+        "roots" => Some(&[("roots", include_str!("../../../bench/packages/roots/roots.bench"))]),
         "png" => Some(&[
             (
                 "checksum.bench",

@@ -62,6 +62,7 @@ mod review60f_sites;
 mod review60f_traps;
 mod review_probes;
 mod rng_next;
+mod roots_parity;
 mod shape;
 mod types;
 mod verify_negatives;
