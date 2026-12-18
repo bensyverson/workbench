@@ -39,6 +39,11 @@ is_tool() { [ -f "$trial_here/tasks/$1.tool" ]; }
 # (tasks/<task>.files/) go in the leg folder, and whose check.sh adds ladder/check-<rung>.js. Arm a only.
 is_ladder() { [ -f "$trial_here/tasks/$1.ladder" ]; }
 ladder_rung() { tr -d '[:space:]' < "$trial_here/tasks/$1.ladder"; }
+# A ladder task whose rung is `tracer-mac` delivers a Mac app the leg exports itself (no page): check.sh builds and runs it.
+# Rung 6 (the tracer on an ESP32 under QEMU): a ladder task whose leg delivers a chip folder, not a page, and whose Claude
+# sandbox may also read ~/esp (the chip's toolchain). The only task with either difference.
+is_esp32() { is_ladder "${1:-}" && [ "$(ladder_rung "$1")" = tracer-esp32 ]; }
+is_macapp() { is_ladder "$1" && [ "$(ladder_rung "$1")" = tracer-mac ]; }
 
 # A native task (tasks/<task>.native: line one the repo-relative Bench file, line two the Program's prefix in C) gives the
 # leg the folder `wb export c` writes from that file, with the source hidden; it delivers main.c, no page.
@@ -52,6 +57,8 @@ macos_program() { sed -n 3p "$trial_here/tasks/$1.native" | cut -d' ' -f2; }
 leg_note() { # leg_note <task>
   if is_headless "${1:-}"; then echo "$trial_here/LEG-NOTE-headless.md"; return; fi
   if is_tool "${1:-}"; then echo "$trial_here/LEG-NOTE-tool.md"; return; fi
+  if is_esp32 "${1:-}"; then echo "$trial_here/LEG-NOTE-esp32.md"; return; fi
+  if is_macapp "${1:-}"; then echo "$trial_here/LEG-NOTE-ladder-mac.md"; return; fi
   if is_ladder "${1:-}"; then echo "$trial_here/LEG-NOTE-ladder.md"; return; fi
   if is_macos "${1:-}"; then echo "$trial_here/LEG-NOTE-macos.md"; return; fi
   if is_native "${1:-}"; then echo "$trial_here/LEG-NOTE-native.md"; return; fi

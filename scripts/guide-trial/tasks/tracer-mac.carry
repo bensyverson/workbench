@@ -1,0 +1,8 @@
+# Rung 4b hands over rung 4's best leg, copied: the Opus ceiling-probe leg of r4d (WB_CEILING_PROBE), not a Sonnet leg. Sonnet's r4b leg is the runner-up:
+# point every line below at that leg's folder instead. Paths are relative to the trial dir.
+# A line naming a folder is a package (copied to packages/<name>, its hashes in carried.json); a line naming a file is copied to the leg's root as it is.
+../2026-12-17-r4d/tracer-opus/packages/cad
+../2026-12-17-r4d/tracer-opus/packages/tracer
+../2026-12-17-r4d/tracer-opus/scenes.bench
+../2026-12-17-r4d/tracer-opus/render.bench
+../2026-12-17-r4d/tracer-opus/glasses.csv

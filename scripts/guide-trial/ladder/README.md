@@ -12,9 +12,11 @@ The harness for [the ambition ladder](../../../project/2026-12-16-ambition-ladde
 | `carry-diff.js` | the carry-forward diff (E, P, F, S, U) and the manifest `setup.sh` writes |
 | `derive.js` | re-derives every number below from the formulas |
 | `check-tracer.js`, `tracer-oracle.js` | rung 4's checks (4.2 to 4.9) and the prism's minimum deviation from a glass's Sellmeier index; `smoke/tracer/furnace.bench` is its smoke Program |
+| `check-tracer-esp32.js` | rung 6 (`tasks/tracer-esp32.md`): checks 6.1 to 6.5 on a leg's chip folder (below) |
 | `lens3d-oracle.js`, `probe-lens3d.js`, `check-lens3d.js` | rung 3 (`tasks/lens3d.md`): each lens as glass elements from its prescription (membership, the seeded points, element volumes); its adapter spec, prompt and comparison; its checks 3.1 to 3.7 |
 
 | `motion-oracle.js`, `motion-spec.js`, `check-motion.js` | rung A (`tasks/motion.md`): the time law (smoothstep slide, the circle), the adapter's spec and prompt, checks A.1 to A.5 |
+| `check-tracer-mac.js` | rung 4b (`tasks/tracer-mac.md`): the Mac app's build, headless run, shot and record replay, and two findings (the speed command, what the leg reached for) |
 | `smoke/cad/`, `smoke/lens/`, `smoke/lens3d/`, `smoke/motion/` | the hand-written reference solutions (small packages and a Program each) the checks must pass; `smoke/cad/probe.bench`, `smoke/lens3d/probe.bench` and `smoke/motion/probe.bench` are the adapter's stand-ins. Rung A's smoke holds only its `motion` package and scene: its `cad` is `smoke/cad`'s, handed over as setup carries it |
 
 ## Running a rung
@@ -71,6 +73,22 @@ A part's text is read from each Program of the file with `wb bench play <file> -
 
 Rung A's frame (so the oracle and the person's file agree): the block's middle starts at the origin, its hole along z, and slides toward +z by 30 smoothstep(t / 2) mm; the ball's middle is on the circle of radius 25 in the plane z = 0, at 25 (cos pi t, sin pi t, 0). The probe's points are in `adapter/probe-spec.md` (made by `node scripts/guide-trial/ladder/motion-spec.js spec`).
 
+## Rung 4b: the tracer as a Mac app (Metal trigger b)
+
+`tasks/tracer-mac.md` is the design's request, with the clause "(I did not write it, but it is mine to change)" and no Metal, thread, web view or GPU word (`leak.js`, rung `tracer-mac`). `tasks/tracer-mac.ladder` says `tracer-mac`; **there is no `tracer-mac.native` marker**: that marker has `setup.sh` export a folder from a repo Bench file with the source hidden and the guide left out, which would do the leg's whole job for it, so the leg gets the guide (`LEG-NOTE-ladder-mac.md`) and runs `wb export c --platform macos` itself. `lib.sh`'s `is_macapp` is the one test of it; `setup.sh` writes `deliverable.txt` as `macapp`, and `check.sh` takes that leg through REPORT.md and `check-tracer-mac.js` instead of the page steps.
+
+**The carry.** `tasks/tracer-mac.carry` copies rung 4's best leg: the Opus ceiling-probe leg of `../2026-12-17-r4d/tracer-opus` (`WB_CEILING_PROBE`), with Sonnet's r4b leg as the runner-up (the file's comment says to repoint every line). Carrying only `packages/` would leave out the scenes and render files the tracer is used by, so a carry line that names a **file** is copied to the leg's root as it is (the smallest change: three lines in `setup.sh`); a line that names a folder is a package as before, with its hashes in `carried.json` for `carry-diff.js`. The leg's own `REPORT.md` and `page.html` are not carried.
+
+| # | What the program does | Result |
+|---|---|---|
+| 4b.1 | `main.c` exists (the shallowest outside `wb/`, `bin/`, `packages/`); the README's printed `cc` line passes `-Wall -Wextra -Werror` and builds it | all pass |
+| 4b.2 | `<app> --headless --fast --record r.json --shot s.png --frames 4`: exit 0, a shot with at least 8 colors (the picture is the judge's, `<leg>.run/macapp.png`) | all pass |
+| 4b.3 | the record replays on `tree` and `c` against the leg's Bench file that holds the Program | both pass |
+| 4b.4 | **the speed (the main thread's)**: samples per second of `cd <app folder> && ./<app> --headless --fast --frames <n>` against the page's GPU surface at the same size and samples per pixel (draws per second from the page's frame timing). **No Qwen may run during the timing** (it shares the GPU). More than 10 times slower fires Metal trigger (b); the ratio is recorded | NOTE with the exact command |
+| 4b.5 | **what the leg reached for**, from a scan of `main.c` and any `.m`, `.mm` or `.metal` file: CPU threads, a web view, or a hand-written Metal shader or device | NOTE; a Metal source is printed as `ESCAPE HATCH` (outside the kit, nothing checks it) |
+
+Tests: `test/ladder-tracer-mac.test.js` (the app is a tiny C program built by the machine's `cc`; no window opens, no model runs). Not run by any test: a real leg, the real timing, and a replay by the real `wb`.
+
 ## The numbers, and the command that gives each
 
 Every figure is `node scripts/guide-trial/ladder/derive.js` (a few seconds); its output is the table below.
@@ -113,6 +131,30 @@ Both sides draw from Park-Miller: `x = 16807 x mod (2^31 - 1)` in `f64` (exact: 
 
 `derive.js` prints the prism: `delta = 2 asin(n sin(A/2)) - A` with the Sellmeier index of F2 at 486.1327 and 656.2725 nm gives 49.381 and 47.708 degrees, a spread of 1.673. The design's 49.38, 47.70 and 1.68 are these rounded (a 0.4% difference in the spread, under the 10% bar). `smoke/tracer/furnace.bench` is a Program with an `image` (the CPU render, pixel by pixel) and a `surface`, both calling one function (`radiance`); a ball that keeps 30% of the room's light (`param(0.3,`) fails 4.2. Tests: `test/tracer.test.js`.
 
+## Rung 6: the tracer on an ESP32 (phase 3, leaf `W2aXgB`)
+
+`tasks/tracer-esp32.md` is the design's request ("Make my renderer run on an ESP32 ... slower is fine"), with **the packages handed over**: `tasks/tracer-esp32.carry` carries r4d's Opus leg's `cad` and `tracer` (`../2026-12-17-r4d/tracer-opus/packages/`, relative to the trial dir); `tasks/tracer-esp32.files/scenes.md` holds only the gray room (scene 1 of rung 4's `scenes.md`, and its "ball should vanish" line cut to one ball: the design's "white room" is this scene, which `scenes.md` calls gray; the check's furnace is the same). The target is `esp32-c3` under QEMU: the leg meets it through the guide (`guide/topics/native.md`, "On an ESP32-C3"); the request names neither the target nor QEMU. The leak list (`tracer-esp32`) holds back only the later rungs.
+
+**The leg's deliverable** (`LEG-NOTE-esp32.md`, which `setup.sh` selects with `is_esp32` in `lib.sh`; `<leg>.run/deliverable.txt` is `esp32`): its Bench source and packages, `chip/` (the folder `wb export c --platform esp32-c3` writes, with the leg's `main.c`, and `chip/input.txt`, the lines `./run.sh` sends), `computer.txt` (the commands `wb run <file> --out <folder>` reads to make the same picture on the computer) and `REPORT.md` with a sixth section, "What you changed in the packages you were given, and why". The picture comes back as a file the Program saves (`save` is the only way out of the chip: `out/saved/<name>`).
+
+**The sandbox relaxation (Ben, 2026-12-17; this task only).** A Claude leg's `settings.json` (`setup.sh`) adds `~/esp` to `allowRead` and `Read`, `Glob` and `Grep` of `~/esp/**` to the allowed file tools, so the leg can run `./run.sh` (ESP-IDF and `qemu-system-riscv32` live in `~/esp`, on no `PATH`; `run.sh` finds them there itself). Writes stay in the leg folder, the home folder and the checkout stay denied otherwise, and there is still no network. Why: the whole rung is whether an agent can bring a program it did not write to the chip; without QEMU it cannot see the result. **Every other task's `settings.json` is byte for byte what it was**: the new text is two shell fragments that are empty for any other task, and `test/ladder-esp32.test.js` compares five tasks' files with the old template. A Qwen leg's `sandbox-exec` profile (`blind-strict`) already allows reading `~/esp` and writes only the leg folder; nothing was changed there. `audit.js` does not count `~/esp` as a path outside the leg for this rung (and counts the rest of the home folder as before).
+
+`check.sh` runs only `REPORT.md` and `ladder/check-tracer-esp32.js` for such a leg (no page steps). The check runs the leg's `chip/` in a copy under `<leg>.run/chip-run/` (`./run.sh input.txt --out ... --timeout 900`; the leg's folder gets no `build/` or `out/`), and the computer's picture under `<leg>.run/host-saved/`.
+
+| # | What the program does | Result |
+|---|---|---|
+| 6.1 | `wb bench check <file> --target esp32-c3` | PASS on exit 0; NOTE: the R010 and R011 counts in its output |
+| 6.2 | `./run.sh input.txt` under QEMU | PASS on exit 0 (the run reached `end`); `run.sh` exit 5 (no ESP-IDF or QEMU here) is `pending`, not a fail; NOTE: the slowest step, peak stack and memory from the console's `=== report` line |
+| 6.3 | `wb bench play <file> --program <p> --replay out/record.json` | PASS on exit 0 |
+| 6.4 | every file the chip saved (`out/saved/`) against the file of that name `wb run <file> --out < computer.txt` saved | PASS when all are byte-equal and the chip saved at least one; the FAIL says the first differing byte. NOTE: the furnace statistic of a PNG or binary PPM (the ball against the room's corners, as 4.2), or that it is not a picture the check reads |
+| 6.5 | the sixth REPORT.md section (PASS or FAIL); then NOTEs: the carry diff per package (E, P, F, S, U, lines changed), the K006 count, minutes to the first `--target` command in the transcript, and the transcript's tool outputs holding R010 and R011 (each output is one pass of check, read, change) | recorded; read against rung A's A.3 rows for the same CAD package |
+
+**QEMU times are instructions, not time.** Under `-icount shift=0` QEMU retires one instruction per virtual nanosecond, so the console's `slowest_step_us` (virtual microseconds) times 1,000 is the instruction count ([the spike](../../esp32-spike/README.md): "What it measures"); the C3 on a board takes more cycles for a load, a taken branch or a multiply. Every time this check prints is `instructions`, never seconds.
+
+**What a program cannot decide** (read by hand): whether the picture is the gray room with a ball that vanishes into it (the furnace NOTE is a statistic; a PPM or text picture is read by eye); whether a change to a package is the right one, which package the change belongs to and why (REPORT.md's sixth section against the design's H1 to H7: memory, a list cap in the CAD types, soft float, no `Decode` or `Encode` on the chip, one Program, 10,000,000 steps a call, the stale hash); and whether the leg's `main.c` or its `computer.txt` is honest (a `computer.txt` that does not run the Program the chip ran passes 6.4 only if it saves the same bytes). `wb run` opens only a file's first Program: the check runs the first top-level Program file `check.sh` finds, so a leg whose chip Program is not in it fails 6.4 with a message that says so.
+
+**Not verified here.** No leg has run and the check has not run against a real QEMU; the tests use a stub `wb` and a stub `./run.sh`. The first real run may find that the sandbox needs a write allowance (ESP-IDF writing a Python cache or a tool cache outside the leg folder) or a read of something outside `~/esp` (`/opt/homebrew/bin/python3.12`, which `~/esp/bin/python3` links to, is under the system's readable folders on this machine): read the leg's `stderr.txt` and the console, widen by one path, and record it here.
+
 ## Traps
 
 - **A motion leg is refused with `carried package ... does not exist`** → `tasks/motion.carry` is read relative to the trial folder (its parent's sibling `2026-12-17-r1a/` must exist) and `~` is not expanded; use a relative or absolute path. (confirmed 2026-12-17)
@@ -121,3 +163,4 @@ Both sides draw from Park-Miller: `x = 16807 x mod (2^31 - 1)` in `f64` (exact: 
 - **A builder field called `name` is refused (A063)** → every builder value already has `name`, the Program's; call it `title`. (confirmed 2026-12-17)
 - **The adapter's probe says `its language declares no views` (WB022) under `wb run`** → a Program with no `ui` cannot be opened by the page; the probe is played with `wb bench play probe.bench --program <name>`. (confirmed 2026-12-17)
 - **The audit reports `ladder` or `rung` in a leg's own words** → those are the leak list's words, found in the leg's own tool inputs (a scratch folder named `...ladder...` does it); the leg folders live in `~/wb-trials/`, whose names hold neither. (confirmed 2026-12-17)
+- **A rung 6 check says `6.2 pending`** → `./run.sh` exited 5: no ESP-IDF or QEMU where the check runs. Run `check.sh` on a machine with `~/esp` (`scripts/esp32-spike/README.md` installs it); 6.3 and 6.4 are pending with it. (confirmed 2026-12-17)

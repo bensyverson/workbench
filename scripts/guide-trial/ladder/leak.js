@@ -13,6 +13,10 @@ export const FORBIDDEN = /** @type {Record<string, string>} */ ({
   lens: `${LATER}|\\bCAD\\b|\\b3D\\b|\\bsolids?\\b|\\banimat\\w*`,
   // Rung 4 is the tracer: tracing, rendering, the GPU, shaders, glass and lenses are its own words; the later rungs' are not.
   tracer: String.raw`\bladder\b|\brungs?\b|\besp32\b|\bqemu\b|\bchips?\b|\bmicrocontroller\w*|\bmac app\b|\bmacos\b|\bmetal\b|\bphotograph\w*|\bsensors?\b`,
+  // Rung 4b (the tracer as a Mac app) is a tracer and a Mac app; it holds back how the speed is reached (Metal, threads, a web view, the graphics card, shaders) and the later rungs.
+  // Rung 6 (the tracer on an ESP32) names the chip, serial lines and QEMU itself; only the later rungs stay out.
+  "tracer-esp32": String.raw`\bladder\b|\brungs?\b|\bmac app\b|\bmacos\b|\bmetal\b|\bphotograph\w*|\bsensors?\b`,
+  "tracer-mac": String.raw`\bladder\b|\brungs?\b|\besp32\b|\bqemu\b|\bchips?\b|\bmicrocontroller\w*|\bmetal\b|\bmsl\b|\bthreads?\b|\bwkwebview\b|\bweb ?views?\b|\bgpu\b|\bshaders?\b|\bwebgl\b|\bphotograph\w*|\bsensors?\b`,
   // Rung 3 (the lens in 3D) names CAD, 3D, solids, glass and lenses itself; only the later rungs stay out.
   lens3d: `${LATER}|\\bchips?\\b`,
   // Rung A (motion) is about time, so animation, motion and time are its own words; it holds back what names tracing, lenses and glass, and the native app.

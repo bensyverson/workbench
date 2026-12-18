@@ -246,6 +246,8 @@ The leg folder is rung 4's best leg, copied. The native route draws pictures fro
 
 Target: **`esp32-c3` under QEMU** (the board has not arrived, and there is no S3 profile). Given: the tree, rung 4's (or 5's) packages, `scenes.md`, and `~/esp` readable (the leg's sandbox must allow reading `~/esp` and running QEMU: a `setup.sh` change for this task only). `REPORT.md` gets a sixth section: "What you changed in the packages you were given, and why".
 
+> **Built 2026-12-17 (leaf `W2aXgB`):** `scripts/guide-trial/tasks/tracer-esp32.*` and `ladder/check-tracer-esp32.js` ([the harness](../scripts/guide-trial/ladder/README.md), "Rung 6"). The request says "the gray room scene", not "white": `scenes.md` calls scene 1 gray (a medium gray, half as bright as white). The leg delivers a `chip/` folder, `chip/input.txt` and `computer.txt`, so the picture is whatever file the Program saves, compared byte for byte (6.4). No leg has run, and no check has run against a real QEMU yet.
+
 **What the rung measures** is how an agent adapts packages it did not write to a profile. These are written down before the run so a result can confirm or refute them:
 
 | # | Expected wall | Where the kit puts it | The workaround that needs extension |

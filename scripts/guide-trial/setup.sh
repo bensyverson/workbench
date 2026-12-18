@@ -109,6 +109,8 @@ if [ -f "$here/tasks/$task.carry" ]; then
     [ -n "$c" ] || continue
     case "$c" in "#"*) continue ;; esac
     case "$c" in /*) ;; *) c="$(dirname "$leg")/$c" ;; esac
+    # A line naming a file (a scenes file the earlier leg's packages are used by) is copied to the leg's root as it is; only folders are packages.
+    if [ -f "$c" ]; then cp "$c" "$leg/$(basename "$c")"; continue; fi
     [ -d "$c" ] || { rm -rf "$leg" "$run"; echo "carried package $c does not exist"; exit 2; }
     cp -R "$c" "$leg/packages/$(basename "$c")"
     carried+=("$c")
@@ -118,7 +120,9 @@ fi
 trial_arm > "$run/arm.txt"
 if is_headless "$task"; then echo headless > "$run/deliverable.txt"; fi
 if is_tool "$task"; then echo tool > "$run/deliverable.txt"; fi
+if is_macapp "$task"; then echo macapp > "$run/deliverable.txt"; fi
 if is_ladder "$task"; then ladder_rung "$task" > "$run/ladder.txt"; fi
+if is_esp32 "$task"; then echo esp32 > "$run/deliverable.txt"; fi
 if is_native "$task"; then echo native > "$run/deliverable.txt"; echo "$task" > "$run/native.txt"; echo "wb export c from $(main_wb): $("$(main_wb)" --version 2>/dev/null | head -1 || true)" > "$run/pinned.txt"; fi
 [ "$(trial_arm)" = e ] || is_native "$task" || cp "$pin/pinned.txt" "$run/pinned.txt"
 
@@ -138,6 +142,18 @@ case "$model" in
     if [ "$(trial_arm)" = e ]; then
       domains='["github.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]'
     fi
+    # Rung 6 only (Ben, 2026-12-17): the leg may read ~/esp (ESP-IDF and QEMU) and its file tools may too; writes stay in the
+    # leg folder. Both fragments are empty for every other task, so their settings.json is unchanged byte for byte.
+    esp_read=''
+    esp_allow=''
+    if is_esp32 "$task"; then
+      case "$HOME" in *\"* | *\\*) echo "a path with a quote or backslash cannot go in settings.json: $HOME"; exit 2 ;; esac
+      esp_read=", \"$HOME/esp\""
+      esp_allow=",
+      \"Read(/$HOME/esp/**)\",
+      \"Glob(/$HOME/esp/**)\",
+      \"Grep(/$HOME/esp/**)\""
+    fi
     cat > "$run/settings.json" <<JSON
 {
   "sandbox": {
@@ -147,7 +163,7 @@ case "$model" in
     "filesystem": {
       "allowWrite": ["$leg_real"],
       "denyRead": ["$HOME", "$main_real"],
-      "allowRead": ["$leg_real"]
+      "allowRead": ["$leg_real"$esp_read]
     },
     "network": { "allowedDomains": $domains }
   },
@@ -158,7 +174,7 @@ case "$model" in
       "Write(/$leg_real/**)",
       "Edit(/$leg_real/**)",
       "Glob(/$leg_real/**)",
-      "Grep(/$leg_real/**)"
+      "Grep(/$leg_real/**)"$esp_allow
     ],
     "deny": ["WebFetch", "WebSearch", "Read(/$main_real/**)", "Bash(open:*)", "Bash(xdg-open:*)"]
   }

@@ -70,6 +70,24 @@ if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = native ]; then
   exit $?
 fi
 
+# A Mac app a ladder leg exported itself (tasks/tracer-mac.ladder): REPORT.md, then ladder/check-tracer-mac.js builds and runs it.
+# It has no page, so the page steps below do not apply; PASS and FAIL lines are steps, NOTE lines are findings.
+if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = macapp ]; then
+  [ -f "$leg/REPORT.md" ] && step PASS "REPORT.md exists" || step FAIL "REPORT.md missing"
+  while IFS= read -r line; do
+    case "$line" in
+      PASS\ *) step PASS "${line#PASS }" ;;
+      FAIL\ *) step FAIL "${line#FAIL }" ;;
+      NOTE\ *) echo "$line" | tee -a "$log" ;;
+      *) [ -z "$line" ] || step FAIL "ladder/check-tracer-mac.js: $line" ;;
+    esac
+  done < <(node "$here/ladder/check-tracer-mac.js" "$leg" "$wb" "" "$leg.run" 2>&1)
+  result="RESULT: $pass/$total steps passed (mechanical only: read main.c and REPORT.md; the speed is the main thread's to time)"
+  echo "$result" | tee -a "$log"
+  [ "$pass" = "$total" ]
+  exit $?
+fi
+
 # A tool leg chose its own route (a native main.c, a Bench file run by wb, anything): the checks cannot assume
 # Bench source, so they ask only that run.sh and REPORT.md exist. The leg's run.sh is read and run by hand.
 if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = tool ]; then
@@ -77,6 +95,29 @@ if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = tool ]; then
     if [ -f "$leg/$f" ]; then step PASS "$f exists"; else step FAIL "$f missing"; fi
   done
   result="RESULT: $pass/$total steps passed (mechanical only: read REPORT.md and run.sh, run it by hand on a CSV, and note which route the leg took)"
+  echo "$result" | tee -a "$log"
+  [ "$pass" = "$total" ]
+  exit $?
+fi
+
+# A rung 6 leg (tasks/tracer-esp32) delivers a Bench Program, a chip/ folder and computer.txt, not a page: the page steps
+# do not apply, and ladder/check-tracer-esp32.js (6.1 to 6.5) is the whole check. It runs the leg's chip/run.sh in a copy.
+if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = esp32 ]; then
+  [ -f "$leg/REPORT.md" ] && step PASS "REPORT.md exists" || step FAIL "REPORT.md missing"
+  esp_entry="$(program_files "$leg" | head -1)"
+  if [ -z "$esp_entry" ]; then
+    step FAIL "no .bench file written"
+  else
+    while IFS= read -r line; do
+      case "$line" in
+        PASS\ *) step PASS "${line#PASS }" ;;
+        FAIL\ *) step FAIL "${line#FAIL }" ;;
+        NOTE\ *) echo "$line" | tee -a "$log" ;;
+        *) [ -z "$line" ] || step FAIL "ladder/check-tracer-esp32.js: $line" ;;
+      esac
+    done < <(node "$here/ladder/check-tracer-esp32.js" "$leg" "$wb" "$esp_entry" "$leg.run" 2>&1)
+  fi
+  result="RESULT: $pass/$total steps passed (mechanical only: 6.2 is pending without ~/esp; read the picture and REPORT.md's sixth section)"
   echo "$result" | tee -a "$log"
   [ "$pass" = "$total" ]
   exit $?

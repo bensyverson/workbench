@@ -89,3 +89,17 @@ Method: for each leg, a Sonnet agent read the geometry the leg built (the leg ch
 >
 > `check-tracer.js` now reads a leg's PNGs from `out/` as well as `renders/`, names the gray room as scene 1 and prefers "clear" for scene 2 (assertion first). Rechecked: r4c Sonnet passes 4.2 on both scenes from its own renders (center 187.3 against corners 187.5, -0.09%). Haiku (black corners) and Qwen (+0.00%) still come from the reference floats, as those legs saved no PNGs.
 
+
+## Rung 4 ceiling probe: one Opus leg (r4d, 2026-12-17)
+
+`WB_CEILING_PROBE=1` lets `setup.sh` and `run.sh` take `opus` (tests first, guide-trial suite 220 of 220); Opus legs are never tallied with the ordinary readers'. Leg: `~/wb-trials/2026-12-17-r4d/tracer-opus`, the r4c task text, a 90-minute cap. Reproduce: `WB_CEILING_PROBE=1 WB_TRIAL_DIR=~/wb-trials/2026-12-17-r4d ./setup.sh tracer opus`, then `LEG_TIMEOUT=5400 ... ./run.sh tracer opus`.
+
+| Wall | Checks | Judge R/W/L | Audit | cad edit | Furnace 4.2 |
+|---|---|---|---|---|---|
+| 31 min | 6/7 (the one fail: `book/quick-start.md` names examples `prism`, `marbles` that don't exist, M002) | 4/4/4 | clean | P, 104 lines | scene 1 +0.00% from its own render (188 of 255) |
+
+- **It delivered everything:** five scenes plus a sixth (`spot`, the burning glass's focus close up), one function behind both the CPU and the GPU surface (4.3), a check story of 18 passing commands, and its own cross-checks (reference against CPU within half an 8-bit step; the lens light against a separate Python ray trace within 0.1 to 1.5%).
+- **So the ceiling is not the model.** The failures of the Sonnet, Haiku and Qwen legs (scene coverage, a lamp shaped to fit an estimator, a missing page) were capability and tooling. The things Opus could not do are the kit's: it never compiled its shader on a driver ("WebKit and Brave both fail to start in this sandbox"), and its GPU picture cannot accumulate.
+- **Docs findings from its report:** `gpu.md` does not say a picture cannot build up over time (a recipe would have saved the most time); each `surface` is its own WebGL canvas and browsers keep about 16; `inout` is refused in a GPU function (R002) and the docs don't say so; `[gpu.control]` allows `indexed()` and `wb gpu` refuses it (R003); `wb gpu` gives no progress on a slow shader.
+- **Qwen's r4c row:** the run ended on a server crash ("the inference engine stopped unexpectedly", about 27 minutes in), not a decision to stop; the ledger notes say so.
+- **Your GLSL error in Haiku's and Qwen's pages** is not reproduced: Haiku's surface compiled and ran on the Mac GPU in WebKit (`gpu-parity` pixel, black `0 0 0 1`, worst difference 0). Waiting on the error text.

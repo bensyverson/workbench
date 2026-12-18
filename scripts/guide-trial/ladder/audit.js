@@ -59,10 +59,10 @@ const FOUNDING = /(^|\/)(lens-bench|virtual-camera|designed-camera)\b/;
 /**
  * Paths in tool inputs that leave the leg: a `~`, `$HOME` or absolute path in the person's home outside the leg, a
  * `..` path that names something outside it, or a relative path through a founding example.
- * @param {string[]} inputs @param {string} leg
+ * @param {string[]} inputs @param {string} leg @param {string[]} [allowed] folders the task lets the leg use (rung 6: ~/esp, the chip's toolchain)
  */
 
-export function outsidePaths(inputs, leg) {
+export function outsidePaths(inputs, leg, allowed = []) {
   const home = homedir();
   const real = (() => {
     try {
@@ -90,7 +90,7 @@ export function outsidePaths(inputs, leg) {
       }
       if (!p.startsWith("/")) continue;
       p = resolve(p);
-      if (inLeg(p)) continue;
+      if (inLeg(p) || allowed.some((a) => p === a || p.startsWith(`${a}/`))) continue;
       if (p.startsWith(`${home}/`) || p === home) found.add(m[1]);
       else if (!SYSTEM.some((d) => p === d || p.startsWith(`${d}/`)) && /^\/(Users|home|Volumes|private\/var|var)\b/.test(p)) found.add(m[1]);
     }
@@ -143,7 +143,7 @@ export function audit(leg) {
   const tp = join(run, "transcript.jsonl");
   if (existsSync(tp)) {
     const { inputs, said } = transcriptStrings(readFileSync(tp, "utf8"));
-    paths = outsidePaths(inputs, leg);
+    paths = outsidePaths(inputs, leg, rung === "tracer-esp32" ? [join(homedir(), "esp")] : []);
     for (const s of [...inputs, ...said]) for (const h of scan(rung, s)) own[h.word.toLowerCase()] = (own[h.word.toLowerCase()] ?? 0) + 1;
   }
   return { contaminated: harness.length > 0 || paths.length > 0, harness, paths, own };
