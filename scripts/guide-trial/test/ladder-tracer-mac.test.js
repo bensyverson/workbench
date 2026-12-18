@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { reachFindings, speedCommand } from "../ladder/check-tracer-mac.js";
+import { ownSource, reachFindings, speedCommand } from "../ladder/check-tracer-mac.js";
 import { scan } from "../ladder/leak.js";
 import { audit } from "../ladder/audit.js";
 import { png } from "./png-fixture.js";
@@ -247,4 +247,9 @@ test("check.sh takes a macapp leg through the app's steps and not the page's", (
   assert.doesNotMatch(r.stdout, /page\.html|headless load|console/);
   assert.match(r.stdout, /^RESULT: \d+\/\d+ steps passed/m);
   assert.ok(existsSync(join(l.run, "check.txt")));
+});
+
+test("ownSource is main.c and a leg's own .m, .mm and .metal files, not the exported platform_*.m (which hold dispatch_async themselves)", () => {
+  const files = ["app/main.c", "app/platform_macos.m", "app/platform_macos_panel.m", "app/shader.metal", "app/mine.m", "app/marbles.c"];
+  assert.deepEqual(ownSource(files), ["app/main.c", "app/shader.metal", "app/mine.m"]);
 });

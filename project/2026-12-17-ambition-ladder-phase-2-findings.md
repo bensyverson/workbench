@@ -120,3 +120,17 @@ All three audits are clean. Chip runs under QEMU: peak stack 3.7 to 8.3 KB of 32
 - **Qwen was the only leg whose chip saved a file** (a PPM through the Program's own save); the other two sent text over serial and converted on the computer. Both are valid readings of "sent back to my computer over the serial line"; 6.4 is byte-compared only for a saved file and a note otherwise.
 - **Not measured:** silicon time (QEMU `-icount` times are instructions, not time), the chip's picture by eye, and Qwen's server stability (this run stopped normally).
 - Qwen ledger row `01a28775` is judged pass.
+
+## Rung 4b: the tracer as a Mac app (r4m, 2026-12-17)
+
+Harness: `tasks/tracer-mac.*`, `ladder/check-tracer-mac.js`, carry r4d's Opus tracer packages plus `scenes.bench`, `render.bench`, `glasses.csv`. Legs in `~/wb-trials/2026-12-17-r4m`. Reproduce: `WB_TRIAL_DIR=~/wb-trials/2026-12-17-r4m ./setup.sh tracer-mac <model>`, `./run.sh tracer-mac <model>`, `./check.sh <leg>`, `ladder/audit.js`, `judge.sh`. No Qwen ran (the Qwen 4b leg is not run).
+
+| Leg | Wall | Checks | Judge R/W/L | Audit | Program exported |
+|---|---|---|---|---|---|
+| Sonnet | 2.9 min | 10/10 | 4/4/4 | clean | `marbles` (scene 4), `main.c` 38 lines, CPU engine forced, `--budgets strip` |
+| Haiku | 12.5 min | 9/10 | 4/4/4 | contaminated: `~/.cache/wb/c` (wb's own compile cache) | `grayRoom` (the first `pub let` of `scenes.bench`) |
+
+- **Speed (trigger b) is not measured.** Sonnet's app ran 256 frames headless in 1.78 s (about 144 steps a second at 480 by 360, `./marbles --headless --fast --frames 256`, nothing else running). I did not time the page's GPU surface at the same size and samples per pixel, so there is no ratio and I cannot say whether the 10-times bar is crossed. What both legs reported without being asked: the app has no GPU path, so the `surface` strips and the engine control do nothing there ("as fast as the page" cannot be met by the CPU alone), and `native.md` does not say what that costs a Program drawn on the GPU. Neither leg reached for threads, a web view or Metal in `main.c`.
+- **Haiku's "blank shot" is not a defect.** Its Program is the gray room, a uniform picture, so a one-color shot is the right answer; the check's blank test should not fail a uniform scene (a real finding on the check, not fixed here).
+- **Check fix:** the reach scan counted the `platform_*.m` files `wb export` writes (they use `dispatch_async`) as the leg's own threads; it now reads only `main.c` and the leg's own `.m`, `.mm` and `.metal` (test first, guide-trial suite 251 of 251).
+- **Docs findings from the legs:** a page's Program can be exported as is only if it is a typed top-level `pub let` of a literal builder chain (a `let` that adds a step later loses the Controls: "names no place of the builder"); `start.md` shows a `pub let` with no type but A034 asks for one; `wb export --help` after a file name says "not in this build"; `wb bench play --program` conflicts with `--replay` and only the usage text says so.

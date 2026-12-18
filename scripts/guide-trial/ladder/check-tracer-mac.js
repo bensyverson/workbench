@@ -17,6 +17,15 @@ const SHOT_COLORS = 8;
 const FRAMES = 4;
 
 /** Calls that start work on other CPU threads. */
+/**
+ * The files that are the leg's own work: main.c and any .m, .mm or .metal it wrote, not the platform_*.m files `wb export` writes
+ * (they use dispatch_async themselves, so scanning them calls every leg threaded).
+ * @param {string[]} files @returns {string[]}
+ */
+export function ownSource(files) {
+  return files.filter((f) => /(^|\/)main\.c$/.test(f) || (/\.(m|mm|metal)$/.test(f) && !/(^|\/)platform_[^/]*$/.test(f)));
+}
+
 const THREADS = /\b(pthread_create|dispatch_apply|dispatch_async|dispatch_queue_create|dispatch_group_\w+|NSThread|NSOperationQueue|thrd_create|std::thread)\b/;
 /** The page inside the app. */
 const WEBVIEW = /\b(WKWebView|WKWebViewConfiguration|loadHTMLString|WebKit\/WebKit\.h)\b/;
@@ -139,7 +148,7 @@ function main() {
 
   // 5. findings: the speed command (the main thread's), and what the leg reached for.
   r.note(`speed: the main thread times samples per second of \`${speedCommand(appDir, /** @type {string} */ (binName), "<n>")}\` (the binary the printed cc line builds, run in the app's folder; n at least 64) against the page's GPU surface at the same size and samples per pixel, read from the page's frame timing; no Qwen may run during the timing, it shares the GPU. More than 10 times slower fires Metal trigger (b)`);
-  const own = files.filter((f) => /(^|\/)main\.c$|\.(m|mm|metal)$/.test(f));
+  const own = ownSource(files);
   const reach = reachFindings(own.map((f) => ({ name: f, text: readFileSync(join(leg, f), "utf8") })));
   const said = [];
   if (reach.metal.length > 0) r.note(`reach: ESCAPE HATCH: a hand-written Metal shader or device in main.c is outside the kit and nothing checks it: ${reach.metal.slice(0, 5).join("; ")}`);
