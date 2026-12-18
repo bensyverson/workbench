@@ -362,3 +362,22 @@ fn a_verifier_failure_is_a_kit_bug_in_its_words() {
     });
     assert!(found[0].to_string().contains("kit bug"), "{}", found[0]);
 }
+
+#[test]
+fn y001_a_vector_of_integers_is_only_a_texel_fetch_coordinate() {
+    // a bare vector of ints (anywhere but `TexelFetch`'s coordinate) has no LIR meaning
+    assert!(
+        broken(|m| {
+            let StmtKind::Return(r) = &mut entry(m).body[2].kind else {
+                unreachable!()
+            };
+            let ExprKind::Vector(items) = &mut r.kind else {
+                unreachable!()
+            };
+            for item in items.iter_mut() {
+                *item = e(GType::I32, ExprKind::I32(0));
+            }
+        })
+        .contains(&Rule::Y001)
+    );
+}

@@ -263,6 +263,15 @@ fn lower_for<'a>(
         c,
         prog: Program {
             files: c.files.iter().map(|f| f.path.clone()).collect(),
+            kit_package: c
+                .files
+                .iter()
+                .map(|f| {
+                    f.pkg
+                        .clone()
+                        .filter(|p| f.package && bench_check::is_builtin_package(p))
+                })
+                .collect(),
             ..Program::default()
         },
         nominal: HashMap::new(),

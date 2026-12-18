@@ -208,6 +208,10 @@ pub struct Program {
     pub params: Vec<ParamDecl>,
     /// File names, indexed by `FileId`.
     pub files: Vec<String>,
+    /// Per file (same order): the kit's built-in package it belongs to (`shade`), or `None` for a
+    /// file of the user's program or of a package the user holds. A lowering that recognizes a kit
+    /// function by declaration (`shade.texel`) reads this, never a name.
+    pub kit_package: Vec<Option<String>>,
 }
 
 /// A top-level param: its id (bench-rt's `ParamId`, the `let`'s place in `const_order`) and the

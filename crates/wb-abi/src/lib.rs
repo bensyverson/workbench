@@ -19,7 +19,7 @@ pub use event::{Event, EventDecodeError, Seen, SeenDecodeError};
 pub use frame::{
     DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, pack_code, text_hash, unpack_code,
 };
-pub use gpu::{GpuAnswer, GpuOutcome, GpuTable, GpuUniform};
+pub use gpu::{GpuAnswer, GpuOutcome, GpuTable, GpuTexture, GpuUniform, MAX_TEXTURE_SIZE};
 pub use js::abi_js;
 pub use measure::{Ask, MeasureAnswer, MeasureDecodeError, MeasureJob};
 pub use page_tree::PageCell;

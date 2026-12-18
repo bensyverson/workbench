@@ -1,12 +1,22 @@
-//! The two messages of the GPU's requests (version 9): the table that says what a program's
+//! The two messages of the GPU's requests (version 10): the table that says what a program's
 //! uniform words mean, and the page's answer to a read or a failed compile. The page draws and
 //! reads; what a uniform is for, and what the pixels mean, stay in the core.
+//!
+//! Version 10 adds texture rows ([`GpuTexture`]): the texture a `Picture` capture became. The
+//! rows are additive and come after the uniforms', so a table without textures encodes to the
+//! bytes a version-9 page reads; a draw carries each texture's bytes after its words (the page's
+//! half of textures reads them).
 
-use crate::schema::{gpu_answer, gpu_type};
+use crate::schema::{gpu_answer, gpu_texture_format, gpu_type};
 use crate::wire::{KIND_GPU_ANSWER, KIND_GPU_TABLE, Reader, RunDecodeError, Writer};
 
 /// The most words a draw can carry: its byte length is one `u32` (`GPU_DRAW`'s `f`). `readGpuTable` in `web/abi.js` refuses the same.
 const MAX_WORDS: u64 = (u32::MAX / 4) as u64;
+
+/// The most texels one side of a texture may hold: the ES 3.0 floor of `MAX_TEXTURE_SIZE`, as
+/// R008 keeps 224 and not the measured 1024. A picture's size is a value, so this is a run-time
+/// finding: the surface draws nothing and says why.
+pub const MAX_TEXTURE_SIZE: u32 = 2048;
 
 /// One uniform of a program: the page sets it by the generic rule `uniform{size}{f|i|ui}v` with
 /// `len` values of `size` words each, read from the draw's words in table order.
@@ -21,14 +31,28 @@ pub struct GpuUniform {
     pub len: u32,
 }
 
-/// A program's uniforms, in the order its draw's words hold them.
+/// One texture of a program: the row a `Picture` capture became. Its bytes ride the draws after
+/// the uniform words; the table only names the texture and its shape.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GpuTexture {
+    pub name: String,
+    /// A `schema::gpu_texture_format`.
+    pub format: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A program's uniforms, in the order its draw's words hold them, and its textures.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GpuTable {
     pub uniforms: Vec<GpuUniform>,
+    /// The program's textures. Empty in a program without textures, which is the whole encoding.
+    pub textures: Vec<GpuTexture>,
 }
 
 impl GpuTable {
-    /// How many words a draw carries for this table.
+    /// How many words a draw carries for this table: the uniforms only; a texture's bytes ride
+    /// after them and are not counted here.
     pub fn words(&self) -> usize {
         self.uniforms.iter().map(|u| u.size as usize * u.len as usize).sum()
     }
@@ -41,6 +65,16 @@ impl GpuTable {
             w.word(u.ty);
             w.word(u.size);
             w.word(u.len);
+        }
+        // The texture rows are additive: a table without them ends here, as a version-9 page reads it.
+        if !self.textures.is_empty() {
+            w.word(self.textures.len() as u32);
+            for t in &self.textures {
+                w.str(&t.name);
+                w.word(t.format);
+                w.word(t.width);
+                w.word(t.height);
+            }
         }
         w.0
     }
@@ -66,8 +100,46 @@ impl GpuTable {
             }
             uniforms.push(GpuUniform { name, ty, size, len });
         }
+        let textures = if r.done() {
+            Vec::new()
+        } else {
+            // a row is a name (a length and its bytes) and three words: 16 bytes at least
+            let n = r.count(16)?;
+            // the rows are present only when there is one: a zero count would not encode back
+            if n == 0 {
+                return Err(RunDecodeError::Corrupt("zero texture count"));
+            }
+            let mut textures = Vec::with_capacity(n);
+            for _ in 0..n {
+                let name = r.str()?;
+                // the page binds a uniform or a sampler by its name: one binding per name
+                if uniforms.iter().any(|u| u.name == name) || textures.iter().any(|t: &GpuTexture| t.name == name) {
+                    return Err(RunDecodeError::Corrupt("duplicate texture name"));
+                }
+                let (format, width, height) = (r.word()?, r.word()?, r.word()?);
+                if ![
+                    gpu_texture_format::RGBA8,
+                    gpu_texture_format::RGBA32F,
+                    gpu_texture_format::RGBA32UI,
+                ]
+                .contains(&format)
+                {
+                    return Err(RunDecodeError::Corrupt("texture format"));
+                }
+                if width == 0 || height == 0 || width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
+                    return Err(RunDecodeError::Corrupt("texture size"));
+                }
+                textures.push(GpuTexture {
+                    name,
+                    format,
+                    width,
+                    height,
+                });
+            }
+            textures
+        };
         r.end()?;
-        Ok(GpuTable { uniforms })
+        Ok(GpuTable { uniforms, textures })
     }
 }
 

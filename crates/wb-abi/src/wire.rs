@@ -98,10 +98,14 @@ impl<'a> Reader<'a> {
     }
     /// A message ends where its last field does: more bytes mean it is not the message.
     pub(crate) fn end(&self) -> Result<(), RunDecodeError> {
-        if self.at == self.bytes.len() {
+        if self.done() {
             Ok(())
         } else {
             Err(RunDecodeError::Corrupt("trailing bytes"))
         }
+    }
+    /// Whether the whole message has been read: a decoder takes an optional last section from here.
+    pub(crate) fn done(&self) -> bool {
+        self.at == self.bytes.len()
     }
 }

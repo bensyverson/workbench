@@ -65,6 +65,7 @@ fn messages() -> Vec<Case> {
                     size: 4,
                     len: 2,
                 }],
+                textures: Vec::new(),
             }
             .encode(),
             |b| GpuTable::decode(b).is_ok(),
@@ -168,6 +169,7 @@ fn a_forged_uniform_len_is_refused_and_a_table_that_fits_is_not() {
             size,
             len,
         }],
+        textures: Vec::new(),
     };
     assert_eq!(
         GpuTable::decode(&one(4, 0x4000_0001).encode()),

@@ -362,6 +362,8 @@ Slices 1 to 5 give Ben's assistant in an artifact with no key and no new depende
 2. Backlog entries to file with the ruling: typed taint for outside text (T2; un-park on a leak the sink guards miss); sequential syntax (F3; un-park on the paper dogfood's friction); a store past 64 KiB for a workflow's archive (un-park when an assistant's memory does not fit); a workbench offered *as* a tool to an outside agent (an MCP server over `wb run`'s verbs; un-park when asked for); a native MCP client for `wb job`.
 3. Import the `tasks:` block below with `job import --parent 2LFMpF` after the ruling, editing it first where Ben chose otherwise.
 
+> **Ben, 2026-12-18:** no need to design 8b now, but any network-oriented persistence (a shared `db`, `room`, a synced store) needs a conflict story. The per-person store is last-write-wins and safe only because one person writes it; this document does not give 8b one, and nothing in the repo says what the artifact host guarantees on a concurrent write. Recorded as a requirement in [the backlog](backlog.md), "chapter 2 stage 8".
+
 ## 10. What was not checked
 
 - **The artifact's CSP at contract 0.2.111.** The no-network finding is the 2026-12-08 probe at 0.2.109; today's capability list still has no fetch capability, but the probe was not rerun.

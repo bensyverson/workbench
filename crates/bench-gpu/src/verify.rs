@@ -141,11 +141,14 @@ fn check_types(m: &Module, out: &mut Vec<Finding>) {
                     format!("the field name `{}` is taken twice in `{}`", f.name, s.name),
                 );
             }
-            if !exists(f.ty) {
+            if !exists(f.ty) || matches!(f.ty, GType::Texture(_)) {
                 problem(
                     Rule::Y003,
                     None,
-                    format!("field `{}` of `{}` has a type that does not exist", f.name, s.name),
+                    format!(
+                        "field `{}` of `{}` has a type that does not exist or is a texture",
+                        f.name, s.name
+                    ),
                 );
             } else if let GType::Struct(t) = f.ty
                 && t.0 as usize >= i
@@ -196,13 +199,25 @@ fn check_types(m: &Module, out: &mut Vec<Finding>) {
     }
     for (fi, f) in m.funcs.iter().enumerate() {
         if !exists(f.ret)
-            || matches!(f.ret, GType::Array(_))
+            || matches!(f.ret, GType::Array(_) | GType::Texture(_))
             || f.vars.iter().any(|v| !exists(v.ty) || matches!(v.ty, GType::Array(_)))
         {
             problem(
                 Rule::Y003,
                 Some(fi),
                 format!("`{}` names a type that does not exist, or holds a bare array", f.name),
+            );
+        }
+        // a texture is a uniform's or a parameter's: never a local's, a field's or a result's
+        if f.vars
+            .iter()
+            .enumerate()
+            .any(|(i, v)| matches!(v.ty, GType::Texture(_)) && i >= f.params)
+        {
+            problem(
+                Rule::Y001,
+                Some(fi),
+                format!("`{}` holds a texture in a variable past its parameters", f.name),
             );
         }
     }
@@ -716,6 +731,28 @@ impl Checker<'_> {
                 }
             }
             Zero => true,
+            TexelFetch(t, c) => {
+                self.expr(t, scope);
+                // the coordinate is the one vector of ints the LIR has (an `ivec2` the emitter spells
+                // from its two `int` items): its items are walked, the vector is not a float one
+                let coord = match &c.kind {
+                    Vector(items) if items.len() == 2 && items.iter().all(|a| a.ty == GType::I32) => {
+                        for a in items {
+                            self.expr(a, scope);
+                        }
+                        true
+                    }
+                    _ => {
+                        self.expr(c, scope);
+                        false
+                    }
+                };
+                t.ty.is_texture() && e.ty == GType::Vec(4) && coord
+            }
+            TextureSize(t) => {
+                self.expr(t, scope);
+                t.ty.is_texture() && e.ty == GType::Vec(2)
+            }
         };
         if let Vector(_) = e.kind
             && let GType::Vec(n) = e.ty

@@ -23,6 +23,11 @@ pub const MAX_UNIFORMS: usize = 224;
 /// each whole, since lowering does not know which `main` is emitted.
 pub const HOST_UNIFORM_ROWS: u64 = 2;
 
+/// The most texture units a fragment shader has: the ES 3.0 floor of `MAX_TEXTURE_IMAGE_UNITS`,
+/// what both WebGL engines the kit tests report. A texture row costs none of the uniform rows;
+/// past 16 textures is R012.
+pub const MAX_TEXTURE_UNITS: usize = 16;
+
 /// What to lower: a lifted function and how many of its leading parameters are captures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -65,6 +70,22 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
         uniforms: lw.uniforms.clone(),
         ..lw.types.clone()
     };
+    let textures = table
+        .uniforms
+        .iter()
+        .filter(|u| matches!(u.ty, GType::Texture(_)))
+        .count();
+    if textures > MAX_TEXTURE_UNITS {
+        let span = lw.funcs.last().map_or(SrcSpan::new(0, 0, 0), |f| f.span);
+        lw.refused.push(NotLowered {
+            code: Code::R012,
+            span,
+            message: format!(
+                "its {textures} textures are more than the {MAX_TEXTURE_UNITS} texture units a fragment shader is promised; read fewer pictures"
+            ),
+            via: Vec::new(),
+        });
+    }
     let rows = table.uniform_rows() + HOST_UNIFORM_ROWS;
     if rows > MAX_UNIFORMS as u64 {
         let span = lw.funcs.last().map_or(SrcSpan::new(0, 0, 0), |f| f.span);
@@ -102,13 +123,28 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
     }
 }
 
+/// A captured parameter as the LIR holds it: a uniform, or a `Picture` capture's three (its
+/// texture and the two `int`s of its size).
+#[derive(Clone, Copy)]
+enum CaptureRef {
+    Plain(UniformId),
+    Picture {
+        tex: UniformId,
+        width: UniformId,
+        height: UniformId,
+    },
+}
+
 /// One function's state while its body lowers.
 #[derive(Default)]
 struct Fcx<'p> {
     f: Option<&'p Function>,
     vars: Vec<Var>,
     map: HashMap<LocalId, VarId>,
-    captures: HashMap<LocalId, UniformId>,
+    captures: HashMap<LocalId, CaptureRef>,
+    /// The function's `Picture` parameters, each as its three: the local, then the texture's and
+    /// the two `int`s' variables (a helper like `shade.sample` takes a picture as its parameter).
+    pictures: Vec<(LocalId, VarId, VarId, VarId)>,
     loops: Vec<bench_ir::Label>,
     /// The trapping operations of this function the proof pass shows cannot trap.
     proven: bench_ir::Proven,
@@ -269,13 +305,33 @@ impl<'p> Lowering<'p> {
                 ok = false;
                 continue;
             }
+            if bench_ir::is_picture(self.prog, local.ty) {
+                // A `Picture` is a texture and its size: a capture becomes one texture uniform and
+                // two `int` uniforms; a function's parameter becomes three parameters (the call
+                // site passes the texture and the two ints). The bytes are the page's to upload.
+                if entry_captures.is_some_and(|c| i < c) {
+                    let tex = self.capture_uniform(&local.name, GType::Texture(TexFormat::Rgba8), i);
+                    let width = self.capture_uniform(&format!("{}_width", local.name), GType::I32, i);
+                    let height = self.capture_uniform(&format!("{}_height", local.name), GType::I32, i);
+                    self.cur
+                        .captures
+                        .insert(p.local, CaptureRef::Picture { tex, width, height });
+                } else {
+                    let tex = self.new_var(&local.name, GType::Texture(TexFormat::Rgba8));
+                    let width = self.new_var(&format!("{}_width", local.name), GType::I32);
+                    let height = self.new_var(&format!("{}_height", local.name), GType::I32);
+                    params += 3;
+                    self.cur.pictures.push((p.local, tex, width, height));
+                }
+                continue;
+            }
             let Some(ty) = self.gty(local.ty, local.span) else {
                 ok = false;
                 continue;
             };
             if entry_captures.is_some_and(|c| i < c) {
                 let id = self.capture_uniform(&local.name, ty, i);
-                self.cur.captures.insert(p.local, id);
+                self.cur.captures.insert(p.local, CaptureRef::Plain(id));
             } else {
                 let v = VarId(self.cur.vars.len() as u32);
                 self.cur.vars.push(Var {
@@ -310,6 +366,15 @@ impl<'p> Lowering<'p> {
 
     fn capture_uniform(&mut self, leaf: &str, ty: GType, index: usize) -> UniformId {
         self.add_uniform(leaf, ty, UniformSource::Capture(index))
+    }
+
+    fn new_var(&mut self, name: &str, ty: GType) -> VarId {
+        let v = VarId(self.cur.vars.len() as u32);
+        self.cur.vars.push(Var {
+            name: name.to_string(),
+            ty,
+        });
+        v
     }
 
     fn add_uniform(&mut self, leaf: &str, ty: GType, source: UniformSource) -> UniformId {

@@ -22,4 +22,5 @@ mod review64_lists;
 mod scalar;
 mod shade;
 mod swirl;
+mod textures;
 mod verifier;

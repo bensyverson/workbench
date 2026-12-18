@@ -86,19 +86,25 @@ pub struct NeedAt {
 
 /// The needs of `f`, summed through everything it calls, one entry per need (the first cause).
 pub fn needs_of(p: &Program, f: FuncId) -> Vec<NeedAt> {
-    summed(p, f, false)
+    summed(p, f, false, false)
 }
 
 /// Like [`needs_of`], but every operation that can trap is its own entry (the `gpu` slot check lists
 /// each, so one run shows them all); any other need still has its first cause alone.
 pub fn needs_with_all_traps(p: &Program, f: FuncId) -> Vec<NeedAt> {
-    summed(p, f, true)
+    summed(p, f, true, false)
 }
 
-fn summed(p: &Program, f: FuncId, all_traps: bool) -> Vec<NeedAt> {
+/// [`needs_with_all_traps`] for a shader: a call of the kit's `shade.texel` is the GPU's texture
+/// fetch, so its Bench body (the CPU's meaning) adds no needs. Every other target sums the body.
+pub(crate) fn shader_needs(p: &Program, f: FuncId) -> Vec<NeedAt> {
+    summed(p, f, true, true)
+}
+
+fn summed(p: &Program, f: FuncId, all_traps: bool, fetch: bool) -> Vec<NeedAt> {
     let mut memo: Vec<Option<Vec<NeedAt>>> = vec![None; p.funcs.len()];
     let mut stack = Vec::new();
-    let mut out = go(p, f, &mut memo, &mut stack, all_traps);
+    let mut out = go(p, f, &mut memo, &mut stack, all_traps, fetch);
     out.sort_by_key(|n| n.need);
     out
 }
@@ -120,6 +126,7 @@ fn go(
     memo: &mut Vec<Option<Vec<NeedAt>>>,
     stack: &mut Vec<FuncId>,
     all_traps: bool,
+    fetch: bool,
 ) -> Vec<NeedAt> {
     if let Some(Some(done)) = memo.get(f.index()) {
         return done.clone();
@@ -187,8 +194,12 @@ fn go(
                         span: e.span,
                         via: Vec::new(),
                     }]
+                } else if fetch && crate::gpu::is_texel(p, *callee) {
+                    // the shader's texture fetch: its Bench body is the CPU's meaning and the GPU
+                    // lowering never reads it, so its needs (the bytes it would index) are the GPU's own
+                    Vec::new()
                 } else {
-                    go(p, *callee, memo, stack, all_traps)
+                    go(p, *callee, memo, stack, all_traps, fetch)
                 };
                 for n in inner {
                     let mut via = vec![*callee];

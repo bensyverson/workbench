@@ -41,5 +41,6 @@ mod select;
 mod send_native;
 mod surface;
 mod surface_aggregates;
+mod surface_picture;
 mod table;
 mod view;

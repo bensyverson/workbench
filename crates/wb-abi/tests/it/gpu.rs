@@ -1,8 +1,8 @@
 //! The GPU's table of uniforms and the page's answer to a draw or a read: round trips, refusals,
 //! and the bytes `web/abi.js` writes (held to the same file as `web/test/gpu.test.mjs`).
 
-use wb_abi::schema::{gpu_answer, gpu_type};
-use wb_abi::{GpuAnswer, GpuOutcome, GpuTable, GpuUniform, RunDecodeError};
+use wb_abi::schema::{gpu_answer, gpu_texture_format, gpu_type};
+use wb_abi::{GpuAnswer, GpuOutcome, GpuTable, GpuTexture, GpuUniform, RunDecodeError};
 
 fn table() -> GpuTable {
     GpuTable {
@@ -32,7 +32,142 @@ fn table() -> GpuTable {
                 len: 2,
             },
         ],
+        textures: Vec::new(),
     }
+}
+
+fn with_textures() -> GpuTable {
+    GpuTable {
+        uniforms: vec![GpuUniform {
+            name: "u_n".into(),
+            ty: gpu_type::I32,
+            size: 1,
+            len: 1,
+        }],
+        textures: vec![
+            GpuTexture {
+                name: "u_pic".into(),
+                format: gpu_texture_format::RGBA8,
+                width: 8,
+                height: 6,
+            },
+            GpuTexture {
+                name: "u_other".into(),
+                format: gpu_texture_format::RGBA8,
+                width: 1,
+                height: 1,
+            },
+        ],
+    }
+}
+
+#[test]
+fn a_table_with_textures_round_trips_and_the_textures_add_no_words() {
+    let t = with_textures();
+    assert_eq!(GpuTable::decode(&t.encode()), Ok(t.clone()));
+    // a texture's bytes ride the draws after the words; the words are the uniforms only
+    assert_eq!(t.words(), 1);
+    assert_eq!(GpuTable::decode(&table().encode()).unwrap().textures, Vec::new());
+}
+
+#[test]
+fn a_texture_row_that_cannot_be_a_texture_is_refused() {
+    let mut t = with_textures();
+    t.textures[0].format = 9;
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("texture format"))
+    );
+    let mut t = with_textures();
+    t.textures[0].width = 0;
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("texture size"))
+    );
+    let mut t = with_textures();
+    t.textures[1].height = 0;
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("texture size"))
+    );
+    let mut t = with_textures();
+    t.textures[0].width = wb_abi::MAX_TEXTURE_SIZE + 1;
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("texture size"))
+    );
+    let t = with_textures();
+    let bytes = t.encode();
+    assert_eq!(GpuTable::decode(&bytes[..bytes.len() - 4]), Err(RunDecodeError::Short));
+}
+
+#[test]
+fn a_texture_table_of_another_shape_is_no_trailing_bytes() {
+    // the reserved formats decode (the page half comes later); an unknown id does not
+    let mut t = with_textures();
+    t.textures[0].format = gpu_texture_format::RGBA32F;
+    assert!(GpuTable::decode(&t.encode()).is_ok());
+    t.textures[0].format = gpu_texture_format::RGBA32UI;
+    assert!(GpuTable::decode(&t.encode()).is_ok());
+}
+
+#[test]
+fn a_texture_row_named_like_another_row_is_refused() {
+    // a name is one binding: the page looks a uniform or a sampler up by it
+    let mut t = with_textures();
+    t.textures[1].name = "u_pic".into();
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("duplicate texture name"))
+    );
+    let mut t = with_textures();
+    t.textures[0].name = "u_n".into();
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("duplicate texture name"))
+    );
+    // distinct names still decode
+    assert!(GpuTable::decode(&with_textures().encode()).is_ok());
+}
+
+#[test]
+fn an_explicit_zero_texture_count_is_not_canonical() {
+    // a table without textures ends after its uniforms; a zero count would decode and re-encode
+    // to different bytes
+    let mut bytes = table().encode();
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(
+        GpuTable::decode(&bytes),
+        Err(RunDecodeError::Corrupt("zero texture count"))
+    );
+}
+
+#[test]
+fn a_table_without_textures_encodes_to_the_bytes_the_version_9_page_reads() {
+    // VERSION 17, kind 6, then the uniform count and each row: name (length, bytes), type, size, len
+    let t = GpuTable {
+        uniforms: vec![
+            GpuUniform {
+                name: "u_t".into(),
+                ty: gpu_type::F32,
+                size: 1,
+                len: 1,
+            },
+            GpuUniform {
+                name: "u_n".into(),
+                ty: gpu_type::I32,
+                size: 3,
+                len: 2,
+            },
+        ],
+        textures: Vec::new(),
+    };
+    let expected = concat!(
+        "11000000", "06000000", "02000000", // version, kind, two uniforms
+        "03000000", "755f74", "01000000", "01000000", "01000000", // u_t: f32, 1, 1
+        "03000000", "755f6e", "02000000", "03000000", "02000000", // u_n: i32, 3, 2
+    );
+    assert_eq!(hex(&t.encode()), expected);
 }
 
 #[test]

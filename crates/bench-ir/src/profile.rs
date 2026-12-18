@@ -20,7 +20,7 @@
 use crate::esp32::ESP32_C3;
 use crate::gpu::GPU;
 use crate::ir::{FuncId, Program};
-use crate::needs::{Need, NeedAt, needs_with_all_traps};
+use crate::needs::{Need, NeedAt, needs_with_all_traps, shader_needs};
 use crate::span::SrcSpan;
 use bench_check::Checked;
 pub use wb_base::Severity;
@@ -203,8 +203,25 @@ pub fn check_function(
     profile: &Profile,
     subject: &str,
 ) -> Vec<ProfileFinding> {
+    check_function_in(c, p, func, site, profile, subject, false)
+}
+
+/// [`check_function`], for a shader when `shader` (`shade.texel`'s call is a fetch, not its body).
+pub(crate) fn check_function_in(
+    c: &Checked,
+    p: &Program,
+    func: FuncId,
+    site: SrcSpan,
+    profile: &Profile,
+    subject: &str,
+    shader: bool,
+) -> Vec<ProfileFinding> {
     let mut out = Vec::new();
-    let needs = needs_with_all_traps(p, func);
+    let needs = if shader {
+        shader_needs(p, func)
+    } else {
+        needs_with_all_traps(p, func)
+    };
     for n in &needs {
         let emulated = profile.emulates.iter().find(|e| e.need == n.need);
         if profile.supplies.contains(&n.need) {

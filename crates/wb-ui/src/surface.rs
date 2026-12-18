@@ -23,7 +23,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use wb_abi::schema::gpu_type;
-use wb_abi::{GpuTable, GpuUniform, Request};
+use wb_abi::{GpuTable, GpuTexture, GpuUniform, Request, schema::gpu_texture_format};
 
 /// A refusal as its author reads it: the code, `file:line:column`, the source it points at, the
 /// functions it came through, then the words.
@@ -76,6 +76,7 @@ pub struct Update {
 struct Compiled {
     glsl: Glsl,
     entry: Entry,
+    /// The uniform rows; the texture rows are the frame's (a picture's size is a value), see [`table_for`].
     table: GpuTable,
     module: Module,
     /// Each non-function capture of the lambda, as an index into its captured values.
@@ -107,6 +108,7 @@ pub struct Surfaces {
 pub struct Shader {
     lowered: Rc<Lowered>,
     compiled: Rc<Compiled>,
+    table: GpuTable,
     words: Vec<u32>,
     captured: Vec<Val>,
 }
@@ -129,7 +131,7 @@ impl Shader {
     }
     /// The table the page is sent: the module's uniforms, then the resolution and the frame.
     pub fn table(&self) -> &GpuTable {
-        &self.compiled.table
+        &self.table
     }
     /// The words of a draw, in the table's order.
     pub fn words(&self) -> &[u32] {
@@ -223,15 +225,16 @@ impl Surfaces {
                     continue;
                 }
             };
-            let words = match words_of(&compiled, c.canvas, size) {
-                Ok(w) => w,
+            let made = table_for(&compiled, c.canvas).and_then(|t| Ok((words_of(&compiled, c.canvas, size)?, t)));
+            let (words, table) = match made {
+                Ok(x) => x,
                 Err(message) => {
                     out.refused.push(Refusal { node: c.id, message });
                     self.drawn.remove(&(scope, c.id));
                     continue;
                 }
             };
-            let key = (compiled.glsl.source.clone(), compiled.table.encode());
+            let key = (compiled.glsl.source.clone(), table.encode());
             let program = match self.programs.get(&key) {
                 Some(id) => *id,
                 None => {
@@ -264,6 +267,7 @@ impl Surfaces {
     pub fn shader(&mut self, ck: &Checked, canvas: &Canvas, size: (u32, u32)) -> Result<Shader, String> {
         self.on_build(ck);
         let compiled = self.compile(ck, canvas)?;
+        let table = table_for(&compiled, canvas)?;
         let words = words_of(&compiled, canvas, size)?;
         let captured = match &canvas.shader {
             Val::Func(f) => match &**f {
@@ -276,6 +280,7 @@ impl Surfaces {
         Ok(Shader {
             lowered,
             compiled,
+            table,
             words,
             captured,
         })
@@ -392,12 +397,94 @@ impl Surfaces {
         Ok(Rc::new(Compiled {
             glsl,
             entry,
-            table: GpuTable { uniforms },
+            table: GpuTable {
+                uniforms,
+                textures: Vec::new(),
+            },
             module,
             captured: non_func,
             fixed,
         }))
     }
+}
+
+/// The captured values of a canvas's lambda.
+fn captures_of(canvas: &Canvas) -> &[(bench_check::LocalId, Val)] {
+    match &canvas.shader {
+        Val::Func(f) => match &**f {
+            FuncVal::Lambda { captures, .. } => captures,
+            _ => &[],
+        },
+        _ => &[],
+    }
+}
+
+/// A captured `Picture` as it is held: its width, height and the length of its bytes. The bytes
+/// are the page's to upload; they ride the draws, not the table's words.
+fn picture_shape(v: &Val) -> (i64, i64, usize) {
+    let Val::Record(r) = v else {
+        return (0, 0, 0);
+    };
+    let int = |i: usize| match r.fields.get(i) {
+        Some(Val::Int(x)) => *x,
+        _ => 0,
+    };
+    let len = match r.fields.get(2) {
+        Some(Val::Bytes(b)) => b.len(),
+        _ => 0,
+    };
+    (int(0), int(1), len)
+}
+
+/// The texture row's size for a picture of this frame, or why it cannot be one: a size is a value,
+/// so a side over the limit, a negative side or bytes that are not `width * height * 4` are a
+/// run-time finding. An empty picture (a side of 0, no bytes) is no finding: it reads zero, its
+/// texture is one texel (the page uploads one zero texel) and its `int` uniforms say 0.
+fn texture_size(name: &str, (w, h, len): (i64, i64, usize)) -> Result<(u32, u32), String> {
+    let max = i64::from(wb_abi::MAX_TEXTURE_SIZE);
+    if w < 0 || h < 0 {
+        return Err(format!(
+            "the captured picture `{name}` has a negative size ({w} by {h})"
+        ));
+    }
+    if w > max || h > max {
+        return Err(format!(
+            "the captured picture `{name}` is {w} by {h}, and a texture side may hold at most {max} texels"
+        ));
+    }
+    let want = (w * h * 4) as usize;
+    if len != want {
+        return Err(format!(
+            "the captured picture `{name}` is {w} by {h}, so its rgba must be {want} bytes, and it holds {len}"
+        ));
+    }
+    if want == 0 {
+        Ok((1, 1))
+    } else {
+        Ok((w as u32, h as u32))
+    }
+}
+
+/// The table of one draw: the build's uniform rows and one texture row per `Picture` capture, sized
+/// by this frame's picture (a size change is a new table, so a new program for the page).
+fn table_for(k: &Compiled, canvas: &Canvas) -> Result<GpuTable, String> {
+    let captured = captures_of(canvas);
+    let mut table = k.table.clone();
+    for p in k.module.picture_captures() {
+        let at = k
+            .captured
+            .get(p.capture)
+            .ok_or_else(|| format!("the capture {} of the shader is missing", p.capture))?;
+        let tex = &k.module.uniforms[p.tex.0 as usize];
+        let (width, height) = texture_size(&tex.leaf, picture_shape(&captured[*at].1))?;
+        table.textures.push(GpuTexture {
+            name: tex.name.clone(),
+            format: gpu_texture_format::RGBA8,
+            width,
+            height,
+        });
+    }
+    Ok(table)
 }
 
 fn host_row(name: &str, size: u32) -> GpuUniform {
@@ -452,16 +539,16 @@ fn capture_words(m: &bench_gpu::Module, u: &Uniform, v: &Val) -> Result<Vec<u32>
 
 /// The words of a draw: the module's uniforms, then the resolution and the frame.
 fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>, String> {
-    let captured: &[(bench_check::LocalId, Val)] = match &canvas.shader {
-        Val::Func(f) => match &**f {
-            FuncVal::Lambda { captures, .. } => captures,
-            _ => &[],
-        },
-        _ => &[],
-    };
+    let captured = captures_of(canvas);
     let mut words = vec![0u32; k.module.words() as usize];
+    let pics = k.module.picture_captures();
     for u in &k.module.uniforms {
         if let UniformSource::Capture(i) = u.source {
+            // a picture's three uniforms are filled together below: the texture carries no words,
+            // and the two `int`s are the picture's size
+            if u.ty.is_texture() || pics.iter().any(|p| p.capture == i) {
+                continue;
+            }
             let at = k
                 .captured
                 .get(i)
@@ -469,6 +556,16 @@ fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>,
             let w = capture_words(&k.module, u, &captured[*at].1)?;
             words[u.offset as usize..u.offset as usize + w.len()].copy_from_slice(&w);
         }
+    }
+    for p in &pics {
+        let at = k
+            .captured
+            .get(p.capture)
+            .ok_or_else(|| format!("the capture {} of the shader is missing", p.capture))?;
+        // the size was held by `table_for`: the words say the picture's own size, 0 for an empty one
+        let (w, h, _) = picture_shape(&captured[*at].1);
+        words[k.module.uniforms[p.width.0 as usize].offset as usize] = w as i32 as u32;
+        words[k.module.uniforms[p.height.0 as usize].offset as usize] = h as i32 as u32;
     }
     for (at, w) in &k.fixed {
         words[*at..*at + w.len()].copy_from_slice(w);

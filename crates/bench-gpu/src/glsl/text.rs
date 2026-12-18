@@ -14,6 +14,8 @@ pub fn glsl_type(t: GType) -> String {
         GType::Bool => "bool".into(),
         GType::Vec(n) => format!("vec{n}"),
         GType::Struct(_) | GType::Array(_) => "?".into(),
+        // every texture format is a `sampler2D` in GLSL ES 3.00; the internal format is the page's
+        GType::Texture(_) => "sampler2D".into(),
     }
 }
 
@@ -61,6 +63,8 @@ pub fn zero(m: &Module, t: GType) -> String {
             }
             None => "?".into(),
         },
+        // a texture is never zeroed: it is read, not made
+        GType::Texture(_) => "?".into(),
     }
 }
 
@@ -183,6 +187,18 @@ impl Printer<'_> {
                 format!("{}[{}]({})", type_name(self.m, e.ty), items.len(), items.join(", "))
             }
             ExprKind::Zero => zero(self.m, e.ty),
+            // the coordinates are the lowering's `ivec2`: its two components, held in the vector node
+            ExprKind::TexelFetch(t, c) => {
+                let t = self.expr(t);
+                match &c.kind {
+                    ExprKind::Vector(items) if items.len() == 2 => {
+                        let (x, y) = (self.top(&items[0]), self.top(&items[1]));
+                        format!("texelFetch({t}, ivec2({x}, {y}), 0)")
+                    }
+                    _ => "?".into(),
+                }
+            }
+            ExprKind::TextureSize(t) => format!("textureSize({}, 0)", self.expr(t)),
         }
     }
 

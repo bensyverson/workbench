@@ -116,6 +116,7 @@ pub fn to_val(v: &V) -> Val {
             Val::VecF(cs.len() as u8, Rc::new(a))
         }
         V::Agg(_) => panic!("an aggregate captured value is a `Val` the program built (`Built::ir_run`), not a `V`"),
+        V::Tex { .. } => panic!("a picture is a `Val` the program built (`Built::ir_run`), not a `V`"),
     }
 }
 

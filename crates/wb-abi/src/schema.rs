@@ -340,6 +340,17 @@ table! {
 }
 
 table! {
+    /// The formats of a GPU texture row ([`crate::GpuTexture`]). Only RGBA8 is made today;
+    /// the float and unsigned-integer formats are reserved for data captures and are not sent yet.
+    /// Not in `js.rs`' groups: the page reads no texture row until its half of textures lands.
+    gpu_texture_format {
+        RGBA8 = 1,
+        RGBA32F = 2,
+        RGBA32UI = 3,
+    }
+}
+
+table! {
     /// What a `GpuAnswer` says.
     gpu_answer {
         /// The pixels of a read (`RGBA32F`), under the read's tag.

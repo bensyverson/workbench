@@ -1,6 +1,8 @@
 //! The test-only GPU-LIR interpreter: it gives each node Bench's meaning, rounding to `f32` at each
 //! operation and calling the same bench-math as the IR interpreter, so a lowering is held to
-//! `bench_ir::interp` bit for bit. It lives with the tests, so the wasm carries none of it.
+//! `bench_ir::interp` bit for bit. It lives with the tests, so the wasm carries none of it. A
+//! picture uniform arrives as bytes, and `TexelFetch` reads a texel the way the `shade.texel` body
+//! does (the edge held, the empty picture's zero, each byte over 255).
 
 use bench_gpu::*;
 use bench_math as m;
@@ -14,6 +16,12 @@ pub enum V {
     Vec(Vec<f32>),
     /// A struct's fields, or an array's elements.
     Agg(Vec<V>),
+    /// A picture: the bytes the page uploaded and the size the two `int` uniforms hold.
+    Tex {
+        width: i32,
+        height: i32,
+        bytes: Vec<u8>,
+    },
 }
 
 impl V {
@@ -27,6 +35,18 @@ impl V {
             (V::B(a), V::B(b)) => a == b,
             (V::Vec(a), V::Vec(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| f(*x, *y)),
             (V::Agg(a), V::Agg(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y)),
+            (
+                V::Tex {
+                    width: w1,
+                    height: h1,
+                    bytes: b1,
+                },
+                V::Tex {
+                    width: w2,
+                    height: h2,
+                    bytes: b2,
+                },
+            ) => w1 == w2 && h1 == h2 && b1 == b2,
             _ => false,
         }
     }
@@ -272,7 +292,35 @@ impl LirInterp<'_> {
                 V::Agg(items.iter().map(|a| self.eval(f, fr, a)).collect())
             }
             ExprKind::Zero => zero(self.module, e.ty),
+            ExprKind::TexelFetch(t, c) => {
+                let t = self.eval(f, fr, t);
+                let coords: Vec<V> = match &c.kind {
+                    ExprKind::Vector(items) => items.iter().map(|a| self.eval(f, fr, a)).collect(),
+                    other => panic!("a fetch of coords {other:?}"),
+                };
+                self.texel_fetch(&t, &coords)
+            }
+            ExprKind::TextureSize(t) => match self.eval(f, fr, t) {
+                V::Tex { width, height, .. } => V::Vec(vec![width as f32, height as f32]),
+                other => panic!("the size of {other:?}"),
+            },
         }
+    }
+
+    /// `texelFetch` read the way the `shade.texel` body reads: the indices held to the edge, the
+    /// empty picture's zero, the top row first, each byte over 255.
+    fn texel_fetch(&self, t: &V, coords: &[V]) -> V {
+        let (V::Tex { width, height, bytes }, V::I(i), V::I(j)) = (t, &coords[0], &coords[1]) else {
+            panic!("a fetch of {t:?} at {coords:?}");
+        };
+        if *width < 1 || *height < 1 {
+            return V::Vec(vec![0.0; 4]);
+        }
+        let x = (*i).clamp(0, *width - 1);
+        let y = (*j).clamp(0, *height - 1);
+        let o = ((y * *width + x) * 4) as usize;
+        let byte = |k: usize| *bytes.get(o + k).unwrap_or(&0) as f32 / 255.0;
+        V::Vec(vec![byte(0), byte(1), byte(2), byte(3)])
     }
 }
 
@@ -289,6 +337,8 @@ pub fn zero(m: &Module, ty: GType) -> V {
             let d = m.arrays[a.0 as usize];
             V::Agg((0..d.len).map(|_| zero(m, d.elem)).collect())
         }
+        // a texture is read, never made: the lowering never zeroes one
+        GType::Texture(_) => panic!("a texture has no zero"),
     }
 }
 

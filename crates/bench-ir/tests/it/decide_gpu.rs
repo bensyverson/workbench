@@ -67,3 +67,23 @@ bad!(
     "R007",
     "pub let p = Shader().pixel((uv) => {\n  let n: int = 2147483647\n  return grey(f32(n + 1))\n})"
 );
+
+#[test]
+fn gpu_picture_capture_passes_the_slot_check() {
+    // `[decide.gpu]` admits a `Picture` capture: a `texel` call is the GPU's fetch, and the needs
+    // sum skips the Bench body, so the profile check sees the fetch, not the bytes it would index.
+    let src = "use host { Picture }\nuse shade { texel }\npub builder Shader { pixel: gpu (vec2f) -> vec4f }\npub language Shader {}\nlet image: Picture = Picture(width: 2, height: 2, rgba: Bytes(count: 16))\npub let p = Shader().pixel((uv) => texel(image, 1, 1))\n";
+    let c = checked(src);
+    let found = check_gpu_slots(&c);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn gpu_user_texel_is_ordinary_bench_to_the_slot_check() {
+    // A user function with `shade.texel`'s name and signature is no fetch: its body is held to the
+    // GPU's subset like any other, so the index it makes is a trap finding.
+    let src = "use host { Picture }\npub builder Shader { pixel: gpu (vec2f) -> vec4f }\npub language Shader {}\nfn texel(pic: Picture, i: int, j: int) -> vec4f { return vec4f(f32(pic.rgba[i]), 0.0, 0.0, 1.0) }\nlet image: Picture = Picture(width: 2, height: 2, rgba: Bytes(count: 16))\npub let p = Shader().pixel((uv) => texel(image, 1, 1))\n";
+    let c = checked(src);
+    let found = check_gpu_slots(&c);
+    assert!(found.iter().any(|f| f.code == "R007"), "{found:?}");
+}

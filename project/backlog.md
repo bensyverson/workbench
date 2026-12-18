@@ -584,6 +584,8 @@ MIDI out, the microphone as a stream (`max` is the credit, `last <n>` for a sour
 
 ## 2026-12-15: chapter 2 stage 8, network and others
 
+> **Requirement (Ben, 2026-12-18):** any network-oriented persistence (a shared `db`, `room`, a synced store) needs a conflict story before it is designed or built: what two writers get, what a replay does with other people's writes (they arrive as logged inputs in an order no one controls), and what the host guarantees on a concurrent write (unprobed: [the stage 8 design](2026-12-18-network-and-agent-workflows-design.md) section 10). No design now; the first step is a probe of the artifact `db` and `room`. Per-person `host.store` is safe today because one person is its only writer (last write wins, `[host.store-places]`).
+
 `fetch` where the host allows it, `room`, a shared `db`, `sample`, `mcp`. Stage 8 of the converge table; its dogfood is a shared whiteboard in an artifact. Parked: network inside an artifact is limited by the host, not the kit, nothing in the examples needs it, and it wants its own design pass (the capability set from stage 2 is the base). Un-park when a workbench needs to talk to another person's page or a service.
 
 ## 2026-12-16: macOS export, two quit edge cases and a dead workaround

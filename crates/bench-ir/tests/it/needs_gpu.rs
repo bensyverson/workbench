@@ -91,3 +91,21 @@ fn an_f64_vector_needs_f64() {
     let ns = needs_main("fn main() -> vec3 { return vec3(1.0, 2.0, 3.0) }");
     assert!(ns.contains(&Need::F64), "{ns:?}");
 }
+
+/// The real `shade.texel` called from CPU code: the body's own needs are the CPU's (the index
+/// into the bytes traps), so a `--target` profile check must see them. Only the `gpu` slot check
+/// treats the call as a fetch.
+#[test]
+fn the_kit_texel_called_from_cpu_code_reports_its_body_needs() {
+    let src = "use host { Picture }\nuse shade { texel }\nfn main(pic: Picture) -> vec4f { return texel(pic, 1, 1) }";
+    let ns = needs_main(src);
+    assert!(ns.contains(&Need::Trap), "{ns:?}");
+}
+
+/// A user function named `texel` is summed like any other function.
+#[test]
+fn a_user_texel_reports_its_body_needs() {
+    let src = "use host { Picture }\nfn texel(pic: Picture, i: int, j: int) -> vec4f { return vec4f(f32(pic.rgba[i]), 0.0, 0.0, 1.0) }\nfn main(pic: Picture) -> vec4f { return texel(pic, 1, 1) }";
+    let ns = needs_main(src);
+    assert!(ns.contains(&Need::Trap), "{ns:?}");
+}

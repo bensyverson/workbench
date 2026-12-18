@@ -1,9 +1,9 @@
 {
   "name": "shade",
   "version": "0.1.0",
-  "description": "The kit's shading helpers in Bench: fract, mix, smoothstep, clamp, a floored pmod, an integer hash and value noise.",
+  "description": "The kit's shading helpers in Bench: fract, mix, smoothstep, clamp, a floored pmod, an integer hash, value noise, and the picture reads a gpu function makes (texel, sample).",
   "modules": ["shade.bench"],
   "files": {
-    "shade.bench": "sha256-zFGrS2exIhZuwXgwHa40zZRLmNP3ulCzzCLFvt5gxbI="
+    "shade.bench": "sha256-t+0sfH/rmkyt8o/HEiZbdhgGRgYuGmB2deyqHYj9svE="
   }
 }

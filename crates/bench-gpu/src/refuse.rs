@@ -24,6 +24,8 @@ pub enum Code {
     R007,
     /// More uniforms than a fragment shader is promised.
     R008,
+    /// More textures than a fragment shader has units for.
+    R012,
 }
 
 impl Code {
@@ -37,6 +39,7 @@ impl Code {
             Code::R006 => "R006",
             Code::R007 => "R007",
             Code::R008 => "R008",
+            Code::R012 => "R012",
         }
     }
 }

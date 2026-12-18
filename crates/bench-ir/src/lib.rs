@@ -19,7 +19,7 @@ pub mod verify;
 
 pub use build::FuncBuilder;
 pub use esp32::ESP32_C3;
-pub use gpu::{GPU, check_gpu_slots};
+pub use gpu::{GPU, check_gpu_slots, is_picture, is_texel};
 pub use ir::*;
 pub use lower::{GpuSlot, LowerError, lower, lower_gpu_slots, lower_in, lower_program, lower_program_with};
 pub use needs::{Need, NeedAt, needs_of, needs_with_all_traps};

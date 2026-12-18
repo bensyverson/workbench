@@ -89,7 +89,7 @@ fn a_kit_function_and_its_parameter() {
     assert_eq!(code(&o), 0, "{}", err(&o));
     let s = out(&o);
     // a kit package is built into `wb`: no path the release lacks
-    assert!(row(&s, "declared").starts_with("declared kit:shade.bench:34:"), "{s}");
+    assert!(row(&s, "declared").starts_with("declared kit:shade.bench:"), "{s}");
     assert!(row(&s, "declared").ends_with("  smoothstep"), "{s}");
     let arg = out(&wb(&["bench", "at", &f, "6:26"]));
     assert_eq!(row(&arg, "slot"), "slot smoothstep.edge1: f32");

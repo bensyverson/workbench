@@ -10,6 +10,26 @@
 
 use bench_ir::{ConstId, SrcSpan};
 
+/// The format of a texture: the wire's format ids (wb-abi's `gpu_texture_format`). Slice 1 makes
+/// only RGBA8; the other two are reserved for data captures and are not lowered to yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TexFormat {
+    Rgba8,
+    Rgba32F,
+    Rgba32UI,
+}
+
+impl TexFormat {
+    /// The Bench name of the format (`rgba8`), for messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            TexFormat::Rgba8 => "rgba8",
+            TexFormat::Rgba32F => "rgba32f",
+            TexFormat::Rgba32UI => "rgba32ui",
+        }
+    }
+}
+
 /// A value's type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GType {
@@ -23,6 +43,10 @@ pub enum GType {
     Struct(StructId),
     /// An entry of [`Module::arrays`]. Only a struct's field has one: a list's items.
     Array(ArrayId),
+    /// A texture, which only a uniform holds: a `Picture` capture becomes one, read through
+    /// [`ExprKind::TexelFetch`] and [`ExprKind::TextureSize`]. A function's `Picture` parameter
+    /// is one too (with the two `int`s of its size beside it), for a helper like `shade.sample`.
+    Texture(TexFormat),
 }
 
 /// An index into [`Module::structs`].
@@ -44,11 +68,16 @@ impl GType {
             GType::Vec(n) => format!("vec{n}f"),
             GType::Struct(s) => format!("struct#{}", s.0),
             GType::Array(a) => format!("array#{}", a.0),
+            GType::Texture(f) => format!("texture({})", f.name()),
         }
     }
     /// A struct or an array.
     pub fn is_aggregate(self) -> bool {
         matches!(self, GType::Struct(_) | GType::Array(_))
+    }
+    /// A texture.
+    pub fn is_texture(self) -> bool {
+        matches!(self, GType::Texture(_))
     }
     pub fn is_int(self) -> bool {
         matches!(self, GType::I32 | GType::U32)
@@ -347,6 +376,13 @@ pub enum ExprKind {
     MakeArray(Vec<Expr>),
     /// The zero of any type: `0`, `0.0`, `false`, a vector, struct or array of zeros.
     Zero,
+    /// One texel of a texture: `TexelFetch(texture, ivec2)`, giving `vec4f`. The meaning is
+    /// Bench's `texel` body's: the coordinates are held to the edge (the lowering writes the
+    /// holding and an empty picture's zero), the picture's top row first, each byte over 255.
+    TexelFetch(Box<Expr>, Box<Expr>),
+    /// A texture's size in texels, `(width, height)`, as an `ivec2`. The LIR has no int vector, so
+    /// the node's type is `Vec(2)` and nothing consumes it yet.
+    TextureSize(Box<Expr>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -420,6 +456,16 @@ pub enum UniformSource {
     Param(ConstId),
 }
 
+/// One `Picture` capture: the capture's parameter index and the three uniforms it became -- the
+/// texture and the two `int`s beside it (its width, then its height).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PictureCapture {
+    pub capture: usize,
+    pub tex: UniformId,
+    pub width: UniformId,
+    pub height: UniformId,
+}
+
 /// One row of the uniform table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Uniform {
@@ -462,9 +508,41 @@ impl Module {
     pub fn entry(&self) -> Option<&Func> {
         self.funcs.last()
     }
-    /// The words one upload carries.
+    /// The words one upload carries: a texture's bytes ride the draws after them, so a texture
+    /// carries none.
     pub fn words(&self) -> u32 {
         self.uniforms.iter().map(|u| self.words_of(u.ty) * u.count).sum()
+    }
+
+    /// The module's `Picture` captures, in uniform order: a picture capture is its texture
+    /// uniform and the two `int` uniforms beside it, which the lowering makes together.
+    pub fn picture_captures(&self) -> Vec<PictureCapture> {
+        let mut out = Vec::new();
+        for (i, u) in self.uniforms.iter().enumerate() {
+            let UniformSource::Capture(capture) = u.source else {
+                continue;
+            };
+            if !matches!(u.ty, GType::Texture(_)) {
+                continue;
+            }
+            let (Some(w), Some(h)) = (self.uniforms.get(i + 1), self.uniforms.get(i + 2)) else {
+                continue;
+            };
+            if !matches!(w.ty, GType::I32)
+                || !matches!(h.ty, GType::I32)
+                || w.source != u.source
+                || h.source != u.source
+            {
+                continue;
+            }
+            out.push(PictureCapture {
+                capture,
+                tex: UniformId(i as u32),
+                width: UniformId((i + 1) as u32),
+                height: UniformId((i + 2) as u32),
+            });
+        }
+        out
     }
 
     /// The 32-bit words a value of `ty` takes in the uniform words: one per scalar, an array's elements one after another,
@@ -472,6 +550,7 @@ impl Module {
     pub fn words_of(&self, ty: GType) -> u32 {
         match ty {
             GType::Vec(n) => n as u32,
+            GType::Texture(_) => 0,
             GType::Struct(s) => self
                 .structs
                 .get(s.0 as usize)
@@ -492,12 +571,19 @@ impl Module {
     /// The rows the uniform table takes against the fragment limit, laid out as std140 does (OpenGL ES 3.0 spec
     /// 2.12.6.4, rules 1 to 5 and 9): a scalar is 4 bytes, a `vec2` 8 aligned to 8, a `vec3` 12 aligned to 16 and a
     /// `vec4` 16; a struct or array starts on a row, and a struct's size and an array's element stride round up to a
-    /// whole row. Small values share a row in declaration order. GLSL ES 3.00 (appendix A.7) packs uniforms no looser
-    /// than this, so a count here is on the safe side. The host's `wb_resolution` and `wb_frame` are not in the table:
-    /// `lower` reserves their rows.
+    /// whole row. Small values share a row in declaration order. ES 3.00 revision 6 promises no packing for uniforms
+    /// (its section 4.3.5 leaves the storage limit to the implementation), and both WebGL engines the kit tests count
+    /// one row per `float` element and do not let two float arrays share rows (the design's measurement, 2026-12-18:
+    /// `project/2026-12-18-gpu-textures-and-accumulation-design.md` section 2), so a count here is the engines' true
+    /// count, not only a safe side. A `Texture` uniform costs none: its bytes ride the draws. The host's
+    /// `wb_resolution` and `wb_frame` are not in the table: `lower` reserves their rows.
     pub fn uniform_rows(&self) -> u64 {
         let mut end = 0u64;
         for u in &self.uniforms {
+            // a texture row costs none of the uniform rows: its bytes ride the draws after them
+            if matches!(u.ty, GType::Texture(_)) {
+                continue;
+            }
             let (align, size) = self.std140(u.ty);
             let (align, size) = if u.count > 1 {
                 (16, u64::from(u.count) * size.div_ceil(16) * 16)
@@ -549,6 +635,10 @@ impl Module {
     /// the words: a struct's fields in order, an array's elements in order.
     pub fn leaves(&self, u: &Uniform) -> Vec<Leaf> {
         let mut out = Vec::new();
+        // a texture has no words: it is a texture row of the table, not a uniform row
+        if matches!(u.ty, GType::Texture(_)) {
+            return out;
+        }
         let mut at = u.offset;
         for i in 0..u.count {
             let name = if u.count == 1 {

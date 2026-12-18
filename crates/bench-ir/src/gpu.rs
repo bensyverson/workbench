@@ -8,8 +8,9 @@
 use crate::ir::Program;
 use crate::lower::{GpuSlot, lower_gpu_slots};
 use crate::needs::Need;
-use crate::profile::{Profile, ProfileFinding, R_UNCHECKABLE, check_function};
+use crate::profile::{Profile, ProfileFinding, R_UNCHECKABLE, check_function_in};
 use crate::span::SrcSpan;
+use crate::types::{FloatTy, IntTy, Ty};
 use bench_check::Checked;
 use wb_base::Severity;
 
@@ -61,6 +62,63 @@ pub fn check_gpu_slots(c: &Checked) -> Vec<ProfileFinding> {
     }
 }
 
+/// Whether `t` is the host's `Picture` ([host.picture]): a record named `Picture` of `int`, `int`
+/// and `Bytes`. A `gpu` function reads one through `shade.texel` and `shade.sample`; the GPU
+/// lowering takes it apart into a texture and its two `int`s (bench-gpu recognizes it by this).
+pub fn is_picture(p: &Program, t: crate::types::TypeId) -> bool {
+    match p.types.get(t) {
+        Some(Ty::Record { name, fields, .. }) => {
+            name == "Picture"
+                && fields.len() == 3
+                && matches!(p.types.get(fields[0].ty), Some(Ty::Int(IntTy::I32)))
+                && matches!(p.types.get(fields[1].ty), Some(Ty::Int(IntTy::I32)))
+                && matches!(p.types.get(fields[2].ty), Some(Ty::Bytes))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `f` is the `shade.texel` the GPU lowers to a texture fetch: the function named `texel`,
+/// declared in a file of the kit's built-in `shade` package (a user function of the same name and
+/// signature is ordinary Bench), taking a `Picture` and two `int`s and giving a `vec4f`. Its Bench
+/// body is the CPU's meaning and the lowering never reads it; the `gpu` slot check's needs sum
+/// skips it (that check sees the fetch, not the bytes the body would index), and no other does.
+pub fn is_texel(p: &Program, f: crate::ir::FuncId) -> bool {
+    let Some(func) = p.funcs.get(f.index()) else {
+        return false;
+    };
+    if func.name != "texel" || func.params.len() != 3 {
+        return false;
+    }
+    let kit = func
+        .exprs
+        .first()
+        .map(|e| e.span.file)
+        .and_then(|f| p.kit_package.get(f.0 as usize))
+        .and_then(|k| k.as_deref());
+    if kit != Some("shade") {
+        return false;
+    }
+    let is = |i: usize, ok: fn(&Ty) -> bool| {
+        func.params
+            .get(i)
+            .and_then(|p| func.local(p.local))
+            .is_some_and(|l| p.types.get(l.ty).is_some_and(ok))
+    };
+    is(0, |t| matches!(t, Ty::Record { .. }))
+        && is(1, |t| matches!(t, Ty::Int(IntTy::I32)))
+        && is(2, |t| matches!(t, Ty::Int(IntTy::I32)))
+        && matches!(
+            p.types.get(func.result),
+            Some(Ty::Vec(v)) if v.of == FloatTy::F32 && v.n == 4
+        )
+        && func
+            .params
+            .first()
+            .and_then(|p| func.local(p.local))
+            .is_some_and(|l| is_picture(p, l.ty))
+}
+
 fn slot_findings(c: &Checked, p: &Program, slot: &GpuSlot) -> Vec<ProfileFinding> {
     if let Some(name) = &slot.captured_function {
         return vec![ProfileFinding {
@@ -91,7 +149,7 @@ fn slot_findings(c: &Checked, p: &Program, slot: &GpuSlot) -> Vec<ProfileFinding
                 .to_string(),
         }];
     };
-    check_function(c, p, func, slot.span, &GPU, SLOT_SUBJECT)
+    check_function_in(c, p, func, slot.span, &GPU, SLOT_SUBJECT, true)
 }
 
 /// Whether `text` is one call of an integer type's conversion, its parenthesis closing at the end:

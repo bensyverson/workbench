@@ -263,6 +263,16 @@ fn uniform_rows(b: &Built, words: &[u32]) -> Vec<String> {
             ));
         }
     }
+    // texture rows beside the uniform rows: a picture's bytes ride the draws, not the table's words
+    for t in &b.shader.table().textures {
+        rows.push(format!(
+            "  {} {} {}x{} (the draw's bytes)",
+            t.name,
+            format_name(t.format),
+            t.width,
+            t.height
+        ));
+    }
     let tail = &words[b.shader.module().words() as usize..];
     let shown = |ws: &[u32]| {
         ws.iter()
@@ -281,6 +291,16 @@ fn uniform_rows(b: &Built, words: &[u32]) -> Vec<String> {
         shown(&tail[2..])
     ));
     rows
+}
+
+/// A texture format as its name; the decoder refuses any other.
+fn format_name(format: u32) -> &'static str {
+    match format {
+        wb_abi::schema::gpu_texture_format::RGBA8 => "rgba8",
+        wb_abi::schema::gpu_texture_format::RGBA32F => "rgba32f",
+        wb_abi::schema::gpu_texture_format::RGBA32UI => "rgba32ui",
+        _ => "?",
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {

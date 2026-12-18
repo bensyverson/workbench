@@ -87,6 +87,11 @@ fn emit_with(m: &Module, framed: bool) -> Glsl {
     out.scaffold("#version 300 es");
     out.scaffold("precision highp float;");
     out.scaffold("precision highp int;");
+    // a fragment shader's `sampler2D` defaults to `lowp`: say it, but only where there is one, so a
+    // program without a texture keeps the text it always had
+    if m.uniforms.iter().any(|u| u.ty.is_texture()) {
+        out.scaffold("precision highp sampler2D;");
+    }
     out.scaffold("");
     for s in &m.structs {
         out.scaffold(&format!("struct {} {{", s.name));

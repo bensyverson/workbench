@@ -1,6 +1,7 @@
 //! Expressions: Bench IR to LIR trees. Each returns `None` after reporting why it could not; a
 //! parent never reports a second time for what a child already did.
 
+use super::CaptureRef;
 use super::{Lowering, source_int};
 use crate::lir::*;
 use crate::refuse::Code;
@@ -79,7 +80,10 @@ impl<'p> Lowering<'p> {
                 let v = self.expr(*v)?;
                 Some(self.mk(GType::F32, span, ExprKind::Swizzle(Box::new(v), k)))
             }
-            Ik::Index(..) => {
+            Ik::Index(v, _) => {
+                // the base is evaluated first so its own refusal (a picture's bytes have no form,
+                // R002) stands beside the index's
+                self.expr(*v);
                 self.refuse(
                     Code::R007,
                     span,
@@ -104,6 +108,7 @@ impl<'p> Lowering<'p> {
             Ik::IsNone(a) => self.is_none(*a, span),
             Ik::Unwrap(a) => self.unwrap(*a, span),
             Ik::Field(p, i) if self.is_param_const(*p) => self.param_value(*p, *i, span, false),
+            Ik::Field(a, i) if self.is_picture_local(*a) => self.picture_field(*a, *i, span),
             Ik::Field(a, i) | Ik::Item(a, i) => self.field_of(*a, *i, span),
             Ik::Make { fields } | Ik::MakeTuple(fields) => self.make_struct(e.ty, fields, span),
             Ik::MakeCase { case, fields } => self.make_case(e.ty, *case, fields, span),
@@ -148,12 +153,158 @@ impl<'p> Lowering<'p> {
     }
 
     pub(super) fn local(&mut self, l: bench_ir::LocalId, span: SrcSpan) -> Option<Expr> {
-        if let Some(u) = self.cur.captures.get(&l).copied() {
-            return Some(self.uniform_ref(u, span));
+        if let Some(c) = self.cur.captures.get(&l).copied() {
+            return match c {
+                CaptureRef::Plain(u) => Some(self.uniform_ref(u, span)),
+                CaptureRef::Picture { .. } => {
+                    self.no_form(span, "a picture value");
+                    None
+                }
+            };
         }
         let v = self.var_of(l, span)?;
         let ty = self.cur.vars[v.0 as usize].ty;
         Some(self.mk(ty, span, ExprKind::Var(v)))
+    }
+
+    /// Whether `a` reads a `Picture`: a captured one or the function's own picture parameter.
+    fn is_picture_local(&self, a: ExprId) -> bool {
+        let Some(f) = self.cur.f else {
+            return false;
+        };
+        let Some(Ik::Local(l)) = f.expr(a).map(|x| &x.kind) else {
+            return false;
+        };
+        matches!(self.cur.captures.get(l), Some(CaptureRef::Picture { .. }))
+            || self.cur.pictures.iter().any(|(pl, ..)| *pl == *l)
+    }
+
+    /// A `Picture` as its three LIR expressions: the texture and the two `int`s of its size. A
+    /// picture is a capture or a function's parameter; nowhere else can one be.
+    fn picture_value(&mut self, a: ExprId, span: SrcSpan) -> Option<(Expr, Expr, Expr)> {
+        let f = self.cur.f?;
+        let Some(Ik::Local(l)) = f.expr(a).map(|x| &x.kind) else {
+            self.refuse(
+                Code::R002,
+                span,
+                "a picture goes into a function only as it was captured or as the function's own parameter; read it with `texel` or `sample`",
+            );
+            return None;
+        };
+        if let Some(CaptureRef::Picture { tex, width, height }) = self.cur.captures.get(l).copied() {
+            return Some((
+                self.uniform_ref(tex, span),
+                self.uniform_ref(width, span),
+                self.uniform_ref(height, span),
+            ));
+        }
+        if let Some((_, tex, width, height)) = self.cur.pictures.iter().find(|(pl, ..)| *pl == *l).copied() {
+            let var = |id: VarId, ty: GType| Expr {
+                ty,
+                span,
+                kind: ExprKind::Var(id),
+            };
+            return Some((
+                var(tex, GType::Texture(TexFormat::Rgba8)),
+                var(width, GType::I32),
+                var(height, GType::I32),
+            ));
+        }
+        self.refuse(Code::R002, span, "this picture");
+        None
+    }
+
+    /// A field of a `Picture`: `width` and `height` are the two `int`s beside its texture; the
+    /// bytes have no form on the GPU (a direct read stays R002).
+    fn picture_field(&mut self, a: ExprId, i: u32, span: SrcSpan) -> Option<Expr> {
+        if i > 1 {
+            self.refuse(
+                Code::R002,
+                span,
+                "a picture's bytes have no form on the GPU; read it with `texel` or `sample`",
+            );
+            return None;
+        }
+        let (_tex, width, height) = self.picture_value(a, span)?;
+        Some(if i == 0 { width } else { height })
+    }
+
+    /// `shade.texel` lowered: the Bench body's meaning -- an empty picture reads zero, the
+    /// indices are held to the edge, and the texel is the texture's.
+    fn texel_call(&mut self, args: &[bench_ir::Arg], span: SrcSpan) -> Option<Expr> {
+        let [
+            bench_ir::Arg::Value(pic),
+            bench_ir::Arg::Value(i),
+            bench_ir::Arg::Value(j),
+        ] = args
+        else {
+            self.no_form(span, "a call of `texel`");
+            return None;
+        };
+        let (tex, w, h) = self.picture_value(*pic, span)?;
+        let i = self.expr(*i)?;
+        let j = self.expr(*j)?;
+        Some(self.mk_texel(tex, w, h, i, j, span))
+    }
+
+    /// The LIR of `texel(pic, i, j)`: `min(max(<i>, 0), <width> -% 1)` held to the edge, the
+    /// fetch, and the empty picture's zero. The wrapping subtraction never wraps: the fetch runs
+    /// only when the size is 1 or more.
+    fn mk_texel(&self, tex: Expr, w: Expr, h: Expr, i: Expr, j: Expr, span: SrcSpan) -> Expr {
+        let lit = |v: i32| Expr {
+            ty: GType::I32,
+            span,
+            kind: ExprKind::I32(v),
+        };
+        let hold = |x: Expr, hi: Expr| {
+            let maxed = Expr {
+                ty: GType::I32,
+                span,
+                kind: ExprKind::Call(Builtin::Max, vec![x, lit(0)]),
+            };
+            Expr {
+                ty: GType::I32,
+                span,
+                kind: ExprKind::Call(Builtin::Min, vec![maxed, hi]),
+            }
+        };
+        let minus1 = |x: Expr| Expr {
+            ty: GType::I32,
+            span,
+            kind: ExprKind::Binary(BinOp::SubW, Box::new(x), Box::new(lit(1))),
+        };
+        let x = hold(i, minus1(w.clone()));
+        let y = hold(j, minus1(h.clone()));
+        let coords = Expr {
+            ty: GType::Vec(2),
+            span,
+            kind: ExprKind::Vector(vec![x, y]),
+        };
+        let fetch = Expr {
+            ty: GType::Vec(4),
+            span,
+            kind: ExprKind::TexelFetch(Box::new(tex), Box::new(coords)),
+        };
+        let under = |d: Expr| Expr {
+            ty: GType::Bool,
+            span,
+            kind: ExprKind::Binary(BinOp::Lt, Box::new(d), Box::new(lit(1))),
+        };
+        let empty = Expr {
+            ty: GType::Bool,
+            span,
+            kind: ExprKind::Binary(BinOp::Or, Box::new(under(w)), Box::new(under(h))),
+        };
+        let zero = Expr {
+            ty: GType::Vec(4),
+            span,
+            kind: ExprKind::Zero,
+        };
+        Expr {
+            ty: GType::Vec(4),
+            span,
+            kind: ExprKind::Select(Box::new(empty), Box::new(zero), Box::new(fetch)),
+        }
     }
 
     fn uniform_ref(&self, u: UniformId, span: SrcSpan) -> Expr {
@@ -597,14 +748,39 @@ impl<'p> Lowering<'p> {
             );
             return None;
         }
+        // `shade.texel` is the lowering's texture fetch: its Bench body is the CPU's meaning, and
+        // the call goes to `TexelFetch` instead of to a helper.
+        if bench_ir::is_texel(self.prog, func) {
+            return self.texel_call(args, span);
+        }
+        let callee = &self.prog.funcs[func.index()];
         let mut lowered = Vec::new();
         let mut ok = true;
-        for a in args {
+        for (ai, a) in args.iter().enumerate() {
             match a {
-                bench_ir::Arg::Value(e) => match self.expr(*e) {
-                    Some(x) => lowered.push(x),
-                    None => ok = false,
-                },
+                bench_ir::Arg::Value(e) => {
+                    // A `Picture` parameter takes three LIR arguments: the texture and the two ints
+                    let picture = callee
+                        .params
+                        .get(ai)
+                        .and_then(|p| callee.local(p.local))
+                        .is_some_and(|l| bench_ir::is_picture(self.prog, l.ty));
+                    if picture {
+                        match self.picture_value(*e, span) {
+                            Some((t, w, h)) => {
+                                lowered.push(t);
+                                lowered.push(w);
+                                lowered.push(h);
+                            }
+                            None => ok = false,
+                        }
+                    } else {
+                        match self.expr(*e) {
+                            Some(x) => lowered.push(x),
+                            None => ok = false,
+                        }
+                    }
+                }
                 bench_ir::Arg::Place(_) => {
                     self.no_form(span, "an `inout` argument");
                     ok = false;
