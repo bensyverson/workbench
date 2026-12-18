@@ -692,22 +692,34 @@ fn p(uv: vec2f) -> vec4f {
 }
 
 #[test]
-fn a_capture_past_the_uniform_limit_is_r008() {
+fn a_capture_past_the_uniform_limit_moves_into_a_data_texture() {
     // A Disc (a vec2f, an f32, a bool) packs into one row; a list is its count (one row, padded) then a row an item.
     // 75 Discs are 76 rows, though counted a slot per leaf they were 226 (over the promised 224).
+    // A list capture past the limit used to be R008; it moves into a data texture (`data_textures.rs`), and only
+    // what cannot move still overflows.
     let body = "record Disc { c: vec2f, r: f32, on: bool }
 fn p(ds: [Disc max MAX], uv: vec2f) -> vec4f { return vec4f(f32(ds.count), uv.x, 0.0, 1.0) }";
     let ok = build(&body.replace("MAX", "75"), &["p"]);
     let m = ok.module(ok.entry("p", 1));
     assert_eq!(m.uniform_rows(), 1 + 75);
-    // The real limit is 224 rows less the host's two: 221 Discs and the count fill 222; 222 Discs are one past.
+    // The real limit is 224 rows less the host's two: 221 Discs and the count fill 222, still a uniform; 222 Discs
+    // are one past, so the list is held in a data texture and only its count is a uniform.
     let edge = build(&body.replace("MAX", "221"), &["p"]);
-    assert_eq!(edge.module(edge.entry("p", 1)).uniform_rows(), 222);
+    let m = edge.module(edge.entry("p", 1));
+    assert_eq!(m.uniform_rows(), 222);
+    assert!(m.data_captures().is_empty());
     let over = build(&body.replace("MAX", "222"), &["p"]);
-    let r = over.refusals(over.entry("p", 1));
+    let m = over.module(over.entry("p", 1));
+    assert_eq!(m.data_captures().len(), 1);
+    assert_eq!(m.uniform_rows(), 1);
+    // what cannot move (a list in a record) is still R008, naming the largest
+    let held = "record Disc { c: vec2f, r: f32, on: bool }
+record Scene { ds: [Disc max 222] }
+fn p(s: Scene, uv: vec2f) -> vec4f { return vec4f(f32(s.ds.count), uv.x, 0.0, 1.0) }";
+    let (_, r) = refused(held, "p", 1);
     let found = r.iter().find(|n| n.code == Code::R008).expect("R008");
     assert!(found.message.contains("225"), "{}", found.message);
-    assert!(found.message.contains("`ds`"), "{}", found.message);
+    assert!(found.message.contains("`s`"), "{}", found.message);
     assert_eq!(r.len(), 1, "{r:?}");
 }
 

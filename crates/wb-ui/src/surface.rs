@@ -494,6 +494,19 @@ fn table_for(k: &Compiled, canvas: &Canvas) -> Result<GpuTable, String> {
             height,
         });
     }
+    // the data textures follow the pictures': a list's size is its `max`, so the build fixes it
+    for d in k.module.data_captures() {
+        let tex = &k.module.uniforms[d.tex.0 as usize];
+        let (width, height) = d
+            .texture_size()
+            .ok_or_else(|| format!("the captured list `{}` is more than a data texture holds", tex.leaf))?;
+        table.textures.push(GpuTexture {
+            name: tex.name.clone(),
+            format: gpu_texture_format::RGBA32UI,
+            width,
+            height,
+        });
+    }
     Ok(table)
 }
 
@@ -567,7 +580,7 @@ fn draw_words(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32
 /// The texels of each picture capture as words, in table order.
 fn texels_of(k: &Compiled, canvas: &Canvas) -> Result<Vec<u32>, String> {
     let captured = captures_of(canvas);
-    let mut texels = Vec::new();
+    let mut out = Vec::new();
     for p in k.module.picture_captures() {
         let at = k
             .captured
@@ -580,9 +593,30 @@ fn texels_of(k: &Compiled, canvas: &Canvas) -> Result<Vec<u32>, String> {
             },
             _ => None,
         };
-        texels.extend(texel_words(rgba));
+        out.extend(texel_words(rgba));
     }
-    Ok(texels)
+    for d in k.module.data_captures() {
+        let at = k
+            .captured
+            .get(d.capture)
+            .ok_or_else(|| format!("the capture {} of the shader is missing", d.capture))?;
+        let (_, items) = list_words(k, &d, &captured[*at].1)?;
+        let (w, h) = d.texture_size().ok_or("a list's data texture has no size")?;
+        let mut texels = items;
+        texels.resize(w as usize * h as usize * 4, 0);
+        out.extend(texels);
+    }
+    Ok(out)
+}
+
+/// A list capture held in a data texture as its count and its item words: the list uniform's own word layout
+/// (`uniform_words`), the count taken off the front. The words past the items are the list's zeros.
+fn list_words(k: &Compiled, d: &bench_gpu::DataCapture, v: &Val) -> Result<(u32, Vec<u32>), String> {
+    let tex = &k.module.uniforms[d.tex.0 as usize];
+    let w = crate::uniform_words::words(&k.module, GType::Struct(d.list), v)
+        .map_err(|e| format!("the captured `{}`: {e}", tex.leaf))?;
+    let (count, items) = w.split_first().ok_or("an empty list encoding")?;
+    Ok((*count, items.to_vec()))
 }
 
 /// The words of a draw: the module's uniforms, then the resolution and the frame.
@@ -590,11 +624,12 @@ fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>,
     let captured = captures_of(canvas);
     let mut words = vec![0u32; k.module.words() as usize];
     let pics = k.module.picture_captures();
+    let data = k.module.data_captures();
     for u in &k.module.uniforms {
         if let UniformSource::Capture(i) = u.source {
             // a picture's three uniforms are filled together below: the texture carries no words,
             // and the two `int`s are the picture's size
-            if u.ty.is_texture() || pics.iter().any(|p| p.capture == i) {
+            if u.ty.is_texture() || pics.iter().any(|p| p.capture == i) || data.iter().any(|d| d.capture == i) {
                 continue;
             }
             let at = k
@@ -614,6 +649,15 @@ fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>,
         let (w, h, _) = picture_shape(&captured[*at].1);
         words[k.module.uniforms[p.width.0 as usize].offset as usize] = w as i32 as u32;
         words[k.module.uniforms[p.height.0 as usize].offset as usize] = h as i32 as u32;
+    }
+    for d in &data {
+        let at = k
+            .captured
+            .get(d.capture)
+            .ok_or_else(|| format!("the capture {} of the shader is missing", d.capture))?;
+        // the count is the list's one uniform word; the items ride the draw as texels
+        let (count, _) = list_words(k, d, &captured[*at].1)?;
+        words[k.module.uniforms[d.count.0 as usize].offset as usize] = count;
     }
     for (at, w) in &k.fixed {
         words[*at..*at + w.len()].copy_from_slice(w);

@@ -89,8 +89,14 @@ fn emit_with(m: &Module, framed: bool) -> Glsl {
     out.scaffold("precision highp int;");
     // a fragment shader's `sampler2D` defaults to `lowp`: say it, but only where there is one, so a
     // program without a texture keeps the text it always had
-    if m.uniforms.iter().any(|u| u.ty.is_texture()) {
+    if m.uniforms
+        .iter()
+        .any(|u| u.ty.is_texture() && u.ty != GType::Texture(TexFormat::Rgba32UI))
+    {
         out.scaffold("precision highp sampler2D;");
+    }
+    if m.uniforms.iter().any(|u| u.ty == GType::Texture(TexFormat::Rgba32UI)) {
+        out.scaffold("precision highp usampler2D;");
     }
     out.scaffold("");
     for s in &m.structs {

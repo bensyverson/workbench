@@ -182,11 +182,7 @@ impl<'p> Lowering<'p> {
                 let at = self.var_expr(counter, span);
                 let GType::Array(a) = items.ty else { return };
                 let elem = self.types.arrays[a.0 as usize].elem;
-                let read = Expr {
-                    ty: elem,
-                    span,
-                    kind: ExprKind::Index(Box::new(items), Box::new(at)),
-                };
+                let read = self.item_at(items, at, elem, span);
                 let mut inner = vec![Stmt {
                     span,
                     kind: StmtKind::Let(item, Some(read)),
@@ -291,6 +287,9 @@ impl<'p> Lowering<'p> {
 
     /// `<list>.count` (field 0) or `<list>.items` (field 1) of a list value; `None` for any other type.
     fn list_field(&mut self, list: &Expr, index: usize, span: SrcSpan) -> Option<Expr> {
+        if let Some(tex) = self.data_marker(list) {
+            return self.data_field(tex, list, index, span);
+        }
         let GType::Struct(s) = list.ty else { return None };
         let def = self.types.structs.get(s.0 as usize)?;
         if def.kind != StructKind::List {

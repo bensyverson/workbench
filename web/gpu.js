@@ -23,6 +23,9 @@ const VIEW_OF = /** @type {Record<number, (buf: ArrayBuffer, at: number, n: numb
   [GPU_TYPE.U32]: (buf, at, n) => new Uint32Array(buf, at * 4, n),
 });
 
+/** How many words one texel of a texture takes in a draw: one for RGBA8, four for the 16-byte formats. @param {number} format */
+const wordsPerTexel = (format) => (format === GPU_TEXTURE_FORMAT.RGBA8 ? 1 : 4);
+
 /** The float extension a read needs: without it a float color buffer is not renderable. */
 const FLOAT_EXTENSION = "EXT_color_buffer_float";
 
@@ -234,11 +237,11 @@ export function createGpu(hooks) {
       say(id, GPU_ANSWER.COMPILE_FAILED, String(/** @type {Error} */ (err).message));
       return;
     }
-    const unsupported = table.textures.find((t) => t.format !== GPU_TEXTURE_FORMAT.RGBA8);
+    const unsupported = table.textures.find((t) => t.format === GPU_TEXTURE_FORMAT.RGBA32F);
     if (unsupported) {
-      // a 16-byte texel is four words and not an RGBA8 upload: reading it as one would shift every later texture
+      // a float texture has no upload here: reading its texels as another format would shift every later texture
       programs.set(id, { glsl, table: { uniforms: [], textures: [] }, failed: true });
-      say(id, GPU_ANSWER.COMPILE_FAILED, `the texture ${unsupported.name} has a format that is not supported yet (only RGBA8 is)`);
+      say(id, GPU_ANSWER.COMPILE_FAILED, `the texture ${unsupported.name} has a format that is not supported yet (only RGBA8 and RGBA32UI are)`);
       return;
     }
     programs.set(id, { glsl, table, failed: false });
@@ -282,10 +285,12 @@ export function createGpu(hooks) {
     p.table.textures.forEach((row, unit) => {
       let loc = b.locations.get(row.name);
       if (loc === undefined) b.locations.set(row.name, (loc = gl.getUniformLocation(b.handle, row.name)));
-      const n = row.width * row.height * 4;
-      const texels = new Uint8Array(buf, at * 4, n);
-      // the texels are in the draw whether or not the driver kept the sampler, so the next texture starts after them
-      at += row.width * row.height;
+      // the words of this texture in the draw: one a texel for RGBA8, four for a data texture; they are skipped whole
+      // whether or not the driver kept the sampler, so the next texture starts after them
+      const words = row.width * row.height * wordsPerTexel(row.format);
+      const texels = new Uint8Array(buf, at * 4, words * 4);
+      const data = row.format === GPU_TEXTURE_FORMAT.RGBA32UI ? new Uint32Array(buf, at * 4, words) : null;
+      at += words;
       if (!loc) return;
       let t = b.textures.get(row.name);
       if (!t) b.textures.set(row.name, (t = { handle: gl.createTexture(), held: null }));
@@ -295,7 +300,8 @@ export function createGpu(hooks) {
         // no hardware filtering: the kit's own arithmetic reads texels, so every edge is `texelFetch`
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, row.width, row.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+        if (data) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, row.width, row.height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, row.width, row.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, texels);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -320,7 +326,7 @@ export function createGpu(hooks) {
   function draw(id, node, width, height, wordBytes) {
     const p = programs.get(id);
     if (!p || p.failed) return;
-    const need = (p.table.uniforms.reduce((n, u) => n + u.size * u.len, 0) + p.table.textures.reduce((n, t) => n + t.width * t.height, 0)) * 4;
+    const need = (p.table.uniforms.reduce((n, u) => n + u.size * u.len, 0) + p.table.textures.reduce((n, t) => n + t.width * t.height * wordsPerTexel(t.format), 0)) * 4;
     // a draw built for another table (an older one, a newer one) would read its words as other uniforms
     if (wordBytes.length !== need) {
       console.error(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms and texels; its table needs ${need}`);

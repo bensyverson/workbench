@@ -1,0 +1,307 @@
+//! Data textures (slice 2): a list capture that would push the uniform table past R008 moves into an
+//! RGBA32UI data texture instead of being refused. The lowered shader is held to the IR interpreter bit
+//! for bit; a program that fits keeps the struct uniform and the text it always had.
+
+use crate::common::*;
+use crate::lir_interp::{LirInterp, V};
+use bench_gpu::*;
+use bench_rt::Val;
+
+/// `n` samples of an `f32` list, with the bit patterns a float texture could not promise.
+fn samples(n: usize) -> Vec<f32> {
+    (0..n)
+        .map(|i| match i % 5 {
+            0 => (i as f32) * 0.37 - 11.0,
+            1 => -0.0,
+            2 => f32::MIN_POSITIVE / 4.0,
+            3 => 1.0e30,
+            _ => (i as f32).sqrt(),
+        })
+        .collect()
+}
+
+fn list_of_f32(xs: &[f32]) -> Val {
+    Val::List(std::rc::Rc::new(xs.iter().map(|x| Val::F64(f64::from(*x))).collect()))
+}
+
+const SUM_1000: &str = "fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  var last: f32 = 0.0
+  for i in 0 ..< xs.count { last = xs[i] }
+  return vec4f(s, last, f32(xs.count), 1.0)
+}";
+
+#[test]
+fn a_list_far_past_r008_lowers_to_a_data_texture() {
+    let b = build(SUM_1000, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    let data = m.data_captures();
+    assert_eq!(data.len(), 1, "one data texture row");
+    assert!(matches!(
+        m.uniforms[data[0].tex.0 as usize].ty,
+        GType::Texture(TexFormat::Rgba32UI)
+    ));
+    assert_eq!(m.uniforms[data[0].count.0 as usize].ty, GType::I32);
+    // only the count is a uniform word; the items ride the draw as texels
+    assert_eq!(m.words(), 1);
+    assert_eq!(data[0].words_per_item, 1);
+    assert_eq!(data[0].items, 1000);
+    // 1000 words are 250 texels, in one row
+    assert_eq!(data[0].texture_size(), Some((250, 1)));
+}
+
+/// A captured value's words in the kit's word layout (one per scalar, a vector's components, a record's
+/// fields in order), which is what a list item's texels are.
+fn words(v: &Val, out: &mut Vec<u32>) {
+    match v {
+        Val::F64(x) => out.push((*x as f32).to_bits()),
+        Val::Int(i) => out.push(*i as i32 as u32),
+        Val::Bool(b) => out.push(u32::from(*b)),
+        Val::Record(r) => r.fields.iter().for_each(|f| words(f, out)),
+        Val::VecF(n, a) => out.extend(a[..*n as usize].iter().map(|x| (*x as f32).to_bits())),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The module's uniform values for one captured list `xs` at capture 0: the count in its `int`
+/// uniform and the item words in the data texture, as the host would upload them.
+fn uniform_values(m: &Module, xs: &Val) -> Vec<V> {
+    let Val::List(items) = xs else { panic!("{xs:?}") };
+    let mut vals = vec![V::I(0); m.uniforms.len()];
+    for d in m.data_captures() {
+        let mut w = Vec::new();
+        items.iter().for_each(|i| words(i, &mut w));
+        vals[d.count.0 as usize] = V::I(items.len() as i32);
+        vals[d.tex.0 as usize] = V::Words(w);
+    }
+    vals
+}
+
+/// Runs the lowered entry and the IR interpreter on each pixel and asserts the same bits.
+fn agrees(b: &Built, m: &Module, xs: &Val) {
+    let e = b.entry("p", 1);
+    let lir = LirInterp {
+        module: m,
+        uniforms: uniform_values(m, xs),
+    };
+    for (x, y) in [(0.0f32, 0.0f32), (0.3, 0.9), (1.0, 0.5)] {
+        let got = lir.run(m.funcs.len() - 1, vec![V::Vec(vec![x, y])]);
+        let px = Val::VecF(2, std::rc::Rc::new([f64::from(x), f64::from(y), 0.0, 0.0]));
+        let want = from_val(&b.ir_run(e.func, vec![xs.clone(), px]), GType::Vec(4));
+        assert!(got.same(&want), "at ({x}, {y}): LIR {got:?} vs IR {want:?}");
+    }
+}
+
+#[test]
+fn the_lowered_list_matches_the_ir_interpreter_bit_for_bit() {
+    let b = build(SUM_1000, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    for n in [0, 1, 3, 4, 5, 250, 999, 1000] {
+        agrees(&b, &m, &list_of_f32(&samples(n)));
+    }
+}
+
+const RECORDS: &str = "record P { a: f32, b: f32, c: f32, k: int, on: bool, v: vec2f }
+fn p(ps: [P max 300], uv: vec2f) -> vec4f {
+  var s: f32 = 0.0
+  var k: int = 0
+  var m: f32 = 0.0
+  for q in ps {
+    s += q.a * q.b + q.c
+    k = k +% q.k
+    if q.on { m += q.v.x - q.v.y }
+  }
+  return vec4f(s, f32(k), m, f32(ps.count))
+}";
+
+fn record(i: usize) -> Val {
+    let f = |x: f32| Val::F64(f64::from(x));
+    let fields = vec![
+        f(i as f32 * 0.5 - 3.0),
+        f(-(i as f32) * 0.125),
+        f(f32::MIN_POSITIVE),
+        // i32 -1 is the NaN bit pattern 0xFFFFFFFF
+        Val::Int(if i.is_multiple_of(2) { -1 } else { i as i64 - 7 }),
+        Val::Bool(!i.is_multiple_of(3)),
+        Val::VecF(2, std::rc::Rc::new([f64::from(i as f32), f64::from(2.5f32), 0.0, 0.0])),
+    ];
+    Val::Record(std::rc::Rc::new(bench_rt::Rec {
+        decl: bench_check::DeclRef {
+            file: bench_check::FileId(0),
+            index: 0,
+        },
+        index: 0,
+        fields,
+    }))
+}
+
+#[test]
+fn a_list_of_records_reads_every_word_exact_including_a_minus_one() {
+    let b = build(RECORDS, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    let d = m.data_captures();
+    assert_eq!(d.len(), 1);
+    // a record of f32 x3, int, bool, vec2f is 7 words: item i starts at word 7 * i
+    assert_eq!(d[0].words_per_item, 7);
+    assert_eq!(m.words(), 1);
+    for n in [0, 1, 2, 77, 300] {
+        let xs = Val::List(std::rc::Rc::new((0..n).map(record).collect()));
+        agrees(&b, &m, &xs);
+    }
+}
+
+#[test]
+fn a_texture_that_needs_more_than_2048_texels_is_in_rows() {
+    let b = build(RECORDS, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    // 300 items of 7 words are 525 texels: one row
+    assert_eq!(m.data_captures()[0].texture_size(), Some((525, 1)));
+    let src = "fn p(xs: [f32 max 20000], uv: vec2f) -> vec4f { return vec4f(f32(xs.count), 0.0, 0.0, 1.0) }";
+    let b = build(src, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    // 20000 words are 5000 texels: 2048 wide, 3 rows
+    assert_eq!(m.data_captures()[0].texture_size(), Some((2048, 3)));
+}
+
+#[test]
+fn a_list_that_fits_keeps_its_struct_uniform_and_its_text() {
+    let src = "fn p(xs: [f32 max 200], uv: vec2f) -> vec4f {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return vec4f(s, 0.0, 0.0, 1.0)
+}";
+    let b = build(src, &["p"]);
+    let (m, glsl) = compile(&b.prog, b.entry("p", 1)).expect("fits");
+    assert!(m.data_captures().is_empty());
+    assert!(
+        glsl.source.contains("uniform List_of_f32_max_200 u_xs;"),
+        "{}",
+        glsl.source
+    );
+    assert!(!glsl.source.contains("usampler2D"), "{}", glsl.source);
+    assert!(!glsl.source.contains("wb_word"), "{}", glsl.source);
+}
+
+const TWO: &str = "fn p(a: [f32 max 150], b: [f32 max 100], uv: vec2f) -> vec4f {
+  var s: f32 = 0.0
+  for x in a { s += x }
+  for y in b { s += y }
+  return vec4f(s, 0.0, 0.0, 1.0)
+}";
+
+#[test]
+fn the_largest_list_moves_first_and_only_as_many_as_it_takes() {
+    let b = build(TWO, &["p"]);
+    let m = b.module(b.entry("p", 2));
+    let d = m.data_captures();
+    assert_eq!(d.len(), 1, "moving `a` alone is enough");
+    assert_eq!(d[0].capture, 0);
+    assert!(m.uniform_rows() + HOST_UNIFORM_ROWS <= MAX_UNIFORMS as u64);
+    // the other order moves the other capture
+    let swapped = TWO.replace(
+        "a: [f32 max 150], b: [f32 max 100]",
+        "a: [f32 max 100], b: [f32 max 150]",
+    );
+    let b = build(&swapped, &["p"]);
+    let m = b.module(b.entry("p", 2));
+    assert_eq!(m.data_captures().iter().map(|d| d.capture).collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn what_cannot_move_still_overflows_with_r008() {
+    // a list inside a record is not a list capture: it stays a uniform and the table overflows
+    let src = "record S { xs: [f32 max 300] }
+fn p(s: S, uv: vec2f) -> vec4f { return vec4f(f32(s.xs.count), 0.0, 0.0, 1.0) }";
+    let b = build(src, &["p"]);
+    let r = b.refusals(b.entry("p", 1));
+    assert!(r.iter().any(|n| n.code == Code::R008), "{r:?}");
+}
+
+#[test]
+fn a_whole_list_leaving_the_loop_is_refused_not_miscompiled() {
+    let src = "fn total(xs: [f32 max 1000]) -> f32 {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return s
+}
+fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f { return vec4f(total(xs), 0.0, 0.0, 1.0) }";
+    let b = build(src, &["p"]);
+    let r = b.refusals(b.entry("p", 1));
+    assert!(r.iter().any(|n| n.code == Code::R002), "{r:?}");
+}
+
+#[test]
+fn a_data_texture_and_sixteen_pictures_are_seventeen_units_and_r012() {
+    let mut src = String::from("use host { Picture }\nuse shade { texel }\n\nfn p(xs: [f32 max 1000], ");
+    for i in 0..16 {
+        src.push_str(&format!("pic{i}: Picture, "));
+    }
+    src.push_str("uv: vec2f) -> vec4f {\n  return texel(pic0, 0, 0) + vec4f(f32(xs.count), 0.0, 0.0, 0.0)\n}\n");
+    let b = crate::textures::rig(&src);
+    let r = b.refusals(b.entry("p", 17));
+    assert!(r.iter().any(|n| n.code == Code::R012), "{r:?}");
+    assert!(!r.iter().any(|n| n.code == Code::R008), "{r:?}");
+}
+
+#[test]
+fn the_emitted_text_reads_words_exact() {
+    let b = build(RECORDS, &["p"]);
+    let (m, glsl) = compile(&b.prog, b.entry("p", 1)).expect("lowers");
+    let name = &m.uniforms[m.data_captures()[0].tex.0 as usize].name;
+    let s = &glsl.source;
+    assert!(s.contains(&format!("uniform usampler2D {name};")), "{s}");
+    assert!(s.lines().any(|l| l == "precision highp usampler2D;"), "{s}");
+    assert!(s.contains("uintBitsToFloat("), "{s}");
+    assert!(s.contains("texelFetch("), "{s}");
+    // a program with only an RGBA8 texture says the sampler2D precision and no usampler line
+    let (_, plain) = crate::textures::lower_emit(&crate::textures::rig(crate::textures::TEXEL));
+    assert!(
+        plain.source.lines().any(|l| l == "precision highp sampler2D;"),
+        "{}",
+        plain.source
+    );
+    assert!(!plain.source.contains("usampler2D"), "{}", plain.source);
+    // and the data texture's program has the usampler line and no sampler2D one
+    assert!(!s.lines().any(|l| l == "precision highp sampler2D;"), "{s}");
+}
+
+/// Runs the entry of `src` (one list capture) over `words` as the data texture and `count` items, and gives the
+/// result's components. `same` treats every NaN as equal, so the NaN-payload tests read the bits themselves.
+fn run_words(src: &str, words: Vec<u32>, count: i32) -> Vec<f32> {
+    let b = build(src, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    let d = m.data_captures();
+    let mut vals = vec![V::I(0); m.uniforms.len()];
+    vals[d[0].count.0 as usize] = V::I(count);
+    vals[d[0].tex.0 as usize] = V::Words(words);
+    let lir = LirInterp {
+        module: &m,
+        uniforms: vals,
+    };
+    match lir.run(m.funcs.len() - 1, vec![V::Vec(vec![0.5, 0.5])]) {
+        V::Vec(v) => v,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_nan_payload_and_minus_one_keep_every_bit_through_the_texture_words() {
+    let src = "fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f {
+  var last: f32 = 0.0
+  for x in xs { last = x }
+  return vec4f(last, f32(xs.count), 0.0, 1.0)
+}";
+    // a NaN with a payload, its bits read straight from the word and not through a float comparison
+    let got = run_words(src, vec![0x7fc0_1234], 1);
+    assert_eq!(got[0].to_bits(), 0x7fc0_1234);
+    // a negative-zero and the largest finite value are exact too
+    assert_eq!(run_words(src, vec![1, 0x8000_0000], 2)[0].to_bits(), 0x8000_0000);
+    let ints = "fn p(xs: [int max 1000], uv: vec2f) -> vec4f {
+  var last: int = 0
+  for x in xs { last = x }
+  return vec4f(f32(last), f32(xs.count), 0.0, 1.0)
+}";
+    // i32 -1 is the word 0xFFFFFFFF, a NaN pattern as a float: it must come back as -1
+    assert_eq!(run_words(ints, vec![0xFFFF_FFFF], 1)[0], -1.0);
+}

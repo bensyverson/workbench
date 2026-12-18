@@ -160,6 +160,9 @@ impl<'p> Lowering<'p> {
                     self.no_form(span, "a picture value");
                     None
                 }
+                // the list's marker: only `.count`, an index and a loop take it apart (`agg.rs`); any other use
+                // is refused when the module is whole
+                CaptureRef::Data { tex, list } => Some(self.mk(list, span, ExprKind::Uniform(tex))),
             };
         }
         let v = self.var_of(l, span)?;

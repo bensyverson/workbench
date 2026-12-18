@@ -1,0 +1,104 @@
+bench 1
+// Two lists past the uniform limit, each wider than one 2048-texel row (15000 words is 3750 texels and 9000 words is 2250), so the shader's texel row wrap is read, for the GPU parity check (scripts/gpu-parity): 3000 marbles (a record of three
+// `f32`, an `int` that is -1 on every third marble, a flag) and a 9000-sample `[f32 max 9000]`. Together they are over
+// 1300 uniform rows, so each reaches the GPU as an RGBA32UI data texture the page uploads and the shader reads with
+// `texelFetch`, a word at a time through `uintBitsToFloat` and `int`. Each pixel center falls inside one marble's rim test
+// or outside it by more than a rounding error, so the check measures the reads, not a tie.
+
+use view { Node, View, Extent, el, text, surface }
+
+pub builder Field {
+  /// How bright the marbles show.
+  gain: Param<f64>,
+}
+
+record State { shown: bool }
+
+pub language Field {
+  fn clock(p: Field) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Field) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Field) -> String {
+    return "{p.name}"
+  }
+}
+
+record Marble { x: f32, y: f32, r: f32, tint: int, on: bool }
+
+/// 3000 marbles on a lattice, their radii and tints following their position in the list.
+fn marbles() -> [Marble max 3000] {
+  var out: [Marble max 3000] = []
+  for k in 0 ..< 3000 {
+    let col = k % 20
+    let row = k / 20
+    var tint = k % 7
+    if k % 3 == 0 {
+      tint = -1
+    }
+    out.push(Marble(
+      x: (f32(col) + 0.5) / 20.0,
+      y: (f32(row) + 0.5) / 150.0,
+      r: 0.012 + 0.0004 * f32(k % 11),
+      tint: tint,
+      on: k % 4 != 1))
+  }
+  return out
+}
+
+/// 1000 samples, with a negative, a tiny and a large value among them.
+fn samples() -> [f32 max 9000] {
+  var out: [f32 max 9000] = []
+  for k in 0 ..< 9000 {
+    var v = f32(k % 97) / 97.0
+    if k % 2500 == 7 {
+      v = -0.5
+    }
+    out.push(v)
+  }
+  return out
+}
+
+pub let field = Field()
+  .gain(param(1.0, in: 0.5...2.0))
+
+frame picture: 2
+
+pub ui Field {
+  frame picture(st: State, p: Field) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Field
+  /// Three thousand marbles and nine thousand samples, held in data textures.
+  fn show(st: State, p: Field, v: View) -> Node @ picture {
+    let k = f32(p.gain.value)
+    let ms = marbles()
+    let ys = samples()
+    return el(.svg, .(), [
+      surface((uv) => {
+        // the lists are read here, where they are captured: a list in a data texture is not passed to a function
+        var hit: f32 = 0.0
+        var tinted: f32 = 0.0
+        for m in ms {
+          let dx = uv.x - m.x
+          let dy = uv.y - m.y
+          if m.on && dx * dx + dy * dy < m.r * m.r {
+            hit += 1.0
+            tinted += f32(m.tint)
+          }
+        }
+        var bar: f32 = 0.0
+        for i in 0 ..< ys.count {
+          if f32(i) / 9000.0 <= uv.x && uv.x < f32(i + 1) / 9000.0 {
+            bar = ys[i]
+          }
+        }
+        return vec4f(min(hit * k, 1.0), min(max(tinted, 0.0) * 0.1, 1.0), min(max(bar, 0.0) * k, 1.0), 1.0)
+      }, .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+    ])
+  }
+}

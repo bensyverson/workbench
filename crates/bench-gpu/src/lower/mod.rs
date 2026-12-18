@@ -3,6 +3,7 @@
 //! Whatever the GPU cannot take is a [`NotLowered`] with a code and the Bench span.
 
 mod agg;
+mod escape;
 mod expr;
 mod prim;
 mod stmt;
@@ -45,8 +46,37 @@ pub enum Failure {
 }
 
 /// Lowers `entry` and everything it calls. Every refusal found is reported, not only the first.
+///
+/// A list capture is a uniform until the table would pass R008: then the largest list capture moves
+/// into a data texture, and the next, until the table fits. A program that fits is lowered once, as
+/// it always was; R008 is what is left when nothing more can move.
 pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> {
+    let mut spill: Vec<usize> = Vec::new();
+    loop {
+        let (result, lists) = lower_once(prog, entry, &spill);
+        let over = matches!(&result, Err(Failure::Refused(r)) if r.iter().any(|n| n.code == Code::R008));
+        // the largest list capture still a uniform, the first of equals
+        let next =
+            lists
+                .iter()
+                .filter(|(c, _)| !spill.contains(c))
+                .fold(None, |best: Option<(usize, u64)>, (c, rows)| match best {
+                    Some((_, r)) if r >= *rows => best,
+                    _ => Some((*c, *rows)),
+                });
+        match (over, next) {
+            (true, Some((capture, _))) => spill.push(capture),
+            _ => return result,
+        }
+    }
+}
+
+/// One lowering with the list captures `spill` held in data textures. The second value is every
+/// list capture that was made a uniform, with its rows: what the next attempt may move.
+fn lower_once(prog: &bench_ir::Program, entry: Entry, spill: &[usize]) -> (Result<Module, Failure>, Vec<(usize, u64)>) {
     let mut lw = Lowering {
+        spill,
+        lists: Vec::new(),
         prog,
         refused: Vec::new(),
         stack: Vec::new(),
@@ -104,9 +134,13 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
             via: Vec::new(),
         });
     }
+    let lists = std::mem::take(&mut lw.lists);
+    if lw.refused.is_empty() && ok.is_some() {
+        lw.refused = escape::whole_lists(&lw.uniforms, &lw.funcs);
+    }
     if !lw.refused.is_empty() || ok.is_none() {
         lw.refused.dedup();
-        return Err(Failure::Refused(lw.refused));
+        return (Err(Failure::Refused(lw.refused)), lists);
     }
     let mut module = Module {
         uniforms: lw.uniforms,
@@ -116,11 +150,12 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
     };
     assign_names(&mut module);
     let found = verify(&module);
-    if found.is_empty() {
+    let result = if found.is_empty() {
         Ok(module)
     } else {
         Err(Failure::KitBug(found))
-    }
+    };
+    (result, lists)
 }
 
 /// A captured parameter as the LIR holds it: a uniform, or a `Picture` capture's three (its
@@ -132,6 +167,12 @@ enum CaptureRef {
         tex: UniformId,
         width: UniformId,
         height: UniformId,
+    },
+    /// A list in a data texture; its count is the uniform after `tex`. The list is read only by its
+    /// count, by `<xs>[<i>]` and by a loop over it (see `agg.rs`).
+    Data {
+        tex: UniformId,
+        list: GType,
     },
 }
 
@@ -151,6 +192,10 @@ struct Fcx<'p> {
 }
 
 struct Lowering<'p> {
+    /// The list captures (by parameter index) this attempt holds in data textures.
+    spill: &'p [usize],
+    /// Each list capture made a uniform, with the rows it takes.
+    lists: Vec<(usize, u64)>,
     prog: &'p bench_ir::Program,
     refused: Vec<NotLowered>,
     /// The call chain being lowered, entry first.
@@ -330,6 +375,19 @@ impl<'p> Lowering<'p> {
                 continue;
             };
             if entry_captures.is_some_and(|c| i < c) {
+                if let Some(sid) = self.list_struct(ty) {
+                    if self.spill.contains(&i) {
+                        match self.data_capture(&local.name, i, sid, local.span) {
+                            Some(c) => {
+                                self.cur.captures.insert(p.local, c);
+                            }
+                            None => ok = false,
+                        }
+                        continue;
+                    }
+                    let rows = self.types.rows_of(ty);
+                    self.lists.push((i, rows));
+                }
                 let id = self.capture_uniform(&local.name, ty, i);
                 self.cur.captures.insert(p.local, CaptureRef::Plain(id));
             } else {
@@ -364,6 +422,57 @@ impl<'p> Lowering<'p> {
         Some(idx)
     }
 
+    /// The struct of `ty` when it is a bounded list.
+    fn list_struct(&self, ty: GType) -> Option<StructId> {
+        match ty {
+            GType::Struct(s)
+                if self
+                    .types
+                    .structs
+                    .get(s.0 as usize)
+                    .is_some_and(|d| d.kind == StructKind::List) =>
+            {
+                Some(s)
+            }
+            _ => None,
+        }
+    }
+
+    /// A list capture held in a data texture: the texture uniform and the `int` count beside it. The items'
+    /// words are the host's to upload as texels, in the word layout a list uniform has.
+    fn data_capture(&mut self, leaf: &str, index: usize, list: StructId, span: SrcSpan) -> Option<CaptureRef> {
+        let GType::Array(a) = self.types.structs.get(list.0 as usize)?.fields.get(1)?.ty else {
+            return None;
+        };
+        let arr = *self.types.arrays.get(a.0 as usize)?;
+        let shape = DataCapture {
+            capture: index,
+            tex: UniformId(0),
+            count: UniformId(0),
+            list,
+            items: arr.len,
+            words_per_item: self.types.words_of(arr.elem),
+        };
+        if shape.texture_size().is_none() {
+            self.refuse(
+                Code::R008,
+                span,
+                format!(
+                    "`{leaf}` is {} items of {} words, more than a {DATA_TEXTURE_SIDE} by {DATA_TEXTURE_SIDE} data texture holds; a smaller `max`",
+                    arr.len, shape.words_per_item
+                ),
+            );
+            return None;
+        }
+        let tex = self.capture_uniform(leaf, GType::Texture(TexFormat::Rgba32UI), index);
+        self.uniforms[tex.0 as usize].list = Some(list);
+        self.capture_uniform(&format!("{leaf}_count"), GType::I32, index);
+        Some(CaptureRef::Data {
+            tex,
+            list: GType::Struct(list),
+        })
+    }
+
     fn capture_uniform(&mut self, leaf: &str, ty: GType, index: usize) -> UniformId {
         self.add_uniform(leaf, ty, UniformSource::Capture(index))
     }
@@ -384,6 +493,7 @@ impl<'p> Lowering<'p> {
             leaf: leaf.to_string(),
             ty,
             count: 1,
+            list: None,
             offset: self.offset,
             source,
         });

@@ -25,6 +25,13 @@ impl Preludes {
         }
     }
 
+    /// `wb_word`, the read of one word of a data texture.
+    pub fn need_word(&mut self) {
+        if !self.items.contains(&("wb_word", None)) {
+            self.items.push(("wb_word", None));
+        }
+    }
+
     /// The prelude blocks in first-use order, each with its name.
     pub fn blocks(&self) -> Vec<(&'static str, String)> {
         self.items.iter().map(|(name, ty)| (*name, text(name, *ty))).collect()
@@ -67,6 +74,9 @@ fn text(name: &str, ty: Option<GType>) -> String {
             let t = g(ty);
             format!("{t} wb_normalize({t} v) {{\n  return v / length(v);\n}}\n")
         }
+        // four words to a texel, 2048 texels to a row; a word past the texture is zero, as the zero-filled
+        // items of a list are
+        "wb_word" => "uint wb_word(highp usampler2D t, int w) {\n  ivec2 s = textureSize(t, 0);\n  if (w < 0 || w >= s.x * s.y * 4) { return 0u; }\n  int k = w >> 2;\n  return texelFetch(t, ivec2(k & 2047, k >> 11), 0)[w & 3];\n}\n".to_string(),
         _ => String::new(),
     }
 }

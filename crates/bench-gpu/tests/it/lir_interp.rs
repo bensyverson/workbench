@@ -16,6 +16,8 @@ pub enum V {
     Vec(Vec<f32>),
     /// A struct's fields, or an array's elements.
     Agg(Vec<V>),
+    /// A data texture: the words the page uploaded, in texel order (zero past them).
+    Words(Vec<u32>),
     /// A picture: the bytes the page uploaded and the size the two `int` uniforms hold.
     Tex {
         width: i32,
@@ -35,6 +37,7 @@ impl V {
             (V::B(a), V::B(b)) => a == b,
             (V::Vec(a), V::Vec(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| f(*x, *y)),
             (V::Agg(a), V::Agg(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y)),
+            (V::Words(a), V::Words(b)) => a == b,
             (
                 V::Tex {
                     width: w1,
@@ -300,6 +303,16 @@ impl LirInterp<'_> {
                 };
                 self.texel_fetch(&t, &coords)
             }
+            // a word outside the uploaded words reads zero, as the page's padded texture does
+            ExprKind::DataWord(t, i) => match (self.eval(f, fr, t), self.eval(f, fr, i)) {
+                (V::Words(w), V::I(i)) => V::U(usize::try_from(i).ok().and_then(|i| w.get(i)).copied().unwrap_or(0)),
+                other => panic!("a word read {other:?}"),
+            },
+            ExprKind::Bits(a) => match (self.eval(f, fr, a), e.ty) {
+                (V::U(w), GType::F32) => V::F(f32::from_bits(w)),
+                (V::U(w), GType::I32) => V::I(w as i32),
+                other => panic!("bits {other:?}"),
+            },
             ExprKind::TextureSize(t) => match self.eval(f, fr, t) {
                 V::Tex { width, height, .. } => V::Vec(vec![width as f32, height as f32]),
                 other => panic!("the size of {other:?}"),

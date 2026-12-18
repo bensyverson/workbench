@@ -95,6 +95,7 @@ fn sound() -> Module {
             leaf: "k".into(),
             ty: GType::F32,
             count: 1,
+            list: None,
             offset: 0,
             source: UniformSource::Param(ConstId(0)),
         }],

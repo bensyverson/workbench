@@ -5,6 +5,7 @@ mod aggregates;
 mod common;
 mod compare;
 mod csg_probe;
+mod data_textures;
 mod emit;
 mod frame;
 mod generated;

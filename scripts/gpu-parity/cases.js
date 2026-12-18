@@ -25,6 +25,15 @@ const LENS_SETS = ["power=0.02", "power=0.045", "power=0.005"];
 const BLUR = "bench/examples/blur-gpu.bench";
 const BLUR_SETS = ["gain=1", "gain=1.7", "gain=0.6"];
 
+// 300 marbles (a record of three `f32`, an `int` that is -1 on every third, a flag) and a 1000-sample `[f32 max 1000]`: each far past
+// the uniform limit, so each is an RGBA32UI data texture the page uploads and the shader reads a word at a time with `texelFetch`.
+// The page's upload, the unit binding, the word layout and the bit casts are held to the interpreter's items.
+const DATA = "bench/examples/data-gpu.bench";
+const DATA_SETS = ["gain=1", "gain=1.7", "gain=0.6"];
+// The same with lists that cross a 2048-texel row (3000 marbles are 3750 texels, 9000 samples 2250): the texture is 2048 wide and two rows
+// high, so the shader's `(k & 2047, k >> 11)` wrap and the page's upload of a tall texture are held to the interpreter.
+const DATA_WRAP = "bench/examples/data-wrap-gpu.bench";
+
 // The other fields sketches, one file each (a package has one `language`), at the harness's recorded grids and param sets
 // (the retired JS harness/cases.js, the JS kit's shader-diff): bulge at the book's 150-pixel panel; domain-warp at 132 by 90 over every
 // palette crossed with every level, each with its own t, seed and k; coverage at 64 by 48. Bulge's picture is piecewise
@@ -60,6 +69,8 @@ export const CASES = [
   { name: "lens-64", file: LENS, grid: "64", sets: LENS_SETS },
   { name: "chart-64", file: CHART, grid: "64", view: "chartImage", sets: CHART_SETS },
   { name: "blur-64", file: BLUR, grid: "64", sets: BLUR_SETS },
+  { name: "data-64", file: DATA, grid: "64", sets: DATA_SETS },
+  { name: "data-wrap-64", file: DATA_WRAP, grid: "64", sets: DATA_SETS },
   { name: "swirl-150", file: SWIRL, grid: "150", sets: SWIRL_SETS },
   { name: "bulge-150", file: BULGE, grid: "150", sets: BULGE_SETS },
   { name: "domain-warp-132x90", file: WARP, grid: "132x90", sets: WARP_SETS },

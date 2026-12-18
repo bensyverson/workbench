@@ -10,8 +10,8 @@
 
 use bench_ir::{ConstId, SrcSpan};
 
-/// The format of a texture: the wire's format ids (wb-abi's `gpu_texture_format`). Slice 1 makes
-/// only RGBA8; the other two are reserved for data captures and are not lowered to yet.
+/// The format of a texture: the wire's format ids (wb-abi's `gpu_texture_format`). A `Picture`
+/// capture is RGBA8 and a list moved past R008 is RGBA32UI; RGBA32F is reserved and not lowered to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TexFormat {
     Rgba8,
@@ -376,6 +376,13 @@ pub enum ExprKind {
     MakeArray(Vec<Expr>),
     /// The zero of any type: `0`, `0.0`, `false`, a vector, struct or array of zeros.
     Zero,
+    /// One 32-bit word of a data texture (an `RGBA32UI` one), a `u32`: `DataWord(texture, index)`, where
+    /// the `i32` index counts words, four to a texel, texel `k` at `(k mod 2048, k div 2048)`. A word
+    /// outside the texture reads zero, as the zero-filled items past a list's count do.
+    DataWord(Box<Expr>, Box<Expr>),
+    /// The bits of a `u32` read as the node's own type, `f32` or `i32`: exact for every word, `-1`'s
+    /// NaN pattern included. The operand is a `u32`.
+    Bits(Box<Expr>),
     /// One texel of a texture: `TexelFetch(texture, ivec2)`, giving `vec4f`. The meaning is
     /// Bench's `texel` body's: the coordinates are held to the edge (the lowering writes the
     /// holding and an empty picture's zero), the picture's top row first, each byte over 255.
@@ -466,6 +473,40 @@ pub struct PictureCapture {
     pub height: UniformId,
 }
 
+/// One list capture held in a data texture: its texture uniform, the `int` count uniform made
+/// beside it, and the shape the host needs to fill the texels. The texels hold the items' words
+/// one item after another, item `i` from word `i * words_per_item`, four words to a texel,
+/// zero-padded to whole rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DataCapture {
+    pub capture: usize,
+    pub tex: UniformId,
+    pub count: UniformId,
+    /// The list's struct: `{ count, items }`.
+    pub list: StructId,
+    /// The list's `max`.
+    pub items: u32,
+    /// The words one item takes in the kit's word layout ([`Module::words_of`]).
+    pub words_per_item: u32,
+}
+
+/// The most texels a side of a data texture may hold: the ES 3.0 floor of `MAX_TEXTURE_SIZE`.
+pub const DATA_TEXTURE_SIDE: u32 = 2048;
+
+impl DataCapture {
+    /// The texture's `(width, height)` in texels, or `None` when the list's words do not fit a
+    /// square of [`DATA_TEXTURE_SIDE`]. A row is the full width once the texels pass one row.
+    pub fn texture_size(&self) -> Option<(u32, u32)> {
+        let texels = (u64::from(self.items) * u64::from(self.words_per_item))
+            .div_ceil(4)
+            .max(1);
+        let side = u64::from(DATA_TEXTURE_SIDE);
+        let width = texels.min(side);
+        let height = texels.div_ceil(side);
+        (height <= side).then_some((width as u32, height as u32))
+    }
+}
+
 /// One row of the uniform table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Uniform {
@@ -476,6 +517,9 @@ pub struct Uniform {
     pub ty: GType,
     /// Elements; 1 until a list can be captured.
     pub count: u32,
+    /// For a data texture, the struct of the list its words are the items of (the list's count is
+    /// the `i32` uniform beside it); otherwise `None`.
+    pub list: Option<StructId>,
     /// Where its words start in the flat word array the host uploads (32-bit words: `f32` bits,
     /// `i32` and `u32` bits, a bool as 0 or 1).
     pub offset: u32,
@@ -514,6 +558,34 @@ impl Module {
         self.uniforms.iter().map(|u| self.words_of(u.ty) * u.count).sum()
     }
 
+    /// The module's list captures held in data textures, in uniform order.
+    pub fn data_captures(&self) -> Vec<DataCapture> {
+        let mut out = Vec::new();
+        for (i, u) in self.uniforms.iter().enumerate() {
+            let (UniformSource::Capture(capture), Some(list)) = (u.source, u.list) else {
+                continue;
+            };
+            let Some(StructDef { fields, .. }) = self.structs.get(list.0 as usize) else {
+                continue;
+            };
+            let Some(GType::Array(a)) = fields.get(1).map(|f| f.ty) else {
+                continue;
+            };
+            let Some(d) = self.arrays.get(a.0 as usize) else {
+                continue;
+            };
+            out.push(DataCapture {
+                capture,
+                tex: UniformId(i as u32),
+                count: UniformId((i + 1) as u32),
+                list,
+                items: d.len,
+                words_per_item: self.words_of(d.elem),
+            });
+        }
+        out
+    }
+
     /// The module's `Picture` captures, in uniform order: a picture capture is its texture
     /// uniform and the two `int` uniforms beside it, which the lowering makes together.
     pub fn picture_captures(&self) -> Vec<PictureCapture> {
@@ -522,7 +594,7 @@ impl Module {
             let UniformSource::Capture(capture) = u.source else {
                 continue;
             };
-            if !matches!(u.ty, GType::Texture(_)) {
+            if !matches!(u.ty, GType::Texture(_)) || u.list.is_some() {
                 continue;
             }
             let (Some(w), Some(h)) = (self.uniforms.get(i + 1), self.uniforms.get(i + 2)) else {

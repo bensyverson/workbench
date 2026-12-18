@@ -159,10 +159,11 @@ fn wb_check_lists_a_gpu_refusal_of_the_workbench_file_and_a_clean_one_is_quiet()
     assert!(text.contains("voice.bench:") && text.contains(" R001 "), "{text}");
 }
 
-/// A shader that captures a list: `max` is how many items it may hold, each a row of the page's uniforms.
+/// A shader that captures a record holding a list: `max` is how many items it may hold, each a row of the page's
+/// uniforms. (A list captured on its own past the limit moves into a data texture; one inside a record cannot.)
 fn captures_list(max: u32) -> String {
     format!(
-        "{GPU_FUNCTIONS}fn a(big: [vec4f max {max}]) -> vec4f {{ return run((uv) => vec4f(f32(big.count), uv.y, 0.0, 1.0)) }}"
+        "{GPU_FUNCTIONS}record Big {{ xs: [vec4f max {max}] }}\nfn a(big: Big) -> vec4f {{ return run((uv) => vec4f(f32(big.xs.count), uv.y, 0.0, 1.0)) }}"
     )
 }
 

@@ -32,7 +32,7 @@ fn empty() -> (u32, u32, Vec<u8>) {
 }
 
 /// `src` checked with the kit's `host` and `shade` packages, lowered to the IR; entry `p`.
-fn rig(src: &str) -> Built {
+pub(crate) fn rig(src: &str) -> Built {
     rig_with(src, MemorySources::new())
 }
 
@@ -91,7 +91,7 @@ fn uniform_values(m: &Module, pic: (u32, u32, Vec<u8>)) -> Vec<V> {
 }
 
 /// The entry `p` (its one capture is the picture) lowered, verified, and the GLSL it emits.
-fn lower_emit(b: &Built) -> (Module, Glsl) {
+pub(crate) fn lower_emit(b: &Built) -> (Module, Glsl) {
     let m = b.module(b.entry("p", 1));
     let found = verify(&m);
     assert!(found.is_empty(), "{found:?}");
@@ -99,7 +99,7 @@ fn lower_emit(b: &Built) -> (Module, Glsl) {
     (m, g)
 }
 
-const TEXEL: &str = "use host { Picture }
+pub(crate) const TEXEL: &str = "use host { Picture }
 use shade { texel }
 
 fn p(pic: Picture, uv: vec2f) -> vec4f {
@@ -375,7 +375,16 @@ record Disc { c: vec2f, r: f32, on: bool }
 fn p(pic: Picture, ds: [Disc max MAX], uv: vec2f) -> vec4f { return texel(pic, ds.count, 0) }";
     let edge = rig(&body.replace("MAX", "220"));
     assert_eq!(edge.module(edge.entry("p", 2)).uniform_rows(), 1 + 220 + 1);
+    // one past, the list moves into a data texture (two texture units, no refusal); a list inside a record cannot
+    // move, so it is still R008, and is not R012
     let over = rig(&body.replace("MAX", "221"));
+    let m = over.module(over.entry("p", 2));
+    assert_eq!(m.data_captures().len(), 1);
+    let held = body
+        .replace("ds: [Disc max MAX]", "ds: Scene")
+        .replace("ds.count", "ds.xs.count")
+        .replace("fn p(", "record Scene { xs: [Disc max 221] }\nfn p(");
+    let over = rig(&held);
     let r = over.refusals(over.entry("p", 2));
     assert!(r.iter().any(|n| n.code == Code::R008), "{r:?}");
     assert!(!r.iter().any(|n| n.code == Code::R012), "{r:?}");

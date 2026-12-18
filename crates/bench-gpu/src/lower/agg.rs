@@ -159,8 +159,116 @@ impl<'p> Lowering<'p> {
         }
     }
 
+    /// Whether `e` is the marker of a list held in a data texture: its texture uniform, typed as the list (or,
+    /// for its items, as the array).
+    pub(super) fn data_marker(&self, e: &Expr) -> Option<UniformId> {
+        match e.kind {
+            ExprKind::Uniform(u) if self.uniforms.get(u.0 as usize).is_some_and(|x| x.list.is_some()) => Some(u),
+            _ => None,
+        }
+    }
+
+    /// `<xs>.count` or `<xs>.items` of a list in a data texture: the count is the `int` uniform beside the texture
+    /// and the items are a marker an index or a loop reads through [`Self::item_at`].
+    pub(super) fn data_field(&self, tex: UniformId, a: &Expr, index: usize, span: SrcSpan) -> Option<Expr> {
+        match index {
+            0 => Some(self.mk(GType::I32, span, ExprKind::Uniform(UniformId(tex.0 + 1)))),
+            1 => {
+                let GType::Struct(s) = a.ty else { return None };
+                let items = self.types.structs.get(s.0 as usize)?.fields.get(1)?.ty;
+                Some(self.mk(items, span, ExprKind::Uniform(tex)))
+            }
+            _ => None,
+        }
+    }
+
+    /// Item `i` of a list's `items`: an index of the array, or for a list in a data texture its words read from the
+    /// texture. Item `i` starts at word `i * words_per_item`; each word is read exact, as the type says
+    /// (`f32` and `i32` by their bits, a `bool` as nonzero, a vector by components), in the word order of the list
+    /// uniform. The index expression is cloned into every word's read (it is pure, so the result is the same); today's
+    /// proof admits only a loop counter as the index, a variable, so the clone costs nothing.
+    pub(super) fn item_at(&mut self, items: Expr, i: Expr, elem: GType, span: SrcSpan) -> Expr {
+        let Some(tex) = self.data_marker(&items) else {
+            return self.mk(elem, span, ExprKind::Index(Box::new(items), Box::new(i)));
+        };
+        let per = self.types.words_of(elem);
+        let base = if per == 1 {
+            i
+        } else {
+            let k = self.mk(GType::I32, span, ExprKind::I32(per as i32));
+            self.mk(
+                GType::I32,
+                span,
+                ExprKind::Binary(BinOp::MulW, Box::new(i), Box::new(k)),
+            )
+        };
+        let texture = self.mk(self.uniforms[tex.0 as usize].ty, span, ExprKind::Uniform(tex));
+        let mut at = 0;
+        self.read_words(&texture, &base, elem, &mut at, span)
+    }
+
+    /// The value of type `ty` whose words start `at` words after `base`.
+    fn read_words(&mut self, tex: &Expr, base: &Expr, ty: GType, at: &mut u32, span: SrcSpan) -> Expr {
+        match ty {
+            GType::Struct(s) => {
+                let fields: Vec<GType> = self.types.structs[s.0 as usize].fields.iter().map(|f| f.ty).collect();
+                let items = fields
+                    .into_iter()
+                    .map(|t| self.read_words(tex, base, t, at, span))
+                    .collect();
+                self.mk(ty, span, ExprKind::MakeStruct(items))
+            }
+            GType::Array(a) => {
+                let d = self.types.arrays[a.0 as usize];
+                let items = (0..d.len)
+                    .map(|_| self.read_words(tex, base, d.elem, at, span))
+                    .collect();
+                self.mk(ty, span, ExprKind::MakeArray(items))
+            }
+            GType::Vec(n) => {
+                let items = (0..n)
+                    .map(|_| self.read_words(tex, base, GType::F32, at, span))
+                    .collect();
+                self.mk(ty, span, ExprKind::Vector(items))
+            }
+            _ => {
+                let index = if *at == 0 {
+                    base.clone()
+                } else {
+                    let k = self.mk(GType::I32, span, ExprKind::I32(*at as i32));
+                    self.mk(
+                        GType::I32,
+                        span,
+                        ExprKind::Binary(BinOp::AddW, Box::new(base.clone()), Box::new(k)),
+                    )
+                };
+                *at += 1;
+                let word = self.mk(
+                    GType::U32,
+                    span,
+                    ExprKind::DataWord(Box::new(tex.clone()), Box::new(index)),
+                );
+                match ty {
+                    GType::U32 => word,
+                    GType::Bool => {
+                        let zero = self.mk(GType::U32, span, ExprKind::U32(0));
+                        self.mk(
+                            GType::Bool,
+                            span,
+                            ExprKind::Binary(BinOp::Ne, Box::new(word), Box::new(zero)),
+                        )
+                    }
+                    _ => self.mk(ty, span, ExprKind::Bits(Box::new(word))),
+                }
+            }
+        }
+    }
+
     /// The LIR expression `a.<field>`.
     fn field(&mut self, a: Expr, index: usize, span: SrcSpan) -> Option<Expr> {
+        if let Some(tex) = self.data_marker(&a) {
+            return self.data_field(tex, &a, index, span);
+        }
         let ty = self.def(a.ty)?.fields.get(index)?.ty;
         Some(self.mk(ty, span, ExprKind::Field(Box::new(a), index as u32)))
     }
@@ -365,7 +473,7 @@ impl<'p> Lowering<'p> {
             return None;
         };
         let elem = self.types.arrays.get(a.0 as usize)?.elem;
-        Some(self.mk(elem, span, ExprKind::Index(Box::new(items), Box::new(i))))
+        Some(self.item_at(items, i, elem, span))
     }
 
     /// A read through a place: a field, a tuple item, a vector component, an optional's payload

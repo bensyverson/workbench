@@ -40,6 +40,9 @@ export class FakeGl {
     this.TEXTURE_WRAP_T = 0x2803;
     this.CLAMP_TO_EDGE = 0x812f;
     this.RGBA8 = 0x8058;
+    this.RGBA32UI = 0x8d70;
+    this.RGBA_INTEGER = 0x8d99;
+    this.UNSIGNED_INT = 0x1405;
     this.UNSIGNED_BYTE = 0x1401;
     this.UNPACK_ALIGNMENT = 0x0cf5;
     this.UNPACK_FLIP_Y_WEBGL = 0x9240;

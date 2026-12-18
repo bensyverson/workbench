@@ -283,3 +283,72 @@ test("a read binds no picture to the unit its float target is made on, and the p
   assert.ok(attach >= 0 && clear > attach && clear < draws, "the target's unit is cleared before the draw");
   assert.equal(gl.uploads.length, 1);
 });
+
+const RGBA32UI = GPU_TEXTURE_FORMAT.RGBA32UI;
+/** `n` data texels of four words each, counting up from `seed`, as the bytes a draw carries (little-endian words). */
+const words = (n, seed = 0) => Array.from(new Uint8Array(Uint32Array.from({ length: n * 4 }, (_, i) => (seed + i) * 0x01010101 >>> 0).buffer));
+
+test("a data texture is uploaded as RGBA32UI words, NEAREST and clamped, beside RGBA8 ones, each from its own words", () => {
+  const { gpu, gl } = rig();
+  gpu.program(1, GLSL, table([["u_n", GPU_TYPE.I32, 1, 1]], [["u_a", RGBA8, 2, 1], ["u_d", RGBA32UI, 2, 1], ["u_c", RGBA8, 1, 1]]));
+  const a = texels(2, 10), d = words(2, 1), c = texels(1, 200);
+  gpu.draw(1, NODE, 4, 4, draw([3], a, d, c));
+  assert.equal(gl.uploads.length, 3);
+  assert.deepEqual(gl.uploads.map((u) => u.unit), [0, 1, 2], "the unit is the row's order");
+  assert.deepEqual([...gl.uploads[0].bytes], a);
+  assert.deepEqual([...gl.uploads[1].bytes], d, "a texel of four words, not one");
+  assert.deepEqual([...gl.uploads[2].bytes], c, "the texture after it starts after its four words a texel");
+  const up = gl.uploads[1];
+  assert.equal(up.internalFormat, gl.RGBA32UI);
+  assert.equal(up.format, gl.RGBA_INTEGER);
+  assert.equal(up.type, gl.UNSIGNED_INT);
+  assert.equal(up.width, 2);
+  assert.deepEqual(gl.params.get(up.texture), {
+    [gl.TEXTURE_MIN_FILTER]: gl.NEAREST,
+    [gl.TEXTURE_MAG_FILTER]: gl.NEAREST,
+    [gl.TEXTURE_WRAP_S]: gl.CLAMP_TO_EDGE,
+    [gl.TEXTURE_WRAP_T]: gl.CLAMP_TO_EDGE,
+  });
+  assert.deepEqual(gl.uniforms.get("u_d"), { method: "uniform1i", values: [1], type: "Array" });
+  assert.equal(gl.uploads[0].internalFormat, gl.RGBA8);
+});
+
+test("a data texture is uploaded again only when its words change", () => {
+  const { gpu, gl } = rig();
+  gpu.program(1, GLSL, table([], [["u_d", RGBA32UI, 3, 1]]));
+  gpu.draw(1, NODE, 4, 4, draw([], words(3, 1)));
+  gpu.draw(1, NODE, 4, 4, draw([], words(3, 1)));
+  assert.equal(gl.uploads.length, 1);
+  const changed = words(3, 1);
+  changed[40] = 77;
+  gpu.draw(1, NODE, 4, 4, draw([], changed));
+  assert.equal(gl.uploads.length, 2);
+  assert.equal(gl.uploads[1].bytes[40], 77);
+  assert.equal(gl.named("createTexture").length, 1);
+});
+
+test("a data texture the program does not declare is skipped by its four words a texel", () => {
+  const { gpu, gl } = rig();
+  gpu.program(1, GLSL, table([], [["missing", RGBA32UI, 2, 2], ["u_b", RGBA8, 1, 1]]));
+  const b = texels(1, 50);
+  gpu.draw(1, NODE, 4, 4, draw([], words(4, 9), b));
+  assert.equal(gl.uploads.length, 1);
+  assert.deepEqual([...gl.uploads[0].bytes], b, "the second texture's own bytes");
+});
+
+test("a draw is held to a data texture's four words a texel", () => {
+  const { gpu, gl } = rig();
+  gpu.program(1, GLSL, table([], [["u_d", RGBA32UI, 2, 1]]));
+  const was = console.error;
+  const saw = [];
+  console.error = (...a) => saw.push(a);
+  try {
+    gpu.draw(1, NODE, 4, 4, draw([], texels(2)));
+  } finally {
+    console.error = was;
+  }
+  assert.equal(saw.length, 1, "two RGBA8 texels are not two data texels");
+  assert.equal(gl.named("drawArrays").length, 0);
+  gpu.draw(1, NODE, 4, 4, draw([], words(2)));
+  assert.equal(gl.named("drawArrays").length, 1);
+});

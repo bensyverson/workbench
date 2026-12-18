@@ -14,7 +14,9 @@ pub fn glsl_type(t: GType) -> String {
         GType::Bool => "bool".into(),
         GType::Vec(n) => format!("vec{n}"),
         GType::Struct(_) | GType::Array(_) => "?".into(),
-        // every texture format is a `sampler2D` in GLSL ES 3.00; the internal format is the page's
+        // the internal format is the page's: a float or 8-bit texture is a `sampler2D` in GLSL ES 3.00 and an
+        // unsigned-integer one a `usampler2D`
+        GType::Texture(TexFormat::Rgba32UI) => "usampler2D".into(),
         GType::Texture(_) => "sampler2D".into(),
     }
 }
@@ -196,6 +198,18 @@ impl Printer<'_> {
                         format!("texelFetch({t}, ivec2({x}, {y}), 0)")
                     }
                     _ => "?".into(),
+                }
+            }
+            ExprKind::DataWord(t, i) => {
+                self.preludes.need_word();
+                let (t, i) = (self.expr(t), self.top(i));
+                format!("wb_word({t}, {i})")
+            }
+            ExprKind::Bits(a) => {
+                let a = self.top(a);
+                match e.ty {
+                    GType::F32 => format!("uintBitsToFloat({a})"),
+                    _ => format!("int({a})"),
                 }
             }
             ExprKind::TextureSize(t) => format!("textureSize({}, 0)", self.expr(t)),

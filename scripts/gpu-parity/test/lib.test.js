@@ -51,9 +51,9 @@ test("a case's arguments name its file, grid and each param set, and its overrid
   assert.deepEqual(o.slice(-4), ["--tolerance", "0.01", "--reason", "a fixture"]);
 });
 
-test("the recorded cases cover every fields sketch and the picture blur (swirl at 74 last), and only the warp's stress case overrides the figure, with a reason", () => {
+test("the recorded cases cover every fields sketch and the picture blur and the data textures (swirl at 74 last), and only the warp's stress case overrides the figure, with a reason", () => {
   assert.deepEqual(CASES.map((c) => [c.name, c.grid]), [
-    ["noise-64", "64"], ["lens-64", "64"], ["chart-64", "64"], ["blur-64", "64"], ["swirl-150", "150"], ["bulge-150", "150"], ["domain-warp-132x90", "132x90"],
+    ["noise-64", "64"], ["lens-64", "64"], ["chart-64", "64"], ["blur-64", "64"], ["data-64", "64"], ["data-wrap-64", "64"], ["swirl-150", "150"], ["bulge-150", "150"], ["domain-warp-132x90", "132x90"],
     ["domain-warp-stress", "132x90"], ["coverage-64x48", "64x48"], ["swirl-74", "74"],
   ]);
   assert.deepEqual(CASES.filter((c) => c.figure).map((c) => c.name), ["domain-warp-stress"]);

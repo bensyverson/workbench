@@ -731,6 +731,15 @@ impl Checker<'_> {
                 }
             }
             Zero => true,
+            DataWord(t, i) => {
+                self.expr(t, scope);
+                self.expr(i, scope);
+                matches!(t.ty, GType::Texture(TexFormat::Rgba32UI)) && i.ty == GType::I32 && e.ty == GType::U32
+            }
+            Bits(a) => {
+                self.expr(a, scope);
+                a.ty == GType::U32 && matches!(e.ty, GType::F32 | GType::I32)
+            }
             TexelFetch(t, c) => {
                 self.expr(t, scope);
                 // the coordinate is the one vector of ints the LIR has (an `ivec2` the emitter spells
@@ -747,7 +756,7 @@ impl Checker<'_> {
                         false
                     }
                 };
-                t.ty.is_texture() && e.ty == GType::Vec(4) && coord
+                matches!(t.ty, GType::Texture(TexFormat::Rgba8)) && e.ty == GType::Vec(4) && coord
             }
             TextureSize(t) => {
                 self.expr(t, scope);
