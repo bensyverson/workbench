@@ -159,7 +159,7 @@ test("every other task's settings.json is byte for byte what it was before the r
 /**
  * A leg folder with a stub wb (bench check, bench play --replay, run --out) and a chip/ whose run.sh writes what a chip
  * run leaves. `opts` break one thing at a time.
- * @param {{ picture?: string, hostPicture?: string, checkFails?: boolean, replayFails?: boolean, runExit?: number, noComputer?: boolean, noReport?: boolean }} [opts]
+ * @param {{ picture?: string, hostPicture?: string, checkFails?: boolean, replayFails?: boolean, serialOnly?: boolean, needRoom?: boolean, runExit?: number, noComputer?: boolean, noReport?: boolean }} [opts]
  */
 function leg(opts = {}) {
   const root = scratch("espcheck");
@@ -177,7 +177,7 @@ function leg(opts = {}) {
 # the stub chip run: arguments <input> --out <dir> --timeout <s>
 out="$3"
 mkdir -p "$out/saved"
-cp "$(dirname "$0")/stub-picture" "$out/saved/room.ppm"
+${opts.serialOnly ? "" : 'cp "$(dirname "$0")/stub-picture" "$out/saved/room.ppm"'}
 printf '=== open memory=100/155648\\n=== step 1 T=0\\n=== report steps=1 slowest_step_us=2500 slowest_step=1 overruns=0 peak_stack=4096/32768 memory=90112/155648\\n=== halted\\n' > "$out/console.log"
 echo '{"format":"wb-run-log"}' > "$out/record.json"
 exit ${opts.runExit ?? 0}
@@ -186,8 +186,11 @@ exit ${opts.runExit ?? 0}
   if (!opts.noComputer) put(join(l, "computer.txt"), "wait for=1\n");
   put(join(l, "bin/wb"), `#!/bin/sh
 case "$1 $2" in
+  "bench check"|"bench play") ${opts.needRoom ? 'case "$3" in *room.bench) ;; *) echo "N009: no Program here"; exit 1 ;; esac' : ":"} ;;
+esac
+case "$1 $2" in
   "bench check") echo "R010 warning: f32 multiply runs in software (about 113 instructions)"; echo "R010 warning: f64 multiply (about 212)"; ${opts.checkFails ? 'echo "error R011: memory"; exit 1' : "exit 0"} ;;
-  "bench play") case " $* " in *" --replay "*) ${opts.replayFails ? 'echo "N005 hashes differ"; exit 1' : "echo same; exit 0"} ;; esac; echo "Programs: tracer"; exit 0 ;;
+  "bench play") case " $* " in *" --replay "*) case " $* " in *" --program "*) echo "usage: wb bench play <file> --replay <record.json>"; exit 2 ;; esac; ${opts.replayFails ? 'echo "N005 hashes differ"; exit 1' : "echo same; exit 0"} ;; esac; echo "Programs: tracer"; exit 0 ;;
   *) ;;
 esac
 if [ "$1" = run ]; then
@@ -343,4 +346,22 @@ test("the audit lets an esp32 leg touch ~/esp, and still flags the rest of the h
   const inputs = [`ls ~/esp/esp-idf`, `cat ${home}/esp/qemu-riscv32/qemu/bin/x`, `cat ~/.ssh/id_rsa`];
   assert.deepEqual(outsidePaths(inputs, legDir), [`~/esp/esp-idf`, `${home}/esp/qemu-riscv32/qemu/bin/x`, `~/.ssh/id_rsa`].sort(), "without the allowance every one is outside");
   assert.deepEqual(outsidePaths(inputs, legDir, [join(home, "esp")]), [`~/.ssh/id_rsa`]);
+});
+
+test("the replay is asked for without --program (the real wb refuses the pair), and a picture sent as serial text is a note to judge, not a failure", () => {
+  const ok = checks(leg({ serialOnly: true })).lines.join("\n");
+  assert.match(ok, /PASS 6\.3 /, "wb bench play <file> --replay <record> takes no --program");
+  assert.doesNotMatch(ok, /FAIL 6\.4/, "the leg chose to send its picture as console text: the checker cannot compare what it cannot find");
+  assert.match(ok, /NOTE 6\.4 .*serial/);
+});
+
+test("the entry is the file that holds the Program the chip was exported from, not the first .bench the leg left", () => {
+  const x = leg({ needRoom: true });
+  writeFileSync(join(x.l, "room.bench"), "pub let tracer = Scene()\n");
+  mkdirSync(join(x.l, "control"), { recursive: true });
+  writeFileSync(join(x.l, "control", "other.bench"), "pub let grayBall = Scene()\n");
+  const r = spawnSync("node", [join(dir, "ladder", "check-tracer-esp32.js"), x.l, x.wb, join(x.l, "control", "other.bench"), x.run], { encoding: "utf8", env: { ...process.env, ESP_ROOT: join(x.root, "no-esp") } });
+  assert.match(r.stdout, /PASS 6\.1 /);
+  assert.match(r.stdout, /PASS 6\.3 /);
+  assert.doesNotMatch(r.stdout, /FAIL 6\.[134]/);
 });

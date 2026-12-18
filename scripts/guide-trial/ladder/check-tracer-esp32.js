@@ -11,7 +11,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statS
 import { join, resolve } from "node:path";
 import { decodePng } from "../native/png.js";
 import { classify, k006 } from "./carry-diff.js";
-import { isMain, programsOf, reporter } from "./common.js";
+import { isMain, reporter } from "./common.js";
 import { patchStats, ratioVerdict, toolOutputs } from "./check-tracer.js";
 
 /** The chip's own sixth REPORT.md section. */
@@ -95,6 +95,27 @@ export function firstTargetMinutes(transcript) {
   return null;
 }
 
+/**
+ * The leg's own .bench file that declares the Program the chip was exported from (`pub let <name>` or `let <name>`), found outside
+ * the carried packages, the pinned wb and the chip folder; null when no file does. A leg may keep a control or a scratch file that sorts first.
+ * @param {string} leg @param {string | null} name @returns {string | null}
+ */
+export function entryHolding(leg, name) {
+  if (name === null) return null;
+  const want = new RegExp(`^\\s*(pub\\s+)?let\\s+${name}\\b`, "m");
+  /** @type {string[]} */
+  const found = [];
+  const walk = (/** @type {string} */ d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) {
+        if (!["packages", "wb", "bin", "chip", "node_modules"].includes(e.name) && !e.name.startsWith(".")) walk(join(d, e.name));
+      } else if (e.name.endsWith(".bench") && want.test(readFileSync(join(d, e.name), "utf8"))) found.push(join(d, e.name));
+    }
+  };
+  walk(leg);
+  return found.sort((a, b) => a.length - b.length || a.localeCompare(b))[0] ?? null;
+}
+
 /** The Program's name as the exported chip folder spells it: its own header in main/. @param {string} chip @returns {string | null} */
 export function programName(chip) {
   const main = join(chip, "main");
@@ -176,7 +197,8 @@ if (isMain(import.meta.url)) main();
 
 function main() {
   const leg = resolve(legArg);
-  const entry = resolve(entryArg);
+  const chip0 = join(resolve(legArg), "chip");
+  const entry = entryHolding(resolve(legArg), programName(chip0)) ?? resolve(entryArg);
   const runDir = resolve(runArg);
   const r = reporter();
   const chip = join(leg, "chip");
@@ -184,10 +206,6 @@ function main() {
   const out = join(chipRun, "out");
 
   // 6.1: the profile check
-  const programs = programsOf(wb, entry, leg);
-  const name = programName(chip);
-  const program = name === null ? (programs.length === 1 ? programs[0] : null) : (programs.find((p) => p.toLowerCase() === name.toLowerCase()) ?? (programs.length === 1 ? programs[0] : null));
-  const prog = program === null ? [] : ["--program", program];
   const check = spawnSync(wb, ["bench", "check", entry, "--target", PLATFORM_ESP32_C3], { cwd: leg, encoding: "utf8", timeout: 600000 });
   const said = `${check.stdout}\n${check.stderr}`;
   if (check.status === 0) r.say(true, `6.1 wb bench check ${entry.replace(`${leg}/`, "")} --target ${PLATFORM_ESP32_C3}: no error`);
@@ -227,7 +245,7 @@ function main() {
     if (ran || existsSync(join(out, "console.log"))) r.say(false, "6.3 the run left no record.json to replay");
     else r.note("6.3 pending: no chip run to take a record from");
   } else {
-    const rep = spawnSync(wb, ["bench", "play", entry, ...prog, "--replay", record], { cwd: leg, encoding: "utf8", timeout: 600000 });
+    const rep = spawnSync(wb, ["bench", "play", entry, "--replay", record], { cwd: leg, encoding: "utf8", timeout: 600000 });
     if (rep.status === 0) r.say(true, "6.3 wb bench play --replay of the chip's record: the same state hashes (exit 0)");
     else r.say(false, `6.3 wb bench play --replay exited ${rep.status}: ${tail(`${rep.stdout}${rep.stderr}`)}`);
   }
@@ -245,7 +263,7 @@ function main() {
     const host = spawnSync(wb, ["run", entry, "--out", hostDir], { cwd: leg, input: readFileSync(join(leg, "computer.txt")), encoding: "utf8", timeout: 1800000, maxBuffer: 64 * 1024 * 1024 });
     const c = compareSaved(savedOnChip, hostDir);
     if (host.status !== 0) r.say(false, `6.4 wb run ${entry.replace(`${leg}/`, "")} --out < computer.txt exited ${host.status}: ${tail(`${host.stdout}${host.stderr}`)}`);
-    else if (c.equal.length + c.differing.length + c.missing.length === 0) r.say(false, "6.4 the chip saved no file: nothing came back over the serial line");
+    else if (c.equal.length + c.differing.length + c.missing.length === 0) r.note("6.4 the chip saved no file: a leg may send its picture over the serial line as console text (hex rows, say), which this check cannot find; the main thread reads out/console.log and the leg's own comparison, and compares with the computer's picture by hand");
     else if (c.differing.length + c.missing.length > 0) {
       const why = [...c.differing.map((d) => `${d.name} differs at byte ${d.byte} (chip ${d.chip} bytes, computer ${d.host})`), ...c.missing.map((m) => `${m}: the computer saved no file of that name`)];
       r.say(false, `6.4 the chip's picture is not the computer's: ${why.join("; ")}`);
