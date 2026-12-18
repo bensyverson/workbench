@@ -103,3 +103,20 @@ Method: for each leg, a Sonnet agent read the geometry the leg built (the leg ch
 - **Docs findings from its report:** `gpu.md` does not say a picture cannot build up over time (a recipe would have saved the most time); each `surface` is its own WebGL canvas and browsers keep about 16; `inout` is refused in a GPU function (R002) and the docs don't say so; `[gpu.control]` allows `indexed()` and `wb gpu` refuses it (R003); `wb gpu` gives no progress on a slow shader.
 - **Qwen's r4c row:** the run ended on a server crash ("the inference engine stopped unexpectedly", about 27 minutes in), not a decision to stop; the ledger notes say so.
 - **Your GLSL error in Haiku's and Qwen's pages** is not reproduced: Haiku's surface compiled and ran on the Mac GPU in WebKit (`gpu-parity` pixel, black `0 0 0 1`, worst difference 0). Waiting on the error text.
+
+## Rung 6: the tracer on an ESP32-C3 under QEMU (r6a, 2026-12-17)
+
+Harness: `tasks/tracer-esp32.*`, `ladder/check-tracer-esp32.js`, carry r4d's Opus `cad` and `tracer`, the gray room only. Reproduce: `WB_TRIAL_DIR=~/wb-trials/2026-12-17-r6a ./setup.sh tracer-esp32 <model>`, `./run.sh tracer-esp32 <model>`, then `./check.sh <leg>`, `ladder/audit.js`, `judge.sh`. Three first-run harness defects were fixed on the way (replay called with `--program`, which the replay form refuses; a picture sent as serial text counted as no picture; the entry was the first `.bench`, not the file declaring the chip's Program), each with a failing test first (guide-trial suite 250 of 250).
+
+| Leg | Wall | Checks | Judge R/W/L | Packages | Chip picture |
+|---|---|---|---|---|---|
+| Sonnet | 2.5 min | 5/5 | 4/4/4 | E, E (K006 x4) | 32 by 24, all 188; sent as hex text, `chip.ppm` built from the serial output |
+| Haiku | 7 min | 5/5 | 4/4/3 | E, E (K006 x2) | sent as text, `picture-from-serial.png` |
+| Qwen | 17 min | 6/6 | 4/4/3 | cad E; tracer P, 200 lines (the Program sits inside the package to `use "trace.bench"` by relative path); K006 x8 | the chip saved `grayroom.ppm` (5197 bytes), byte-equal to `wb run`'s |
+
+All three audits are clean. Chip runs under QEMU: peak stack 3.7 to 8.3 KB of 32 KB; memory 48 KB (Sonnet and Haiku) and 100 KB (Qwen) of 155,648 bytes; no leg hit R011 in its final run.
+
+- **The rung did not press the packages.** Hypotheses H1 (memory), H2 (a list cap in the CAD types), H3 (soft float) and H5 (one Program, no composition) never forced an edit: the picture is a small flat gray (a ball that vanishes into a uniform room), so any renderer is right and nothing needs shrinking. Two legs changed no package; Qwen's P is where it put its own Program. A harder scene (the clear ball, the prism, a larger picture) is what would press H1 to H3; the design chose the gray room, and that choice is why rung 6 was easy.
+- **Qwen was the only leg whose chip saved a file** (a PPM through the Program's own save); the other two sent text over serial and converted on the computer. Both are valid readings of "sent back to my computer over the serial line"; 6.4 is byte-compared only for a saved file and a note otherwise.
+- **Not measured:** silicon time (QEMU `-icount` times are instructions, not time), the chip's picture by eye, and Qwen's server stability (this run stopped normally).
+- Qwen ledger row `01a28775` is judged pass.

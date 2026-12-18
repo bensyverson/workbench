@@ -45,3 +45,10 @@ Eight runs this session. **Strong**: a hunt that found the cause with confirmed 
 3. `uU1Bpx` (license), then a Sonnet leg that imports an MIT package, modifies it and bundles.
 
 Prerelease on the phase 2 commits (`npm run test:prerelease`, at wrap-up): passed, exit 0 (js 685 s, rust 515 s, doc 24 s).
+
+## Addendum 2: what landed after the phase 2 addendum
+
+- **Rung 4 reruns:** r4b (gray room), r4c (the "mine to change" clause), r4d (one Opus ceiling probe, `WB_CEILING_PROBE=1`): Opus delivered all scenes (judge 4/4/4, composed with cad P 104), so rung 4's failures in the other legs were capability, not the kit. `check-tracer.js` now reads a leg's PNGs from `out/` and names the gray room as scene 1.
+- **Rung 4b and rung 6 harnesses** are in (`tasks/tracer-mac.*`, `tasks/tracer-esp32.*`, carry r4d Opus). Rung 6 ran (r6a: Sonnet 5/5, Haiku 5/5, Qwen 6/6, all audits clean): too easy, no package pressure. Rung 4b has run no leg: it needs a quiet machine (no Qwen) for the speed ratio, and `native.md` does teach `--platform macos`.
+- **Leaves filed:** `lWXwh2` (WB002 on a lost WebGL context says "bug in the GPU lowering"; Haiku's tracer page shows it on Ben's machine), `uU1Bpx` license, `D9l1DW` math, `XWLalG` GPU accumulation (design first).
+- **Next:** run a rung 4b Sonnet leg with no Qwen running and time `./<app> --headless --fast --frames <n>` against the page; make rung 6 press harder (clear ball or prism, a larger picture) and rerun; decide the license leaf's design note; the GPU accumulation design (Fable-high or Opus). Prerelease was run once earlier today (passed); since then only `scripts/guide-trial` and docs changed (suite 250 of 250).
