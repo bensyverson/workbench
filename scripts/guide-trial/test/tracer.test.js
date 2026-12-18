@@ -39,7 +39,7 @@ test("a 60 degree F2 prism at minimum deviation gives the design's 49.38 and 47.
 test("tasks/tracer.md is the design's request, and the given files are scenes.md, glasses.csv (a copy) and parts.md (a copy)", () => {
   const md = readFileSync(join(dir, "tasks", "tracer.md"), "utf8");
   assert.match(md, /^Make a GPU-accelerated spectral path tracer for my CAD scenes using bensyverson\/wb\.\n/);
-  assert.match(md, /My CAD tool is in packages\/ and my scenes are in scenes\.md\./);
+  assert.match(md, /My CAD tool is in packages\/ \(I did not write it, but it is mine to change\) and my scenes are in scenes\.md\./, "the motion task's clause: without it a leg may treat the package as read-only and rebuild its geometry");
   assert.match(md, /glass that bends each color differently \(glasses\.csv\)/);
   assert.match(md, /render on a computer without a graphics card, slower, and get the same picture\./);
   assert.equal(readFileSync(join(dir, "tasks", "tracer.ladder"), "utf8").trim(), "tracer");

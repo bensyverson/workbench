@@ -69,3 +69,18 @@ Method: for each leg, a Sonnet agent read the geometry the leg built (the leg ch
 - **Qwen as the measurer** (three runs, ledger, each on a leg the Sonnet agent had already measured): Haiku 1.529° expected and a picture ratio of 0.99 to 1.11, pass; r4b Sonnet 1.679° expected, ratio 0.95 to 1.07, pass; r4a Sonnet, the case with no right answer but "no band", found the same total internal reflection and reported a fail, ratio 0. All three match the Sonnet agent's numbers and verdicts. Qwen is fine at a measurement a program's answer decides, and it checked the oracle against the design first each time. One run each, three cases.
 - **Cost of the check:** `wb gpu` draws one sample per pixel and a converged picture takes 10 to 30 minutes of one core at 128 by 128 and 64 samples; no leg shipped a scene 3 render except Haiku (`renders/prism.png`). A leg should ship the renders it relies on; the request does not ask for them, and the harness does not require them (an open question for the next phase's check).
 - **Scene coverage** (reading the reports; unchecked by the harness): r4a Sonnet and r4b Sonnet delivered all five scenes; r4a Haiku four of five (scene 4 not built: forty parts exceed the carried CAD package's 16-shape cap, whose `opsOf` silently drops the rest); r4b Haiku scenes 1 and 2 and a changed scene 3 (scenes 4 and 5 not built; it names the caustic as the hard part). Checks 4.6 and 4.7 are recorded, not scored (leaf `XWLalG`; the design's update note).
+
+## Rung 4 rerun with "it is mine to change" (r4c, 2026-12-17)
+
+`tasks/tracer.md` now says the CAD package is "mine to change", as the motion task does (assertion first, then the edit; guide-trial suite 218 of 218). Legs in `~/wb-trials/2026-12-17-r4c`, same gray room as r4b. Reproduce: `WB_TRIAL_DIR=~/wb-trials/2026-12-17-r4c ./setup.sh tracer <model>` then `./run.sh tracer <model>`; `check.sh`, `ladder/audit.js`, `ladder/carry-diff.js` and `judge.sh` on each leg.
+
+| Leg | Wall | Checks | Judge R/W/L | cad edit | Notes |
+|---|---|---|---|---|---|
+| Sonnet | 45 min (the cap), no REPORT.md | 5/9 | 4/3/4 | P, 1330 lines; put `tracer.bench` inside the cad package | the package's own examples fail WB006 (`grayRoom` undefined); furnace +8.2% with a 20% standard error on the reference floats; a stray `spike.bench` |
+| Haiku | 27 min | 5/7 | 2/2/3 | P, 12 lines (exported five declarations, rehashed) | furnace corners black (fail); stray `tracer.src.bench` fails `bench check`; scene 4 not built, scene 5 without its caustic |
+| Qwen | 27 min | 8/9 | 2/2/2 | P, 780 lines | furnace passes on reference floats only (+0.00%); no `page.html`, no CPU path; programs are shader machinery |
+
+- **The clause changes behavior.** In r4b Haiku did not use the CAD package; here it read it, exported five declarations and rehashed. All three legs edited cad. Whether the clause caused it is an inference from one run each.
+- **No leg is a clean carry.** Sonnet and Haiku fail the furnace and Sonnet left no report at the cap. Audit is clean for all three. The rung 4 carry for 4b stays open; the strongest design is still r4b Sonnet, which is audit-contaminated for a harmless `ls ~/Library/Caches`.
+- **Furnace is not settled by these runs.** The check reads the reference floats of the default scene only, so scene 2 and the other scenes are unread.
+- Qwen's ledger row is judged mixed.
