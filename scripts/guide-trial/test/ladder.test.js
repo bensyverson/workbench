@@ -423,6 +423,14 @@ test("setup copies a ladder task's given files into the leg, records the rung, a
   }
 });
 
+test("Opus runs a leg only as a labeled ceiling probe: WB_CEILING_PROBE=1 sets it up like a Sonnet leg, and the leg says so", () => {
+  const w = world();
+  assert.equal(sh("setup.sh", ["cad", "opus"], w.env).status, 2, "without the flag Opus is refused");
+  const r = sh("setup.sh", ["cad", "opus"], { ...w.env, WB_CEILING_PROBE: "1" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(existsSync(join(w.trial, "cad-opus.run", "settings.json")), "the same sandbox settings as a Sonnet leg");
+});
+
 test("a ladder task is arm a only, Opus never runs it, and a task holding a later rung's word is refused before the leg exists", () => {
   const w = world();
   const b = sh("setup.sh", ["cad", "sonnet"], { ...w.env, ARM: "b" });

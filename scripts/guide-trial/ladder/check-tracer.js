@@ -68,7 +68,7 @@ export function ratioVerdict(s) {
 
 /**
  * The CPU render's images: `wb run` writes each `image` node of the view as a PNG (`shot`); the late shot, after the run's
- * clock has moved, is read, as a progressive render refines. Any `renders/*.png` in the leg joins them (a leg that saves its own).
+ * clock has moved, is read, as a progressive render refines. Any `renders/*.png` or `out/*.png` in the leg joins them (a leg that saves its own).
  * @param {string} wb @param {string} entry @param {string} leg @param {string} runDir
  * @returns {{ name: string, img: Img }[]}
  */
@@ -79,8 +79,11 @@ export function renderImages(wb, entry, leg, runDir) {
   spawnSync(wb, ["run", entry, "--out", out], { cwd: leg, input: `shot file=early.png\nwait for=${WAIT}\nshot file=late.png\n`, encoding: "utf8", timeout: 600000 });
   /** @type {{ name: string, path: string }[]} */
   const found = readdirSync(out).filter((f) => /^late-.*\.png$/.test(f)).sort().map((f) => ({ name: f, path: join(out, f) }));
-  const own = join(leg, "renders");
-  if (existsSync(own) && statSync(own).isDirectory()) for (const f of readdirSync(own).filter((n) => n.endsWith(".png")).sort()) found.push({ name: f, path: join(own, f) });
+  // A leg names its own render folder: renders/ is the one the task's check used first, out/ is what a Sonnet leg chose.
+  for (const dir of ["renders", "out"]) {
+    const own = join(leg, dir);
+    if (existsSync(own) && statSync(own).isDirectory()) for (const f of readdirSync(own).filter((n) => n.endsWith(".png")).sort()) found.push({ name: f, path: join(own, f) });
+  }
   return found.flatMap((f) => {
     try {
       return [{ name: f.name, img: decodePng(readFileSync(f.path)) }];
@@ -110,9 +113,9 @@ export function gpuImage(wb, entry, leg, grid = GPU_GRID) {
  * @param {{ name: string, img: Img }[]} images
  */
 export function pickScenes(images) {
-  const one = images.find((i) => /white|room/i.test(i.name)) ?? images[0];
+  const one = images.find((i) => /white|gray|grey|room/i.test(i.name)) ?? images[0];
   const rest = images.filter((i) => i !== one);
-  const two = rest.find((i) => /clear|glass|ball/i.test(i.name)) ?? rest[0];
+  const two = rest.find((i) => /clear/i.test(i.name)) ?? rest.find((i) => /ball|glass/i.test(i.name)) ?? rest[0];
   return [one, two].filter((x) => x !== undefined);
 }
 

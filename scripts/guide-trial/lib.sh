@@ -72,8 +72,11 @@ check_task() {
 check_model() {
   case "$1" in
     haiku | sonnet | deepseek | qwen) ;;
-    opus*) echo "Opus never runs a blind leg"; return 2 ;;
-    *) echo "unknown model $1: haiku, sonnet, deepseek or qwen"; return 2 ;;
+    # Opus measures the ceiling (does a failure belong to the model or to the kit?), not how an ordinary reader finds
+    # the docs, so it runs only when the run says so, and its legs are not tallied with the readers' (Ben, 2026-12-17).
+    opus) [ "${WB_CEILING_PROBE:-}" = 1 ] || { echo "Opus never runs a blind leg, except a ceiling probe: WB_CEILING_PROBE=1"; return 2; } ;;
+    opus*) echo "unknown model $1: Opus is 'opus'"; return 2 ;;
+    *) echo "unknown model $1: haiku, sonnet, deepseek, qwen (or opus as a ceiling probe)"; return 2 ;;
   esac
 }
 

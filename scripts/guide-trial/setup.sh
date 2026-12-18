@@ -126,7 +126,7 @@ if is_native "$task"; then echo native > "$run/deliverable.txt"; echo "$task" > 
 # Bash line (any shell syntax) to writing the leg folder, with no network and no read of the home folder
 # outside the leg; the file tools are allowed in the leg folder only; the web tools and the main checkout are denied.
 case "$model" in
-  haiku | sonnet)
+  haiku | sonnet | opus)
     leg_real="$(cd "$leg" && pwd -P)"
     main_real="$(cd "$(main_checkout)" && pwd -P)"
     for p in "$leg_real" "$main_real" "$HOME"; do

@@ -305,6 +305,18 @@ test("check-tracer.js: two images are scenes 1 and 2 by name, and each is judged
   assert.match(r.stdout, /FAIL 4\.2 furnace scene 2 \(clear-ball\.png\)/);
 });
 
+test("check-tracer.js reads a leg's own PNGs from out/ too, and names the gray room as scene 1, ahead of an unrelated picture", () => {
+  const l = stubLeg(roomWithBall(200, 200));
+  mkdirSync(join(l.leg, "out"));
+  writeFileSync(join(l.leg, "out", "b192.png"), roomWithBall(40, 200));
+  writeFileSync(join(l.leg, "out", "burningGlass.png"), roomWithBall(250, 40)); // scene 5's name holds "glass" too: scene 2 is the clear ball
+  writeFileSync(join(l.leg, "out", "c-gray.png"), roomWithBall(200, 200));
+  writeFileSync(join(l.leg, "out", "c-clear.png"), roomWithBall(200, 120));
+  const r = checkTracer(l);
+  assert.match(r.stdout, /PASS 4\.2 furnace scene 1 \(c-gray\.png\)/);
+  assert.match(r.stdout, /FAIL 4\.2 furnace scene 2 \(c-clear\.png\)/);
+});
+
 // --- setup: the task is a ladder task that carries r1a's CAD package ---
 
 /** A fake main checkout, as ladder.test.js makes one. */

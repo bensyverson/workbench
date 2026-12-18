@@ -2,7 +2,7 @@
 # Runs one blind leg's harness in its folder: PATH=<leg>/bin:$PATH, the prompt the task file plus LEG-NOTE.md.
 # Writes into the leg's run folder <leg>.run/ (beside the leg, never in it): prompt.txt, transcript.jsonl
 # (the harness's json stream), stderr.txt, wall.txt (seconds), exit.txt (124 is the timeout), model.txt.
-# Usage: run.sh <task> <model>        model: haiku | sonnet | deepseek | qwen (never Opus)
+# Usage: run.sh <task> <model>        model: haiku | sonnet | deepseek | qwen (Opus only as a ceiling probe, WB_CEILING_PROBE=1)
 # Env:   LEG_TIMEOUT seconds (default 2700 = 45 min), WB_TRIAL_DIR, LEG_DIR (as setup.sh).
 # Env:   ARM a (default), b (dream code first: LEG-NOTE-b.md) or e (end to end: LEG-NOTE-e.md, WB_INSTALL_DIR=<leg>/.wb-bin first on PATH, installed.txt records the wb the leg installed), LEG_PROMPT_FILE (smoke runs).
 # Permissions: haiku and sonnet run any shell line inside Claude Code's OS sandbox, configured by the run
@@ -53,7 +53,7 @@ prompt="$(cat "$run/prompt.txt")"
 
 # The harness command, as an array: never a string.
 case "$model" in
-  haiku | sonnet)
+  haiku | sonnet | opus)
     [ -f "$run/settings.json" ] || { echo "no $run/settings.json: setup.sh $task $model makes it"; exit 2; }
     # Skills, MCP and web tools are off and user settings are not loaded (a user CLAUDE.md may still be:
     # see the README). Any shell line may run, inside Claude Code's OS sandbox as the run folder's

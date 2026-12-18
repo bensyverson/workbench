@@ -86,3 +86,6 @@ Method: for each leg, a Sonnet agent read the geometry the leg built (the leg ch
 - Qwen's ledger row is judged mixed.
 
 > **Correction (2026-12-17, Ben's question):** the r4c Sonnet furnace "fail" (+8.2%, 20% standard error) was the check, not the leg. The leg has no image where `check-tracer.js` looks, so the check read the interpreter's reference floats at one sample per pixel, which are noisy. Sonnet's own renders `tracer-sonnet/out/c-gray.png` and `c-clear.png` (128 by 128, read with `native/png.js`, center 10% patch against four corner patches, green channel) give center 187.4 against corners 187.3, +0.05%, so scenes 1 and 2 both vanish into the room. The same read-the-reference path applies to the Haiku (black corners) and Qwen (pass) rows above; those two I have not re-read from their own images. The check should prefer a leg's own PNG renders, wherever they are, over the reference floats.
+>
+> `check-tracer.js` now reads a leg's PNGs from `out/` as well as `renders/`, names the gray room as scene 1 and prefers "clear" for scene 2 (assertion first). Rechecked: r4c Sonnet passes 4.2 on both scenes from its own renders (center 187.3 against corners 187.5, -0.09%). Haiku (black corners) and Qwen (+0.00%) still come from the reference floats, as those legs saved no PNGs.
+
