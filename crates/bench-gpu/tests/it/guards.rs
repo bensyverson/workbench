@@ -162,3 +162,39 @@ fn the_sqrt_and_log_guards_give_ieee_results_for_the_undefined_inputs() {
         );
     }
 }
+
+// float wb_asin(float x) { return abs(x) > 1.0 ? NAN : asin(x); }  (wb_acos alike)
+// float wb_cbrt(float x) { return x == 0.0 ? x : sign(x) * pow(abs(x), 1.0 / 3.0); }
+#[test]
+fn the_cbrt_guard_keeps_sign_and_zero_and_is_close_to_benchs() {
+    let guard = |x: f32| {
+        if x == 0.0 {
+            x
+        } else {
+            x.signum() * x.abs().powf(1.0 / 3.0)
+        }
+    };
+    for x in [-27.0f32, -8.0, -0.5, -1e-3, 1e-3, 0.5, 1.0, 8.0, 27.0, 1e10, -1e-30] {
+        let want = m::cbrt(x as f64) as f32;
+        assert!(
+            ((guard(x) - want) / want).abs() < 1e-5,
+            "cbrt({x}): guard {}, bench {want}",
+            guard(x)
+        );
+    }
+    assert!(guard(-0.0).is_sign_negative() && guard(-0.0) == 0.0);
+}
+
+#[test]
+fn the_asin_and_acos_guards_give_nan_outside_the_unit_interval() {
+    let asin = |x: f32| if x.abs() > 1.0 { f32::NAN } else { x.asin() };
+    let acos = |x: f32| if x.abs() > 1.0 { f32::NAN } else { x.acos() };
+    for x in [1.0001f32, -1.5, 3.0, f32::INFINITY, f32::NEG_INFINITY] {
+        assert!(asin(x).is_nan() && m::asin(x as f64).is_nan(), "asin({x})");
+        assert!(acos(x).is_nan() && m::acos(x as f64).is_nan(), "acos({x})");
+    }
+    for x in [-1.0f32, -0.5, 0.0, 0.5, 1.0] {
+        assert!((asin(x) - m::asin(x as f64) as f32).abs() < 1e-6);
+        assert!((acos(x) - m::acos(x as f64) as f32).abs() < 1e-6);
+    }
+}

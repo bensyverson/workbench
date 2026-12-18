@@ -17,7 +17,7 @@ const fromHex = (h) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 
 
 // What a module may import: the core's memory, the run block's address and chunk allocator under
 // `env`, and bench-math's functions under `bench_math` (the core exports each as `bench_math_<name>`).
-const MATH = ["fmod", "exp", "log", "sin", "cos", "tan", "sign", "roundHalfUp", "roundHalfAway", "roundHalfEven", "atan2", "pow", "hypot", "hypot3"];
+const MATH = ["fmod", "exp", "log", "sin", "cos", "tan", "asin", "acos", "cbrt", "sign", "roundHalfUp", "roundHalfAway", "roundHalfEven", "atan2", "pow", "hypot", "hypot3"];
 const ALLOWED = new Set(["env.memory", "env.block", "env.rt_chunk", "env.rt_beat", ...MATH.map((n) => `bench_math.${n}`)]);
 // Sections an encoder module may have: types, imports, functions, exports, code.
 const SECTIONS = new Set([1, 2, 3, 7, 10]);

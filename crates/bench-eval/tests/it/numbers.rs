@@ -349,6 +349,108 @@ fn math_bits_come_from_bench_math() {
     }
 }
 
+/// Spacing between `a` and `b` in units in the last place (both finite, same sign).
+fn ulps(a: f64, b: f64) -> u64 {
+    (a.to_bits() as i64 - b.to_bits() as i64).unsigned_abs()
+}
+
+#[test]
+#[allow(
+    clippy::approx_constant,
+    reason = "the table holds the correctly rounded values as printed"
+)]
+fn asin_acos_cbrt_table_is_within_one_ulp_of_the_correctly_rounded_value() {
+    let _rule = "num.math-fns";
+    // Correctly rounded results (from the exact value, checked against 40-digit references), one ulp allowed.
+    let table: [(&str, f64); 24] = [
+        ("asin(0.0)", 0.0),
+        ("asin(1.0)", 1.5707963267948966),
+        ("asin(-1.0)", -1.5707963267948966),
+        ("asin(0.5)", 0.5235987755982989),
+        ("asin(-0.5)", -0.5235987755982989),
+        ("acos(0.0)", 1.5707963267948966),
+        ("acos(1.0)", 0.0),
+        ("acos(-1.0)", 3.141592653589793),
+        ("acos(0.5)", 1.0471975511965979),
+        ("acos(-0.5)", 2.0943951023931957),
+        ("cbrt(0.0)", 0.0),
+        ("cbrt(1.0)", 1.0),
+        ("cbrt(-1.0)", -1.0),
+        ("cbrt(8.0)", 2.0),
+        ("cbrt(-8.0)", -2.0),
+        ("cbrt(27.0)", 3.0),
+        ("cbrt(0.5)", 0.7937005259840998),
+        ("cbrt(-0.5)", -0.7937005259840998),
+        ("cbrt(2.0)", 1.2599210498948732),
+        ("cbrt(1e300)", 1e100),
+        ("cbrt(-1e300)", -1e100),
+        ("cbrt(1e-300)", 1e-100),
+        ("cbrt(5e-324)", 1.7031839360032603e-108),
+        ("cbrt(0.001)", 0.1),
+    ];
+    for (e, want) in table {
+        let src = format!("fn main() -> f64 {{ return {e} }}");
+        let got = f64::from_bits(bits(&src));
+        assert!(ulps(got, want) <= 1, "{e}: got {got:e}, want {want:e}");
+    }
+}
+
+#[test]
+fn asin_acos_cbrt_bits_come_from_bench_math() {
+    let _rule = "num.math-bits";
+    let cases: [(&str, f64); 6] = [
+        ("asin(0.3)", bench_math::asin(0.3)),
+        ("acos(-0.7)", bench_math::acos(-0.7)),
+        ("cbrt(10.0)", bench_math::cbrt(10.0)),
+        ("cbrt(-10.0)", bench_math::cbrt(-10.0)),
+        ("asin(0.99)", bench_math::asin(0.99)),
+        ("acos(0.99)", bench_math::acos(0.99)),
+    ];
+    for (e, want) in cases {
+        let src = format!("fn main() -> f64 {{ return {e} }}");
+        assert_eq!(bits(&src), want.to_bits(), "{e}");
+    }
+}
+
+#[test]
+fn asin_acos_outside_the_unit_interval_are_nan_as_sqrt_of_a_negative_is() {
+    let _rule = "num.math-fns";
+    for e in [
+        "asin(1.5)",
+        "asin(-1.5)",
+        "acos(1.0000001)",
+        "acos(-2.0)",
+        "asin(inf)",
+        "acos(nan)",
+        "sqrt(-1.0)",
+    ] {
+        let src = format!("fn main() -> f64 {{ return {e} }}");
+        assert!(f64::from_bits(bits(&src)).is_nan(), "{e}");
+    }
+}
+
+#[test]
+fn cbrt_keeps_the_sign_of_zero_and_of_infinity() {
+    let _rule = "num.math-fns";
+    let src = "fn main() -> f64 { let z: f64 = -0.0\nreturn cbrt(z) }";
+    assert_eq!(bits(src), (-0.0f64).to_bits());
+    let src = "fn main() -> f64 { return cbrt(-inf) }";
+    assert_eq!(f64::from_bits(bits(src)), f64::NEG_INFINITY);
+}
+
+#[test]
+fn asin_acos_cbrt_on_f32_compute_in_f64_and_round_once() {
+    let _rule = "decide.math";
+    for (e, want) in [
+        ("asin(x)", bench_math::asin(0.3f32 as f64)),
+        ("acos(x)", bench_math::acos(0.3f32 as f64)),
+        ("cbrt(x)", bench_math::cbrt(0.3f32 as f64)),
+    ] {
+        let src = format!("fn main() -> f64 {{ let x: f32 = 0.3\nlet y = {e}\nreturn f64(y) }}");
+        assert_eq!(bits(&src), ((want as f32) as f64).to_bits(), "{e}");
+    }
+}
+
 #[test]
 fn decide_math_f32_computes_in_f64_and_rounds_once() {
     let _rule = "decide.math";

@@ -305,7 +305,7 @@ fn a_program_that_outgrows_the_memory_limit_traps_memory_at_its_site_and_the_com
 /// Every function bench-math brings runs through its import and agrees with bench-eval (the page's `bench_math_*` exports).
 #[test]
 fn every_math_import_is_defined_and_agrees_with_bench_eval() {
-    let src = "bench 1\nfn f(x: f64, y: f64) -> (f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64) {\n  return (exp(x), log(y), sin(x), cos(x), tan(x), sign(x - y), roundHalfUp(x - 2.5), roundHalfAway(x - 2.5), roundHalfEven(x - 2.5), atan2(x, y), pow(x, y), hypot(x, y), hypot(x, y, 2.0), x % y)\n}\n";
+    let src = "bench 1\nfn f(x: f64, y: f64) -> (f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64) {\n  return (exp(x), log(y), sin(x), cos(x), tan(x), sign(x - y), roundHalfUp(x - 2.5), roundHalfAway(x - 2.5), roundHalfEven(x - 2.5), atan2(x, y), pow(x, y), hypot(x, y), hypot(x, y, 2.0), x % y, asin(x / 8.0), acos(x / 8.0), cbrt(y))\n}\n";
     for args in ["[0.5, 3.0]", "[3.5, 1.25]", "[-2.5, 7.0]", "[1e300, 3.0]"] {
         let got = crate::common::ask(src, "f", &format!("\"args\": {args}"));
         assert!(got.starts_with("ok compiled"), "{args}: {got}");

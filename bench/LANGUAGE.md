@@ -70,7 +70,7 @@ Bench is a language for computation that must give the same answer in a browser,
 - **[num.div-rem-pow]** `/` on integers truncates toward zero. `%` is the remainder with the dividend's sign, on integers and floats (`-7 % 12` is `-7`; `5.5 % 2.0` is `1.5`), as in JavaScript. `**` is a power (`2 ** 10`; on integers the exponent must be 0 or more).
 - **[num.wrap-sat-bits]** Wrapping on purpose: `+% -% *%`. Stopping at the type's limit: `+| -|`. Bit operations on integers: `& | ^ ~ << >>`.
 - **[num.ieee]** Floats follow IEEE 754, so `-0 == 0` is `true` (print shows `0` for both). `inf` and `nan` are `f64` constants. `<x>.isNan` and `<x>.isFinite` test a float.
-- **[num.math-fns]** Math functions, on either float type: `abs`, `min`, `max`, `floor`, `ceil`, `trunc`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `atan2`, `hypot` (two or three arguments, as `Math.hypot`), `sign` (-1 or 1, a zero keeping its sign, `nan` for `nan`, as `Math.sign`), `pow`, and the constant `pi`.
+- **[num.math-fns]** Math functions, on either float type: `abs`, `min`, `max`, `floor`, `ceil`, `trunc`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan2`, `cbrt` (the cube root; a negative argument keeps its sign), `hypot` (two or three arguments, as `Math.hypot`), `sign` (-1 or 1, a zero keeping its sign, `nan` for `nan`, as `Math.sign`), `pow`, and the constant `pi`. `asin` and `acos` of an argument outside [-1, 1] give `nan`, as `sqrt` of a negative number does.
 - **[num.math-bits]** **They give the same bits on every backend**, because Bench brings its own.
 - **[num.minmax]** `min` and `max` give `nan` if either side is `nan`, and order `-0` below `0`, as JavaScript's `Math.min` and `Math.max` do.
 - **[num.pow]** `pow` gives the same results as JavaScript's `Math.pow` on the values both get right; Bench's own is used everywhere, so it never differs between backends.
@@ -443,7 +443,7 @@ Rulings on gaps and loose rules; where one changes a sentence above, that senten
   `Bytes` takes every list function as a `[u8]` does (`count`, `<b>[<i>]`, `get`, `first`, `slice`, `+`, `map`, `for` …); `slice`, `reversed`, `filter`, `sorted` and `+` give `Bytes`.
 - **[decide.failing-lambdas]** `map`, `filter`, `flatMap`, `reduce`, `any`, `all`, `find`, `findIndex`, `sorted`, `List` and `unwrap` accept a lambda that fails. The call then fails with the lambda's failure type and must be marked `try` or taken apart with `match`; the lambdas in one call must fail with one type. A function of yours that takes a function gets no such freedom: its parameter type says `fails` or it does not.
 - **[decide.sort]** `sorted` is a top-down stable merge sort: split at `count / 2` (integer division), sort each half, and merge, taking from the right half only when `<less>(<right>, <left>)` is true. A comparator that is not a strict ordering still gives this algorithm's answer on every backend.
-- **[decide.math]** Bench's own `exp`, `log`, `sin`, `cos`, `tan`, `atan2`, `pow` and `hypot` are an fdlibm-style port. The `f32` versions compute in `f64` and round once.
+- **[decide.math]** Bench's own `exp`, `log`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan2`, `cbrt`, `pow` and `hypot` are an fdlibm-style port. The `f32` versions compute in `f64` and round once.
 
 ### Types
 

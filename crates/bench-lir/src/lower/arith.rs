@@ -632,9 +632,8 @@ impl Fx<'_, '_> {
             return Ok(Some(vec![v]));
         }
         let math1: Option<&str> = match name {
-            "exp" | "log" | "sin" | "cos" | "tan" | "sign" | "roundHalfUp" | "roundHalfAway" | "roundHalfEven" => {
-                Some(name)
-            }
+            "exp" | "log" | "sin" | "cos" | "tan" | "asin" | "acos" | "cbrt" | "sign" | "roundHalfUp"
+            | "roundHalfAway" | "roundHalfEven" => Some(name),
             _ => None,
         };
         if name == "f64RoundHalfEven"
@@ -845,6 +844,9 @@ pub fn host_math(name: &str, a: &[f64]) -> Option<f64> {
         ("sin", [x]) => m::sin(*x),
         ("cos", [x]) => m::cos(*x),
         ("tan", [x]) => m::tan(*x),
+        ("asin", [x]) => m::asin(*x),
+        ("acos", [x]) => m::acos(*x),
+        ("cbrt", [x]) => m::cbrt(*x),
         ("sign", [x]) => m::sign(*x),
         ("roundHalfUp", [x]) => m::round_half_up(*x),
         ("roundHalfAway", [x]) => m::round_half_away(*x),

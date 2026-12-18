@@ -6,6 +6,9 @@
 double bm_sin(double x);
 double bm_cos(double x);
 double bm_tan(double x);
+double bm_asin(double x);
+double bm_acos(double x);
+double bm_cbrt(double x);
 double bm_exp(double x);
 double bm_log(double x);
 double bm_sign(double x);

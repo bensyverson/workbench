@@ -463,7 +463,7 @@ This section is the spec text for `gpu` functions. **The one binding rule is `[d
 
 ### Results
 
-- [gpu.agree] **A `gpu` function's result agrees with the CPU's within 1e-3 per component**, or the kit is wrong. The IR interpreter is the reference. Bench's math gives one result on every CPU (`[num.math-bits]`); a GPU uses its own `sin` and `pow`, held to that tolerance. Where GLSL leaves undefined what Bench defines (`pow` of a negative base, `sqrt` of a negative number, `atan2(0, 0)`, a shift past the width, `[decide.shift]`), the shader computes Bench's answer. `nan` is best effort: a GPU may lose it.
+- [gpu.agree] **A `gpu` function's result agrees with the CPU's within 1e-3 per component**, or the kit is wrong. The IR interpreter is the reference. Bench's math gives one result on every CPU (`[num.math-bits]`); a GPU uses its own `sin` and `pow`, held to that tolerance. Where GLSL leaves undefined what Bench defines (`pow` of a negative base, `sqrt` of a negative number, `asin` or `acos` past 1, `atan2(0, 0)`, a shift past the width, `[decide.shift]`), the shader computes Bench's answer. `nan` is best effort: a GPU may lose it.
 
 ### Codes
 

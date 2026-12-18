@@ -160,6 +160,9 @@ pub enum Builtin {
     Sin,
     Cos,
     Tan,
+    Asin,
+    Acos,
+    Cbrt,
     Sign,
     RoundHalfUp,
     RoundHalfAway,
@@ -194,6 +197,9 @@ impl Builtin {
             Builtin::Sin => "sin",
             Builtin::Cos => "cos",
             Builtin::Tan => "tan",
+            Builtin::Asin => "asin",
+            Builtin::Acos => "acos",
+            Builtin::Cbrt => "cbrt",
             Builtin::Sign => "sign",
             Builtin::RoundHalfUp => "roundHalfUp",
             Builtin::RoundHalfAway => "roundHalfAway",
@@ -230,6 +236,9 @@ impl Builtin {
             | Builtin::Sin
             | Builtin::Cos
             | Builtin::Tan
+            | Builtin::Asin
+            | Builtin::Acos
+            | Builtin::Cbrt
             | Builtin::Sign
             | Builtin::RoundHalfUp
             | Builtin::RoundHalfAway
@@ -265,7 +274,7 @@ impl Builtin {
     }
 }
 
-pub const ALL_BUILTINS: [Builtin; 24] = [
+pub const ALL_BUILTINS: [Builtin; 27] = [
     Builtin::Abs,
     Builtin::Floor,
     Builtin::Ceil,
@@ -276,6 +285,9 @@ pub const ALL_BUILTINS: [Builtin; 24] = [
     Builtin::Sin,
     Builtin::Cos,
     Builtin::Tan,
+    Builtin::Asin,
+    Builtin::Acos,
+    Builtin::Cbrt,
     Builtin::Sign,
     Builtin::RoundHalfUp,
     Builtin::RoundHalfAway,

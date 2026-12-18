@@ -394,7 +394,7 @@ ok!(
     math_fns_ok,
     "num.math-fns",
     &f(
-        "let a: f64 = floor(x) + ceil(x) + trunc(x) + sqrt(x) + exp(x) + log(x) + sin(x) + cos(x) + tan(x) + atan2(x, x) + hypot(x, x) + hypot(x, x, x) + sign(x) + pow(x, 2) + pi\nlet d: f32 = sqrt(y) + hypot(y, y, y)\nlet e = x.sqrt().floor()"
+        "let a: f64 = floor(x) + ceil(x) + trunc(x) + sqrt(x) + exp(x) + log(x) + sin(x) + cos(x) + tan(x) + atan2(x, x) + asin(x) + acos(x) + cbrt(x) + hypot(x, x) + hypot(x, x, x) + sign(x) + pow(x, 2) + pi\nlet d: f32 = sqrt(y) + hypot(y, y, y) + asin(y) + acos(y) + cbrt(y)\nlet e = x.sqrt().floor()"
     )
 );
 bad!(
@@ -439,7 +439,7 @@ bad!(
     math_bits_bad_name,
     "num.math-bits",
     codes::UNKNOWN_NAME,
-    &f("let a = cbrt(x)")
+    &f("let a = sinh(x)")
 );
 
 // ---- [guarantee.placeholders] and the int edges are run-time; the typing side of [settle.int-edges] ----

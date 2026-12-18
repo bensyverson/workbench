@@ -929,3 +929,18 @@ fn entry_defaults_that_call_functions_under_every_small_budget() {
         bad.iter().take(6).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+/// `asin`, `acos` and `cbrt` lower to imports and the IR interpreter gives the tree walker's bits.
+#[test]
+fn asin_acos_cbrt_agree_with_the_tree_walker() {
+    for t in ["f64", "f32"] {
+        for x in [
+            "0.0", "-0.0", "0.5", "-0.5", "1.0", "-1.0", "0.3", "1.5", "-2.0", "8.0", "-27.0", "1e30", "1e-30",
+        ] {
+            for f in ["asin", "acos", "cbrt"] {
+                let src = format!("fn main() -> {t} {{ let a: {t} = {x}\nreturn {f}(a) }}");
+                assert_eq!(compare(&src), Ok(true), "{src}");
+            }
+        }
+    }
+}

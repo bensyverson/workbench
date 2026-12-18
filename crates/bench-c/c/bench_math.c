@@ -1,6 +1,6 @@
-/* bench-math's fourteen host_math functions in C11, bit-exact with crates/bench-math (README.md).
+/* bench-math's seventeen host_math functions in C11, bit-exact with crates/bench-math (README.md).
  *
- * sin, cos, exp, log, tan, atan2 and pow, with their kernels, are V8 14.6.202.34's src/base/ieee754.cc
+ * sin, cos, exp, log, tan, asin, acos, cbrt, atan2 and pow, with their kernels, are V8 14.6.202.34's src/base/ieee754.cc
  * (scripts/parity/math-oracle/ieee754.cc) with only the C++ spellings changed: static_cast, the
  * numeric_limits constants, wraparound helpers, const_cast, a `bm_` prefix on the ones Bench names,
  * and `static const volatile` where V8 has `static volatile` (nothing writes them). fdlibm's Sun
@@ -1439,6 +1439,168 @@ double bm_pow(double x, double y) {
     SET_HIGH_WORD(z, tmp + (int)((uint32_t)(n) << 20));
   }
   return s * z;
+}
+
+/* ---- from V8: asin, acos, cbrt (the same ieee754.cc, with only the C++ spellings changed) ---- */
+static const double inv_pio2_hi = 1.57079632679489655800e+00, /* 0x3FF921FB, 0x54442D18 */
+    inv_pio2_lo = 6.12323399573676603587e-17,                 /* 0x3C91A626, 0x33145C07 */
+    inv_pio4_hi = 7.85398163397448278999e-01,                 /* 0x3FE921FB, 0x54442D18 */
+    inv_pS0 = 1.66666666666666657415e-01,                     /* 0x3FC55555, 0x55555555 */
+    inv_pS1 = -3.25565818622400915405e-01,                    /* 0xBFD4D612, 0x03EB6F7D */
+    inv_pS2 = 2.01212532134862925881e-01,                     /* 0x3FC9C155, 0x0E884455 */
+    inv_pS3 = -4.00555345006794114027e-02,                    /* 0xBFA48228, 0xB5688F3B */
+    inv_pS4 = 7.91534994289814532176e-04,                     /* 0x3F49EFE0, 0x7501B288 */
+    inv_pS5 = 3.47933107596021167570e-05,                     /* 0x3F023DE1, 0x0DFDF709 */
+    inv_qS1 = -2.40339491173441421878e+00,                    /* 0xC0033A27, 0x1C8A2D4B */
+    inv_qS2 = 2.02094576023350569471e+00,                     /* 0x40002AE5, 0x9C598AC8 */
+    inv_qS3 = -6.88283971605453293030e-01,                    /* 0xBFE6066C, 0x1B8D0159 */
+    inv_qS4 = 7.70381505559019352791e-02;                     /* 0x3FB3B8C5, 0xB12E9282 */
+
+#define INV_P(z) ((z) * (inv_pS0 + (z) * (inv_pS1 + (z) * (inv_pS2 + (z) * (inv_pS3 + (z) * (inv_pS4 + (z) * inv_pS5))))))
+#define INV_Q(z) (1.0 + (z) * (inv_qS1 + (z) * (inv_qS2 + (z) * (inv_qS3 + (z) * inv_qS4))))
+
+/* acos(|x| > 1) is NaN, as is asin's: the NaN `sqrt` of a negative gives. */
+double bm_acos(double x) {
+  static const double pi = 3.14159265358979311600e+00; /* 0x400921FB, 0x54442D18 */
+  double z, p, q, r, w, s, c, df;
+  int32_t hx, ix;
+  GET_HIGH_WORD(hx, x);
+  ix = hx & 0x7FFFFFFF;
+  if (ix >= 0x3FF00000) { /* |x| >= 1 */
+    uint32_t lx;
+    GET_LOW_WORD(lx, x);
+    if (((uint32_t)(ix - 0x3FF00000) | lx) == 0) { /* |x|==1 */
+      if (hx > 0)
+        return 0.0; /* acos(1) = 0  */
+      else
+        return pi + 2.0 * inv_pio2_lo; /* acos(-1)= pi */
+    }
+    return NAN; /* acos(|x|>1) is NaN */
+  }
+  if (ix < 0x3FE00000) {                                    /* |x| < 0.5 */
+    if (ix <= 0x3C600000) return inv_pio2_hi + inv_pio2_lo; /* if |x| < 2**-57 */
+    z = x * x;
+    p = INV_P(z);
+    q = INV_Q(z);
+    r = p / q;
+    return inv_pio2_hi - (x - (inv_pio2_lo - x * r));
+  } else if (hx < 0) { /* x < -0.5 */
+    z = (1.0 + x) * 0.5;
+    p = INV_P(z);
+    q = INV_Q(z);
+    s = sqrt(z);
+    r = p / q;
+    w = r * s - inv_pio2_lo;
+    return pi - 2.0 * (s + w);
+  } else { /* x > 0.5 */
+    z = (1.0 - x) * 0.5;
+    s = sqrt(z);
+    df = s;
+    SET_LOW_WORD(df, 0);
+    c = (z - df * df) / (s + df);
+    p = INV_P(z);
+    q = INV_Q(z);
+    r = p / q;
+    w = r * s + c;
+    return 2.0 * (df + w);
+  }
+}
+
+double bm_asin(double x) {
+  double t, w, p, q, c, r, s;
+  int32_t hx, ix;
+
+  t = 0;
+  GET_HIGH_WORD(hx, x);
+  ix = hx & 0x7FFFFFFF;
+  if (ix >= 0x3FF00000) { /* |x|>= 1 */
+    uint32_t lx;
+    GET_LOW_WORD(lx, x);
+    if (((uint32_t)(ix - 0x3FF00000) | lx) == 0) { /* asin(1)=+-pi/2 with inexact */
+      return x * inv_pio2_hi + x * inv_pio2_lo;
+    }
+    return NAN; /* asin(|x|>1) is NaN */
+  } else if (ix < 0x3FE00000) { /* |x|<0.5 */
+    if (ix < 0x3E400000) {      /* if |x| < 2**-27 */
+      return x;
+    } else {
+      t = x * x;
+    }
+    p = INV_P(t);
+    q = INV_Q(t);
+    w = p / q;
+    return x + x * w;
+  }
+  /* 1> |x|>= 0.5 */
+  w = 1.0 - fabs(x);
+  t = w * 0.5;
+  p = INV_P(t);
+  q = INV_Q(t);
+  s = sqrt(t);
+  if (ix >= 0x3FEF3333) { /* if |x| > 0.975 */
+    w = p / q;
+    t = inv_pio2_hi - (2.0 * (s + s * w) - inv_pio2_lo);
+  } else {
+    w = s;
+    SET_LOW_WORD(w, 0);
+    c = (t - w * w) / (s + w);
+    r = p / q;
+    p = 2.0 * s * r - (inv_pio2_lo - 2.0 * c);
+    q = inv_pio4_hi - 2.0 * w;
+    t = inv_pio4_hi - (p - q);
+  }
+  if (hx > 0)
+    return t;
+  else
+    return -t;
+}
+#undef INV_P
+#undef INV_Q
+
+double bm_cbrt(double x) {
+  static const uint32_t B1 = 715094163, /* (1023-1023/3-0.03306235651)*2**20 */
+      B2 = 696219795;                   /* (1023-1023/3-54/3-0.03306235651)*2**20 */
+  static const double P0 = 1.87595182427177009643, /* 0x3FFE03E6, 0x0F61E692 */
+      P1 = -1.88497979543377169875,                /* 0xBFFE28E0, 0x92F02420 */
+      P2 = 1.621429720105354466140,                /* 0x3FF9F160, 0x4A49D6C2 */
+      P3 = -0.758397934778766047437,               /* 0xBFE844CB, 0xBEE751D9 */
+      P4 = 0.145996192886612446982;                /* 0x3FC2B000, 0xD4E4EDD7 */
+  uint32_t hx, low, sign, high;
+  uint64_t bits;
+  double r, s, t = 0.0, w;
+
+  EXTRACT_WORDS(hx, low, x);
+  sign = hx & 0x80000000u; /* sign= sign(x) */
+  hx ^= sign;
+  if (hx >= 0x7FF00000) return (x + x); /* cbrt(NaN,INF) is itself */
+
+  if (hx < 0x00100000) {             /* zero or subnormal? */
+    if ((hx | low) == 0) return (x); /* cbrt(0) is itself */
+    SET_HIGH_WORD(t, 0x43500000);    /* set t= 2**54 */
+    t *= x;
+    GET_HIGH_WORD(high, t);
+    INSERT_WORDS(t, sign | ((high & 0x7FFFFFFF) / 3 + B2), 0);
+  } else {
+    INSERT_WORDS(t, sign | (hx / 3 + B1), 0);
+  }
+
+  /* New cbrt to 23 bits. */
+  r = (t * t) * (t / x);
+  t = t * ((P0 + r * (P1 + r * P2)) + ((r * r) * r) * (P3 + r * P4));
+
+  /* Round t away from zero to 23 bits. */
+  bits = bits_of(t);
+  bits = (bits + 0x80000000u) & 0xFFFFFFFFC0000000ull;
+  t = dbl_of(bits);
+
+  /* one step Newton iteration to 53 bits with error < 0.667 ulps */
+  s = t * t;             /* t*t is exact */
+  r = x / s;             /* error <= 0.5 ulps; |r| < |t| */
+  w = t + t;             /* t+t is exact */
+  r = (r - t) / (w + r); /* r-t is exact; w+r ~= 3*t */
+  t = t + t * r;         /* error <= 0.5 + 0.5/3 + epsilon */
+
+  return t;
 }
 
 /* ---- bench-math's own (crates/bench-math/src/basic.rs) ---- */

@@ -90,7 +90,7 @@ test("an image that holds pointers (a constant list of lists of strings) is plac
 // Green probes: things the review checked and found sound, kept as guards.
 const MATH = `bench 1
 fn all(x: f64, y: f64) -> f64 {
-  return exp(x) + log(y) + sin(x) + cos(y) + tan(x) + sign(x - y) + roundHalfUp(x) + roundHalfAway(y) + roundHalfEven(x) + atan2(x, y) + pow(y, x) + hypot(x, y) + hypot(x, y, 2.0) + x % y
+  return exp(x) + log(y) + sin(x) + cos(y) + tan(x) + sign(x - y) + roundHalfUp(x) + roundHalfAway(y) + roundHalfEven(x) + atan2(x, y) + asin(sin(x)) + acos(cos(y)) + cbrt(x - y) + pow(y, x) + hypot(x, y) + hypot(x, y, 2.0) + x % y
 }
 `;
 

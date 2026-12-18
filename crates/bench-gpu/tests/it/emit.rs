@@ -230,3 +230,25 @@ fn a_prelude_is_written_once_however_often_it_is_used() {
     assert_eq!(g.source.matches("float wb_pow(float x, float y)").count(), 1);
     assert!(g.lines.iter().any(|l| matches!(l, LineOrigin::Prelude("wb_pow"))));
 }
+
+#[test]
+fn asin_acos_and_cbrt_are_guarded_and_agree_with_the_ir_interpreter() {
+    let r = rig(
+        "fn inverse(x: f32) -> f32 { return asin(x) + acos(x) + cbrt(x) + cbrt(-x) }",
+        "return vec4f(inverse(0.5), 0.0, 0.0, 1.0)",
+    );
+    let glsl = emit(&r.m);
+    for needle in [
+        "float wb_asin(",
+        "float wb_acos(",
+        "float wb_cbrt(",
+        "wb_asin(",
+        "wb_acos(",
+        "wb_cbrt(",
+    ] {
+        assert!(glsl.source.contains(needle), "missing `{needle}`:\n{}", glsl.source);
+    }
+    for x in [-0.9f32, -0.5, 0.0, 0.25, 0.5, 1.0] {
+        r.agree("inverse", &[V::F(x)]);
+    }
+}

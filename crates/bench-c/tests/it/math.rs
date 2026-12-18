@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 const GOLDEN_FNS: &[&str] = &[
-    "sin", "cos", "tan", "exp", "log", "sign", "round", "atan2", "pow", "hypot", "hypot3",
+    "sin", "cos", "tan", "asin", "acos", "cbrt", "exp", "log", "sign", "round", "atan2", "pow", "hypot", "hypot3",
 ];
 const GENERATED_FNS: &[&str] = &["round_away", "round_even", "fmod"];
 
@@ -187,7 +187,7 @@ fn every_golden_case_runs_free_of_undefined_behavior() {
     }
 }
 
-/// Random inputs (edge values, halves, random bit patterns, tiny and huge exponents) for all fourteen
+/// Random inputs (edge values, halves, random bit patterns, tiny and huge exponents) for all seventeen
 /// functions, the expected bits from bench-math's Rust: the goldens are sampled from V8's own tests and a
 /// branch they miss would pass them.
 #[test]
@@ -205,10 +205,13 @@ fn random_inputs_give_bench_maths_bits_at_o2() {
     let mut files: Vec<(&str, String)> = Vec::new();
     type F1 = fn(f64) -> f64;
     type F2 = fn(f64, f64) -> f64;
-    let ones: [(&str, F1); 9] = [
+    let ones: [(&str, F1); 12] = [
         ("sin", m::sin),
         ("cos", m::cos),
         ("tan", m::tan),
+        ("asin", m::asin),
+        ("acos", m::acos),
+        ("cbrt", m::cbrt),
         ("exp", m::exp),
         ("log", m::log),
         ("sign", m::sign),

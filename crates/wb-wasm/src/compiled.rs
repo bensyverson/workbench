@@ -213,6 +213,8 @@ math1! {
     bench_math_exp => bench_math::exp, bench_math_log => bench_math::log,
     bench_math_sin => bench_math::sin, bench_math_cos => bench_math::cos,
     bench_math_tan => bench_math::tan, bench_math_sign => bench_math::sign,
+    bench_math_asin => bench_math::asin, bench_math_acos => bench_math::acos,
+    bench_math_cbrt => bench_math::cbrt,
     bench_math_roundHalfUp => bench_math::round_half_up,
     bench_math_roundHalfAway => bench_math::round_half_away,
     bench_math_roundHalfEven => bench_math::round_half_even,

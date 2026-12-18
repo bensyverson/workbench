@@ -393,6 +393,9 @@ fn builtin(b: Builtin, a: &[V]) -> V {
         Builtin::RoundHalfUp => f1(a, m::round_half_up),
         Builtin::RoundHalfAway => f1(a, m::round_half_away),
         Builtin::RoundHalfEven => f1(a, m::round_half_even),
+        Builtin::Asin => f1(a, m::asin),
+        Builtin::Acos => f1(a, m::acos),
+        Builtin::Cbrt => f1(a, m::cbrt),
         Builtin::Atan2 => V::F(r(m::atan2(a[0].f() as f64, a[1].f() as f64))),
         Builtin::Pow => V::F(r(m::pow(a[0].f() as f64, a[1].f() as f64))),
         Builtin::Hypot => {

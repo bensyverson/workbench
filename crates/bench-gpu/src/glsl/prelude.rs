@@ -1,5 +1,5 @@
 //! The guarded spellings: GLSL functions the emitter writes where GLSL leaves undefined what
-//! Bench defines (`pow` with a negative base, `sqrt` of a negative number, `atan2(0, 0)`, ...), or
+//! Bench defines (`pow` with a negative base, `sqrt` of a negative number, `atan2(0, 0)`, `asin` past 1, `cbrt` of a negative number, ...), or
 //! has no function of Bench's meaning (`roundHalfUp`, Bench's `mix` and `normalize`). NaN is best
 //! effort: GLSL ES 3.00 does not promise `isnan` or NaN propagation, so a guard builds one from
 //! its bits and a program that depends on a NaN's identity can differ.
@@ -52,6 +52,9 @@ fn text(name: &str, ty: Option<GType>) -> String {
             "float wb_log(float x) {{\n  if (x < 0.0) {{ return {NAN}; }}\n  if (x == 0.0) {{ return -{INF}; }}\n  return log(x);\n}}\n"
         ),
         "wb_atan2" => "float wb_atan2(float y, float x) {\n  return (x == 0.0 && y == 0.0) ? 0.0 : atan(y, x);\n}\n".to_string(),
+        "wb_asin" => format!("float wb_asin(float x) {{\n  return abs(x) > 1.0 ? {NAN} : asin(x);\n}}\n"),
+        "wb_acos" => format!("float wb_acos(float x) {{\n  return abs(x) > 1.0 ? {NAN} : acos(x);\n}}\n"),
+        "wb_cbrt" => "float wb_cbrt(float x) {\n  return x == 0.0 ? x : sign(x) * pow(abs(x), 1.0 / 3.0);\n}\n".to_string(),
         "wb_round_half_up" => {
             "float wb_round_half_up(float x) {\n  float r = floor(x);\n  return x - r >= 0.5 ? r + 1.0 : r;\n}\n".to_string()
         }
