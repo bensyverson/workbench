@@ -62,17 +62,20 @@ pub fn check_gpu_slots(c: &Checked) -> Vec<ProfileFinding> {
     }
 }
 
-/// Whether `t` is the host's `Picture` ([host.picture]): a record named `Picture` of `int`, `int`
-/// and `Bytes`. A `gpu` function reads one through `shade.texel` and `shade.sample`; the GPU
-/// lowering takes it apart into a texture and its two `int`s (bench-gpu recognizes it by this).
+/// Whether `t` is the host's `Picture` ([host.picture]): the record named `Picture` of `int`, `int`
+/// and `Bytes` declared in the kit's built-in `host` package, as [`is_texel`] recognizes
+/// `shade.texel` by its declaration — a user record of the same name and shape is ordinary Bench.
+/// A `gpu` function reads one through `shade.texel` and `shade.sample`; the GPU lowering takes it
+/// apart into a texture and its two `int`s (bench-gpu recognizes it by this).
 pub fn is_picture(p: &Program, t: crate::types::TypeId) -> bool {
     match p.types.get(t) {
-        Some(Ty::Record { name, fields, .. }) => {
+        Some(Ty::Record { decl, name, fields, .. }) => {
             name == "Picture"
                 && fields.len() == 3
                 && matches!(p.types.get(fields[0].ty), Some(Ty::Int(IntTy::I32)))
                 && matches!(p.types.get(fields[1].ty), Some(Ty::Int(IntTy::I32)))
                 && matches!(p.types.get(fields[2].ty), Some(Ty::Bytes))
+                && p.kit_package.get(decl.file.0 as usize).and_then(|k| k.as_deref()) == Some("host")
         }
         _ => false,
     }

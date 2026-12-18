@@ -218,17 +218,161 @@ fn p(s: S, uv: vec2f) -> vec4f { return vec4f(f32(s.xs.count), 0.0, 0.0, 1.0) }"
     assert!(r.iter().any(|n| n.code == Code::R008), "{r:?}");
 }
 
-#[test]
-fn a_whole_list_leaving_the_loop_is_refused_not_miscompiled() {
-    let src = "fn total(xs: [f32 max 1000]) -> f32 {
+/// A helper that sums a list it is given: the list is a capture past R008, so it rides a data
+/// texture and the helper takes it as the texture and the count.
+const HELPER_SUM: &str = "fn sum(xs: [f32 max 1000]) -> f32 {
   var s: f32 = 0.0
   for x in xs { s += x }
   return s
 }
-fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f { return vec4f(total(xs), 0.0, 0.0, 1.0) }";
+fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f { return vec4f(sum(xs), 0.0, 0.0, 1.0) }";
+
+#[test]
+fn a_spilled_list_goes_to_a_helper_that_loops_it() {
+    let b = build(HELPER_SUM, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    for n in [0, 1, 77, 1000] {
+        agrees(&b, &m, &list_of_f32(&samples(n)));
+    }
+}
+
+const HELPER_INDEX: &str = "fn via_index(xs: [f32 max 1000]) -> f32 {
+  var s: f32 = 0.0
+  for i in 0 ..< xs.count { s += xs[i] }
+  return s
+}
+fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f { return vec4f(via_index(xs), 0.0, 0.0, 1.0) }";
+
+#[test]
+fn a_spilled_list_goes_to_a_helper_that_indexes_it() {
+    let b = build(HELPER_INDEX, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    for n in [0, 1, 77, 1000] {
+        agrees(&b, &m, &list_of_f32(&samples(n)));
+    }
+}
+
+const HELPER_RECORDS: &str = "record Q { a: f32, b: f32, c: f32 }
+fn mix(ps: [Q max 400]) -> f32 {
+  var s: f32 = 0.0
+  for q in ps { s += q.a + q.b * q.c }
+  return s
+}
+fn p(ps: [Q max 400], uv: vec2f) -> vec4f { return vec4f(mix(ps), 0.0, 0.0, 1.0) }";
+
+#[test]
+fn a_spilled_list_of_records_goes_to_a_helper() {
+    let b = build(HELPER_RECORDS, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    assert_eq!(m.data_captures().len(), 1);
+    for n in [0, 1, 77, 400] {
+        let xs = Val::List(std::rc::Rc::new(
+            (0..n)
+                .map(|i| {
+                    let f = |x: f32| Val::F64(f64::from(x));
+                    Val::Record(std::rc::Rc::new(bench_rt::Rec {
+                        decl: bench_check::DeclRef {
+                            file: bench_check::FileId(0),
+                            index: 0,
+                        },
+                        index: 0,
+                        fields: vec![f(i as f32 * 0.5 - 3.0), f(-(i as f32) * 0.125), f(f32::MIN_POSITIVE)],
+                    }))
+                })
+                .collect(),
+        ));
+        agrees(&b, &m, &xs);
+    }
+}
+
+#[test]
+fn a_list_that_fits_goes_to_a_helper_as_it_always_has() {
+    let src = "fn sum(xs: [f32 max 200]) -> f32 {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return s
+}
+fn p(xs: [f32 max 200], uv: vec2f) -> vec4f { return vec4f(sum(xs), 0.0, 0.0, 1.0) }";
+    let b = build(src, &["p"]);
+    let (m, glsl) = compile(&b.prog, b.entry("p", 1)).expect("fits");
+    assert!(m.data_captures().is_empty());
+    assert!(
+        glsl.source.contains("uniform List_of_f32_max_200 u_xs;"),
+        "{}",
+        glsl.source
+    );
+    // the list is the struct uniform it always was: run the LIR and the IR interpreter together
+    for n in [0, 1, 77, 200] {
+        let xs = samples(n);
+        let captured = vec![V::Agg(vec![
+            V::I(xs.len() as i32),
+            V::Agg(xs.iter().map(|x| V::F(*x)).collect()),
+        ])];
+        let lir = LirInterp {
+            module: &m,
+            uniforms: b.uniform_values(&m, &captured),
+        };
+        for (x, y) in [(0.0f32, 0.0f32), (0.3, 0.9), (1.0, 0.5)] {
+            let got = lir.run(m.funcs.len() - 1, vec![V::Vec(vec![x, y])]);
+            let px = Val::VecF(2, std::rc::Rc::new([f64::from(x), f64::from(y), 0.0, 0.0]));
+            let want = from_val(
+                &b.ir_run(b.entry("p", 1).func, vec![list_of_f32(&xs), px]),
+                GType::Vec(4),
+            );
+            assert!(got.same(&want), "at ({x}, {y}): LIR {got:?} vs IR {want:?}");
+        }
+    }
+}
+
+// The whole list passed to a helper used to be a clean R002; a helper that counts, indexes or
+// loops it now takes its texture and count. What the texture still cannot serve stays refused.
+#[test]
+fn a_list_returned_or_bound_inside_a_helper_is_refused_not_miscompiled() {
+    let returned = "fn grab(xs: [f32 max 1000]) -> [f32 max 1000] { return xs }
+fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f { return vec4f(f32(grab(xs).count), 0.0, 0.0, 1.0) }";
+    let b = build(returned, &["p"]);
+    let r = b.refusals(b.entry("p", 1));
+    assert!(r.iter().any(|n| n.code == Code::R002), "{r:?}");
+    let bound = "fn peek(xs: [f32 max 1000]) -> f32 {
+  let y = xs
+  return f32(y.count)
+}
+fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f { return vec4f(peek(xs), 0.0, 0.0, 1.0) }";
+    let b = build(bound, &["p"]);
+    let r = b.refusals(b.entry("p", 1));
+    assert!(r.iter().any(|n| n.code == Code::R002), "{r:?}");
+}
+
+#[test]
+fn a_helper_called_with_both_a_spilled_and_a_plain_list_is_refused() {
+    // a helper's parameter has one form: `a` spills, `b` fits, and `sum` cannot be both
+    let src = "fn sum(xs: [f32 max 1000]) -> f32 {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return s
+}
+fn p(a: [f32 max 1000], b: [f32 max 200], uv: vec2f) -> vec4f {
+  return vec4f(sum(a) + sum(b), 0.0, 0.0, 1.0)
+}";
     let b = build(src, &["p"]);
     let r = b.refusals(b.entry("p", 1));
     assert!(r.iter().any(|n| n.code == Code::R002), "{r:?}");
+}
+
+#[test]
+fn a_spilled_list_passes_on_from_helper_to_helper() {
+    let src = "fn sum(xs: [f32 max 1000]) -> f32 {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return s
+}
+fn twice(xs: [f32 max 1000]) -> f32 { return sum(xs) + sum(xs) }
+fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f { return vec4f(twice(xs), 0.0, 0.0, 1.0) }";
+    let b = build(src, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    for n in [0, 1, 77, 1000] {
+        agrees(&b, &m, &list_of_f32(&samples(n)));
+    }
 }
 
 #[test]

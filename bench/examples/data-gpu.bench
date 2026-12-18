@@ -80,7 +80,7 @@ pub ui Field {
     let ys = samples()
     return el(.svg, .(), [
       surface((uv) => {
-        // the lists are read here, where they are captured: a list in a data texture is not passed to a function
+        // the lists are read here, where they are captured; a helper may also take a spilled list whole (two parameters, the texture and its count)
         var hit: f32 = 0.0
         var tinted: f32 = 0.0
         for m in ms {

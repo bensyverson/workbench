@@ -11,6 +11,15 @@ use crate::lir::*;
 use crate::refuse::Code;
 use bench_ir::{ExprId, Place, SrcSpan, Step, Ty, TypeId, Value};
 
+/// Where a spilled list's words live while a function lowers.
+#[derive(Clone, Copy)]
+pub(super) enum Data {
+    /// A capture's texture uniform; its count is the `int` uniform after it.
+    Capture(UniformId),
+    /// A function's texture parameter; its count is the parameter beside it (`Fcx::spills`).
+    Param(VarId),
+}
+
 /// What a struct field is called in a record, tuple, optional, union or list.
 const TAG: &str = "tag";
 const SOME: &str = "some";
@@ -159,24 +168,37 @@ impl<'p> Lowering<'p> {
         }
     }
 
-    /// Whether `e` is the marker of a list held in a data texture: its texture uniform, typed as the list (or,
-    /// for its items, as the array).
-    pub(super) fn data_marker(&self, e: &Expr) -> Option<UniformId> {
+    /// Whether `e` is the marker of a list held in a data texture: a capture's texture uniform or a
+    /// function's texture parameter, typed as the list (or, for its items, as the array).
+    pub(super) fn data_marker(&self, e: &Expr) -> Option<Data> {
         match e.kind {
-            ExprKind::Uniform(u) if self.uniforms.get(u.0 as usize).is_some_and(|x| x.list.is_some()) => Some(u),
+            ExprKind::Uniform(u) if self.uniforms.get(u.0 as usize).is_some_and(|x| x.list.is_some()) => {
+                Some(Data::Capture(u))
+            }
+            ExprKind::Var(v) if self.cur.spills.iter().any(|(_, t, _, _)| *t == v) => Some(Data::Param(v)),
             _ => None,
         }
     }
 
-    /// `<xs>.count` or `<xs>.items` of a list in a data texture: the count is the `int` uniform beside the texture
-    /// and the items are a marker an index or a loop reads through [`Self::item_at`].
-    pub(super) fn data_field(&self, tex: UniformId, a: &Expr, index: usize, span: SrcSpan) -> Option<Expr> {
+    /// `<xs>.count` or `<xs>.items` of a list in a data texture: the count is the `int` beside the
+    /// texture (the uniform after it, or the parameter beside it) and the items are a marker an
+    /// index or a loop reads through [`Self::item_at`].
+    pub(super) fn data_field(&self, tex: Data, a: &Expr, index: usize, span: SrcSpan) -> Option<Expr> {
         match index {
-            0 => Some(self.mk(GType::I32, span, ExprKind::Uniform(UniformId(tex.0 + 1)))),
+            0 => Some(match tex {
+                Data::Capture(u) => self.mk(GType::I32, span, ExprKind::Uniform(UniformId(u.0 + 1))),
+                Data::Param(v) => {
+                    let (_, _, count, _) = *self.cur.spills.iter().find(|(_, t, _, _)| *t == v)?;
+                    self.mk(GType::I32, span, ExprKind::Var(count))
+                }
+            }),
             1 => {
                 let GType::Struct(s) = a.ty else { return None };
                 let items = self.types.structs.get(s.0 as usize)?.fields.get(1)?.ty;
-                Some(self.mk(items, span, ExprKind::Uniform(tex)))
+                Some(match tex {
+                    Data::Capture(u) => self.mk(items, span, ExprKind::Uniform(u)),
+                    Data::Param(v) => self.mk(items, span, ExprKind::Var(v)),
+                })
             }
             _ => None,
         }
@@ -202,7 +224,10 @@ impl<'p> Lowering<'p> {
                 ExprKind::Binary(BinOp::MulW, Box::new(i), Box::new(k)),
             )
         };
-        let texture = self.mk(self.uniforms[tex.0 as usize].ty, span, ExprKind::Uniform(tex));
+        let texture = match tex {
+            Data::Capture(u) => self.mk(self.uniforms[u.0 as usize].ty, span, ExprKind::Uniform(u)),
+            Data::Param(v) => self.mk(self.cur.vars[v.0 as usize].ty, span, ExprKind::Var(v)),
+        };
         let mut at = 0;
         self.read_words(&texture, &base, elem, &mut at, span)
     }

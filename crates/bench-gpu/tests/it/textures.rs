@@ -329,6 +329,23 @@ fn a_user_package_function_named_texel_lowers_as_ordinary_bench() {
     assert_user_texel_is_ordinary(&rig_with(src, sources));
 }
 
+/// A user record with the host's `Picture` name and shape is the user's own record: a capture of
+/// one is an ordinary record capture, and its `Bytes` field is refused R002 as any Bytes has no
+/// form on the GPU (the record is recognized by its declaration in the kit's `host` package, as
+/// `shade.texel` is by its declaration in `shade`).
+#[test]
+fn a_user_record_named_picture_is_not_the_hosts_picture() {
+    let src = "record Picture { width: int, height: int, rgba: Bytes }\n\nfn p(pic: Picture, uv: vec2f) -> vec4f {\n  return vec4f(uv.x, uv.y, 0.0, 1.0)\n}\n";
+    let b = rig(src);
+    let refusals = b.refusals(b.entry("p", 1));
+    assert!(
+        refusals
+            .iter()
+            .any(|n| n.code == Code::R002 && n.message.contains("bytes")),
+        "{refusals:?}"
+    );
+}
+
 #[test]
 fn a_texture_program_says_its_sampler_precision_and_a_plain_one_does_not() {
     // a fragment shader's `sampler2D` defaults to `lowp`: said, not left to the default

@@ -81,6 +81,7 @@ fn lower_once(prog: &bench_ir::Program, entry: Entry, spill: &[usize]) -> (Resul
         refused: Vec::new(),
         stack: Vec::new(),
         done: HashMap::new(),
+        list_spills: HashMap::new(),
         funcs: Vec::new(),
         uniforms: Vec::new(),
         param_uniforms: HashMap::new(),
@@ -186,6 +187,10 @@ struct Fcx<'p> {
     /// The function's `Picture` parameters, each as its three: the local, then the texture's and
     /// the two `int`s' variables (a helper like `shade.sample` takes a picture as its parameter).
     pictures: Vec<(LocalId, VarId, VarId, VarId)>,
+    /// The function's spilled-list parameters, each as its pair: the local, the texture's variable
+    /// (an `RGBA32UI`, the marker `.count`, an index and a loop read through), the count's variable
+    /// and the list's type. A list in a data texture goes to a helper as these two parameters.
+    spills: Vec<(LocalId, VarId, VarId, GType)>,
     loops: Vec<bench_ir::Label>,
     /// The trapping operations of this function the proof pass shows cannot trap.
     proven: bench_ir::Proven,
@@ -201,6 +206,9 @@ struct Lowering<'p> {
     /// The call chain being lowered, entry first.
     stack: Vec<FuncId>,
     done: HashMap<FuncId, usize>,
+    /// Each helper's list parameters that go as data textures (texture and count), fixed by its
+    /// first call: a helper's parameter has one form, so a call with the other form is refused.
+    list_spills: HashMap<FuncId, Vec<usize>>,
     funcs: Vec<Func>,
     uniforms: Vec<Uniform>,
     param_uniforms: HashMap<bench_ir::ConstId, UniformId>,
@@ -300,7 +308,7 @@ impl<'p> Lowering<'p> {
             );
             return None;
         }
-        let idx = self.function(entry.func, Some(entry.captures))?;
+        let idx = self.function(entry.func, Some(entry.captures), &[])?;
         // The pixel's input is one vec2f and the color a vec4f or vec3f.
         let lowered = &self.funcs[idx];
         let span = lowered.span;
@@ -322,10 +330,14 @@ impl<'p> Lowering<'p> {
     }
 
     /// Lowers `fid` (once) and gives its index in `funcs`. `entry_captures` is `Some` for the entry:
-    /// its leading parameters are uniforms.
-    fn function(&mut self, fid: FuncId, entry_captures: Option<usize>) -> Option<usize> {
+    /// its leading parameters are uniforms. `spill_params` names the function's list parameters that
+    /// arrive as data textures (their texture and count), fixed by the first call.
+    fn function(&mut self, fid: FuncId, entry_captures: Option<usize>, spill_params: &[usize]) -> Option<usize> {
         if let Some(i) = self.done.get(&fid) {
             return Some(*i);
+        }
+        if entry_captures.is_none() {
+            self.list_spills.entry(fid).or_insert_with(|| spill_params.to_vec());
         }
         let f: &'p Function = self.prog.funcs.get(fid.index())?;
         self.stack.push(fid);
@@ -390,6 +402,15 @@ impl<'p> Lowering<'p> {
                 }
                 let id = self.capture_uniform(&local.name, ty, i);
                 self.cur.captures.insert(p.local, CaptureRef::Plain(id));
+            } else if spill_params.contains(&i) && self.list_struct(ty).is_some() {
+                // A spilled-list parameter: the texture and the count arrive as two parameters
+                // (the call site passes a data texture's pair or its own parameter's pair). The
+                // local reads as the texture's marker; only `.count`, an index and a loop take it
+                // apart, and `escape::stray_texture` refuses any other read of it.
+                let tex = self.new_var(&local.name, GType::Texture(TexFormat::Rgba32UI));
+                let count = self.new_var(&format!("{}_count", local.name), GType::I32);
+                params += 2;
+                self.cur.spills.push((p.local, tex, count, ty));
             } else {
                 let v = VarId(self.cur.vars.len() as u32);
                 self.cur.vars.push(Var {
@@ -402,8 +423,24 @@ impl<'p> Lowering<'p> {
         }
         let ret = self.gty(f.result, span);
         let body = self.block(f.body);
+        let mut stray = None;
+        for (_, tex, _, _) in &self.cur.spills {
+            if let Some(span) = escape::stray_texture(&body, *tex) {
+                stray = Some((span, self.cur.vars[tex.0 as usize].name.clone()));
+            }
+        }
         let cur = std::mem::replace(&mut self.cur, outer);
         self.stack.pop();
+        if let Some((span, name)) = stray {
+            self.refuse(
+                Code::R002,
+                span,
+                format!(
+                    "the list `{name}` is held in a data texture, and a helper may only count it, index it or loop it: it cannot be returned, bound, stored or passed on"
+                ),
+            );
+            ok = false;
+        }
         let (ret, body) = (ret?, body);
         if !ok {
             return None;

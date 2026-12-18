@@ -165,6 +165,11 @@ impl<'p> Lowering<'p> {
                 CaptureRef::Data { tex, list } => Some(self.mk(list, span, ExprKind::Uniform(tex))),
             };
         }
+        // a spilled-list parameter's marker: the same reads as a capture's, refused anywhere else by
+        // `escape::stray_texture`
+        if let Some((_, tex, _, list)) = self.cur.spills.iter().find(|(pl, ..)| *pl == l).copied() {
+            return Some(self.mk(list, span, ExprKind::Var(tex)));
+        }
         let v = self.var_of(l, span)?;
         let ty = self.cur.vars[v.0 as usize].ty;
         Some(self.mk(ty, span, ExprKind::Var(v)))
@@ -757,6 +762,33 @@ impl<'p> Lowering<'p> {
             return self.texel_call(args, span);
         }
         let callee = &self.prog.funcs[func.index()];
+        // The list parameters whose argument holds a data texture: a helper takes those lists as
+        // their texture and count (the way a `Picture` goes as three). The first call fixes the
+        // helper's form; a later call with the other form is refused, for a parameter has one form.
+        let mut spills: Vec<usize> = Vec::new();
+        for (ai, a) in args.iter().enumerate() {
+            let bench_ir::Arg::Value(e) = a else { continue };
+            let is_list = callee
+                .params
+                .get(ai)
+                .and_then(|p| callee.local(p.local))
+                .is_some_and(|l| matches!(self.prog.types.get(l.ty), Some(Ty::List { max: Some(_), .. })));
+            if is_list && self.spill_source(*e).is_some() {
+                spills.push(ai);
+            }
+        }
+        if let Some(recorded) = self.list_spills.get(&func)
+            && *recorded != spills
+        {
+            self.refuse(
+                Code::R002,
+                span,
+                format!(
+                    "it calls {name} with a list held in a data texture at one call and a plain list at another, and a helper's parameter has one form; read the list where it is captured, or give the plain call its own helper"
+                ),
+            );
+            return None;
+        }
         let mut lowered = Vec::new();
         let mut ok = true;
         for (ai, a) in args.iter().enumerate() {
@@ -777,6 +809,19 @@ impl<'p> Lowering<'p> {
                             }
                             None => ok = false,
                         }
+                    } else if spills.contains(&ai) {
+                        // A spilled list takes two LIR arguments: its texture and its count
+                        match self.spill_source(*e) {
+                            Some(SpillSource::Capture(tex)) => {
+                                lowered.push(self.uniform_ref(tex, span));
+                                lowered.push(self.uniform_ref(UniformId(tex.0 + 1), span));
+                            }
+                            Some(SpillSource::Param(tex, count)) => {
+                                lowered.push(self.mk(GType::Texture(TexFormat::Rgba32UI), span, ExprKind::Var(tex)));
+                                lowered.push(self.mk(GType::I32, span, ExprKind::Var(count)));
+                            }
+                            None => ok = false,
+                        }
                     } else {
                         match self.expr(*e) {
                             Some(x) => lowered.push(x),
@@ -790,7 +835,7 @@ impl<'p> Lowering<'p> {
                 }
             }
         }
-        let idx = self.function(func, None);
+        let idx = self.function(func, None, &spills);
         let idx = idx?;
         if !ok {
             return None;
@@ -798,6 +843,32 @@ impl<'p> Lowering<'p> {
         let ty = self.funcs[idx].ret;
         Some(self.mk(ty, span, ExprKind::Helper(idx, lowered)))
     }
+}
+
+impl<'p> Lowering<'p> {
+    /// Where an argument's list lives: a capture's data texture or the current function's own
+    /// spilled-list parameter. A list anywhere else is not spilled.
+    fn spill_source(&self, e: ExprId) -> Option<SpillSource> {
+        let f = self.cur.f?;
+        let Ik::Local(l) = f.expr(e).map(|x| &x.kind)? else {
+            return None;
+        };
+        if let Some(CaptureRef::Data { tex, .. }) = self.cur.captures.get(l).copied() {
+            return Some(SpillSource::Capture(tex));
+        }
+        self.cur
+            .spills
+            .iter()
+            .find(|(pl, ..)| *pl == *l)
+            .map(|(_, tex, count, _)| SpillSource::Param(*tex, *count))
+    }
+}
+
+/// Where an argument's list lives while it goes to a helper: a capture's data texture, or the
+/// current function's own spilled-list parameter (its texture and count variables).
+enum SpillSource {
+    Capture(UniformId),
+    Param(VarId, VarId),
 }
 
 fn cmp_op(op: CmpOp) -> BinOp {
