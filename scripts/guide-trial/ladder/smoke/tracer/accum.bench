@@ -1,0 +1,48 @@
+bench 1
+use view { Node, View, Extent, el, accumulate }
+
+// Rung 4c's smoke solution: the smallest accumulating picture, a disc whose edge the 16 passes soften, so a readback
+// is neither flat nor clipped.
+
+pub builder Tracer {
+  /// How far a pass looks from its pixel.
+  spread: Param<f64>,
+}
+
+record State { shown: bool = true }
+
+pub language Tracer {
+  fn init(p: Tracer) -> State {
+    return State()
+  }
+}
+
+fn offset(k: int) -> vec2f {
+  return vec2f(f32((k *% 5) & 15), f32((k *% 11 +% 3) & 15)) * (1.0 / 16.0) - vec2f(0.5, 0.5)
+}
+
+fn radiance(p: vec2f) -> vec4f {
+  var v: f32 = 0.2
+  if length(p - vec2f(0.5, 0.5)) < 0.3 {
+    v = 0.8
+  }
+  return vec4f(v, p.x * 0.5, p.y * 0.5, 1.0)
+}
+
+pub let first = Tracer()
+  .spread(param(0.05, in: 0.0...0.3))
+
+frame square: 2
+
+pub ui Tracer {
+  frame square(st: State, p: Tracer) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Accumulate
+  fn picture(st: State, p: Tracer, v: View) -> Node @ square {
+    let r = f32(p.spread.value)
+    return el(.svg, .(), [
+      accumulate((uv, k) => radiance(uv + offset(k) * r), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0, passes: 16)),
+    ])
+  }
+}

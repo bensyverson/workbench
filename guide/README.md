@@ -51,6 +51,8 @@ With the file-path routing (leaf `7cJYVt`, 2026-12-12), by the test's estimate: 
 
 With the file-tool section in `topics/native.md` (leaf `ywEhxN`, 2026-12-12), by the test's estimate: `topics/native.md` about 2,920, now the largest topic page (just over `views-and-controls.md`'s 2,905), so the first read is 8,100 or just under; it was kept there by tightening the section's own text. `topics/data-files.md` about 2,860. Not measured by the API counter.
 
+With the accumulation recipe (leaf `ApoLVo`, 2026-12-21), by the test's estimate: `topics/gpu.md` about 3,420 (over its 2,500 target: a warning; the recipe is a whole checked block, and a shorter shape left a model to guess the `int` argument, the show function and the restart rule). `topics/native.md` (about 3,560) is still the largest, so the first read did not move. Not measured by the API counter.
+
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
 With the csv ceiling and the book's stdin rule (leaves `6DNYEg`, `WAImmx`, 2026-12-10), by the test's estimate: `topics/host.md` 2,895 — under `views-and-controls.md`, so the first read did not move: the csv ceiling (about 2 MB, cells) and the sliced reader went into the `csv` row, paid for by merging the headless script's general verb lines into one pointer and tightening four clauses. `start.md` 2,910 (`int(<f>)` wants `floor()` first; the duplicate "fix the first finding" clause and the trap-title pointer gave it back), `topics/book.md` 2,138 (the empty-page Quick Start rule, `--book`'s stdin), and the first read 8,089. Not measured by the API counter.

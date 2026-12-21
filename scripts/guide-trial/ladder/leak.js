@@ -7,12 +7,17 @@ import { isMain } from "./common.js";
 /** Words no blind rung's text may hold: the later rungs (a tracer, a graphics card, a camera, a chip). */
 const LATER = String.raw`\btrac(?:e|es|ed|ing|er|ers)\b|\brender\w*|\bgpu\b|\bshader\w*|\bwebgl\b|\bphotograph\w*|\bcamera\w*|\bsensors?\b|\besp32\b|\bqemu\b|\bmicrocontroller\w*|\bladder\b|\brungs?\b`;
 
+/** Rung 4's list. */
+const TRACER = String.raw`\bladder\b|\brungs?\b|\besp32\b|\bqemu\b|\bchips?\b|\bmicrocontroller\w*|\bmac app\b|\bmacos\b|\bmetal\b|\bphotograph\w*|\bsensors?\b`;
+
 /** Per rung: a regular expression source. Rung 1 (cad) also holds back light, rays and the lens toolkit's tasks; rung 2 (lens) the CAD language and 3D; rung A (motion) tracing, lenses and glass. */
 export const FORBIDDEN = /** @type {Record<string, string>} */ ({
   cad: `${LATER}|\\brays?\\b|\\bspectral\\b|\\bprism\\b|\\bdispersion\\b|\\banimat\\w*`,
   lens: `${LATER}|\\bCAD\\b|\\b3D\\b|\\bsolids?\\b|\\banimat\\w*`,
   // Rung 4 is the tracer: tracing, rendering, the GPU, shaders, glass and lenses are its own words; the later rungs' are not.
-  tracer: String.raw`\bladder\b|\brungs?\b|\besp32\b|\bqemu\b|\bchips?\b|\bmicrocontroller\w*|\bmac app\b|\bmacos\b|\bmetal\b|\bphotograph\w*|\bsensors?\b`,
+  tracer: TRACER,
+  // Rung 4c is rung 4's request unchanged, for agents whose docs now teach accumulation: the same words.
+  "tracer-gpu": TRACER,
   // Rung 4b (the tracer as a Mac app) is a tracer and a Mac app; it holds back how the speed is reached (Metal, threads, a web view, the graphics card, shaders) and the later rungs.
   // Rung 6 (the tracer on an ESP32) names the chip, serial lines and QEMU itself; only the later rungs stay out.
   "tracer-esp32": String.raw`\bladder\b|\brungs?\b|\bmac app\b|\bmacos\b|\bmetal\b|\bphotograph\w*|\bsensors?\b`,

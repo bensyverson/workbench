@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { decodePng, palette } from "../native/png.js";
 
+/** @typedef {{ say: (ok: boolean, text: string) => boolean, note: (text: string) => void, readonly failed: number }} Report what a rung's checks print through */
+
+/** @returns {Report} */
 export function reporter() {
   let failed = 0;
   return {

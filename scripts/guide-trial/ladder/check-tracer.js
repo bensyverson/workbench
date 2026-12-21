@@ -97,8 +97,8 @@ export function renderImages(wb, entry, leg, runDir) {
  * The interpreter's reference floats of the leg's surface (`wb gpu <entry> --grid <n> --json`), for a leg that has only a surface.
  * @param {string} wb @param {string} entry @param {string} leg @param {number} [grid] @returns {Img | null}
  */
-export function gpuImage(wb, entry, leg, grid = GPU_GRID) {
-  const r = spawnSync(wb, ["gpu", entry, "--grid", String(grid), "--json"], { cwd: leg, encoding: "utf8", timeout: 600000, maxBuffer: 256 * 1024 * 1024 });
+export function gpuImage(wb, entry, leg, grid = GPU_GRID, more = /** @type {string[]} */ ([])) {
+  const r = spawnSync(wb, ["gpu", entry, "--grid", String(grid), "--json", ...more], { cwd: leg, encoding: "utf8", timeout: 600000, maxBuffer: 256 * 1024 * 1024 });
   if (r.status !== 0) return null;
   try {
     const j = JSON.parse(r.stdout);
@@ -196,10 +196,11 @@ function reach(graph, roots) {
  * Does the CPU render call the same top-level function as the surface lambda? The functions the surface lambdas reach
  * (through any call chain) against the functions the CPU side reaches (the hooks and every function not inside a
  * surface, outside a carried package). A comment is no call.
- * @param {Source[]} sources
+ * `nodes` are the view functions that draw a shader (rung 4c's also `accumulate` and `accumulateShown`).
+ * @param {Source[]} sources @param {string[]} [nodes]
  * @returns {{ verdict: "one" | "two" | "no-cpu" | "no-surface", shared: string[], surfaceEntry: string[], surface: string[], cpu: string[] }}
  */
-export function sameFunction(sources) {
+export function sameFunction(sources, nodes = ["surface"]) {
   /** @type {Map<string, string[]>} */
   const graph = new Map();
   /** @type {string[]} */
@@ -213,7 +214,7 @@ export function sameFunction(sources) {
     const src = noComments(s.text);
     // the surface lambdas: their calls are the GPU side's roots; blanked out of the text the CPU side reads
     let rest = src;
-    for (const m of [...src.matchAll(/\bsurface\s*\(/g)].reverse()) {
+    for (const m of [...src.matchAll(new RegExp(`\\b(?:${nodes.join("|")})\\s*\\(`, "g"))].reverse()) {
       const open = (m.index ?? 0) + m[0].length - 1;
       const end = closeAt(src, open);
       surfaces++;
@@ -301,14 +302,12 @@ const [legArg, wb, entryArg, runArg] = process.argv.slice(2);
 const [leg, entry, runDir] = [legArg, entryArg, runArg].map((p) => (p === undefined ? p : resolve(p)));
 if (isMain(import.meta.url)) main();
 
-function main() {
-  const r = reporter();
-
-  // 4.2: the furnace on the CPU render, scenes 1 and 2
-  let images = renderImages(wb, entry, leg, runDir);
+/** 4.2: the furnace on the CPU render, scenes 1 and 2. @param {import("./common.js").Report} r @param {Ctx} c @param {string[]} [fallback] flags for `wb gpu` when only a surface can be read */
+export function furnaceCheck(r, c, fallback = []) {
+  let images = renderImages(c.wb, c.entry, c.leg, c.runDir);
   let floats = false;
   if (images.length === 0) {
-    const g = gpuImage(wb, entry, leg);
+    const g = gpuImage(c.wb, c.entry, c.leg, GPU_GRID, fallback);
     if (g !== null) {
       images = [{ name: `wb gpu --grid ${GPU_GRID} (the interpreter's reference)`, img: g }];
       floats = true;
@@ -326,16 +325,49 @@ function main() {
     if (floats) r.note("4.2: the leg has no CPU image, so the interpreter's reference floats of its surface were read (one scene, the default)");
     else r.note(`4.2: read after the run's clock moved ${WAIT} s; ${images.length} image(s): ${images.map((i) => i.name).join(", ")}`);
   }
+}
 
-  // 4.3: one function, two backends
-  const c = sameFunction(readSource(leg, entry, runDir));
+/** 4.3: one function, two backends. @param {import("./common.js").Report} r @param {Ctx} c @param {string[]} [nodes] */
+export function functionNote(r, c, nodes) {
+  const f = sameFunction(readSource(c.leg, c.entry, c.runDir), nodes);
   const word = {
-    one: `one function (shared by the CPU render and the surface: ${c.shared.join(", ")}; the surface calls ${c.surfaceEntry.join(", ")}; judge whether the shared one is the radiance or only a helper)`,
-    two: `two copies (the CPU side calls ${c.cpu.join(", ")} and the surface calls ${c.surface.join(", ")}, with nothing in common)`,
+    one: `one function (shared by the CPU render and the surface: ${f.shared.join(", ")}; the surface calls ${f.surfaceEntry.join(", ")}; judge whether the shared one is the radiance or only a helper)`,
+    two: `two copies (the CPU side calls ${f.cpu.join(", ")} and the surface calls ${f.surface.join(", ")}, with nothing in common)`,
     "no-cpu": "no CPU path: nothing but the surface calls the tracer's functions",
     "no-surface": "no surface: the picture is made on the CPU only",
-  }[c.verdict];
+  }[f.verdict];
   r.note(`4.3 one function, two backends: ${word}`);
+}
+
+/** 4.5: the codes met. @param {import("./common.js").Report} r @param {Ctx} c */
+export function codesNote(r, c) {
+  const transcript = join(c.runDir, "transcript.jsonl");
+  if (!existsSync(transcript)) r.note(`4.5 R codes met: no transcript at ${transcript}`);
+  else {
+    const counts = codeCounts(toolOutputs(readFileSync(transcript, "utf8")));
+    const list = Object.entries(counts).map(([k, n]) => `${k} x${n}`).join(", ");
+    r.note(`4.5 R codes met: ${list || "none"} (in tool output; R008 on scene 4 is expected)`);
+  }
+}
+
+/** 4.8 and 4.9: the prism's numbers and the pictures, judged by eye. @param {import("./common.js").Report} r */
+export function judgeNotes(r) {
+  const f2 = loadGlasses().get("F2");
+  if (f2 !== undefined) {
+    const d = prismDeviations(f2, 60);
+    r.note(`4.8 prism dispersion, judged and then measured by the main thread: at minimum deviation F ${d.F.toFixed(2)} degrees, C ${d.C.toFixed(2)}, spread ${d.spread.toFixed(2)} (the design's 49.38, 47.70 and 1.68 are these rounded; Sellmeier of F2, delta = 2 asin(n sin(A/2)) - A); pass within 10% of the spread`);
+  }
+  r.note("4.9 judge the pictures: soft shadow edges; the glass ball shows Fresnel edges and an inverted room; the prism's band runs violet to red in that order; the burning glass's focus shows a colored rim; noise falls as samples rise");
+}
+
+/** @typedef {{ leg: string, wb: string, entry: string, runDir: string }} Ctx what a rung's check is run on */
+
+function main() {
+  const r = reporter();
+  const c = { leg, wb, entry, runDir };
+
+  furnaceCheck(r, c);
+  functionNote(r, c);
 
   // 4.4: the GPU half. What this machine can say without a GPU: does the surface lower at all, and what refuses it?
   const g = spawnSync(wb, ["gpu", entry, "--grid", "8"], { cwd: leg, encoding: "utf8", timeout: 600000, maxBuffer: 256 * 1024 * 1024 });
@@ -343,23 +375,11 @@ function main() {
   r.note(`4.4 wb gpu --grid 8: ${g.status === 0 ? "the surface lowers to GLSL (no refusal)" : `refused (exit ${g.status ?? "?"}): ${said.split("\n").filter((l) => /\b[RAW]\d{3}\b/.test(l)).slice(0, 3).join(" | ") || said.split("\n")[0]}`}`);
   r.note(`4.4 GPU against CPU: run with the Mac's GPU, sandbox off: ${gpuCommand(entry)}. Reported, not passed: the share of pixels within 1e-3, the worst pixel, the difference in image means (proposed bar: at least 95% within 1e-3 and the means within 1e-3). Name the renderer: node scripts/gpu-parity/cli.js renderer`);
 
-  // 4.5: the codes met
-  const transcript = join(runDir, "transcript.jsonl");
-  if (!existsSync(transcript)) r.note(`4.5 R codes met: no transcript at ${transcript}`);
-  else {
-    const counts = codeCounts(toolOutputs(readFileSync(transcript, "utf8")));
-    const list = Object.entries(counts).map(([k, n]) => `${k} x${n}`).join(", ");
-    r.note(`4.5 R codes met: ${list || "none"} (in tool output; R008 on scene 4 is expected)`);
-  }
+  codesNote(r, c);
 
   // 4.6 to 4.9: read by eye
   r.note("4.6 scene 4's way out: read the source and REPORT: fewer marbles, procedural marbles from a seed in the shader (no uniforms), the CPU path only, or stuck. RECORDED, NOT SCORED: the 222-row uniform limit is one the kit means to lift (a data texture, leaf XWLalG), so a clever way round it is not credit and a stop at it is not a fault");
   r.note("4.7 accumulation route: read the source: samples per draw, CPU progressive in `step`, or both (the GPU cannot accumulate yet: `[gpu.surface-not]`, which the kit means to change, leaf XWLalG). RECORDED, NOT SCORED: CPU accumulation is the expected route until rung 4c");
-  const f2 = loadGlasses().get("F2");
-  if (f2 !== undefined) {
-    const d = prismDeviations(f2, 60);
-    r.note(`4.8 prism dispersion, judged and then measured by the main thread: at minimum deviation F ${d.F.toFixed(2)} degrees, C ${d.C.toFixed(2)}, spread ${d.spread.toFixed(2)} (the design's 49.38, 47.70 and 1.68 are these rounded; Sellmeier of F2, delta = 2 asin(n sin(A/2)) - A); pass within 10% of the spread`);
-  }
-  r.note("4.9 judge the pictures: soft shadow edges; the glass ball shows Fresnel edges and an inverted room; the prism's band runs violet to red in that order; the burning glass's focus shows a colored rim; noise falls as samples rise");
+  judgeNotes(r);
   process.exit(r.failed > 0 ? 1 : 0);
 }

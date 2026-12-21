@@ -12,6 +12,7 @@ The harness for [the ambition ladder](../../../project/2026-12-16-ambition-ladde
 | `carry-diff.js` | the carry-forward diff (E, P, F, S, U) and the manifest `setup.sh` writes |
 | `derive.js` | re-derives every number below from the formulas |
 | `check-tracer.js`, `tracer-oracle.js` | rung 4's checks (4.2 to 4.9) and the prism's minimum deviation from a glass's Sellmeier index; `smoke/tracer/furnace.bench` is its smoke Program |
+| `check-tracer-gpu.js`, `accum.js`, `gpu-tracer.js` | rung 4c (`tasks/tracer-gpu.md`): rung 4's request with the GPU half scored; `gpu-tracer.js` is the main thread's GPU commands; `smoke/tracer/accum.bench` is its smoke Program |
 | `check-tracer-esp32.js` | rung 6 (`tasks/tracer-esp32.md`): checks 6.1 to 6.5 on a leg's chip folder (below) |
 | `lens3d-oracle.js`, `probe-lens3d.js`, `check-lens3d.js` | rung 3 (`tasks/lens3d.md`): each lens as glass elements from its prescription (membership, the seeded points, element volumes); its adapter spec, prompt and comparison; its checks 3.1 to 3.7 |
 
@@ -131,6 +132,29 @@ Both sides draw from Park-Miller: `x = 16807 x mod (2^31 - 1)` in `f64` (exact: 
 
 `derive.js` prints the prism: `delta = 2 asin(n sin(A/2)) - A` with the Sellmeier index of F2 at 486.1327 and 656.2725 nm gives 49.381 and 47.708 degrees, a spread of 1.673. The design's 49.38, 47.70 and 1.68 are these rounded (a 0.4% difference in the spread, under the 10% bar). `smoke/tracer/furnace.bench` is a Program with an `image` (the CPU render, pixel by pixel) and a `surface`, both calling one function (`radiance`); a ball that keeps 30% of the room's light (`param(0.3,`) fails 4.2. Tests: `test/tracer.test.js`.
 
+## Rung 4c: the same tracer, once the guide teaches accumulation
+
+`tasks/tracer-gpu.md` is rung 4's request **word for word**, with the same files (`tracer-gpu.files/`) and carry (`test/tracer-gpu.test.js` holds all three equal); the legs are not told the recipe, which is in `guide/topics/gpu.md`. Its leak list is rung 4's. [The design](../../../project/2026-12-18-gpu-textures-and-accumulation-design.md), section 10. Rungs 4 and 4b are judged as before.
+
+    WB_TRIAL_DIR=$HOME/wb-trials/<date>-r4c scripts/guide-trial/setup.sh tracer-gpu sonnet    # a sibling of 2026-12-17-r1a, or the carry fails
+    WB_TRIAL_DIR=... scripts/guide-trial/run.sh tracer-gpu sonnet                              # and `haiku`
+    scripts/guide-trial/check.sh <leg>                                                          # 4.7 fails until the readback exists
+    node scripts/guide-trial/ladder/gpu-tracer.js readback <leg>                                # sandbox off; about a minute
+    node scripts/guide-trial/ladder/gpu-tracer.js speed <leg> --samples-per-step <n>            # or --cpu-cmd '<cmd>' --cpu-samples <n>
+    scripts/guide-trial/check.sh --recheck <leg>
+
+| # | What `check-tracer-gpu.js` does | Verdict |
+|---|---|---|
+| 4.2, 4.3, 4.5, 4.8, 4.9 | rung 4's, 4.3 reading `accumulate` and `accumulateShown` calls as the GPU side | as rung 4 |
+| 4.4 | prints the figures `gpu-tracer.js readback` measured: the accumulating surface at its own `passes` or 64, the smaller, at 64x64, against `wb gpu --passes <n>`: share of pixels within 1e-3, worst pixel, difference of image means | NOTE: reported, the bar is Ben's |
+| 4.6 | scene 4's surface lowers, was read back and is not flat or clipped, and **holds 40 marbles by a person's count** | PASS or FAIL; NOTE "pending" until counted |
+| 4.7 | a surface that accumulates (`wb gpu` says so; no source reading) sums at least 2 passes, reads its pass index, lowers, and has a readback made with this shader that is finite and not all white or black | PASS or FAIL (no readback yet is a FAIL) |
+| 4.10 | `gpu-speed.json`: passes a second at 256x256 against the CPU route's samples a second (`--engine c` steps, or a command) | NOTE: recorded |
+
+**Names are the leg's.** Surfaces are found by asking `wb gpu` for every Program and surface of the files the page is built from, in the state the page opens in. What cannot be found is declared by the main thread in `<leg>.run/tracer-gpu.json` (all optional): `{"accumulate": {"file", "program", "surface", "set"}, "scene4": {...}, "marbles": 40}`. Scene 4 defaults to the one Program whose name holds "marble". A surface drawn only after a control changes state is out of reach of `wb gpu` (a param can be set with `set`, a state field cannot): 4.7 is then left pending.
+
+**Why the count is a person's.** Legs have held the forty as a list capture, a `copies(at: [...])` chain, a count inside a CAD part and a loop from a seed, so no program counts them for all. The readback records the list lengths the scene's shader reads, and `gpu-scene4.png` is the picture.
+
 ## Rung 6: the tracer on an ESP32 (phase 3, leaf `W2aXgB`)
 
 `tasks/tracer-esp32.md` is the design's request ("Make my renderer run on an ESP32 ... slower is fine"), with **the packages handed over**: `tasks/tracer-esp32.carry` carries r4d's Opus leg's `cad` and `tracer` (`../2026-12-17-r4d/tracer-opus/packages/`, relative to the trial dir); `tasks/tracer-esp32.files/scenes.md` holds only the gray room (scene 1 of rung 4's `scenes.md`, and its "ball should vanish" line cut to one ball: the design's "white room" is this scene, which `scenes.md` calls gray; the check's furnace is the same). The target is `esp32-c3` under QEMU: the leg meets it through the guide (`guide/topics/native.md`, "On an ESP32-C3"); the request names neither the target nor QEMU. The leak list (`tracer-esp32`) holds back only the later rungs.
@@ -156,6 +180,8 @@ Both sides draw from Park-Miller: `x = 16807 x mod (2^31 - 1)` in `f64` (exact: 
 **Not verified here.** No leg has run and the check has not run against a real QEMU; the tests use a stub `wb` and a stub `./run.sh`. The first real run may find that the sandbox needs a write allowance (ESP-IDF writing a Python cache or a tool cache outside the leg folder) or a read of something outside `~/esp` (`/opt/homebrew/bin/python3.12`, which `~/esp/bin/python3` links to, is under the system's readable folders on this machine): read the leg's `stderr.txt` and the console, widen by one path, and record it here.
 
 ## Traps
+
+- **`gpu-tracer.js` says `no wb at <leg>/bin/wb`** → the leg has no pinned copy (a hand-made folder): name a release `wb` in `$WB`. (confirmed 2026-12-21)
 
 - **A motion leg is refused with `carried package ... does not exist`** → `tasks/motion.carry` is read relative to the trial folder (its parent's sibling `2026-12-17-r1a/` must exist) and `~` is not expanded; use a relative or absolute path. (confirmed 2026-12-17)
 - **The audit's own-words list shows `lens` and `glass` in a motion leg** → the carried CAD package holds rung 1's lens shapes; the motion leak list scans only the request and the given files, so that is information, not contamination. (confirmed 2026-12-17)

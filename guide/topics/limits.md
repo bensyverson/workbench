@@ -12,7 +12,7 @@ A workbench is one person's page. For a request that needs something below, offe
     secrets         no accounts, passwords, keys or payments
     media           no microphone, camera or video; pictures are PNG and JPEG (host.md)
     devices         no serial, USB or Bluetooth; MIDI comes in and does not go out
-    GPU             a `surface` is one pass: no textures, meshes, compute or memory of its last frame
+    GPU             no meshes or compute, and no pass that reads the last frame's picture (gpu.md: a mean over passes)
     your JavaScript none: a package is Bench
 
 ## In, though you might guess otherwise
