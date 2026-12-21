@@ -1,0 +1,26 @@
+bench 1
+
+record Mat3f { x: vec3f, y: vec3f, z: vec3f }
+
+fn apply(m: Mat3f, v: vec3f) -> vec3f {
+  return m.x * v.x + m.y * v.y + m.z * v.z
+}
+
+fn compose(a: Mat3f, b: Mat3f) -> Mat3f {
+  return Mat3f(x: apply(a, b.x), y: apply(a, b.y), z: apply(a, b.z))
+}
+
+fn main() -> f64 {
+  let m = Mat3f(x: vec3f(0.0, 1.0, 0.0), y: vec3f(-1.0, 0.0, 0.0), z: vec3f(0.0, 0.0, 1.0))
+  let r = apply(compose(m, m), vec3f(1.0, 2.0, 3.0))
+  return f64(r.x) * 100.0 + f64(r.y) * 10.0 + f64(r.z)
+}
+
+fn many(n: int) -> f32 {
+  var m = Mat3f(x: vec3f(0.0, 1.0, 0.0), y: vec3f(-1.0, 0.0, 0.0), z: vec3f(0.0, 0.0, 1.0))
+  let r = m
+  for _ in 0 ..< n {
+    m = compose(m, r)
+  }
+  return m.x.x
+}

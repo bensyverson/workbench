@@ -1,0 +1,85 @@
+bench 1
+// An accumulating surface for the GPU parity check (scripts/gpu-parity): a disc over a checker, drawn as the mean of 16
+// jittered passes, the picture's edges anti-aliased by supersampling. The jitter is a function of the pass index in integer
+// arithmetic (`*%` and `&`, which cannot trap), so the interpreter and the GPU take the very same sample points; the
+// picture is DEFINED as the f32 mean of the shader over passes 0 to 15, summed in order (VIEWS.md `[gpu.accumulate]`), and
+// `show` tone-maps the mean.
+
+use view { Node, View, Extent, el, accumulateShown }
+
+pub builder Accum {
+  /// The brightness of the disc, applied to the mean.
+  gain: Param<f64>,
+}
+
+record State { shown: bool }
+
+pub language Accum {
+  fn clock(p: Accum) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Accum) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Accum) -> String {
+    return "{p.name}"
+  }
+}
+
+/// A point inside one pixel of a 64 by 64 grid for pass `k`: sixteen distinct offsets on a 4 by 4 lattice, from the pass
+/// index's bits (the lattice is scrambled by a multiplier, so consecutive passes are far apart).
+fn jitter(k: int) -> vec2f {
+  let a = (k *% 5) & 15
+  let b = (k *% 11 +% 3) & 15
+  return vec2f((f32(a) + 0.5) / 16.0 - 0.5, (f32(b) + 0.5) / 16.0 - 0.5) * (1.0 / 64.0)
+}
+
+/// A disc of radius 0.3 at the middle over an eight-square checker: hard edges, which the jitter smooths in the mean.
+record Mat3f { x: vec3f, y: vec3f, z: vec3f }
+
+fn apply(m: Mat3f, v: vec3f) -> vec3f {
+  return m.x * v.x + m.y * v.y + m.z * v.z
+}
+
+fn scene(q: vec2f) -> vec4f {
+  let m = Mat3f(x: vec3f(0.8, 0.6, 0.0), y: vec3f(-0.6, 0.8, 0.0), z: vec3f(0.0, 0.0, 1.0))
+  let t = apply(m, vec3f(q.x, q.y, 0.0))
+  let p = vec2f(t.x, t.y)
+  let d = p - vec2f(0.5, 0.5)
+  if dot(d, d) < 0.09 {
+    return vec4f(0.9, 0.35, 0.1, 1.0)
+  }
+  let fx: f32 in 0.0...2147483520.0 = (p.x * 8.0).clamped()
+  let fy: f32 in 0.0...2147483520.0 = (p.y * 8.0).clamped()
+  let cx = int(floor(fx))
+  let cy = int(floor(fy))
+  if ((cx +% cy) & 1) == 0 {
+    return vec4f(0.15, 0.2, 0.3, 1.0)
+  }
+  return vec4f(0.7, 0.75, 0.8, 1.0)
+}
+
+pub let accum = Accum()
+  .gain(param(1.0, in: 0.5...2.0))
+
+frame picture: 2
+
+pub ui Accum {
+  frame picture(st: State, p: Accum) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Accumulate
+  /// A disc over a checker, the mean of sixteen jittered passes.
+  fn show(st: State, p: Accum, v: View) -> Node @ picture {
+    let g = f32(p.gain.value)
+    return el(.svg, .(), [
+      accumulateShown(
+        (uv, k) => scene(uv + jitter(k)),
+        (m) => vec4f(min(m.x * g, 1.0), min(m.y * g, 1.0), min(m.z * g, 1.0), 1.0),
+        .(x: 0.0, y: 0.0, width: 1.0, height: 1.0, passes: 16),
+      ),
+    ])
+  }
+}

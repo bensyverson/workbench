@@ -1,0 +1,58 @@
+bench 1
+
+/// Solves a x = b for an n by n system held in rows, by elimination with partial pivoting.
+fn solve(rows: [[f64]], b: [f64]) -> [f64]? {
+  var a = rows
+  var x = b
+  let n = b.count
+  for k in 0 ..< n {
+    var p = k
+    for i in k + 1 ..< n {
+      if abs(a[i][k]) > abs(a[p][k]) {
+        p = i
+      }
+    }
+    if a[p][k] == 0.0 {
+      return none
+    }
+    let row = a[p]
+    a[p] = a[k]
+    a[k] = row
+    let held = x[p]
+    x[p] = x[k]
+    x[k] = held
+    for i in k + 1 ..< n {
+      let f = a[i][k] / a[k][k]
+      for j in k ..< n {
+        a[i][j] -= f * a[k][j]
+      }
+      x[i] -= f * x[k]
+    }
+  }
+  for back in 0 ..< n {
+    let k = n - 1 - back
+    for j in k + 1 ..< n {
+      x[k] -= a[k][j] * x[j]
+    }
+    x[k] = x[k] / a[k][k]
+  }
+  return x
+}
+
+fn main(n: int) -> f64 {
+  var rows: [[f64]] = []
+  var b: [f64] = []
+  for i in 0 ..< n {
+    var row: [f64] = []
+    for j in 0 ..< n {
+      row.push(if i == j { 4.0 } else { 1.0 / (1.0 + abs(f64(i) - f64(j))) })
+    }
+    rows.push(row)
+    b.push(1.0)
+  }
+  let x = solve(rows, b)
+  if x != none {
+    return x[0]
+  }
+  return -1.0
+}

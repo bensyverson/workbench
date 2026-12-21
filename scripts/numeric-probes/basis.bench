@@ -1,0 +1,25 @@
+bench 1
+
+/// The legs' form: right = normalize(cross(forward, up)).
+fn legRight(fw: vec3) -> vec3 {
+  return normalize(cross(fw, vec3(0.0, 0.0, 1.0)))
+}
+
+/// A branch-light basis that holds for every unit vector (Duff et al., 2017): the first tangent.
+fn anyRight(n: vec3) -> vec3 {
+  let s = if n.z < 0.0 { -1.0 } else { 1.0 }
+  let a = -1.0 / (s + n.z)
+  return vec3(1.0 + s * n.x * n.x * a, s * (n.x * n.y * a), -s * n.x)
+}
+
+fn worst(n: int) -> f64 {
+  var bad = 0.0
+  for i in 0 ..< n {
+    let z = 1.0 - 2.0 * f64(i) / f64(n - 1)
+    let r = sqrt(max(0.0, 1.0 - z * z))
+    let v = vec3(r * cos(f64(i) * 2.4), r * sin(f64(i) * 2.4), z)
+    let t = anyRight(v)
+    bad = max(bad, max(abs(dot(t, v)), abs(length(t) - 1.0)))
+  }
+  return bad
+}

@@ -584,6 +584,8 @@ MIDI out, the microphone as a stream (`max` is the credit, `last <n>` for a sour
 
 ## 2026-12-15: chapter 2 stage 8, network and others
 
+> **Partly un-parked (Ben, 2026-12-21):** calls out (fetch, a model, a tool, a timer, approval) are live work under `2LFMpF`, and a little server in Bench is wanted later (a design leaf there). **What stays parked here is other people:** `room`, a shared `db`, a synced store ([the ruling](2026-12-18-network-and-agent-workflows-design.md), section 9).
+
 > **Requirement (Ben, 2026-12-18):** any network-oriented persistence (a shared `db`, `room`, a synced store) needs a conflict story before it is designed or built: what two writers get, what a replay does with other people's writes (they arrive as logged inputs in an order no one controls), and what the host guarantees on a concurrent write (unprobed: [the stage 8 design](2026-12-18-network-and-agent-workflows-design.md) section 10). No design now; the first step is a probe of the artifact `db` and `room`. Per-person `host.store` is safe today because one person is its only writer (last write wins, `[host.store-places]`).
 
 `fetch` where the host allows it, `room`, a shared `db`, `sample`, `mcp`. Stage 8 of the converge table; its dogfood is a shared whiteboard in an artifact. Parked: network inside an artifact is limited by the host, not the kit, nothing in the examples needs it, and it wants its own design pass (the capability set from stage 2 is the base). Un-park when a workbench needs to talk to another person's page or a service.
@@ -603,3 +605,19 @@ What would un-park it: an agent or a person needing an extension they cannot mak
 ## 2026-12-18: reaction-diffusion and other history-reading shaders (a surface that reads its own previous frame)
 
 **What:** a `gpu` surface whose picture depends on the previous frame's output (reaction-diffusion, a fluid step), not on a mean of independent passes. **Why parked:** the GPU textures and accumulation design ([the design](2026-12-18-gpu-textures-and-accumulation-design.md), option O3) defines accumulation as a derived output over passes 0 to n-1, so history is not Program state; O4 would add it at the cost of pacing the GPU to the clock and a whole-log reference. **What would un-park it:** a workbench that needs a surface to read its own last frame. Ben has not ruled on the design yet (section 11).
+
+## 2026-12-21: from the stage 8 design (outside text as a type, sequential syntax, larger stores, MCP both ways)
+
+Filed with [the stage 8 ruling](2026-12-18-network-and-agent-workflows-design.md); each has its own trigger.
+
+- **Outside text as a tracked type (T2).** Why parked: a language feature of unknown size. Un-park on a leak the guards at the sinks miss.
+- **Sequential syntax rewritten to a state machine (F3).** Why parked: no evidence yet. Un-park on the paper dogfood's friction; Ben rules.
+- **A store past 64 KiB for a workflow's archive.** Un-park when an assistant's memory does not fit.
+- **A workbench offered as a tool to an outside agent** (an MCP server over `wb run`'s verbs). Un-park when asked for; read the server design first.
+- **A native MCP client for `wb job`.** Un-park when a workflow outside an artifact needs a tool.
+
+## 2026-12-21: numeric packages `solve` and `curves`, a matrix type and an array type
+
+What: `solve` (dense solves, least squares, root bracketing, quadrature) and `curves` (Catmull-Rom, Bezier, table lookup), slices 4 and 5 of [the numeric toolkit](2026-12-21-numeric-toolkit-design.md). Why parked (Ben, 2026-12-21): `space`, `march` and `chance` come first. Un-park when their dogfood, or a trial task, writes one of these by hand.
+
+A matrix type or operators on records: decided against for now. Un-park if a dogfood leg composes matrices in the wrong order, or nests three or more calls where a paper writes one product. An array type like numpy's: un-park on a task whose data passes what lists hold within the step budget.

@@ -356,6 +356,10 @@ Slices 1 to 5 give Ben's assistant in an artifact with no key and no new depende
 | 7 | Schedule | **Un-park 8a now; paper at once; slices 1 to 5 as review allows, likely after GPU slices 1 and 2; 8b stays parked** | Waiting for stage 6 to close costs nothing technically and delays the one use you named |
 | 7b | The HTTP client in `wb` | **the system's `curl` as a child process** (needed only at slice 6) | a crate is a dependency to approve; none means no `wb job` for the watcher |
 
+> **Ruling (Ben, 2026-12-21):** "I'm not sure. We can start with calling out, but I want the ability to create a little server in Bench as well at some point." So row 1 is ruled: **8a is un-parked, 8b stays parked, and a server becomes a third part, 8c, wanted but not scheduled.** Ben has not ruled on rows 2 to 7b one by one. They go into the paper dogfood as working defaults, and 3d (a type for outside text) and 4b (sequential syntax) come back to Ben with its evidence before slice 1 freezes a name.
+>
+> **What the server asks of 8a now.** A server is the same exchange reversed: a request arrives as a logged input and the Program pushes the response on an output, so a replay needs no network. The draft must therefore not name or shape a request, a response, a status, headers or a body so that only a caller could use them. Nothing of the server is built in 8a.
+
 **Also asked of the integrator, outside the design:**
 
 1. When Ben rules, mark the backlog's "chapter 2 stage 8" entry in place: 8a un-parked (this document), 8b parked on the same trigger.
@@ -377,37 +381,23 @@ Slices 1 to 5 give Ben's assistant in an artifact with no key and no new depende
 
 ## 11. The leaves
 
-Not imported. For `job import --parent 2LFMpF` once Ben has ruled; the first leaf is the ruling. Later leaves carry less detail on purpose and are detailed from the paper dogfood. Each names a workbench it must serve beyond the assistant: the watcher and the currency converter (neither a game, neither an agent).
+Imported 2026-12-21 under `2LFMpF`; the tracker is the current version, not this block. The scope ruling is made (section 9), so the import has no ruling leaf. Later leaves carry less detail on purpose and are detailed from the paper dogfood. Each names a workbench it must serve beyond the assistant: the watcher and the currency converter (neither a game, neither an agent).
 
 ```yaml
 tasks:
   - title: "Stage 8a: calls out (fetch, model, tool, timer, approval) for assistant and automation workbenches"
     children:
-      - title: "Decision: rule on the stage 8 design's forks (scope, replay, scopes, secrets, approval, loop, unattended)"
-        ref: rule-8a
-        labels: [decision]
-        desc: |
-          Why: Ben asked for a design of network and agent workflows in Bench ("I could really see using a DSL to design a personal assistant or AI automation workflow") and will rule after reading it. Every other leaf here waits on the answers.
-
-          What: Ben's ruling on each row of section 9 of project/2026-12-18-network-and-agent-workflows-design.md. The recommendations: split stage 8 and build the calls-out half; a request with a logged outcome (the effect kind stage 2 built), never a synchronous call; destinations as build-time constants so the derived capability set carries scopes; a secret as a name; the host holds every write for the person's approval; a hand-written state machine first; unattended work as bounded runs chained by `persist`.
-
-          What each answer changes is the table's last column. Two rows are taste questions only Ben can settle: whether Bench should grow sequential syntax for workflows (4b), and whether outside text gets a type (3d).
-
-          After the ruling: record it as a marked block in the design doc, mark the backlog's stage 8 entry in place, file the backlog entries the doc lists, and edit the leaves below where Ben chose otherwise.
-        criteria:
-          - "The design doc carries Ben's ruling on each row of section 9 as a dated block"
-          - "The backlog's stage 8 entry is corrected in place and the listed backlog entries are filed"
-
       - title: "Paper dogfood: the draft outside-world contract, tried by four blind legs before anything is frozen"
         ref: paper-8a
-        blockedBy: [rule-8a]
         labels: [tier-sonnet]
         desc: |
           Why: the local ruling says to dogfood a design with fresh agents before it is locked in. The names and shapes here (the request types, the build-time constants, `limit:`, the response-file format) have been tried by nobody, and the cheapest time to change them is before slice 1.
 
-          What: a draft spec page for the new parts of the `host` package (written as HOST.md is: rule ids, placeholders only, no example names), the draft types as a local Bench package a leg imports so `wb check` passes on what it writes, and four blind legs (two Sonnet, one Haiku, one Qwen through pi-run.sh and the ledger; never Opus) each writing one workflow on paper: a watcher with no model (polls a page on a timer, keeps a history, alerts on a change), a triage assistant (reads a feed, asks a model, proposes replies a person approves), and a currency converter that refreshes its rates daily and works offline. The legs get the kit's docs as earlier trial arms did, a strict rule set and a check script. Two drafts that are not contenders are shown for friction data: a wrapper type for outside text, and sequential `await`-style syntax as dream code.
+          What: a draft spec page for the new parts of the `host` package (written as HOST.md is: rule ids, placeholders only, no example names), the draft types as a local Bench package a leg imports so `wb check` passes on what it writes, and four blind legs (two Sonnet, one Haiku, one Qwen through pi-run.sh and the ledger, or a third Sonnet while Qwen is unavailable; never Opus) each writing one workflow on paper: a watcher with no model (polls a page on a timer, keeps a history, alerts on a change), a triage assistant (reads a feed, asks a model, proposes replies a person approves), and a currency converter that refreshes its rates daily and works offline. The legs get the kit's docs as earlier trial arms did, a strict rule set and a check script. Two drafts that are not contenders are shown for friction data: a wrapper type for outside text, and sequential `await`-style syntax as dream code.
 
-          Already decided: whatever the ruling leaf recorded. The design is project/2026-12-18-network-and-agent-workflows-design.md; its section 7 describes this run.
+          Already decided (Ben, 2026-12-21): build the calls-out half; other people stay parked; a little server in Bench is wanted later. The other rows of the design's section 9 are working defaults, not rulings. The design is project/2026-12-18-network-and-agent-workflows-design.md; its section 7 describes this run.
+
+          Keep the server possible: write a short appendix to the draft page that sketches an inbound request as a logged input and a response pushed on an output, reusing the same request, status, headers and body types, and list every name or field that only fits a caller. The legs do not see it.
 
           Read the legs as design research: a leg's guess is friction in our context, not a spec. Record per leg tokens in and out, `wb` calls errored and ok, and wall time.
 
@@ -417,7 +407,9 @@ tasks:
         criteria:
           - "A findings doc in project/ has each leg's metrics, what it guessed, where the draft misled it, and the state-machine friction in the legs' own words"
           - "The doc ends with the changes to make to the draft before slice 1, each tied to a leg's evidence"
-          - "`pi-ledger.py pending` prints nothing for the Qwen leg"
+          - "The doc gives the evidence for and against a type for outside text (3d) and sequential syntax (4b), for Ben to rule on"
+          - "The doc lists which draft names would not serve an inbound request, with a proposed change for each"
+          - "`pi-ledger.py pending` prints nothing"
 
       - title: "Slice 1: fetch, headless (build-time endpoints and secret names, scopes in the capability set, the simulator, the record)"
         ref: fetch-headless
@@ -572,4 +564,22 @@ tasks:
           It shares "a port's `max` is the credit" with stage 7's streams. Detail it after slice 5, and check then whether stage 7 has defined that rule.
         criteria:
           - "A recorded streamed ask replays to the same hashes, and a test shows waiting partials merged with no text lost"
+
+      - title: "Design 8c: a little server in Bench (a Program that answers requests)"
+        ref: server-design
+        blockedBy: [fetch-headless]
+        labels: [tier-opus]
+        desc: |
+          Why: Ben (2026-12-21): "I want the ability to create a little server in Bench as well at some point." Wanted, not scheduled: the design waits for slice 1, whose request, status, header and body types it reuses.
+
+          What: a dated design doc for Ben's ruling, before any build. The starting idea: a request arrives as a logged input, the Program pushes a response on an output naming that request, and a replay reads the log and opens no socket.
+
+          Questions to answer: where it runs (the `wb` command line and a C export; a page or an artifact cannot listen); what one step per request costs, and what happens to requests that wait; how a response that needs a call out of its own is held open; what a Program that never answers does to the client (a time limit the host enforces); a long-lived process and its growing record, which the design's row 5 avoided by bounded runs; static files and the workbench's own page; the default bind address (loopback unless the person says otherwise) and the capability scope it shows; limits on body size and count; which HTTP code does the parsing (the kit has none: ask before a dependency).
+
+          Also examine: one server Program orders everyone's requests into one log, which may be the conflict story Ben requires before stage 8b's shared state. Say whether it is.
+
+          It must serve a webhook receiver and a small read-only data service, not only a server for a workbench's page.
+        criteria:
+          - "A dated design doc in project/ gives options, a recommendation, slices with red probes, and a table of questions for Ben"
+          - "It says what must never happen (listening beyond loopback unasked, a request that can crash the server) and how each is tested"
 ```
