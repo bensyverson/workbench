@@ -1,0 +1,2 @@
+
+Work only in this folder. `./wb/` is the kit's guide and references (start at `wb/SETUP.md`; you are in a place where you can run commands, and `wb` is on your PATH), `./draft/` is a draft of new parts of the kit, `./packages/outside/` holds the draft's names as Bench, and `./world/` holds data the outside world would answer with. Read `rules.md` first: it says what to write, what to check and what your report holds. You deliver no page.

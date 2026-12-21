@@ -183,7 +183,7 @@ fn an_explicit_zero_texture_count_is_not_canonical() {
 
 #[test]
 fn a_table_without_textures_encodes_to_the_bytes_the_version_9_page_reads() {
-    // VERSION 17, kind 6, then the uniform count and each row: name (length, bytes), type, size, len
+    // VERSION 18, kind 6, then the uniform count and each row: name (length, bytes), type, size, len
     let t = GpuTable {
         uniforms: vec![
             GpuUniform {
@@ -202,7 +202,7 @@ fn a_table_without_textures_encodes_to_the_bytes_the_version_9_page_reads() {
         textures: Vec::new(),
     };
     let expected = concat!(
-        "11000000", "06000000", "02000000", // version, kind, two uniforms
+        "12000000", "06000000", "02000000", // version, kind, two uniforms
         "03000000", "755f74", "01000000", "01000000", "01000000", // u_t: f32, 1, 1
         "03000000", "755f6e", "02000000", "03000000", "02000000", // u_n: i32, 3, 2
     );

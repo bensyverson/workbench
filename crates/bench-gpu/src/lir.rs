@@ -505,6 +505,18 @@ impl DataCapture {
         let height = texels.div_ceil(side);
         (height <= side).then_some((width as u32, height as u32))
     }
+
+    /// The `(width, height)` of the texture a draw of `count` items carries: the width of
+    /// [`Self::texture_size`] (the shader's addressing assumes it past one row), and as many rows as
+    /// the items fill, rounded up to a power of two so that a list that grows takes few sizes (each
+    /// is a table of its own, so a program of its own), and never more than the max's. A word past
+    /// the texture reads as zero, as the items past the count are.
+    pub fn texture_size_for(&self, count: u32) -> Option<(u32, u32)> {
+        let (width, full) = self.texture_size()?;
+        let texels = (u64::from(count.min(self.items)) * u64::from(self.words_per_item)).div_ceil(4);
+        let rows = texels.div_ceil(u64::from(width)).max(1) as u32;
+        Some((width, rows.next_power_of_two().min(full)))
+    }
 }
 
 /// One row of the uniform table.

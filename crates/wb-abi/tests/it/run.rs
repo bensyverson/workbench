@@ -294,7 +294,7 @@ fn the_frame_carries_the_devices_the_page_should_listen_to() {
 fn a_report_or_frame_of_version_16_is_refused_not_misparsed() {
     // Version 17 added the frame's commits to its header (`COMMITS_OFF`, `COMMITS_LEN`), so a version-16 frame would read
     // its tables shifted.
-    assert_eq!(schema::VERSION, 17);
+    assert_eq!(schema::VERSION, 18);
     let report = RunReport {
         job: 1,
         outcome: RunOutcome::Idle(String::new()),

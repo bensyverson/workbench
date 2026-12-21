@@ -1,0 +1,9 @@
+[
+  {"request": "fetch", "to": "https://inbox.example.net", "path": "/api/messages", "method": "get", "outcome": "done", "status": 200, "body": "world/messages.json"},
+  {"request": "ask", "tier": "balanced", "contains": "Cannot log in", "outcome": "done", "text": "{\"sort\": \"urgent\", \"subject\": \"Re: Cannot log in\", \"reply\": \"I am looking at your account now and will write again within the hour.\"}"},
+  {"request": "ask", "tier": "balanced", "contains": "Export format", "outcome": "done", "text": "{\"sort\": \"question\", \"subject\": \"Re: Export format\", \"reply\": \"Yes, archived rows are included when you tick Include archived.\"}"},
+  {"request": "ask", "tier": "balanced", "contains": "Our winter offers", "outcome": "done", "text": "{\"sort\": \"other\", \"subject\": \"\", \"reply\": \"\"}"},
+  {"request": "invoke", "server": "mail", "tool": "send_message", "outcome": "done", "result": "world/send-result.json"},
+  {"request": "invoke", "server": "mail", "tool": "send_message", "outcome": "refused", "why": "declined"},
+  {"request": "fetch", "to": "https://inbox.example.net", "path": "/api/messages", "outcome": "failed", "why": "timeout"}
+]

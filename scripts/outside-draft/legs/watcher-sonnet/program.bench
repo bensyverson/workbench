@@ -1,0 +1,346 @@
+bench 1
+
+// Watches a vendor's status page: checks every five minutes, keeps a history of changes, and
+// posts a short message to the team's chat when a component's state changes.
+
+use host { WallTime, asText, localDay, localMs }
+use date { fromDay, iso }
+use json { Json, Field, parse, print, field, asString, asList }
+// GUESS: the draft's names are imported from `outside` here; in the kit they are `host`'s.
+use outside { Endpoint, Fetch, Fetched, Header, Wake, Woke, get, secret }
+use view { Node, View, el, text, send }
+
+// GUESS: a `perRun` left at 0 sets no limit, so a watcher left open all week is not cut off.
+let VENDOR: Endpoint = Endpoint(origin: "https://status.example.net", limit: .(perMinute: 6, bytes: 65536))
+// GUESS: the webhook takes its token as `Authorization: Bearer <token>`.
+let CHAT: Endpoint = Endpoint(origin: "https://hooks.example.org", auth: .bearer(key: secret("chat-token")), limit: .(perMinute: 10, bytes: 4096))
+
+let EVERY: f64 = 300.0
+
+pub builder Watcher {}
+
+/// Where the chat message about a change stands.
+enum Delivery { pending, sent, notSent }
+
+record Component { id: String, name: String, state: String, note: String }
+
+/// One change of one component's state. Changes seen by the same check share a `batch`, one message.
+record Change {
+  batch: int,
+  seen: String,
+  name: String,
+  from: String,
+  to: String,
+  post: Delivery = .pending,
+  why: String = "",
+}
+
+record CheckNow {}
+
+record SendAgain { batch: int in 0...1000000 }
+
+record State {
+  persist known: [Component max 24] = [],
+  persist history: [Change max 80] = [],
+  persist batches: int = 0,
+  /// Numbers each chain of checks, so a wake or an answer left over from an earlier one is ignored.
+  persist chain: int = 0,
+  persist checked: String = "",
+  started: bool = false,
+  checking: bool = false,
+  problem: String = "",
+  timer: String = "",
+}
+
+/// Outside text, cut to what is worth keeping: the store has a size cap.
+fn clip(s: String) -> String {
+  var out = ""
+  var n = 0
+  for c in s.chars {
+    if n == 60 {
+      return out + "…"
+    }
+    // GUESS: a `Char` of `.chars` interpolates into a String as itself.
+    out = out + "{c}"
+    n += 1
+  }
+  return out
+}
+
+fn two(n: i64) -> String {
+  return if n < i64(10) { "0{n}" } else { "{n}" }
+}
+
+/// The local date and minute, as "2026-12-21 09:05".
+fn stamp(now: WallTime) -> String {
+  // GUESS: `i64` has `/` and `%`, and `i64(<int>)` widens.
+  let minutes = localMs(now) / i64(60000) % i64(1440)
+  let clockTime = "{two(minutes / i64(60))}:{two(minutes % i64(60))}"
+  return match fromDay(localDay(now)) {
+    .ok(d) => "{iso(d)} {clockTime}"
+    .failed(e) => clockTime
+  }
+}
+
+fn member(of: Json, key: String) -> String? {
+  // GUESS: `field` gives `Json?` and `asString` takes a `Json`, giving `String?`.
+  // STRAIN: a `Json?` cannot be matched, so a missing member is read as `.null`.
+  return asString(field(of, key) ?? .null)
+}
+
+/// The components a status answer lists; empty when it is not the expected shape.
+fn components(body: String) -> [Component max 24] {
+  var found: [Component max 24] = []
+  match parse(body) {
+    .failed(e) => {}
+    .ok(doc) => {
+      let items = field(doc, "components")
+      if items == none {
+        return found
+      }
+      // GUESS: `asList` gives `[Json]?`.
+      for item in asList(items ?? .null) ?? [] {
+        let id = member(item, "id") ?? ""
+        let state = member(item, "state") ?? ""
+        if id == "" || state == "" || found.count == 24 {
+          // A partly read list would look like components leaving: take all or nothing.
+          return []
+        }
+        found.push(Component(id: clip(id), name: clip(member(item, "name") ?? id), state: clip(state), note: clip(member(item, "note") ?? "")))
+      }
+    }
+  }
+  return found
+}
+
+fn startCheck(st: inout State, asks: inout [Fetch max 8]) {
+  st.checking = true
+  st.timer = ""
+  asks.push(get(VENDOR, "/api/status.json", "status {st.chain}"))
+}
+
+fn message(st: State, batch: int) -> String {
+  var lines = "Vendor status changed:"
+  for c in st.history {
+    if c.batch == batch {
+      lines = lines + "\n{c.name}: {c.from} -> {c.to} (seen {c.seen})"
+    }
+  }
+  return lines
+}
+
+fn post(st: inout State, batch: int, asks: inout [Fetch max 8]) {
+  for i in 0 ..< st.history.count {
+    if st.history[i].batch == batch {
+      st.history[i].post = .pending
+      st.history[i].why = ""
+    }
+  }
+  let body = print(.object(fields: [Field(key: "text", value: .string(s: message(st, batch)))]))
+  asks.push(Fetch(to: CHAT, method: .post, path: "/notify", headers: [Header(name: "Content-Type", value: "application/json")], body: body, tag: "batch {batch}"))
+}
+
+fn delivered(st: inout State, tag: String, post: Delivery, why: String) {
+  for i in 0 ..< st.history.count {
+    if "batch {st.history[i].batch}" == tag {
+      st.history[i].post = post
+      st.history[i].why = clip(why)
+    }
+  }
+}
+
+/// Compare what the vendor says now with what was last known; keep and announce the differences.
+fn observe(st: inout State, latest: [Component max 24], seen: String, asks: inout [Fetch max 8]) {
+  let batch = st.batches + 1
+  var changed = false
+  for c in latest {
+    for old in st.known {
+      if old.id == c.id && old.state != c.state {
+        if st.history.count == 80 {
+          st.history.removeFirst()
+        }
+        st.history.push(Change(batch: batch, seen: seen, name: c.name, from: old.state, to: c.state))
+        changed = true
+      }
+    }
+  }
+  st.known = latest
+  if changed {
+    st.batches = batch
+    post(&st, batch, &asks)
+  }
+}
+
+pub language Watcher {
+  // A one-second tick, only so that a first step happens with nobody touching the page: `init`
+  // cannot push a request. The five minutes are the `Wake`'s.
+  fn clock(p: Watcher) -> Clock {
+    return .tick(seconds: 1)
+  }
+
+  fn init(p: Watcher) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: Watcher, checkNow: [CheckNow max 1], sendAgain: [SendAgain max 4], got: [Fetched max 8], woke: [Woke max 8], asks: inout [Fetch max 8], wakes: inout [Wake max 4], now: WallTime) {
+    if !st.started {
+      st.started = true
+      st.chain += 1
+      startCheck(&st, &asks)
+    }
+
+    for a in got {
+      // STRAIN: each arm binds its own `request`; what follows every arm has to be copied out of them.
+      var checkAnswered = false
+      match a {
+        .done(request, response) => {
+          let good = response.status >= 200 && response.status < 300
+          checkAnswered = request.method != .post && request.tag == "status {st.chain}"
+          if request.method == .post {
+            if good {
+              delivered(&st, request.tag, .sent, "")
+            } else {
+              delivered(&st, request.tag, .notSent, "the chat answered status {response.status}")
+            }
+          } else if request.tag == "status {st.chain}" {
+            if good {
+              let latest = components(response.body.asText() ?? "")
+              if latest.count == 0 {
+                st.problem = "{stamp(now)}: the status page's answer could not be read"
+              } else {
+                st.problem = ""
+                st.checked = stamp(now)
+                observe(&st, latest, st.checked, &asks)
+              }
+            } else {
+              st.problem = "{stamp(now)}: the status page answered status {response.status}"
+            }
+          }
+        }
+        .refused(request, why) => {
+          checkAnswered = request.method != .post && request.tag == "status {st.chain}"
+          if request.method == .post {
+            delivered(&st, request.tag, .notSent, "not allowed: {why}")
+          } else if request.tag == "status {st.chain}" {
+            st.problem = "{stamp(now)}: the check was not allowed ({why})"
+          }
+        }
+        .failed(request, why) => {
+          checkAnswered = request.method != .post && request.tag == "status {st.chain}"
+          if request.method == .post {
+            // An interrupted post may have landed, so it is never sent again without a click.
+            delivered(&st, request.tag, .notSent, if why == "interrupted" { "interrupted, it may have arrived" } else { why })
+          } else if request.tag == "status {st.chain}" {
+            st.problem = "{stamp(now)}: the status page could not be reached ({why})"
+          }
+        }
+      }
+      // Every answer to the current check, good or bad, arms the next one.
+      if checkAnswered && st.checking {
+        st.checking = false
+        wakes.push(Wake(after: EVERY, tag: "poll {st.chain}"))
+        st.timer = "next check five minutes after the last"
+      }
+    }
+
+    for w in woke {
+      match w {
+        .done(request) => {
+          if request.tag == "poll {st.chain}" && !st.checking {
+            startCheck(&st, &asks)
+          }
+        }
+        .refused(request, why) => {
+          if request.tag == "poll {st.chain}" {
+            st.timer = "automatic checks stopped: the timer was refused ({why}). Press Check now."
+          }
+        }
+        .failed(request, why) => {
+          if request.tag == "poll {st.chain}" {
+            st.timer = "automatic checks stopped: the timer failed ({why}). Press Check now."
+          }
+        }
+      }
+    }
+
+    for c in checkNow {
+      if !st.checking {
+        st.chain += 1
+        startCheck(&st, &asks)
+      }
+    }
+
+    for r in sendAgain {
+      var waiting = false
+      for c in st.history {
+        if c.batch == r.batch && c.post == .notSent {
+          waiting = true
+        }
+      }
+      if waiting {
+        post(&st, r.batch, &asks)
+      }
+    }
+  }
+
+  fn text(st: State, p: Watcher) -> String {
+    var s = "checked {st.checked}"
+    for c in st.known {
+      s = s + "; {c.name}: {c.state}"
+    }
+    s = s + "; {st.history.count} changes"
+    for c in st.history {
+      s = s + "; {c.name} {c.from} -> {c.to} [{c.post} {c.why}]"
+    }
+    return s + "; {st.problem}"
+  }
+}
+
+pub ui Watcher {
+  /// Check now
+  control checkNow = .record()
+  /// Send again
+  control sendAgain = .record()
+
+  /// Status
+  fn status(st: State, p: Watcher, v: View) -> Node {
+    var rows: [Node] = []
+    for c in st.known {
+      rows.push(el(.tr, .(), [el(.td, .(), [text(c.name)]), el(.td, .(), [text(c.state)]), el(.td, .(), [text(c.note)])]))
+    }
+    let checked = if st.checked == "" { "no answer read yet" } else { "as of {st.checked}" }
+    return el(.div, .(), [
+      el(.p, .(), [text(checked)]),
+      el(.p, .(), [text(st.problem)]),
+      el(.p, .(), [text(if st.checking { "checking…" } else { st.timer })]),
+      el(.table, .(), rows),
+      el(.button, .(on: send(checkNow, CheckNow())), [text("Check now")]),
+    ])
+  }
+
+  /// History
+  fn history(st: State, p: Watcher, v: View) -> Node {
+    var rows: [Node] = []
+    var last = 0
+    for i in 0 ..< st.history.count {
+      let c = st.history[st.history.count - 1 - i]
+      let chat = match c.post {
+        .pending => "waiting to be sent"
+        .sent => "sent to chat"
+        .notSent => "not sent: {c.why}"
+      }
+      var cells: [Node] = [el(.td, .(), [text(c.seen)]), el(.td, .(), [text("{c.name}: {c.from} -> {c.to}")]), el(.td, .(), [text(chat)])]
+      if c.post == .notSent && c.batch != last {
+        cells.push(el(.td, .(), [el(.button, .(on: send(sendAgain, SendAgain(batch: c.batch.clamped()))), [text("Send again")])]))
+        last = c.batch
+      }
+      rows.push(el(.tr, .(), cells))
+    }
+    if rows.count == 0 {
+      return el(.p, .(), [text("No changes seen yet.")])
+    }
+    return el(.table, .(), rows)
+  }
+}
+
+pub let watcher = Watcher()

@@ -1,0 +1,34 @@
+# Headless script for program.bench, run as:
+#   wb run program.bench --store <file> < test.wbrun
+# Main behavior: a check sets a baseline and a timer; at 300 s the API goes to outage and the
+# jobs recover, so two messages are sent (one approved, one declined); at 600 s the status page
+# times out, which is the failure. Nothing here is run yet.
+
+now at=2026-12-21T09:00:00Z
+
+# Answers are queued per port, first in first out: the status poll at 0 s, then the poll at
+# 300 s, the two messages it causes, and the poll at 600 s.
+respond to=gets outcome=done status=200 body=world/status.json
+respond to=gets outcome=done status=200 body=world/status-later.json
+respond to=gets outcome=done status=200 body=world/webhook-reply.json
+respond to=gets outcome=refused why=declined
+respond to=gets outcome=failed why="timeout"
+
+# 0 s: "Check now" is pressed (GUESS: a bare `control` plays a record with its defaults).
+control name=check
+expect effect=gets has="/api/status.json"
+expect effect=timers value=1
+expect store=seen has="operational"
+expect state=note has="checked at 2026-12-21T09:00:00Z"
+
+# 300 s: the timer fires, the status page reports the outage, and both messages go out.
+wait for=300
+expect store=history has="outage"
+expect store=history has="Background jobs"
+expect state=note has="not sent: declined"
+
+# 600 s: the poll times out. The page keeps the last states; the note says why.
+wait for=300
+expect state=note has="status failed: timeout"
+expect store=seen has="outage"
+diagnostics

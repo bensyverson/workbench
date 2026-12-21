@@ -6,6 +6,10 @@
 //! rows are additive and come after the uniforms', so a table without textures encodes to the
 //! bytes a version-9 page reads; a draw carries each texture's texels as words after the uniforms'
 //! (an RGBA8 texel is one word), in table order, so a draw with no textures is what it was.
+//!
+//! Version 18: an `RGBA32UI` row (a list's data texture) says the most rows a draw may give it, and each draw's words for
+//! it start with one word, its rows this time (1 to the row's height), before `width * rows` texels. So a list's size is
+//! a property of a draw, and one program serves every count.
 
 use crate::schema::{gpu_answer, gpu_texture_format, gpu_type};
 use crate::wire::{KIND_GPU_ANSWER, KIND_GPU_TABLE, Reader, RunDecodeError, Writer};
@@ -48,8 +52,14 @@ pub struct GpuTexture {
 }
 
 impl GpuTexture {
-    /// How many words this texture's texels are in a draw: one for an RGBA8 texel, four for the
-    /// 16-byte formats. The bytes of a texture are whole words, so no padding is ever needed.
+    /// Whether each draw says how many rows of it the draw carries, in a word before the texels (a data texture).
+    pub fn rows_in_draw(&self) -> bool {
+        self.format == gpu_texture_format::RGBA32UI
+    }
+
+    /// How many words this texture's texels are in a draw at its row's size: one for an RGBA8 texel, four for the
+    /// 16-byte formats; for [`Self::rows_in_draw`] the most. The bytes of a texture are whole words, so no padding is
+    /// ever needed.
     pub fn words(&self) -> usize {
         if self.name == GPU_ACCUMULATOR {
             return 0;
@@ -82,7 +92,26 @@ impl GpuTable {
         self.uniforms.iter().map(|u| u.size as usize * u.len as usize).sum()
     }
 
-    /// How many words of texels follow the uniforms' in a draw: the sum of each texture's.
+    /// The words a draw of this program takes off the front of `words`: its uniforms', then each texture's, a data
+    /// texture's rows word and that many rows. `None` when they are not there or a rows word is not 1 to the row's height.
+    /// (An accumulating draw goes on with the show's.)
+    pub fn draw_len(&self, words: &[u32]) -> Option<usize> {
+        let mut at = self.words();
+        for t in &self.textures {
+            if t.rows_in_draw() {
+                let rows = *words.get(at)?;
+                if rows == 0 || rows > t.height {
+                    return None;
+                }
+                at += 1 + t.width as usize * rows as usize * 4;
+            } else {
+                at += t.words();
+            }
+        }
+        (at <= words.len()).then_some(at)
+    }
+
+    /// How many words of texels follow the uniforms' in a draw at the rows' sizes: the sum of each texture's.
     pub fn texture_words(&self) -> usize {
         self.textures.iter().map(GpuTexture::words).sum()
     }

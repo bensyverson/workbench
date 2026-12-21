@@ -39,8 +39,34 @@ const READ_CHUNK_WORK = 1 << 22;
 /** The most passes one frame issues: a job starts at one and doubles while the GPU keeps up (a fence says whether it has). */
 const MAX_PASSES_PER_FRAME = 64;
 
-/** How many words a texture row takes in a draw: the accumulator is the page's own and takes none. @param {{ name: string, format: number, width: number, height: number }} row */
-const rowWords = (row) => (row.name === GPU_NAME.ACCUMULATOR ? 0 : row.width * row.height * wordsPerTexel(row.format));
+/**
+ * Where a program's words lie in a draw's bytes from `from`: its uniforms' words, then each texture row's texels. A data
+ * texture (`RGBA32UI`) starts with a word of its own, the rows this draw carries of it (1 to the row's height); the
+ * accumulator is the page's own and takes nothing. Offsets are in bytes from `from`, `end` in bytes of `bytes`. Null when
+ * the bytes do not hold them.
+ * @param {{ uniforms: { size: number, len: number }[], textures: { name: string, format: number, width: number, height: number }[] }} table
+ * @param {Uint8Array} bytes
+ * @param {number} from
+ * @returns {{ rows: { at: number, words: number, height: number }[], end: number } | null}
+ */
+const lay = (table, bytes, from) => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = from + 4 * table.uniforms.reduce((n, u) => n + u.size * u.len, 0);
+  const rows = [];
+  for (const row of table.textures) {
+    let height = row.height;
+    if (row.format === GPU_TEXTURE_FORMAT.RGBA32UI) {
+      if (at + 4 > bytes.length) return null;
+      height = view.getUint32(at, true);
+      if (!(height >= 1 && height <= row.height)) return null;
+      at += 4;
+    }
+    const words = row.name === GPU_NAME.ACCUMULATOR ? 0 : row.width * height * wordsPerTexel(row.format);
+    rows.push({ at: at - from, words, height });
+    at += words * 4;
+  }
+  return at <= bytes.length ? { rows, end: at } : null;
+};
 
 /** What a failed build says when the browser lost the context under it: the context's doing, not the program's. */
 const LOST_CONTEXT = "the browser lost the GPU context: the program may be too heavy for this GPU, or the page holds too many WebGL canvases";
@@ -313,6 +339,8 @@ export function createGpu(hooks) {
    */
   const render = (gl, b, p, buf, width, height, host = {}) => {
     gl.useProgram(b.handle);
+    // the draw was held to this layout when it came
+    const rows = /** @type {NonNullable<ReturnType<typeof lay>>} */ (lay(p.table, new Uint8Array(buf), 0)).rows;
     let at = 0;
     for (const u of p.table.uniforms) {
       const n = u.size * u.len;
@@ -334,12 +362,10 @@ export function createGpu(hooks) {
         }
         return;
       }
-      // the words of this texture in the draw: one a texel for RGBA8, four for a data texture; they are skipped whole
-      // whether or not the driver kept the sampler, so the next texture starts after them
-      const words = rowWords(row);
-      const texels = new Uint8Array(buf, at * 4, words * 4);
-      const data = row.format === GPU_TEXTURE_FORMAT.RGBA32UI ? new Uint32Array(buf, at * 4, words) : null;
-      at += words;
+      // where this draw holds the texture's words, and how many rows of them; a sampler the driver dropped changes neither
+      const { at: from, words, height: tall } = rows[unit];
+      const texels = new Uint8Array(buf, from, words * 4);
+      const data = row.format === GPU_TEXTURE_FORMAT.RGBA32UI ? new Uint32Array(buf, from, words) : null;
       if (!loc) return;
       let t = b.textures.get(row.name);
       if (!t) b.textures.set(row.name, (t = { handle: gl.createTexture(), held: null }));
@@ -349,8 +375,8 @@ export function createGpu(hooks) {
         // no hardware filtering: the kit's own arithmetic reads texels, so every edge is `texelFetch`
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        if (data) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, row.width, row.height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data);
-        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, row.width, row.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+        if (data) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, row.width, tall, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, row.width, tall, 0, gl.RGBA, gl.UNSIGNED_BYTE, texels);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -384,8 +410,7 @@ export function createGpu(hooks) {
     sweepJobs();
     const p = programs.get(id);
     if (!p || p.failed) return;
-    const own = (/** @type {Program} */ q) => (q.table.uniforms.reduce((n, u) => n + u.size * u.len, 0) + q.table.textures.reduce((n, t) => n + rowWords(t), 0)) * 4;
-    const need = own(p);
+    const mine = lay(p.table, wordBytes, 0);
     const accumulates = p.table.textures.some((t) => t.name === GPU_NAME.ACCUMULATOR);
     const refuse = (/** @type {string} */ why) => {
       console.error(why);
@@ -395,18 +420,21 @@ export function createGpu(hooks) {
     const slice = (/** @type {number} */ from, /** @type {number} */ to) => /** @type {ArrayBuffer} */ (wordBytes.buffer.slice(wordBytes.byteOffset + from, wordBytes.byteOffset + to));
     /** @type {Draw} */
     let d;
+    let need = 0;
     if (accumulates) {
       // the program's own words, then the show program's id, the passes, and the show's own words (its table says how many)
-      if (wordBytes.length < need + 8) return refuse(`a draw of program ${id} accumulates, and carries ${wordBytes.length} bytes: its words need ${need} and then the show's`);
+      if (!mine || wordBytes.length < mine.end + 8) return refuse(`a draw of program ${id} accumulates, and carries ${wordBytes.length} bytes: they do not hold its words and then the show's`);
+      need = mine.end;
       const tail = new Uint32Array(slice(need, need + 8));
       const show = programs.get(tail[0]);
       if (!show || show.failed || !show.table.textures.some((t) => t.name === GPU_NAME.ACCUMULATOR)) return refuse(`a draw of program ${id} names ${tail[0]} to show it, and that is no program that shows an accumulation`);
       if (!(tail[1] >= 1 && tail[1] <= MAX_PASSES)) return refuse(`a draw of program ${id} asks for ${tail[1]} passes, and the page runs from 1 to ${MAX_PASSES}`);
-      if (wordBytes.length !== need + 8 + own(show)) return refuse(`a draw of program ${id} carries ${wordBytes.length} bytes; its table and its show's need ${need + 8 + own(show)}`);
+      const theirs = lay(show.table, wordBytes, need + 8);
+      if (!theirs || wordBytes.length !== theirs.end) return refuse(`a draw of program ${id} carries ${wordBytes.length} bytes, which its table and its show's do not account for`);
       d = { program: id, width, height, words: slice(0, need), accumulate: { show: tail[0], passes: tail[1], words: slice(need + 8, wordBytes.length) } };
     } else {
       // a draw built for another table (an older one, a newer one) would read its words as other uniforms
-      if (wordBytes.length !== need) return refuse(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms and texels; its table needs ${need}`);
+      if (!mine || wordBytes.length !== mine.end) return refuse(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms and texels, which its table does not account for`);
       d = { program: id, width, height, words: slice(0, wordBytes.length), accumulate: null };
     }
     draws.set(node, d);

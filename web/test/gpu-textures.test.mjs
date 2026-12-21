@@ -124,6 +124,43 @@ test("each texture is made once, bound to the unit of its row's order, NEAREST a
   assert.equal(gl.named("drawArrays").length, 1);
 });
 
+test("a data texture's rows come with each draw: one program and one static texture while another grows and shrinks", () => {
+  const { gpu, gl, answers } = rig();
+  const UI = GPU_TEXTURE_FORMAT.RGBA32UI;
+  // the table's heights are the most a draw may carry; each draw's data textures start with their own rows
+  gpu.program(1, GLSL, table([["u_n", GPU_TYPE.I32, 1, 1]], [["u_grows", UI, 2, 8], ["u_still", UI, 2, 8]]));
+  const block = (rows, seed) => {
+    const words = [rows, ...Array.from({ length: rows * 2 * 4 }, (_, i) => seed + i)];
+    return new Uint8Array(Uint32Array.from(words).buffer);
+  };
+  const still = block(2, 1000);
+  for (const rows of [1, 4, 8, 2, 1]) gpu.draw(1, NODE, 4, 4, draw([rows], block(rows, 1), still));
+  assert.equal(gl.named("drawArrays").length, 5, "every draw is drawn");
+  assert.equal(gl.named("linkProgram").length, 1, "one program in the canvas's context");
+  assert.equal(gl.named("createTexture").length, 2, "each row's texture is made once");
+  const height = (unit) => gl.uploads.filter((u) => u.unit === unit).map((u) => u.height);
+  assert.deepEqual(height(0), [1, 4, 8, 2, 1], "the growing texture takes each draw's size, shrinking too");
+  assert.deepEqual(height(1), [2], "the static one is uploaded once");
+  assert.equal(answers.length, 0);
+});
+
+test("a draw whose data rows are none, more than the table's, or short of their words is not drawn", () => {
+  const { gpu, gl } = rig();
+  gpu.program(1, GLSL, table([], [["u_a", GPU_TEXTURE_FORMAT.RGBA32UI, 1, 2]]));
+  const said = [];
+  const error = console.error;
+  console.error = (m) => said.push(m);
+  try {
+    for (const words of [[0], [3, ...Array(12).fill(0)], [2, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0]]) {
+      gpu.draw(1, NODE, 4, 4, new Uint8Array(Uint32Array.from(words).buffer));
+    }
+  } finally {
+    console.error = error;
+  }
+  assert.equal(gl.named("drawArrays").length, 0);
+  assert.equal(said.length, 4);
+});
+
 test("a texture is uploaded again only when its bytes or size changed, and made once", () => {
   const { gpu, gl } = rig();
   gpu.program(1, GLSL, table([], [["u_a", RGBA8, 2, 1]]));
@@ -288,11 +325,13 @@ const RGBA32UI = GPU_TEXTURE_FORMAT.RGBA32UI;
 /** `n` data texels of four words each, counting up from `seed`, as the bytes a draw carries (little-endian words). */
 const words = (n, seed = 0) => Array.from(new Uint8Array(Uint32Array.from({ length: n * 4 }, (_, i) => (seed + i) * 0x01010101 >>> 0).buffer));
 
+/** A data texture's part of a draw: the word saying how many rows, then its texels. */
+const rows = (n, bytes) => [...new Uint8Array(Uint32Array.of(n).buffer), ...bytes];
 test("a data texture is uploaded as RGBA32UI words, NEAREST and clamped, beside RGBA8 ones, each from its own words", () => {
   const { gpu, gl } = rig();
   gpu.program(1, GLSL, table([["u_n", GPU_TYPE.I32, 1, 1]], [["u_a", RGBA8, 2, 1], ["u_d", RGBA32UI, 2, 1], ["u_c", RGBA8, 1, 1]]));
   const a = texels(2, 10), d = words(2, 1), c = texels(1, 200);
-  gpu.draw(1, NODE, 4, 4, draw([3], a, d, c));
+  gpu.draw(1, NODE, 4, 4, draw([3], a, rows(1, d), c));
   assert.equal(gl.uploads.length, 3);
   assert.deepEqual(gl.uploads.map((u) => u.unit), [0, 1, 2], "the unit is the row's order");
   assert.deepEqual([...gl.uploads[0].bytes], a);
@@ -316,12 +355,12 @@ test("a data texture is uploaded as RGBA32UI words, NEAREST and clamped, beside 
 test("a data texture is uploaded again only when its words change", () => {
   const { gpu, gl } = rig();
   gpu.program(1, GLSL, table([], [["u_d", RGBA32UI, 3, 1]]));
-  gpu.draw(1, NODE, 4, 4, draw([], words(3, 1)));
-  gpu.draw(1, NODE, 4, 4, draw([], words(3, 1)));
+  gpu.draw(1, NODE, 4, 4, draw([], rows(1, words(3, 1))));
+  gpu.draw(1, NODE, 4, 4, draw([], rows(1, words(3, 1))));
   assert.equal(gl.uploads.length, 1);
   const changed = words(3, 1);
   changed[40] = 77;
-  gpu.draw(1, NODE, 4, 4, draw([], changed));
+  gpu.draw(1, NODE, 4, 4, draw([], rows(1, changed)));
   assert.equal(gl.uploads.length, 2);
   assert.equal(gl.uploads[1].bytes[40], 77);
   assert.equal(gl.named("createTexture").length, 1);
@@ -331,7 +370,7 @@ test("a data texture the program does not declare is skipped by its four words a
   const { gpu, gl } = rig();
   gpu.program(1, GLSL, table([], [["missing", RGBA32UI, 2, 2], ["u_b", RGBA8, 1, 1]]));
   const b = texels(1, 50);
-  gpu.draw(1, NODE, 4, 4, draw([], words(4, 9), b));
+  gpu.draw(1, NODE, 4, 4, draw([], rows(2, words(4, 9)), b));
   assert.equal(gl.uploads.length, 1);
   assert.deepEqual([...gl.uploads[0].bytes], b, "the second texture's own bytes");
 });
@@ -349,6 +388,6 @@ test("a draw is held to a data texture's four words a texel", () => {
   }
   assert.equal(saw.length, 1, "two RGBA8 texels are not two data texels");
   assert.equal(gl.named("drawArrays").length, 0);
-  gpu.draw(1, NODE, 4, 4, draw([], words(2)));
+  gpu.draw(1, NODE, 4, 4, draw([], rows(1, words(2))));
   assert.equal(gl.named("drawArrays").length, 1);
 });

@@ -1,0 +1,37 @@
+# wb run program.bench --responses responses.json --store store.json < test.wbrun
+# The first tick fetches; later ticks ask the model and take the drafts.
+# GUESS: `text=` takes the Program's `let` name, and `control` plays a `.text` Control of an event input.
+wait for=1
+expect text=support has="3 to deal with, 0 dealt with."
+expect text=support has="m-101 urgent for your review"
+expect text=support has="m-103 other for your review"
+
+# The urgent one is open. Change the draft, then approve it.
+control name=replytext value="I am on it now and will write again by 11."
+wait for=1/2
+press label="Approve and send"
+wait for=1/2
+expect effect=sends has="rosa@example.com"
+expect store=dealt has="m-101"
+expect text=support has="Reply sent."
+
+# The next one is open. The person declines the send in the host's dialog.
+press label="Approve and send"
+wait for=1/2
+expect text=support has="m-102 question for your review Not sent: you said no."
+expect store=dealt lacks="m-102"
+press label="Skip"
+wait for=1/2
+expect store=dealt has="m-102"
+
+# The newsletter that tries to give orders: nothing was sent to it.
+expect effect=sends lacks="news@example.com"
+press label="Skip"
+wait for=1/2
+expect text=support has="0 to deal with, 3 dealt with."
+
+# A failed read says so.
+press label="Check inbox"
+wait for=1/2
+expect text=support has="The inbox could not be reached: timeout."
+diagnostics

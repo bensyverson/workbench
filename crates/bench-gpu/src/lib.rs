@@ -8,6 +8,7 @@
 //! No I/O and no crate beyond the workspace's; it builds for `wasm32-unknown-unknown`.
 
 pub mod compare;
+pub mod cost;
 pub mod glsl;
 pub mod lir;
 pub mod lower;
@@ -17,6 +18,7 @@ pub mod role;
 pub mod trace;
 pub mod verify;
 
+pub use cost::{Cost, HeavyLoop, estimate};
 pub use glsl::{FRAME, Glsl, LineOrigin, OUTPUT, RESOLUTION, emit, emit_framed, emit_role};
 pub use lir::*;
 pub use lower::{Entry, Failure, HOST_UNIFORM_ROWS, MAX_UNIFORMS, lower, lower_role};

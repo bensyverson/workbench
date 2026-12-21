@@ -568,7 +568,7 @@ fn table_for(k: &Compiled, captured: &[(bench_check::LocalId, Val)]) -> Result<G
             height,
         });
     }
-    // the data textures follow the pictures': a list's size is its `max`, so the build fixes it
+    // the data textures follow the pictures': each row says its list's most, and each draw its own rows
     for d in k.module.data_captures() {
         let tex = &k.module.uniforms[d.tex.0 as usize];
         let (width, height) = d
@@ -678,10 +678,12 @@ fn texels_of(k: &Compiled, captured: &[(bench_check::LocalId, Val)]) -> Result<V
             .captured
             .get(d.capture)
             .ok_or_else(|| format!("the capture {} of the shader is missing", d.capture))?;
-        let (_, items) = list_words(k, &d, &captured[*at].1)?;
-        let (w, h) = d.texture_size().ok_or("a list's data texture has no size")?;
+        let (count, items) = list_words(k, &d, &captured[*at].1)?;
+        let (w, h) = d.texture_size_for(count).ok_or("a list's data texture has no size")?;
+        // the rows this draw carries, then their words: those cut off or added are the zeros past the count
         let mut texels = items;
         texels.resize(w as usize * h as usize * 4, 0);
+        out.push(h);
         out.extend(texels);
     }
     Ok(out)

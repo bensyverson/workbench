@@ -1,0 +1,297 @@
+bench 1
+
+// A currency converter. The rates come from https://rates.example.net, refreshed once a day,
+// kept between visits, and always shown with their age.
+
+use host { WallTime, asText }
+use outside { Endpoint, Fetch, Fetched, Response, Wake, Woke, secret }
+use json { Json, parse, field, asNumber, asString }
+use view { Node, View, el, text }
+use date { parseIso }
+
+// GUESS: a destination's record literal `.(…)` and `.header(…)` settle from the declared types.
+pub let rates: Endpoint = Endpoint(
+  origin: "https://rates.example.net",
+  auth: .header(name: "X-Api-Key", key: secret("rates-key")),
+  // STRAIN: I want "a few a day". `perRun` never resets, so a page left open for weeks needs a
+  // large number here, and that number then says little to the person who approves it.
+  limit: .(perRun: 1000, perMinute: 4, bytes: 65536),
+)
+
+let DAY_MS: i64 = 86400000
+let RETRY_MS: i64 = 900000
+
+pub enum Currency { eur, usd, gbp, jpy, chf, sek, cad }
+
+let CURRENCIES: [Currency] = [.eur, .usd, .gbp, .jpy, .chf, .sek, .cad]
+
+pub fn code(c: Currency) -> String {
+  return match c {
+    .eur => "EUR"
+    .usd => "USD"
+    .gbp => "GBP"
+    .jpy => "JPY"
+    .chf => "CHF"
+    .sek => "SEK"
+    .cad => "CAD"
+  }
+}
+
+pub builder Converter {
+  amount: f64 in 0...1000000000 = 100.0,
+  from: Currency = .eur,
+  into: Currency = .usd,
+}
+
+/// Units of `currency` to one euro.
+pub record Rate { currency: Currency, perEuro: f64 }
+
+pub record State {
+  persist kept: [Rate max 7] = [],
+  persist date: String = "",
+  persist fetchedMs: i64 = 0,
+  /// When the next attempt is due. 0 is now.
+  persist nextMs: i64 = 0,
+  /// The due time a timer was last asked for, so a reopened page does not ask twice.
+  persist wakeMs: i64 = 0,
+  /// Why the last attempt brought no rates.
+  persist problem: String = "",
+  /// The tag of the request in flight. Not kept: a new run asks again.
+  pending: String = "",
+  timer: String = "",
+  nowMs: i64 = 0,
+}
+
+union Reading {
+  ok(rates: [Rate max 7], date: String),
+  bad(why: String),
+}
+
+fn textAt(doc: Json, key: String) -> String? {
+  let value = field(doc, key)
+  if value == none {
+    return none
+  }
+  return asString(value)
+}
+
+fn numberAt(doc: Json?, key: String) -> f64? {
+  if doc == none {
+    return none
+  }
+  let value = field(doc, key)
+  if value == none {
+    return none
+  }
+  return asNumber(value)
+}
+
+fn read(response: Response) -> Reading {
+  let body = response.body.asText()
+  if body == none {
+    return .bad(why: "the answer (status {response.status}) was not text")
+  }
+  match parse(body) {
+    .failed(e) => {
+      return .bad(why: "the answer (status {response.status}) was not JSON")
+    }
+    .ok(doc) => {
+      if response.status != 200 {
+        // The service's words are kept between visits, so only a short message is taken.
+        var said = textAt(doc, "error") ?? "no reason given"
+        if said.chars.count > 80 {
+          said = "a message too long to show"
+        }
+        return .bad(why: "the service answered {response.status}: {said}")
+      }
+      if (textAt(doc, "base") ?? "") != "EUR" {
+        return .bad(why: "the answer was not based on EUR")
+      }
+      let date = textAt(doc, "date") ?? ""
+      match parseIso(date) {
+        .failed(e) => {
+          return .bad(why: "the answer had no usable date")
+        }
+        .ok(day) => {}
+      }
+      let table = field(doc, "rates")
+      var found: [Rate max 7] = [Rate(currency: .eur, perEuro: 1.0)]
+      for c in CURRENCIES {
+        if c != .eur {
+          let value = numberAt(table, code(c)) ?? 0.0
+          if value <= 0.0 {
+            return .bad(why: "the answer had no usable rate for {code(c)}")
+          }
+          found.push(Rate(currency: c, perEuro: value))
+        }
+      }
+      return .ok(rates: found, date: date)
+    }
+  }
+}
+
+fn failed(st: inout State, why: String) {
+  st.problem = why
+  st.pending = ""
+  st.nextMs = st.nowMs + RETRY_MS
+}
+
+fn perEuro(kept: [Rate], c: Currency) -> f64? {
+  for r in kept {
+    if r.currency == c {
+      return r.perEuro
+    }
+  }
+  return none
+}
+
+pub fn age(ms: i64) -> String {
+  let minutes = max(ms, 0) / 60000
+  if minutes < 1 {
+    return "less than a minute old"
+  }
+  if minutes < 60 {
+    return "{minutes} min old"
+  }
+  if minutes < 2880 {
+    return "{minutes / 60} h old"
+  }
+  return "{minutes / 1440} days old"
+}
+
+fn result(st: State, p: Converter) -> String {
+  let a = perEuro(st.kept, p.from)
+  let b = perEuro(st.kept, p.into)
+  if a == none || b == none {
+    return "No rates yet."
+  }
+  return "{p.amount:.2} {code(p.from)} = {p.amount * b / a:.2} {code(p.into)}"
+}
+
+fn unit(st: State, p: Converter) -> String {
+  let a = perEuro(st.kept, p.from)
+  let b = perEuro(st.kept, p.into)
+  if a == none || b == none {
+    return ""
+  }
+  return "1 {code(p.from)} = {b / a:.4} {code(p.into)}"
+}
+
+fn freshness(st: State) -> String {
+  if st.kept.count == 0 {
+    return "Nothing has been fetched."
+  }
+  if st.nowMs == 0 {
+    return "Rates of {st.date}, age not known yet."
+  }
+  return "Rates of {st.date}, fetched {age(st.nowMs - st.fetchedMs)}."
+}
+
+fn status(st: State) -> String {
+  if st.pending != "" {
+    return "Asking for new rates…"
+  }
+  if st.problem != "" {
+    let showing = if st.kept.count == 0 { "" } else { " Showing the kept rates." }
+    return "Last refresh failed: {st.problem}.{showing} Trying again within 15 minutes while open."
+  }
+  return ""
+}
+
+pub language Converter {
+  // A tick, not `.demand`: the age must move, and an edit must not run `init` again.
+  fn clock(p: Converter) -> Clock {
+    return .tick(seconds: 1)
+  }
+
+  fn init(p: Converter) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: Converter, now: WallTime, fetches: inout [Fetch max 1], fetched: [Fetched max 4], wakes: inout [Wake max 1], woke: [Woke max 8]) {
+    // GUESS: kept values are in place at this first step, so a fresh visit does not fetch again.
+    st.nowMs = now.epochMs
+
+    for a in fetched {
+      match a {
+        .done(request, response) => {
+          if request.tag == st.pending {
+            match read(response) {
+              .ok(rates, date) => {
+                st.kept = rates
+                st.date = date
+                st.fetchedMs = st.nowMs
+                st.nextMs = st.nowMs + DAY_MS
+                st.problem = ""
+                st.pending = ""
+              }
+              .bad(why) => { failed(&st, why) }
+            }
+          }
+        }
+        .refused(request, why) => {
+          if request.tag == st.pending {
+            failed(&st, "the request was refused ({why})")
+          }
+        }
+        .failed(request, why) => {
+          // An earlier run's "interrupted" carries another tag and is passed over.
+          if request.tag == st.pending {
+            failed(&st, why)
+          }
+        }
+      }
+    }
+
+    for w in woke {
+      // A timer that fired needs nothing done: whether a refresh is due is decided below, from the time alone.
+      st.timer = match w {
+        .done(request) => ""
+        .refused(request, why) => "No timer ({why}): rates refresh only while this is open."
+        .failed(request, why) => "The timer failed ({why}): rates refresh only while this is open."
+      }
+    }
+
+    // The second test catches a clock that was set back.
+    if st.pending == "" && (st.nowMs >= st.nextMs || st.nextMs - st.nowMs > DAY_MS) {
+      st.pending = "rates {st.nowMs}"
+      // GUESS: `query:` is encoded by the host into `?base=EUR`.
+      fetches.push(Fetch(to: rates, path: "/v1/latest", query: [.(name: "base", value: "EUR")], tag: st.pending))
+    }
+
+    if st.pending == "" && st.nextMs > st.nowMs && st.wakeMs != st.nextMs {
+      st.wakeMs = st.nextMs
+      // GUESS: `f64(<i64>)` converts.
+      wakes.push(Wake(after: f64(st.nextMs - st.nowMs) / 1000.0, tag: "refresh"))
+    }
+  }
+
+  fn text(st: State, p: Converter) -> String {
+    return "{result(st, p)} {unit(st, p)}\n{freshness(st)}\n{status(st)} {st.timer}"
+  }
+}
+
+pub ui Converter {
+  /// Amount
+  control amount = .number(to: (p) => p.amount, step: 0.01, look: .field)
+  /// From
+  control from = .choice(to: (p) => p.from, look: .menu, label: code)
+  /// To
+  control into = .choice(to: (p) => p.into, look: .menu, label: code)
+
+  /// Converted
+  fn converted(st: State, p: Converter, v: View) -> Node {
+    return el(.div, .(), [
+      el(.h2, .(), [text(result(st, p))]),
+      el(.p, .(), [text(unit(st, p))]),
+      el(.p, .(), [text(freshness(st))]),
+      el(.p, .(), [text(status(st))]),
+      el(.p, .(), [text(st.timer)]),
+    ])
+  }
+}
+
+pub let money = Converter()
+  .amount(100.0)
+  .from(.eur)
+  .into(.usd)

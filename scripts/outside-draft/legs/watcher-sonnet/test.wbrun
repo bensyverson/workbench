@@ -1,0 +1,17 @@
+# wb run program.bench --responses responses.json --store <store file> < test.wbrun
+# The first tick starts a check; its answer (the baseline, no changes) lands on a later tick.
+wait for=3
+expect text=watcher has="API: operational"
+expect text=watcher has="0 changes"
+expect effect=asks has="/api/status.json"
+# Five minutes on, the API is out: one change, one post to the chat.
+wait for=305
+expect text=watcher has="API: outage"
+expect text=watcher has="API operational -> outage [sent"
+expect effect=asks has="/notify"
+# Five minutes on again, the check fails: the state stays and the problem is shown.
+wait for=305
+expect text=watcher has="could not be reached (timed out)"
+expect text=watcher has="API: outage"
+expect store=history has="outage"
+diagnostics

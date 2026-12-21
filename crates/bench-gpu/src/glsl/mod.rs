@@ -5,6 +5,7 @@
 //! color to `wb_color`.
 
 mod prelude;
+mod structs;
 mod text;
 
 use crate::lir::*;
@@ -108,7 +109,7 @@ fn emit_with(m: &Module, framed: bool, role: Role) -> Glsl {
         out.scaffold("precision highp usampler2D;");
     }
     out.scaffold("");
-    for s in &m.structs {
+    for (s, _) in m.structs.iter().zip(structs::named(m)).filter(|(_, named)| *named) {
         out.scaffold(&format!("struct {} {{", s.name));
         for f in &s.fields {
             out.scaffold(&format!("  {};", declare(m, f.ty, &f.name)));

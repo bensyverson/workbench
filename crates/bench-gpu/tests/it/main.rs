@@ -5,6 +5,7 @@ mod accumulate;
 mod aggregates;
 mod common;
 mod compare;
+mod cost;
 mod csg_probe;
 mod data_textures;
 mod emit;

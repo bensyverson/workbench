@@ -1,0 +1,7 @@
+[
+  {"request": "fetch", "to": "https://status.example.net", "path": "/api/status.json", "method": "get", "outcome": "done", "status": 200, "headers": {"content-type": "application/json"}, "body": "world/status.json"},
+  {"request": "fetch", "to": "https://status.example.net", "path": "/api/status.json", "method": "get", "outcome": "done", "status": 200, "headers": {"content-type": "application/json"}, "body": "world/status-later.json"},
+  {"request": "fetch", "to": "https://hooks.example.org", "path": "/notify", "method": "post", "outcome": "done", "status": 200, "headers": {"content-type": "application/json"}, "body": "world/webhook-reply.json"},
+  {"request": "fetch", "to": "https://hooks.example.org", "path": "/notify", "method": "post", "outcome": "refused", "why": "declined"},
+  {"request": "fetch", "to": "https://status.example.net", "path": "/api/status.json", "method": "get", "outcome": "failed", "why": "timeout"}
+]

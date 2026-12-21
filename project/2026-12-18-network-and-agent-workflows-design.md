@@ -360,6 +360,10 @@ Slices 1 to 5 give Ben's assistant in an artifact with no key and no new depende
 >
 > **What the server asks of 8a now.** A server is the same exchange reversed: a request arrives as a logged input and the Program pushes the response on an output, so a replay needs no network. The draft must therefore not name or shape a request, a response, a status, headers or a body so that only a caller could use them. Nothing of the server is built in 8a.
 
+> **Paper dogfood done, 2026-12-21** ([findings](2026-12-21-stage-8a-paper-dogfood-findings.md), four legs). The request with a logged outcome held. **This document is wrong or silent in these places, and the findings' ten changes win over it:** labeled `endpoint(…, auth:, limit:)` does not compile (A012), so destinations are record constructors; a Program had no way to take its first step (a `Started` input); a repeated `Wake` with one tag must replace the pending one; `perRun` becomes per hour and per day; kept values are written before a write request is performed; the scope is `host.net.call`, leaving room for a server. The closed set of destinations guards which tool is called, not its arguments: a mail tool's `to` is run-time text, and only the approval dialog stands behind it. 
+>
+> **Ruling (Ben, 2026-12-21):** roll forward with the recommendations. The findings' ten changes are accepted. **3d: no type for outside text now** (`String`). Reopen it if a leg of slice 5 lets outside text choose where a write goes, or on a leak the sink guards miss. **4b: no sequential syntax now.** Slice 5 asks again, with `Started` and same-tag wakes in place, and shows legs both styles before they build, because this trial showed the alternatives only afterward.
+
 **Also asked of the integrator, outside the design:**
 
 1. When Ben rules, mark the backlog's "chapter 2 stage 8" entry in place: 8a un-parked (this document), 8b parked on the same trigger.

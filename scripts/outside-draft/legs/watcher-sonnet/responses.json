@@ -1,0 +1,6 @@
+[
+  {"request": "fetch", "to": "https://status.example.net", "path": "/api/status.json", "outcome": "done", "status": 200, "body": "world/status.json"},
+  {"request": "fetch", "to": "https://status.example.net", "path": "/api/status.json", "outcome": "done", "status": 200, "body": "world/status-later.json"},
+  {"request": "fetch", "to": "https://hooks.example.org", "path": "/notify", "outcome": "done", "status": 200, "body": "world/webhook-reply.json"},
+  {"request": "fetch", "to": "https://status.example.net", "path": "/api/status.json", "outcome": "failed", "why": "timed out"}
+]

@@ -30,6 +30,7 @@ mod format;
 mod gpu;
 mod gpu_accum;
 mod gpu_check;
+mod gpu_data_sets;
 mod guide;
 mod help;
 mod host_uses;

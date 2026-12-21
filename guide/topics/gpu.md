@@ -54,7 +54,7 @@ pub ui Bands {
 
 - Types: `f32`, `int`, `u32`, `bool`, `vec2f`, `vec3f`, `vec4f`, records and lists with a `max` of these. **No `f64`** (R001): compute in `f32`. A literal takes its place's type; a lone `let <k> = 0.5` is `f64`, so write `let <k>: f32 = 0.5` (`[gpu.literals]`).
 - **Captures are uniforms.** Read what the shader needs into an `f32` local first: `let <k> = f32(p.<param field>.value)` or `f32(st.<field>)`, and use `<k>` in the lambda. A lambda that reads `st.<field>` captures all of `st`, and a state with an `f64` or a `String` is refused (`[gpu.capture-whole]`, `[gpu.f64]`). A changed capture redraws with no new shader.
-- A list capture past the uniform limit moves into a texture by itself: no need to cap it to fit. Read it with `.count`, `<xs>[<i>]` in a loop that `.count` bounds, or `for <x> in <xs>`; passing the whole list to a function is then R002 (`[gpu.uniform-limit]`).
+- A list capture past the uniform limit moves into a texture by itself: no need to cap it to fit. Read it with `.count`, `<xs>[<i>]` in a loop that `.count` bounds, or `for <x> in <xs>`, there or in a function it is passed to (a parameter of the same `max` or a larger one). Returning, binding or storing the whole list is R002 (`[gpu.uniform-limit]`).
 - A `host.Picture` capture is read with `texel(<pic>, <i>, <j>)` or `sample(<pic>, <uv>)` from `"shade"` (`[gpu.types]`).
 - No `while`, no recursion, no text or map functions (R002, R003, R004). A loop's count must be known: a constant, a ranged `int`, or a list's `.count` with a `max` (`[gpu.loop-bound]`). No float `%` (R006): use `pmod` from `"shade"`.
 - An operation that can trap (`int(<x>)` of a float, an index) must be proven safe (R007). Float to int: `let <c>: f32 in <lo>...<hi> = floor(<x>).clamped()`, then `int(<c>)` (`[gpu.whole]`).
@@ -139,4 +139,4 @@ With many passes, keep `sum` in the state and add one pass a step, in that order
 
 ## Check it
 
-`wb bench check` checks the types. The GPU rules (R codes, with the chain of calls) are checked by `wb gpu`, by `wb check` for a workbench file, and by the live page. `wb gpu <file>.bench --grid 64` prints the shader, its uniforms and the CPU's color at sample pixels; `--pixel <i>,<j>` steps one pixel. A refused shader draws nothing until fixed.
+`wb bench check` checks the types. The GPU rules (R codes, with the chain of calls) are checked by `wb gpu`, by `wb check` for a workbench file, and by the live page. `wb gpu <file>.bench --grid 64` prints the shader, its uniforms, an estimate of the operations per pixel (a very heavy shader can lose the page its GPU) and the CPU's color at sample pixels; `--pixel <i>,<j>` steps one pixel. A refused shader draws nothing until fixed.

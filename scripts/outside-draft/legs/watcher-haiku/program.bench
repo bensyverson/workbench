@@ -1,0 +1,216 @@
+bench 1
+
+// The vendor status watcher: polls the status page every `interval` seconds, keeps each
+// component's last state and a history of changes, and posts each change to the team chat.
+
+use outside { Endpoint, Fetch, Fetched, Header, Response, Secret, Wake, Woke, get, secret }
+use host { asText }
+use json { Field, Json, asList, asString, field, parse, print }
+use view { Node, Box, View, el, text, send, col, label, gridRow, table, heading }
+
+// --- destinations: made only at top level ([host.destination]) ---
+
+// GUESS: the status page is read without auth; the page gives no key.
+let statusPage: Endpoint = Endpoint(origin: "https://status.example.net", limit: .(perRun: 4000, perMinute: 2))
+
+let chatToken: Secret = secret("chat-token")
+
+// GUESS: the webhook takes its token as `Authorization: Bearer`; the task says only "a token".
+// GUESS: 6 a minute and 500 a run are my numbers, not the team's.
+let chatHook: Endpoint = Endpoint(origin: "https://hooks.example.org", auth: .bearer(key: chatToken), limit: .(perRun: 500, perMinute: 6))
+
+// --- the Program ---
+
+/// The settings a person writes: how often to check, in seconds.
+pub builder Watch {
+  interval: f64 in 60.0...3600.0 = 300.0,
+}
+
+/// One component as the status page gives it.
+record Seen { id: String, name: String, state: String, note: String }
+
+/// One change of a component's state, kept for the history.
+record Change { at: String, name: String, from: String, to: String, note: String }
+
+/// The "Check now" button's record.
+record Check {}
+
+/// What the run remembers. `persist` fields survive closing the page; `note` is shown only.
+record State {
+  persist seen: [Seen max 16] = [],
+  persist history: [Change max 100] = [],
+  /// True while a timer is set, so a second check does not set a second one.
+  persist armed: bool = false,
+  note: String = "not checked yet",
+}
+
+// GUESS: `field` takes a Json and answers `Json?`; a missing key is the empty text.
+fn textOf(v: Json, key: String) -> String {
+  return asString(field(v, key) ?? Json.null) ?? ""
+}
+
+fn poll(gets: inout [Fetch max 32]) {
+  gets.push(get(statusPage, "/api/status.json", "status"))
+}
+
+fn arm(timers: inout [Wake max 2], st: inout State, p: Watch) {
+  if !st.armed {
+    // GUESS: a plain f64 is accepted where `after: f64?` is asked for.
+    timers.push(Wake(after: p.interval, tag: "poll"))
+    st.armed = true
+  }
+}
+
+fn notify(line: String) -> Fetch {
+  // GUESS: `print` returns the JSON text of a value.
+  let body = print(Json.object(fields: [Field(key: "text", value: Json.string(s: line))]))
+  // GUESS: `Content-Type` is what a webhook expects; the task names none.
+  // STRAIN: every message is a POST, a write, so the host holds it for a person's approval. I
+  // wanted a message to post without a dialog; the draft's only way round is a policy the person
+  // writes beforehand, which it does not say how to write.
+  return Fetch(to: chatHook, method: .post, path: "/notify", headers: [Header(name: "Content-Type", value: "application/json")], body: body, tag: "notify")
+}
+
+fn observe(st: inout State, gets: inout [Fetch max 32], at: String, c: Seen) {
+  var known = -1
+  for (i, s) in st.seen.indexed() {
+    if s.id == c.id {
+      known = i
+    }
+  }
+  if known < 0 {
+    // The first sighting is a baseline, not a change, so it posts nothing.
+    if st.seen.count < 16 {
+      st.seen.push(c)
+    }
+    return
+  }
+  let was = st.seen[known]
+  st.seen[known] = c
+  if was.state == c.state {
+    return
+  }
+  if st.history.count >= 100 {
+    st.history.removeFirst()
+  }
+  st.history.push(Change(at: at, name: c.name, from: was.state, to: c.state, note: c.note))
+  let tail = if c.note == "" { "" } else { " ({c.note})" }
+  gets.push(notify("{c.name}: {was.state} -> {c.state}{tail}"))
+}
+
+fn applyStatus(st: inout State, gets: inout [Fetch max 32], response: Response) {
+  if response.status != 200 {
+    st.note = "status page answered HTTP {response.status}"
+    return
+  }
+  let body = response.body.asText() ?? ""
+  match parse(body) {
+    .failed(why) => {
+      st.note = "status page is not JSON: {why}"
+    }
+    .ok(doc) => {
+      let updated = textOf(doc, "updated")
+      // GUESS: `asList` takes the Json it is given and answers optional; a missing list is empty.
+      let items = asList(field(doc, "components") ?? Json.null) ?? []
+      for c in items {
+        observe(&st, &gets, updated, Seen(id: textOf(c, "id"), name: textOf(c, "name"), state: textOf(c, "state"), note: textOf(c, "note")))
+      }
+      st.note = "checked at {updated}: {items.count} components"
+    }
+  }
+}
+
+pub language Watch {
+  fn clock(p: Watch) -> Clock {
+    // `.demand`: a step runs only when an input arrives (a click, a timer or a request's outcome).
+    return .demand
+  }
+
+  fn init(p: Watch) -> State {
+    return State()
+  }
+
+  // STRAIN: wanted one output port for the status poll and one for the chat message, so each
+  // outcome routes to its own case; the draft allows one `Fetch` output, so both share `gets`
+  // and the outcome is told apart by its `tag` string below.
+  fn step(st: inout State, p: Watch, check: [Check last 1], gets: inout [Fetch max 32], timers: inout [Wake max 2], answers: [Fetched max 32], woke: [Woke max 2]) {
+    // STRAIN: the first poll needs a button, because init cannot push a request and a `.demand`
+    // clock steps only on an input; I wanted the watch to start itself when the page opens.
+    if check.count > 0 {
+      poll(&gets)
+      arm(&timers, &st, p)
+    }
+    for w in woke {
+      // The timer that fired is no longer set; the next check sets a new one.
+      st.armed = false
+      match w {
+        .done(request) => {
+          poll(&gets)
+          arm(&timers, &st, p)
+        }
+        .refused(request, why) => {
+          st.note = "timer not set: {why}"
+        }
+        .failed(request, why) => {
+          st.note = "timer not set: {why}"
+        }
+      }
+    }
+    for a in answers {
+      match a {
+        .done(request, response) => {
+          // STRAIN: routing by a string tag; a typo here sends a status page answer to the chat branch
+          // and no check can see it. A port per purpose would make the case a type.
+          if request.tag == "status" {
+            applyStatus(&st, &gets, response)
+          } else if response.status >= 200 && response.status < 300 {
+            st.note = "posted to chat"
+          } else {
+            st.note = "chat answered HTTP {response.status}"
+          }
+        }
+        .refused(request, why) => {
+          st.note = "{request.tag} not sent: {why}"
+        }
+        .failed(request, why) => {
+          st.note = "{request.tag} failed: {why}"
+        }
+      }
+    }
+  }
+}
+
+pub ui Watch {
+  page = .column(items: [(3, .pane(view: current)), (4, .pane(view: changes)), (1, .pane(view: checkNow))])
+
+  /// Check
+  control check = .record()
+
+  /// Current
+  /// Each component's state at the last check.
+  fn current(st: State, p: Watch, v: View) -> Box {
+    let rows = st.seen.map((s) => gridRow(.(), [label(s.name, .()), label(s.state, .()), label(s.note, .())]))
+    return col(.(gap: 8.0, pad: 8.0), [
+      heading("Status", st.note),
+      table([("component", .fill(weight: 1.0)), ("state", .px(n: 110.0)), ("note", .fill(weight: 2.0))], rows, "no components yet"),
+    ])
+  }
+
+  /// History
+  /// Every change of a component's state, oldest first.
+  fn changes(st: State, p: Watch, v: View) -> Box {
+    let rows = st.history.map((h) => gridRow(.(), [label(h.at, .()), label(h.name, .()), label("{h.from} -> {h.to}", .())]))
+    return col(.(gap: 8.0, pad: 8.0), [
+      heading("History", "{st.history.count} changes"),
+      table([("when", .px(n: 170.0)), ("component", .fill(weight: 1.0)), ("change", .fill(weight: 2.0))], rows, "no changes yet"),
+    ])
+  }
+
+  /// Check now
+  fn checkNow(st: State, p: Watch, v: View) -> Node {
+    return el(.button, .(on: send(check, Check())), [text("Check now")])
+  }
+}
+
+pub let watch = Watch()
+  .interval(300.0)

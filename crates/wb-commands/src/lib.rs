@@ -20,6 +20,8 @@ mod gpu;
 mod gpu_args;
 mod gpu_check;
 #[cfg(feature = "gpu")]
+mod gpu_cost;
+#[cfg(feature = "gpu")]
 mod gpu_pixel;
 #[cfg(feature = "gpu")]
 mod gpu_reference;

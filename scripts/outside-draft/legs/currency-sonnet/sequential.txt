@@ -1,0 +1,56 @@
+// The refresh workflow of program.bench in the sequential draft. Checked by nothing.
+// The State loses `pending`, `wakeMs` and `timer`'s reset; `asking` is for the view.
+// Everything outside `step` (destination, `read`, `State`'s kept fields, views) is unchanged.
+
+task refresh(st: inout State, p: Converter) {
+  // INVENTED: `loop`. A new run starts the task from the top, so it may read only kept fields.
+  loop {
+    let left = st.nextMs - st.nowMs
+    if left > 0 && left <= DAY_MS {
+      let woke = await Wake(after: f64(left) / 1000.0, tag: "refresh")
+      match woke {
+        .done(request) => { st.timer = "" }
+        .refused(request, why) => {
+          st.timer = "No timer ({why}): rates refresh only while this is open."
+          // INVENTED: `await until(…)`, tested again after each step's inputs.
+          await until(st.nowMs >= st.nextMs)
+        }
+        .failed(request, why) => {
+          st.timer = "The timer failed ({why}): rates refresh only while this is open."
+          await until(st.nowMs >= st.nextMs)
+        }
+      }
+    }
+
+    st.asking = true
+    // INVENTED: `await` takes only the outcome of its own request. Any other, such as an earlier
+    // run's "interrupted", is dropped.
+    let a = await Fetch(to: rates, path: "/v1/latest", query: [.(name: "base", value: "EUR")], tag: "rates")
+    st.asking = false
+    match a {
+      .done(request, response) => {
+        match read(response) {
+          .ok(rates, date) => {
+            st.kept = rates
+            st.date = date
+            st.fetchedMs = st.nowMs
+            st.nextMs = st.nowMs + DAY_MS
+            st.problem = ""
+          }
+          .bad(why) => { failed(&st, why) }
+        }
+      }
+      .refused(request, why) => { failed(&st, "the request was refused ({why})") }
+      .failed(request, why) => { failed(&st, why) }
+    }
+  }
+}
+
+// `failed` sets `problem` and `nextMs`; it no longer clears `pending`.
+
+// INVENTED: `step` keeps only what is not part of the workflow, and runs before the task resumes.
+fn step(st: inout State, p: Converter, now: WallTime) {
+  st.nowMs = now.epochMs
+  // INVENTED: `start` of a task already running does nothing.
+  start refresh()
+}

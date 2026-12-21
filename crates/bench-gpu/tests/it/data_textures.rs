@@ -449,3 +449,192 @@ fn a_nan_payload_and_minus_one_keep_every_bit_through_the_texture_words() {
     // i32 -1 is the word 0xFFFFFFFF, a NaN pattern as a float: it must come back as -1
     assert_eq!(run_words(ints, vec![0xFFFF_FFFF], 1)[0], -1.0);
 }
+
+/// A spilled list handed to a helper whose parameter holds more items: the checker allows a smaller
+/// `max` into a larger one (never the reverse), and the lowering writes a `retype` over the list
+/// that must not hide it from the texture pass-on.
+const WIDENED: &str = "fn sum(xs: [f32 max 2000]) -> f32 {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  for i in 0 ..< xs.count { s += xs[i] }
+  return s
+}
+fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f { return vec4f(sum(xs), 0.0, 0.0, 1.0) }";
+
+#[test]
+fn a_spilled_list_goes_to_a_helper_that_holds_more() {
+    let b = build(WIDENED, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    assert_eq!(m.data_captures().len(), 1);
+    // the texture is the source list's, not the helper parameter's
+    assert_eq!(m.data_captures()[0].items, 1000);
+    for n in [0, 1, 77, 1000] {
+        agrees(&b, &m, &list_of_f32(&samples(n)));
+    }
+    // `wb bench check` reads this gate: the widened pass-on must be no trap there either
+    let needs = bench_ir::needs_with_all_traps(&b.prog, b.func("p"));
+    assert!(!needs.iter().any(|n| n.need == bench_ir::Need::Trap), "{needs:?}");
+}
+
+#[test]
+fn a_spilled_parameter_passes_on_to_a_wider_helper_and_two_lists_share_it() {
+    let src = "record Q { a: f32, b: f32, c: f32 }
+fn leaf(ps: [Q max 900]) -> f32 {
+  var s: f32 = 0.0
+  for q in ps { s += q.a + q.b * q.c }
+  return s
+}
+fn mid(ps: [Q max 600]) -> f32 { return leaf(ps) }
+fn p(ps: [Q max 400], qs: [Q max 500], uv: vec2f) -> vec4f {
+  return vec4f(mid(ps), mid(qs), leaf(ps), 1.0)
+}";
+    let b = build(src, &["p"]);
+    let m = b.module(b.entry("p", 2));
+    assert_eq!(m.data_captures().len(), 2);
+    let list = |from: usize, n: usize| {
+        Val::List(std::rc::Rc::new(
+            (from..from + n)
+                .map(|i| {
+                    let f = |x: f32| Val::F64(f64::from(x));
+                    Val::Record(std::rc::Rc::new(bench_rt::Rec {
+                        decl: bench_check::DeclRef {
+                            file: bench_check::FileId(0),
+                            index: 0,
+                        },
+                        index: 0,
+                        fields: vec![f(i as f32 * 0.5 - 3.0), f(-(i as f32) * 0.125), f(0.25)],
+                    }))
+                })
+                .collect(),
+        ))
+    };
+    for (n, k) in [(0, 500), (400, 0), (77, 123)] {
+        let (a, c) = (list(0, n), list(9, k));
+        let mut vals = vec![V::I(0); m.uniforms.len()];
+        for d in m.data_captures() {
+            let v = if d.capture == 0 { &a } else { &c };
+            let Val::List(items) = v else { unreachable!() };
+            let mut w = Vec::new();
+            items.iter().for_each(|i| words(i, &mut w));
+            vals[d.count.0 as usize] = V::I(items.len() as i32);
+            vals[d.tex.0 as usize] = V::Words(w);
+        }
+        let lir = LirInterp {
+            module: &m,
+            uniforms: vals,
+        };
+        let got = lir.run(m.funcs.len() - 1, vec![V::Vec(vec![0.5, 0.5])]);
+        let px = Val::VecF(2, std::rc::Rc::new([0.5, 0.5, 0.0, 0.0]));
+        let want = from_val(&b.ir_run(b.func("p"), vec![a, c, px]), GType::Vec(4));
+        assert!(got.same(&want), "{n} and {k}: LIR {got:?} vs IR {want:?}");
+    }
+}
+
+#[test]
+fn a_plain_and_a_widened_spilled_list_to_one_helper_is_still_refused() {
+    let src = "fn sum(xs: [f32 max 2000]) -> f32 {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  return s
+}
+fn p(a: [f32 max 1000], b: [f32 max 200], uv: vec2f) -> vec4f {
+  return vec4f(sum(a) + sum(b), 0.0, 0.0, 1.0)
+}";
+    let b = build(src, &["p"]);
+    let r = b.refusals(b.entry("p", 2));
+    assert!(r.iter().any(|n| n.code == Code::R002), "{r:?}");
+}
+
+#[test]
+fn a_spilled_list_widened_outside_a_call_is_still_refused() {
+    let src = "fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f {
+  let y: [f32 max 2000] = xs
+  return vec4f(f32(y.count), 0.0, 0.0, 1.0)
+}";
+    let b = build(src, &["p"]);
+    let r = b.refusals(b.entry("p", 1));
+    assert!(r.iter().any(|n| n.code == Code::R002), "{r:?}");
+}
+
+#[test]
+fn a_spilled_lists_struct_is_not_declared_and_the_item_struct_stays() {
+    let b = build(RECORDS, &["p"]);
+    let (_, glsl) = compile(&b.prog, b.entry("p", 1)).expect("lowers");
+    assert!(!glsl.source.contains("struct List_of_"), "{}", glsl.source);
+    // the item struct is still built from the texels
+    assert!(glsl.source.contains("struct P {"), "{}", glsl.source);
+    // a helper that holds more items has a list type of its own, and it goes too
+    let b = build(WIDENED, &["p"]);
+    let (_, glsl) = compile(&b.prog, b.entry("p", 1)).expect("lowers");
+    assert!(!glsl.source.contains("struct "), "{}", glsl.source);
+}
+
+#[test]
+fn a_list_struct_something_else_holds_stays_beside_a_spilled_one() {
+    // `xs` spills; `held` carries a list of the same type inside a record, which stays a uniform
+    let src = "record S { ys: [f32 max 100] }
+fn p(xs: [f32 max 200], held: S, ws: [f32 max 100], uv: vec2f) -> vec4f {
+  var s: f32 = 0.0
+  for x in xs { s += x }
+  for y in held.ys { s += y }
+  for w in ws { s += w }
+  return vec4f(s, 0.0, 0.0, 1.0)
+}";
+    let b = build(src, &["p"]);
+    let (m, glsl) = compile(&b.prog, b.entry("p", 3)).expect("lowers");
+    assert_eq!(m.data_captures().iter().map(|d| d.capture).collect::<Vec<_>>(), [0]);
+    assert!(!glsl.source.contains("struct List_of_f32_max_200"), "{}", glsl.source);
+    assert!(glsl.source.contains("struct List_of_f32_max_100"), "{}", glsl.source);
+    assert!(glsl.source.contains("struct S {"), "{}", glsl.source);
+}
+
+#[test]
+fn r008_after_a_spill_counts_the_rows_of_the_authors_program() {
+    // `xs` alone would move; `s` cannot, so the table is over either way. The author wrote 201 rows of `xs`,
+    // 301 of `s` and the page keeps 2: not the handful left after `xs` moved.
+    let src = "record S { ys: [f32 max 300] }
+fn p(xs: [f32 max 200], s: S, uv: vec2f) -> vec4f { return vec4f(f32(s.ys.count) + f32(xs.count), 0.0, 0.0, 1.0) }";
+    let b = build(src, &["p"]);
+    let r = b.refusals(b.entry("p", 2));
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert_eq!(r[0].code, Code::R008);
+    let m = &r[0].message;
+    assert!(m.contains("fill 504 uniform rows"), "{m}");
+    assert!(
+        m.contains("`s`, 301 of them"),
+        "the largest that cannot move is named: {m}"
+    );
+}
+
+/// A refusal the lowering finds only once lists have moved is reported beside the table's, not instead of it or not
+/// at all: the author would otherwise fix R008 and then meet it.
+#[test]
+fn what_only_a_spill_finds_is_reported_beside_r008() {
+    // `big` cannot move; `xs` moves and then cannot be returned by the helper (R002)
+    let src = "record S { ys: [f32 max 300] }
+fn grab(xs: [f32 max 1000]) -> [f32 max 1000] { return xs }
+fn p(xs: [f32 max 1000], big: S, uv: vec2f) -> vec4f {
+  return vec4f(f32(grab(xs).count), f32(big.ys.count), 0.0, 1.0)
+}";
+    let b = build(src, &["p"]);
+    let r = b.refusals(b.entry("p", 2));
+    assert!(r.iter().any(|n| n.code == Code::R008), "{r:?}");
+    assert!(r.iter().any(|n| n.code == Code::R002), "{r:?}");
+}
+
+#[test]
+fn the_texture_units_a_spill_fills_are_reported_beside_r008() {
+    let mut src = String::from(
+        "use host { Picture }\nuse shade { texel }\nrecord S { ys: [f32 max 300] }\n\nfn p(xs: [f32 max 1000], big: S, ",
+    );
+    for i in 0..16 {
+        src.push_str(&format!("pic{i}: Picture, "));
+    }
+    src.push_str(
+        "uv: vec2f) -> vec4f {\n  return texel(pic0, 0, 0) + vec4f(f32(xs.count), f32(big.ys.count), 0.0, 0.0)\n}\n",
+    );
+    let b = crate::textures::rig(&src);
+    let r = b.refusals(b.entry("p", 18));
+    assert!(r.iter().any(|n| n.code == Code::R008), "{r:?}");
+    assert!(r.iter().any(|n| n.code == Code::R012), "{r:?}");
+}

@@ -1,0 +1,98 @@
+// The same workflow with `task` and `await` (draft/ALT-SEQUENTIAL.md). Checked by nothing.
+// Destinations, records, `parse` helpers, `finish`, the views and Controls are as in program.bench.
+// I expect: a reload forgets the task and starts it again, so what must survive stays in `persist`;
+// an edit to the code cancels a waiting task.
+
+task triage(st: inout State, p: Desk) {
+  let got = await get(inbox, "/api/messages", "inbox")
+  match got {
+    .done(request, response) => {
+      if response.status < 200 || response.status >= 300 {
+        st.inboxNote = "The inbox answered status {response.status}."
+        return
+      }
+      takeFeed(&st, response.body.asText() ?? "")
+    }
+    .refused(request, why) => {
+      st.inboxNote = "The inbox was not read: {reasonText(why)}."
+      return
+    }
+    .failed(request, why) => {
+      st.inboxNote = "The inbox could not be reached: {why}."
+      return
+    }
+  }
+
+  // Drafts, one after another: `await` in a loop does not ask four at once.
+  for c in st.cards {
+    if c.status != .waiting { continue }
+    let a = await askFor(p, c)                  // `askFor`: the `Ask` that program.bench builds inline
+    let i = cardAt(st.cards, c.id)
+    if i < 0 { continue }                       // skipped while it was drafted
+    match a {
+      .done(request, answer) => { takeAnswer(&st.cards[i], answer.text, answer.truncated) }
+      .refused(request, why) => {
+        st.cards[i].status = .ready
+        st.cards[i].note = "No draft: {reasonText(why)}."
+      }
+      .failed(request, why) => {
+        st.cards[i].status = .ready
+        st.cards[i].note = "No draft: {why}."
+      }
+    }
+  }
+}
+
+task review(st: inout State, p: Desk) {
+  while true {                                  // INVENTED: `while` around `await`
+    let a = await act                           // edits arrive meanwhile and `step` keeps them
+    let i = cardAt(st.cards, a.id)
+    if i < 0 || st.cards[i].status != .ready { continue }
+    match a.verb {
+      .skip => { finish(&st, a.id, "Skipped.") }
+      .approve => {
+        st.pending.push(a.id)
+        st.cards[i].status = .sending
+        let sent = await Invoke(to: mailer, input: mailInput(st.cards[i]), tag: a.id)
+        let j = cardAt(st.cards, a.id)
+        match sent {
+          .done(request, result) => {
+            if statusOf(result) == "sent" {
+              finish(&st, a.id, "Reply sent.")
+            } else if j >= 0 {
+              st.cards[j].status = .unsure
+              st.cards[j].note = "Not confirmed: {result}"
+            }
+          }
+          .refused(request, why) => {
+            forgetPending(&st, a.id)
+            if j >= 0 {
+              st.cards[j].status = .ready
+              st.cards[j].note = "Not sent: {reasonText(why)}."
+            }
+          }
+          .failed(request, why) => {
+            if j >= 0 {
+              st.cards[j].status = .unsure
+              st.cards[j].note = "May or may not have gone: {why}."
+            }
+          }
+        }
+      }
+      _ => {}
+    }
+  }
+}
+
+fn step(st: inout State, p: Desk, act: [Act max 16], subjectline: [Typed last 1], replytext: [Typed last 1]) {
+  // ... typing, `open`, `wasSent`, `reviewAgain` and `redraft` stay here, as in program.bench
+  // INVENTED: `start` on a task already running does nothing
+  // INVENTED: a record `step` reads here is also seen by a task awaiting that input
+  if !st.started {
+    st.started = true
+    start triage()
+    start review()
+  }
+  // INVENTED: nothing delivers an outcome left over from the run before (an interrupted send)
+  // to a task of this run.
+}

@@ -1,0 +1,9 @@
+{
+  "name": "outside",
+  "version": "0.1.0",
+  "description": "A draft of the calls-out half of the host package, for paper.",
+  "modules": ["outside.bench"],
+  "files": {
+    "outside.bench": "sha256-SesVTRl4UnE5SuDRMC327MgPSbg16BPcDncobzsu5ak="
+  }
+}

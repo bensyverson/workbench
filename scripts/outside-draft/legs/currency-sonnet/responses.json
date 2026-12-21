@@ -1,0 +1,5 @@
+[
+  {"request": "fetch", "to": "https://rates.example.net", "path": "/v1/latest", "outcome": "done", "status": 200, "headers": {"content-type": "application/json"}, "body": "world/latest.json"},
+  {"request": "fetch", "to": "https://rates.example.net", "path": "/v1/latest", "outcome": "failed", "why": "no route to host"},
+  {"request": "fetch", "to": "https://rates.example.net", "path": "/v1/latest", "outcome": "done", "status": 401, "headers": {"content-type": "application/json"}, "body": "world/error-401.json"}
+]

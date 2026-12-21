@@ -1,0 +1,76 @@
+// The workflow of program.bench in the sequential draft. Checked by nothing.
+// Records, `clip`, `components`, `stamp`, `message`, the views and the `text` hook are unchanged.
+
+task watch(st: inout State, p: Watcher) {
+  // INVENTED: `loop`.
+  loop {
+    // INVENTED: `now()` in a task, since a `WallTime` is a parameter of `step`.
+    let a = await get(VENDOR, "/api/status.json", "status")
+    match a {
+      .done(request, response) => {
+        if response.status >= 200 && response.status < 300 {
+          let latest = components(response.body.asText() ?? "")
+          if latest.count == 0 {
+            st.problem = "{stamp(now())}: the status page's answer could not be read"
+          } else {
+            st.problem = ""
+            st.checked = stamp(now())
+            let batch = record(&st, latest, st.checked)   // `observe` without the post
+            if batch != 0 {
+              // INVENTED: `start` with an argument, many at once, so an open approval
+              // dialog does not hold up the next check.
+              start post(batch)
+            }
+          }
+        } else {
+          st.problem = "{stamp(now())}: the status page answered status {response.status}"
+        }
+      }
+      .refused(request, why) => { st.problem = "{stamp(now())}: the check was not allowed ({why})" }
+      .failed(request, why) => { st.problem = "{stamp(now())}: the status page could not be reached ({why})" }
+    }
+    // INVENTED: `await first(…)`, the timer or the person, whichever comes first.
+    let next = await first(Wake(after: EVERY, tag: "poll"), checkNow)
+    match next {
+      .wake(w) => {
+        match w {
+          .done(request) => {}
+          .refused(request, why) => {
+            st.timer = "automatic checks stopped: the timer was refused ({why}). Press Check now."
+            let c = await checkNow
+          }
+          .failed(request, why) => {
+            st.timer = "automatic checks stopped: the timer failed ({why}). Press Check now."
+            let c = await checkNow
+          }
+        }
+      }
+      .input(c) => {}   // INVENTED: the dropped Wake is cancelled.
+    }
+  }
+}
+
+task post(st: inout State, p: Watcher, batch: int) {
+  mark(&st, batch, .pending, "")
+  let a = await chatRequest(st, batch)   // the `Fetch` of `post`, as a function returning it
+  match a {
+    .done(request, response) => {
+      if response.status >= 200 && response.status < 300 {
+        mark(&st, batch, .sent, "")
+      } else {
+        mark(&st, batch, .notSent, "the chat answered status {response.status}")
+      }
+    }
+    .refused(request, why) => { mark(&st, batch, .notSent, "not allowed: {why}") }
+    .failed(request, why) => { mark(&st, batch, .notSent, why) }
+  }
+}
+
+// In `step`:
+//   if !st.started { st.started = true; start watch() }
+//   for r in sendAgain { start post(r.batch) }
+//
+// INVENTED (expected): a task does not survive closing the page. A new run starts `watch` again and
+// the host drops the old run's wakes and answers. That loses the `interrupted` mark: a change left
+// `.pending` by an old run must be set to `.notSent` at the first step, by hand.
+// INVENTED (expected): an edit of a task's code restarts it.

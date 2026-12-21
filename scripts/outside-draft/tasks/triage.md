@@ -1,0 +1,3 @@
+Make me a workbench with bensyverson/wb that works through my support inbox with me.
+
+New messages are a feed at https://inbox.example.net, path /api/messages (it takes the token I keep under the name inbox-token). For each new message have Claude sort it (urgent, question or other) and draft a reply. I read each proposal, change the draft if I like, and approve or skip it; an approved reply is sent with my mail connector (server "mail", tool "send_message", which takes a JSON object with "to", "subject" and "body"). Never show me a message again once I have dealt with it. A sample of the feed, of a model's answers and of the send's result is in world/.

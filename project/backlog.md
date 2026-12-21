@@ -610,8 +610,8 @@ What would un-park it: an agent or a person needing an extension they cannot mak
 
 Filed with [the stage 8 ruling](2026-12-18-network-and-agent-workflows-design.md); each has its own trigger.
 
-- **Outside text as a tracked type (T2).** Why parked: a language feature of unknown size. Un-park on a leak the guards at the sinks miss.
-- **Sequential syntax rewritten to a state machine (F3).** Why parked: no evidence yet. Un-park on the paper dogfood's friction; Ben rules.
+- **Outside text as a tracked type (T2).** Why parked: a language feature of unknown size. Un-park on a leak the guards at the sinks miss, or when a leg of stage 8 slice 5 lets outside text choose where a write goes (Ben, 2026-12-21: not now; [the paper dogfood](2026-12-21-stage-8a-paper-dogfood-findings.md) found all four legs saying it would have caught no bug, though none wrote code with it).
+- **Sequential syntax rewritten to a state machine (F3).** Why parked (Ben, 2026-12-21: not now): three of four paper legs would rather write it, all four would rather review the state machine, and none could say what a reload does to it. Un-park on slice 5's legs, shown both styles before they build.
 - **A store past 64 KiB for a workflow's archive.** Un-park when an assistant's memory does not fit.
 - **A workbench offered as a tool to an outside agent** (an MCP server over `wb run`'s verbs). Un-park when asked for; read the server design first.
 - **A native MCP client for `wb job`.** Un-park when a workflow outside an artifact needs a tool.

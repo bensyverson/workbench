@@ -1,0 +1,150 @@
+bench 1
+
+// A draft, for paper: the calls-out half of the `host` package (OUTSIDE.md). Nothing here is
+// performed by anything; the functions are stand-ins so a Program checks.
+
+use host { Blob, WallTime }
+
+/// Why the host did not perform a request ([host.refused]). Take it from here, not from `host`.
+export enum Refusal {
+  /// This place does not offer the capability, or the run was told to deny it.
+  notOffered,
+  /// The person said no, or nobody could be asked.
+  declined,
+  /// The answer is past the most bytes the destination allows.
+  tooLarge,
+  /// A limit of the destination is used up.
+  limited,
+}
+
+/// What one destination may cost ([host.limit]). 0 sets no limit of the Program's own.
+export record Limit {
+  perRun: int = 0,
+  perMinute: int = 0,
+  /// Model tokens a run.
+  tokens: int = 0,
+  /// The most bytes of one answer.
+  bytes: int = 1048576,
+  seconds: int = 60,
+}
+
+/// A secret's name ([host.secret]). Code makes one only with `secret`, at build time.
+export record Secret { name: String }
+
+export fn secret(name: String) -> Secret {
+  return Secret(name: name)
+}
+
+/// How a request to an endpoint proves who is asking.
+export union Auth {
+  none,
+  /// `Authorization: Bearer <the secret's value>`.
+  bearer(key: Secret),
+  /// `<name>: <the secret's value>`.
+  header(name: String, key: Secret),
+}
+
+/// One origin a Program may call ([host.endpoint]). Made only at build time.
+export record Endpoint { origin: String, auth: Auth = .none, limit: Limit = .() }
+
+/// A model a Program may ask ([host.model]). Made only at build time.
+export enum Tier { fast, balanced, best }
+export record Model { tier: Tier = .balanced, search: bool = false, limit: Limit = .() }
+
+/// Whether a tool changes anything outside ([host.approval]). One that does not say, writes.
+export enum Effect { reads, writes }
+
+/// A connector's tool a Program may call ([host.tool]). Made only at build time.
+export record Tool { server: String, name: String, effect: Effect = .writes, limit: Limit = .() }
+
+// --- fetch ([host.fetch]) ---
+
+export enum Method { get, head, post, put, patch, delete }
+
+export record Header { name: String, value: String }
+
+export record Query { name: String, value: String }
+
+export record Fetch {
+  to: Endpoint,
+  method: Method = .get,
+  path: String,
+  query: [Query max 16] = [],
+  headers: [Header max 16] = [],
+  body: String = "",
+  /// Names of response headers wanted beside the usual ones.
+  want: [String max 8] = [],
+  tag: String = "",
+}
+
+/// A GET of `path` at `e`.
+export fn get(e: Endpoint, path: String, tag: String) -> Fetch {
+  return Fetch(to: e, path: path, tag: tag)
+}
+
+export record Response { status: int, headers: [Header max 32], body: Blob }
+
+export union Fetched {
+  done(request: Fetch, response: Response),
+  refused(request: Fetch, why: Refusal),
+  failed(request: Fetch, why: String),
+}
+
+// --- ask a model ([host.ask]) ---
+
+export enum Speaker { user, assistant }
+
+export record Message { from: Speaker, text: String }
+
+export enum Format { text, json }
+
+export record Ask {
+  to: Model,
+  system: String = "",
+  messages: [Message max 32],
+  format: Format = .text,
+  tag: String = "",
+}
+
+/// An ask with one user message.
+export fn ask(m: Model, prompt: String, tag: String) -> Ask {
+  return Ask(to: m, messages: [Message(from: .user, text: prompt)], tag: tag)
+}
+
+export record Answer {
+  text: String,
+  truncated: bool,
+  /// The model the place applied.
+  model: String,
+  tokensIn: int? = none,
+  tokensOut: int? = none,
+}
+
+export union Answered {
+  done(request: Ask, answer: Answer),
+  refused(request: Ask, why: Refusal),
+  failed(request: Ask, why: String),
+}
+
+// --- invoke a tool ([host.invoke]) ---
+
+/// `input` is JSON text.
+export record Invoke { to: Tool, input: String, tag: String = "" }
+
+/// `result` is JSON text.
+export union Invoked {
+  done(request: Invoke, result: String),
+  refused(request: Invoke, why: Refusal),
+  failed(request: Invoke, why: String),
+}
+
+// --- wake ([host.wake]) ---
+
+/// Ask to be stepped later: `after` seconds from now, or `at` a moment. Give one of the two.
+export record Wake { after: f64? = none, at: WallTime? = none, tag: String = "" }
+
+export union Woke {
+  done(request: Wake),
+  refused(request: Wake, why: Refusal),
+  failed(request: Wake, why: String),
+}

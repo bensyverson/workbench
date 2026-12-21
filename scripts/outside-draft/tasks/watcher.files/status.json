@@ -1,0 +1,4 @@
+{"page": "Example Vendor", "updated": "2026-12-21T09:00:00Z",
+ "components": [{"id": "api", "name": "API", "state": "operational"},
+                {"id": "web", "name": "Dashboard", "state": "operational"},
+                {"id": "jobs", "name": "Background jobs", "state": "degraded", "note": "Delays of up to 10 minutes."}]}

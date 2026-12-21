@@ -1,0 +1,42 @@
+// The same watcher in the sequential draft (draft/ALT-SEQUENTIAL.md). Checked by nothing.
+// INVENTED marks each line the draft does not give.
+
+// INVENTED: `step` starts the task on a click; a second click while it runs is ignored
+// (the draft says one of each name runs at a time). Replaces `armed`, `Woke` and `Fetched`.
+fn step(st: inout State, p: Watch, check: [Check last 1]) {
+  if check.count > 0 {
+    start watch()
+  }
+}
+
+// One task: poll, report the changes, wait, repeat. The place in the loop is the task's own,
+// so no flag says where it is, and no request's tag is compared with a string.
+task watch(st: inout State, p: Watch) {
+  // INVENTED: `while true` with no exit; the task ends when it refuses or fails below.
+  while true {
+    let polled = await get(statusPage, "/api/status.json", "status")
+    match polled {
+      .done(request, response) => {
+        // INVENTED: `changesOf` is `applyStatus` without the sends: it updates `seen` and
+        // `history`, and returns the lines to send, so each send can be awaited.
+        for line in changesOf(&st, response) {
+          let sent = await notify(line)
+          match sent {
+            .done(request, reply) => { st.note = "posted to chat" }
+            .refused(request, why) => { st.note = "not sent: {why}" }
+            .failed(request, why) => { st.note = "not sent: {why}" }
+          }
+        }
+      }
+      .refused(request, why) => { st.note = "status not checked: {why}" }
+      .failed(request, why) => { st.note = "status failed: {why}" }
+    }
+    // INVENTED: the wait is an `await` like any request; `after:` takes a plain number here.
+    let woke = await Wake(after: p.interval, tag: "poll")
+    match woke {
+      .done(request) => { }
+      .refused(request, why) => { return }
+      .failed(request, why) => { return }
+    }
+  }
+}

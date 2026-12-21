@@ -59,8 +59,10 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
 /// its display function the mean ([`Role`]).
 pub fn lower_role(prog: &bench_ir::Program, entry: Entry, role: Role) -> Result<Module, Failure> {
     let mut spill: Vec<usize> = Vec::new();
+    // the first attempt is the author's program: a table still over after every list has moved is reported in its rows
+    let mut authors: Option<(Result<Module, Failure>, u64)> = None;
     loop {
-        let (result, lists) = lower_once(prog, entry, role, &spill);
+        let (result, lists, rows) = lower_once(prog, entry, role, &spill, authors.as_ref().map(|a| a.1));
         let over = matches!(&result, Err(Failure::Refused(r)) if r.iter().any(|n| n.code == Code::R008));
         // the largest list capture still a uniform, the first of equals
         let next =
@@ -72,20 +74,57 @@ pub fn lower_role(prog: &bench_ir::Program, entry: Entry, role: Role) -> Result<
                     _ => Some((*c, *rows)),
                 });
         match (over, next) {
-            (true, Some((capture, _))) => spill.push(capture),
-            _ => return result,
+            (true, Some((capture, _))) => {
+                if spill.is_empty() {
+                    authors = Some((result, rows));
+                }
+                spill.push(capture);
+            }
+            _ => {
+                return match authors {
+                    Some((first, _)) => after_spill(first, result),
+                    None => result,
+                };
+            }
         }
     }
 }
 
+/// What to report once lists have moved: the last attempt's result, except that a table still over the uniform limit is
+/// the author's program's refusals, with the last attempt's account of the rows (its largest uniform is one that cannot
+/// move), and whatever else only the moved lists brought out.
+fn after_spill(first: Result<Module, Failure>, last: Result<Module, Failure>) -> Result<Module, Failure> {
+    let is_rows = |n: &NotLowered| n.code == Code::R008 && n.message.starts_with(ROWS_MESSAGE);
+    match (first, last) {
+        (Err(Failure::Refused(mut r)), Err(Failure::Refused(later))) if later.iter().any(is_rows) => {
+            for n in later {
+                if is_rows(&n) {
+                    r.iter_mut()
+                        .filter(|m| is_rows(m))
+                        .for_each(|m| m.message.clone_from(&n.message));
+                } else if !r.contains(&n) {
+                    r.push(n);
+                }
+            }
+            Err(Failure::Refused(r))
+        }
+        (_, last) => last,
+    }
+}
+
+/// How the refusal of a table over the uniform limit begins, which tells it from the R008 of a list too large for a texture.
+const ROWS_MESSAGE: &str = "its captures and params fill ";
+
 /// One lowering with the list captures `spill` held in data textures. The second value is every
-/// list capture that was made a uniform, with its rows: what the next attempt may move.
+/// list capture that was made a uniform, with its rows: what the next attempt may move; the third
+/// is the table's rows. `authors` is the rows of the attempt with no list moved, for the message.
 fn lower_once(
     prog: &bench_ir::Program,
     entry: Entry,
     role: Role,
     spill: &[usize],
-) -> (Result<Module, Failure>, Vec<(usize, u64)>) {
+    authors: Option<u64>,
+) -> (Result<Module, Failure>, Vec<(usize, u64)>, u64) {
     let mut lw = Lowering {
         role,
         spill,
@@ -139,22 +178,35 @@ fn lower_once(
             .max_by_key(|u| lw.types.rows_of(u.ty))
             .map(|u| format!(" (the largest is `{}`, {} of them)", u.leaf, lw.types.rows_of(u.ty)))
             .unwrap_or_default();
+        let (shown, moved) = match authors {
+            Some(all) => (
+                all,
+                ", and moving its list captures into data textures does not bring them under",
+            ),
+            None => (rows, ""),
+        };
+        let biggest = if authors.is_some() {
+            biggest.replace("the largest is", "the largest that cannot move is")
+        } else {
+            biggest
+        };
         lw.refused.push(NotLowered {
             code: Code::R008,
             span,
             message: format!(
-                "its captures and params fill {rows} uniform rows, packed as GLSL ES lays them out with {HOST_UNIFORM_ROWS} rows kept for the page's own, and a fragment shader is promised {MAX_UNIFORMS}{biggest}; hold fewer, or a smaller `max`"
+                "{ROWS_MESSAGE}{shown} uniform rows, packed as GLSL ES lays them out with {HOST_UNIFORM_ROWS} rows kept for the page's own, and a fragment shader is promised {MAX_UNIFORMS}{moved}{biggest}; hold fewer, or a smaller `max`"
             ),
             via: Vec::new(),
         });
     }
     let lists = std::mem::take(&mut lw.lists);
-    if lw.refused.is_empty() && ok.is_some() {
-        lw.refused = escape::whole_lists(&lw.uniforms, &lw.funcs);
+    // a table over the limit does not stop the look for lists the textures cannot serve: it is reported beside them
+    if ok.is_some() && lw.refused.iter().all(|n| n.message.starts_with(ROWS_MESSAGE)) {
+        lw.refused.extend(escape::whole_lists(&lw.uniforms, &lw.funcs));
     }
     if !lw.refused.is_empty() || ok.is_none() {
         lw.refused.dedup();
-        return (Err(Failure::Refused(lw.refused)), lists);
+        return (Err(Failure::Refused(lw.refused)), lists, rows);
     }
     let mut module = Module {
         uniforms: lw.uniforms,
@@ -169,7 +221,7 @@ fn lower_once(
     } else {
         Err(Failure::KitBug(found))
     };
-    (result, lists)
+    (result, lists, rows)
 }
 
 /// A captured parameter as the LIR holds it: a uniform, or a `Picture` capture's three (its

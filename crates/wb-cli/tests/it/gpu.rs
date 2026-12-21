@@ -597,3 +597,35 @@ fn a_picture_surfaces_words_end_with_its_texels_as_the_page_is_sent_them() {
     // (1, 0): red 20, green 32, blue 0, alpha 255
     assert_eq!(texels[1], f64::from(0xFF00_2014u32));
 }
+
+#[test]
+fn it_prints_the_static_cost_of_a_pixel_and_the_heaviest_loops_line() {
+    let dir = setup("cost");
+    std::fs::copy(here("../../bench/examples/data-gpu.bench"), dir.join("data.bench")).expect("copy");
+    let text = std::fs::read_to_string(dir.join("data.bench")).expect("read");
+    // the 1000-sample loop does more for one pixel than the 300-marble one
+    let line = text
+        .lines()
+        .position(|l| l.contains("for i in 0 ..< ys.count"))
+        .expect("the loop")
+        + 1;
+    let o = wb(&dir, &["gpu", "data.bench", "--grid", "2"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let t = out(&o);
+    assert!(t.contains("cost (static, worst case): "), "{t}");
+    assert!(
+        t.contains(&format!("heaviest loop data.bench:{line}, 1000 iterations")),
+        "{t}"
+    );
+    let o = wb(&dir, &["gpu", "data.bench", "--grid", "2", "--json"]);
+    let v = parse(&out(&o)).expect("json");
+    let cost = v.get("cost").expect("cost");
+    assert!(
+        cost.get("operations")
+            .and_then(Value::as_f64)
+            .is_some_and(|n| n > 1000.0)
+    );
+    let heavy = cost.get("heaviest").expect("a heaviest loop");
+    assert_eq!(heavy.get("line").and_then(Value::as_f64), Some(line as f64));
+    assert_eq!(heavy.get("iterations").and_then(Value::as_f64), Some(1000.0));
+}

@@ -847,9 +847,17 @@ impl<'p> Lowering<'p> {
 
 impl<'p> Lowering<'p> {
     /// Where an argument's list lives: a capture's data texture or the current function's own
-    /// spilled-list parameter. A list anywhere else is not spilled.
-    fn spill_source(&self, e: ExprId) -> Option<SpillSource> {
+    /// spilled-list parameter, also seen through the `retype` that widens it into a helper's larger
+    /// `max` (the items are the same words, so the helper reads the source's texture as it is). A
+    /// list anywhere else is not spilled.
+    fn spill_source(&self, mut e: ExprId) -> Option<SpillSource> {
         let f = self.cur.f?;
+        while let Some(x) = f.expr(e)
+            && let Ik::Retype(inner) = x.kind
+            && f.expr(inner).is_some_and(|i| self.same_items(i.ty, x.ty))
+        {
+            e = inner;
+        }
         let Ik::Local(l) = f.expr(e).map(|x| &x.kind)? else {
             return None;
         };
@@ -861,6 +869,14 @@ impl<'p> Lowering<'p> {
             .iter()
             .find(|(pl, ..)| *pl == *l)
             .map(|(_, tex, count, _)| SpillSource::Param(*tex, *count))
+    }
+
+    /// Whether two types are lists of one item type, so their items are the same words.
+    fn same_items(&self, a: bench_ir::TypeId, b: bench_ir::TypeId) -> bool {
+        matches!(
+            (self.prog.types.get(a), self.prog.types.get(b)),
+            (Some(Ty::List { elem: x, .. }), Some(Ty::List { elem: y, .. })) if x == y
+        )
     }
 }
 

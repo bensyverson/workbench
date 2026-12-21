@@ -4,6 +4,7 @@
 
 use crate::bench::findings_text;
 use crate::gpu_args::{Args, Parsed, parse};
+use crate::gpu_cost::{CostAt, cost_at};
 use crate::gpu_reference::{Froms, reference};
 use crate::help;
 use crate::view_call::{Stop, call_view};
@@ -27,6 +28,8 @@ pub(crate) struct Built {
     pub(crate) program: String,
     pub(crate) view: String,
     pub(crate) label: String,
+    /// The static estimate of the shader, the same for every set.
+    pub(crate) cost: CostAt,
 }
 
 fn failed(exit: Exit, why: impl Into<String>) -> Output {
@@ -195,7 +198,9 @@ fn build(a: &Args, text: &str, set: &[(&str, f64)], host: &dyn Host) -> Result<B
                     ),
                 )
             })?;
+            let cost = cost_at(&c, a.target, shader.module(), shader.accumulation().is_some());
             return Ok(Built {
+                cost,
                 shader,
                 frame: at.canvas.frame,
                 program: name,
@@ -274,11 +279,16 @@ fn uniform_rows(b: &Built, words: &[u32]) -> Vec<String> {
             continue;
         }
         rows.push(format!(
-            "  {} {} {}x{} (the draw's bytes)",
+            "  {} {} {}x{} (the draw's bytes{})",
             t.name,
             format_name(t.format),
             t.width,
-            t.height
+            t.height,
+            if t.rows_in_draw() {
+                "; the most rows, each draw says its own"
+            } else {
+                ""
+            }
         ));
     }
     let tail = &words[b.shader.module().words() as usize..];
@@ -553,6 +563,7 @@ fn describe_json(a: &Args, built: &[Built], r: &Reference) -> String {
                 ("reason", a.figure.reason().map_or(Value::Null, Value::string)),
             ]),
         ),
+        ("cost", first.cost.json()),
         ("sets", Value::Array(sets.collect())),
     ];
     if let Some(x) = accumulate {
@@ -589,6 +600,7 @@ fn describe(a: &Args, built: &[Built], r: &Reference, text: &str) -> String {
             Some(why) => format!("overridden to {} because {why}; alpha exactly 1", a.figure.tolerance()),
         }
     ));
+    s.push_str(&first.cost.show());
     for (b, set) in built.iter().zip(&r.sets) {
         s.push_str(&format!("\nset {}\nuniforms (the table, then its words)\n", set.label));
         for row in uniform_rows(b, b.shader.words()) {
