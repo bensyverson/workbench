@@ -182,3 +182,28 @@ fn a_ui_entry_runs_as_a_host_calls_it() {
     assert_ne!(miss.status.code(), Some(0));
     assert!(all(&miss).contains("tree"), "{}", all(&miss));
 }
+
+/// A finding inside a package built into `wb` has a line and a column like any other: there is no file on disk to
+/// read them from, so they come from the text that was checked.
+#[test]
+fn a_finding_inside_a_built_in_package_names_its_line_and_column() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-kit-packages-place");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let entry = dir.join("shader.bench");
+    std::fs::write(
+        &entry,
+        "bench 1\nuse roots { solveQuadratic }\n\nfn take(f: gpu (vec2f) -> vec4f) -> int { return 0 }\n\n\
+fn go() -> int {\n  return take((uv) => {\n    let r = solveQuadratic(1.0, -1.0, 0.0)\n    \
+return vec4f(f32(r.count), uv.y, 0.0, 1.0)\n  })\n}\n",
+    )
+    .expect("write");
+    let o = wb(&["bench", "check", entry.to_str().expect("utf-8")]);
+    let text = all(&o);
+    assert_eq!(o.status.code(), Some(1), "{text}");
+    assert!(!text.contains(":@"), "a byte offset where a line belongs:\n{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("packages/roots/roots:") && l.contains(" R002 ")),
+        "{text}"
+    );
+}

@@ -53,6 +53,7 @@ mod typeres;
 pub mod visit;
 
 pub use builtin::is_builtin as is_builtin_package;
+pub use builtin::names as builtin_package_names;
 pub use check_count::checks_on_this_thread;
 pub use checked::*;
 pub use effect::{EFFECTS, Effect, outcome_effect, request_effect};

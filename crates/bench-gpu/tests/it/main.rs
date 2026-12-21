@@ -22,6 +22,7 @@ mod review64_divfix;
 mod review64_gpu;
 mod review64_listfuzz;
 mod review64_lists;
+mod roots_refusal;
 mod scalar;
 mod shade;
 mod swirl;

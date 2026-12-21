@@ -213,7 +213,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
             "`wb export` is not in this build: it needs the C export. Run the `wb` binary (`cargo run -p wb-cli -- export ...`).\n"
                 .to_owned(),
         ),
-        ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::PACKAGE_PRIMER),
+        ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::package_primer()),
         ["package", "hash", rest @ ..] => package_hash::run(rest, host),
         ["package", other, ..] => Output::usage(format!(
             "`wb package {other}` is not a verb.{} Run `wb package` to list them.\n",

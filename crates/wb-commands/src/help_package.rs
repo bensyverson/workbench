@@ -9,32 +9,20 @@ use crate::{Exit, Output, help};
 use bench_syntax::Parsed;
 use bench_syntax::ast::Decl;
 
-/// The kit's packages, the names `use` writes (`bench-check`'s built-ins; the list here serves the
-/// usage error's candidates, and a test holds each name to `is_builtin_package`).
-pub(crate) const KIT_PACKAGES: [&str; 12] = [
-    "csv",
-    "date",
-    "host",
-    "json",
-    "png",
-    "regex",
-    "shade",
-    "text",
-    "units",
-    "view",
-    "wav",
-    "workbench",
-];
+/// The kit's packages, the names `use` writes, from the checker's registry.
+pub(crate) fn kit_packages() -> Vec<&'static str> {
+    bench_check::builtin_package_names().collect()
+}
 
 /// `wb help package <name>`: the package's exported declarations, each with its `///` doc, over the
 /// files the checker loads for it.
 pub(crate) fn run(name: &str) -> Output {
     if !bench_check::is_builtin_package(name) {
-        let hint =
-            help::near(name, &KIT_PACKAGES).map_or(String::new(), |n| format!(" Did you mean `wb help package {n}`?"));
+        let kit = kit_packages();
+        let hint = help::near(name, &kit).map_or(String::new(), |n| format!(" Did you mean `wb help package {n}`?"));
         return Output::usage(format!(
             "`{name}` is no kit package. The kit's packages, each under `wb help package <name>`: {}.{}\n",
-            KIT_PACKAGES.join(", "),
+            kit.join(", "),
             hint
         ));
     }
@@ -210,9 +198,13 @@ mod tests {
         }
     }
 
+    fn kit() -> Vec<&'static str> {
+        bench_check::builtin_package_names().collect()
+    }
+
     #[test]
-    fn every_kit_package_renders() {
-        for name in KIT_PACKAGES {
+    fn every_kit_package_renders_its_signatures() {
+        for name in kit() {
             let o = help(&["package", name]);
             assert_eq!(o.exit, Exit::Ok, "{name}: {}", o.stderr);
             assert!(o.stdout.contains(&format!("kit package {name}")), "{name}");
@@ -225,18 +217,20 @@ mod tests {
         let o = help(&["package", "tiles"]);
         assert_eq!(o.exit, Exit::Usage);
         assert!(o.stderr.contains("wb help package"), "{}", o.stderr);
-        for name in KIT_PACKAGES {
-            assert!(o.stderr.contains(name), "the list misses {name}: {}", o.stderr);
-        }
+        let list = format!("`wb help package <name>`: {}.", kit().join(", "));
+        assert!(o.stderr.contains(&list), "not the registry's list: {}", o.stderr);
     }
 
     #[test]
-    fn every_listed_name_is_a_kit_package() {
-        for name in KIT_PACKAGES {
-            assert!(
-                bench_check::is_builtin_package(name),
-                "{name} is listed but not built in"
-            );
+    fn the_package_verb_page_and_the_topics_name_every_kit_package() {
+        let list = format!("({})", kit().join(", "));
+        for args in [&["package"][..], &["topics"][..]] {
+            let o = help(args);
+            let text = match args {
+                ["package"] => crate::run_cli(&["package".to_owned()], &NoHost).stdout,
+                _ => o.stdout,
+            };
+            assert!(text.contains(&list), "{args:?} lacks {list}: {text}");
         }
     }
 

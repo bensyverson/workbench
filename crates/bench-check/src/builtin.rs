@@ -6,24 +6,29 @@
 /// A file of a built-in package: its path in the package and its text.
 pub(crate) type File = (&'static str, &'static str);
 
-/// Whether `use <name>` is one of the kit's own packages, which need no folder.
-pub fn is_builtin(name: &str) -> bool {
-    files(name).is_some()
-}
-
-/// The files of a built-in package, by the name `use` writes. A package of one file names it by the package's own name.
-pub(crate) fn files(name: &str) -> Option<&'static [File]> {
-    match name {
-        "workbench" => Some(&[(
-            "workbench",
-            include_str!("../../../bench/packages/workbench/workbench.bench"),
-        )]),
-        "view" => Some(&[("view", include_str!("../../../bench/packages/view/view.bench"))]),
-        "units" => Some(&[("units", include_str!("../../../bench/packages/units/units.bench"))]),
-        "host" => Some(&[("host", include_str!("../../../bench/packages/host/host.bench"))]),
-        "shade" => Some(&[("shade", include_str!("../../../bench/packages/shade/shade.bench"))]),
-        "roots" => Some(&[("roots", include_str!("../../../bench/packages/roots/roots.bench"))]),
-        "png" => Some(&[
+/// Every built-in package and its files, sorted by name: the one list of the kit's packages (help, docs and tests read
+/// the names from here).
+const KIT: &[(&str, &[File])] = &[
+    ("csv", &[("csv", include_str!("../../../bench/packages/csv/csv.bench"))]),
+    (
+        "date",
+        &[("date", include_str!("../../../bench/packages/date/date.bench"))],
+    ),
+    (
+        "host",
+        &[("host", include_str!("../../../bench/packages/host/host.bench"))],
+    ),
+    (
+        "json",
+        &[
+            ("value.bench", include_str!("../../../bench/packages/json/value.bench")),
+            ("parse.bench", include_str!("../../../bench/packages/json/parse.bench")),
+            ("print.bench", include_str!("../../../bench/packages/json/print.bench")),
+        ],
+    ),
+    (
+        "png",
+        &[
             (
                 "checksum.bench",
                 include_str!("../../../bench/packages/png/checksum.bench"),
@@ -38,9 +43,23 @@ pub(crate) fn files(name: &str) -> Option<&'static [File]> {
                 include_str!("../../../bench/packages/png/deflate.bench"),
             ),
             ("encode.bench", include_str!("../../../bench/packages/png/encode.bench")),
-        ]),
-        "csv" => Some(&[("csv", include_str!("../../../bench/packages/csv/csv.bench"))]),
-        "text" => Some(&[
+        ],
+    ),
+    (
+        "regex",
+        &[("regex", include_str!("../../../bench/packages/regex/regex.bench"))],
+    ),
+    (
+        "roots",
+        &[("roots", include_str!("../../../bench/packages/roots/roots.bench"))],
+    ),
+    (
+        "shade",
+        &[("shade", include_str!("../../../bench/packages/shade/shade.bench"))],
+    ),
+    (
+        "text",
+        &[
             (
                 "lower-table.bench",
                 include_str!("../../../bench/packages/text/lower-table.bench"),
@@ -54,17 +73,39 @@ pub(crate) fn files(name: &str) -> Option<&'static [File]> {
                 include_str!("../../../bench/packages/text/fold-table.bench"),
             ),
             ("text.bench", include_str!("../../../bench/packages/text/text.bench")),
-        ]),
-        "regex" => Some(&[("regex", include_str!("../../../bench/packages/regex/regex.bench"))]),
-        "wav" => Some(&[("wav", include_str!("../../../bench/packages/wav/wav.bench"))]),
-        "date" => Some(&[("date", include_str!("../../../bench/packages/date/date.bench"))]),
-        "json" => Some(&[
-            ("value.bench", include_str!("../../../bench/packages/json/value.bench")),
-            ("parse.bench", include_str!("../../../bench/packages/json/parse.bench")),
-            ("print.bench", include_str!("../../../bench/packages/json/print.bench")),
-        ]),
-        _ => None,
-    }
+        ],
+    ),
+    (
+        "units",
+        &[("units", include_str!("../../../bench/packages/units/units.bench"))],
+    ),
+    (
+        "view",
+        &[("view", include_str!("../../../bench/packages/view/view.bench"))],
+    ),
+    ("wav", &[("wav", include_str!("../../../bench/packages/wav/wav.bench"))]),
+    (
+        "workbench",
+        &[(
+            "workbench",
+            include_str!("../../../bench/packages/workbench/workbench.bench"),
+        )],
+    ),
+];
+
+/// Whether `use <name>` is one of the kit's own packages, which need no folder.
+pub fn is_builtin(name: &str) -> bool {
+    files(name).is_some()
+}
+
+/// The names of the kit's own packages, sorted.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    KIT.iter().map(|(name, _)| *name)
+}
+
+/// The files of a built-in package, by the name `use` writes. A package of one file names it by the package's own name.
+pub(crate) fn files(name: &str) -> Option<&'static [File]> {
+    KIT.iter().find(|(n, _)| *n == name).map(|(_, files)| *files)
 }
 
 /// One file of a built-in package, by its path in the package.

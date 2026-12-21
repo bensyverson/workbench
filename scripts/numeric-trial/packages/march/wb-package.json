@@ -1,0 +1,9 @@
+{
+  "name": "march",
+  "version": "0.1.0",
+  "description": "DRAFT. One step of semi-implicit Euler, velocity Verlet and RK4 over any state, with an f64 step or (names ending in f) an f32 one.",
+  "modules": ["march.bench"],
+  "files": {
+    "march.bench": "sha256-ibk/2dltkHUR9JNHl0+gtDc1NbjaIHep0GZHIwqz+Uk="
+  }
+}

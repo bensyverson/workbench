@@ -53,3 +53,31 @@ fn each_built_in_module_is_the_text_its_folder_holds() {
         );
     }
 }
+
+/// A package folder that is not in the registry would be a kit package no `use` finds and no help names.
+#[test]
+fn the_registry_is_the_package_folders_and_the_check_file_uses_each() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bench/packages");
+    let mut folders: Vec<String> = std::fs::read_dir(&root)
+        .expect("read_dir")
+        .map(|e| e.expect("entry").path())
+        .filter(|p| p.join("wb-package.json").is_file())
+        .map(|p| p.file_name().expect("a name").to_string_lossy().into_owned())
+        .collect();
+    folders.sort();
+    assert_eq!(builtin_package_names().collect::<Vec<_>>(), folders);
+    let entry = std::fs::read_to_string(root.join("check.bench")).expect("check.bench");
+    for name in folders {
+        let line = format!("use {name}");
+        assert!(entry.lines().any(|l| l == line), "check.bench lacks `{line}`");
+    }
+}
+
+#[test]
+fn a_held_package_of_a_built_in_name_is_pointed_at_the_kits_help() {
+    let m = MemorySources::new().with_package_files("roots", &[("roots.bench", "bench 1\n")]);
+    let c = check("main.bench", "bench 1\nuse roots { solveCubic }\n", &m);
+    let text = describe(&c);
+    assert!(text.contains("A078"), "{text}");
+    assert!(text.contains("wb help package roots"), "{text}");
+}

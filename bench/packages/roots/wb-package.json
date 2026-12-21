@@ -4,6 +4,7 @@
   "description": "The kit's real-root solvers in Bench: solveQuadratic (stable form), solveCubic and solveQuartic (bisection between the roots of the derivative, so multiple roots are found; finite roots only; scaled by powers of two against overflow).",
   "modules": ["roots.bench"],
   "files": {
+    "README.md": "sha256-UOcp6SKXahipe0iezpGMT6MHjrBVZelgOv/S4DnP39w=",
     "roots.bench": "sha256-82uxpo9W1HWSClAsmzkpx5eLgaosTh2bEJVJdqws2t4="
   }
 }

@@ -128,6 +128,10 @@ pub(crate) fn text_of(c: &Checked, host: &dyn Host, entry: &str, file: FileId) -
         return Some(entry.to_string());
     }
     let f = c.file(file);
+    // A package built into `wb` has no file on disk, so its text is the checked one.
+    if f.pkg.as_deref().is_some_and(bench_check::is_builtin_package) {
+        return Some(f.text.clone());
+    }
     let path = &f.path;
     // A manifest package's file is named relative to its package (`scene.bench`), which is no path
     // the host's `file` could read.

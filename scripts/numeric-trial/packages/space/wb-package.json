@@ -1,0 +1,10 @@
+{
+  "name": "space",
+  "version": "0.1.0",
+  "description": "DRAFT. Frames in 3D: a 3 by 3 matrix of columns, unit quaternions, placements and a camera basis, in f64 and f32 (names ending in f).",
+  "modules": ["space.bench", "spacef.bench"],
+  "files": {
+    "space.bench": "sha256-Pz697T56Qco1SEzNnJ1EU3unCXYGQfL2XU/8hmJ5c7A=",
+    "spacef.bench": "sha256-NL/hPKYKP0NCUlKKol2dVo3YX6CNhnYisNdGV3VMUyg="
+  }
+}

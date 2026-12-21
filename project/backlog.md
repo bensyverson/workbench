@@ -621,3 +621,7 @@ Filed with [the stage 8 ruling](2026-12-18-network-and-agent-workflows-design.md
 What: `solve` (dense solves, least squares, root bracketing, quadrature) and `curves` (Catmull-Rom, Bezier, table lookup), slices 4 and 5 of [the numeric toolkit](2026-12-21-numeric-toolkit-design.md). Why parked (Ben, 2026-12-21): `space`, `march` and `chance` come first. Un-park when their dogfood, or a trial task, writes one of these by hand.
 
 A matrix type or operators on records: decided against for now. Un-park if a dogfood leg composes matrices in the wrong order, or nests three or more calls where a paper writes one product. An array type like numpy's: un-park on a task whose data passes what lists hold within the step budget.
+
+## 2026-12-21: the core pads a spilled GPU list to its max on every frame
+
+What: `uniform_words` in the page's core still builds words for a captured list's full `max` each frame (and does it twice, for the words and for the texels), although since `2c92ef3b` only the rows the count needs are sent and uploaded. For a max of 100,000 `f32` that is about 400 KB built per frame for a list of 10. Why parked: nothing has measured it as slow, and the draw and upload, which were the larger cost, are fixed. Un-park when a profile of a page with a large `max` shows it, or when `crates/wb-ui/src/surface.rs` is next opened for speed.

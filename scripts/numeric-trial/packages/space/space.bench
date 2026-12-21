@@ -1,0 +1,206 @@
+bench 1
+
+// DRAFT (leaf qaI0WU): signatures for a paper dogfood. The shipped `space` package gets its own
+// oracle and review; do not copy these bodies into it unchecked.
+//
+// Frames in 3D: a 3 by 3 matrix, a unit quaternion, a placement and a camera basis, in f64 here
+// and in f32 (names ending in f) in spacef.bench. Angles are radians. Rotations follow the right
+// hand. `compose…(<outer>, <inner>)` applies <inner> first, as in the product <outer> <inner>.
+
+/// A 3 by 3 matrix held as its three columns.
+export record Mat3 { col0: vec3, col1: vec3, col2: vec3 }
+
+/// A unit quaternion, a rotation: the scalar part `w` and the vector part `xyz`.
+export record Quat { w: f64, xyz: vec3 }
+
+/// A rigid placement of a body: a point `<local>` of the body is at `<at> + <rotation> <local>`.
+export record Placement { at: vec3, rotation: Quat }
+
+/// A camera basis: three unit vectors at right angles, `right` cross `up` pointing back from
+/// `forward`.
+export record Basis { right: vec3, up: vec3, forward: vec3 }
+
+/// The identity matrix.
+export fn identityMat3() -> Mat3 {
+  return Mat3(col0: vec3(1.0, 0.0, 0.0), col1: vec3(0.0, 1.0, 0.0), col2: vec3(0.0, 0.0, 1.0))
+}
+
+/// The matrix with `<d>` on its diagonal and zero elsewhere.
+export fn diagonal(d: vec3) -> Mat3 {
+  return Mat3(col0: vec3(d.x, 0.0, 0.0), col1: vec3(0.0, d.y, 0.0), col2: vec3(0.0, 0.0, d.z))
+}
+
+/// The matrix whose rows are `<row0>`, `<row1>` and `<row2>`.
+export fn fromRows(row0: vec3, row1: vec3, row2: vec3) -> Mat3 {
+  return Mat3(
+    col0: vec3(row0.x, row1.x, row2.x),
+    col1: vec3(row0.y, row1.y, row2.y),
+    col2: vec3(row0.z, row1.z, row2.z),
+  )
+}
+
+/// The product `<m> <v>`.
+export fn apply(m: Mat3, v: vec3) -> vec3 {
+  return m.col0 * v.x + m.col1 * v.y + m.col2 * v.z
+}
+
+/// The product `<outer> <inner>`: applying it applies `<inner>` first.
+export fn compose(outer: Mat3, inner: Mat3) -> Mat3 {
+  return Mat3(col0: apply(outer, inner.col0), col1: apply(outer, inner.col1), col2: apply(outer, inner.col2))
+}
+
+/// The transpose of `<m>`.
+export fn transpose(m: Mat3) -> Mat3 {
+  return fromRows(m.col0, m.col1, m.col2)
+}
+
+/// The determinant of `<m>`.
+export fn determinant(m: Mat3) -> f64 {
+  return dot(m.col0, cross(m.col1, m.col2))
+}
+
+/// The inverse of `<m>`, or none when `<m>` is singular.
+export fn inverse(m: Mat3) -> Mat3? {
+  let d = determinant(m)
+  if d == 0.0 {
+    return none
+  }
+  return fromRows(cross(m.col1, m.col2) / d, cross(m.col2, m.col0) / d, cross(m.col0, m.col1) / d)
+}
+
+/// The rotation that turns nothing.
+export fn noTurn() -> Quat {
+  return Quat(w: 1.0, xyz: vec3(0.0, 0.0, 0.0))
+}
+
+/// The turn by `<angle>` radians about `<axis>` (any length; a zero axis turns nothing).
+export fn aboutAxis(axis: vec3, angle: f64) -> Quat {
+  let n = length(axis)
+  if n == 0.0 {
+    return noTurn()
+  }
+  return Quat(w: cos(angle * 0.5), xyz: axis * (sin(angle * 0.5) / n))
+}
+
+/// The turn that applies `<inner>` first and then `<outer>`.
+export fn composeTurns(outer: Quat, inner: Quat) -> Quat {
+  return Quat(
+    w: outer.w * inner.w - dot(outer.xyz, inner.xyz),
+    xyz: inner.xyz * outer.w + outer.xyz * inner.w + cross(outer.xyz, inner.xyz),
+  )
+}
+
+/// The opposite turn of `<q>`.
+export fn reversed(q: Quat) -> Quat {
+  return Quat(w: q.w, xyz: q.xyz * -1.0)
+}
+
+/// `<q>` scaled back to unit length, against rounding drift.
+export fn renormalized(q: Quat) -> Quat {
+  let n = sqrt(q.w * q.w + dot(q.xyz, q.xyz))
+  if n == 0.0 {
+    return noTurn()
+  }
+  return Quat(w: q.w / n, xyz: q.xyz / n)
+}
+
+/// `<v>` turned by `<q>`: from the body's frame to the world's.
+export fn turn(q: Quat, v: vec3) -> vec3 {
+  let t = cross(q.xyz, v) * 2.0
+  return v + t * q.w + cross(q.xyz, t)
+}
+
+/// `<v>` turned by the opposite of `<q>`: from the world's frame to the body's.
+export fn turnBack(q: Quat, v: vec3) -> vec3 {
+  return turn(reversed(q), v)
+}
+
+/// The rotation matrix of `<q>`: its columns are the body's axes in the world.
+export fn toMat3(q: Quat) -> Mat3 {
+  return Mat3(
+    col0: turn(q, vec3(1.0, 0.0, 0.0)),
+    col1: turn(q, vec3(0.0, 1.0, 0.0)),
+    col2: turn(q, vec3(0.0, 0.0, 1.0)),
+  )
+}
+
+/// The turn a fraction `<t>` of the way from `<from>` to `<to>`, the short way round, at a
+/// constant rate.
+export fn slerp(from: Quat, to: Quat, t: f64) -> Quat {
+  var c = from.w * to.w + dot(from.xyz, to.xyz)
+  let s = if c < 0.0 { -1.0 } else { 1.0 }
+  c = min(c * s, 1.0)
+  let a = acos(c)
+  let sa = sin(a)
+  if sa < 1e-6 {
+    return renormalized(Quat(w: from.w + (to.w * s - from.w) * t, xyz: mix(from.xyz, to.xyz * s, t)))
+  }
+  let u = sin((1.0 - t) * a) / sa
+  let v = sin(t * a) / sa * s
+  return Quat(w: from.w * u + to.w * v, xyz: from.xyz * u + to.xyz * v)
+}
+
+/// `<q>` after turning for `<dt>` seconds at the angular velocity `<omega>`, radians per second,
+/// given in the WORLD's frame.
+export fn advanceWorld(q: Quat, omega: vec3, dt: f64) -> Quat {
+  return renormalized(composeTurns(aboutAxis(omega, length(omega) * dt), q))
+}
+
+/// `<q>` after turning for `<dt>` seconds at the angular velocity `<omega>`, radians per second,
+/// given in the BODY's frame.
+export fn advanceLocal(q: Quat, omega: vec3, dt: f64) -> Quat {
+  return renormalized(composeTurns(q, aboutAxis(omega, length(omega) * dt)))
+}
+
+/// The body point `<local>` in the world.
+export fn toWorld(p: Placement, local: vec3) -> vec3 {
+  return p.at + turn(p.rotation, local)
+}
+
+/// The world point `<world>` in the body's frame.
+export fn toLocal(p: Placement, world: vec3) -> vec3 {
+  return turnBack(p.rotation, world - p.at)
+}
+
+/// The placement that applies `<inner>` first and then `<outer>`.
+export fn composePlacements(outer: Placement, inner: Placement) -> Placement {
+  return Placement(at: toWorld(outer, inner.at), rotation: composeTurns(outer.rotation, inner.rotation))
+}
+
+/// The placement that undoes `<p>`.
+export fn inversePlacement(p: Placement) -> Placement {
+  let back = reversed(p.rotation)
+  return Placement(at: turn(back, p.at * -1.0), rotation: back)
+}
+
+/// A basis looking along `<forward>` (any length), its roll chosen for you; none when `<forward>`
+/// is zero. It has no direction where it fails.
+export fn basisAlong(forward: vec3) -> Basis? {
+  let n = length(forward)
+  if n == 0.0 {
+    return none
+  }
+  let f = forward / n
+  let s = if f.z < 0.0 { -1.0 } else { 1.0 }
+  let a = -1.0 / (s + f.z)
+  let right = vec3(1.0 + s * f.x * f.x * a, s * (f.x * f.y * a), -s * f.x)
+  return Basis(right: right, up: cross(right, f), forward: f)
+}
+
+/// A camera at `<eye>` looking at `<target>`, `<up>` toward the top of the picture. None when
+/// `<eye>` is `<target>`. When `<up>` lies along the view, the roll is chosen for you.
+export fn lookAt(eye: vec3, target: vec3, up: vec3) -> Basis? {
+  let d = target - eye
+  let n = length(d)
+  if n == 0.0 {
+    return none
+  }
+  let f = d / n
+  let side = cross(f, up)
+  let w = length(side)
+  if w <= 1e-9 * length(up) {
+    return basisAlong(f)
+  }
+  let right = side / w
+  return Basis(right: right, up: cross(right, f), forward: f)
+}

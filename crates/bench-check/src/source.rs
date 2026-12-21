@@ -433,7 +433,7 @@ impl Loader<'_> {
                     u.path
                 ),
                 &format!(
-                    "Use the kit's own `{}` (its README is bench/packages/{}/README.md), or rename your package: a built-in name is found before any folder.",
+                    "Use the kit's own `{}` (`wb help package {}` prints what it exports), or rename your package: a built-in name is found before any folder.",
                     u.path, u.path
                 ),
             );

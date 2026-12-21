@@ -1,0 +1,10 @@
+{
+  "name": "chance",
+  "version": "0.1.0",
+  "description": "DRAFT. From uniforms the caller supplies: a normal pair, points in a disk and on a sphere, a cosine-weighted direction; an integer hash to a uniform. f64 and f32 (names ending in f).",
+  "modules": ["chance.bench", "chancef.bench"],
+  "files": {
+    "chance.bench": "sha256-WgF2Kf5EgQCmJV6DthDmRmjoPWPagRRHdwC37HqvFTg=",
+    "chancef.bench": "sha256-hRDgqncOiL21+d9qgyABGFEPftpRmawSmgo7QJK5Xg8="
+  }
+}

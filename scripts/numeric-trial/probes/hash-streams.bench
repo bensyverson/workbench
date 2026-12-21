@@ -1,0 +1,16 @@
+bench 1
+
+// The draft `hashUniform` shifts, rather than separates, its streams (findings, 2026-12-21): `shared(<n>)` counts the
+// keys in 0 ..< <n> whose value in stream 1 is stream 0's value 213,608,135 keys earlier. It gives <n>, so all of them.
+
+use chance { hashUniform }
+
+pub fn shared(n: int) -> int {
+  var same = 0
+  for k in 0 ..< n {
+    if hashUniform(k, 1) == hashUniform(k -% 213608135, 0) {
+      same += 1
+    }
+  }
+  return same
+}

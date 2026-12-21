@@ -1,0 +1,202 @@
+bench 1
+
+// DRAFT (leaf qaI0WU). The f32 forms of space.bench, names ending in f, for `gpu` functions and
+// vec3f arithmetic. The records are Mat3f, Quatf, Placementf and Basisf.
+
+/// A 3 by 3 matrix held as its three columns.
+export record Mat3f { col0: vec3f, col1: vec3f, col2: vec3f }
+
+/// A unit quaternion, a rotation: the scalar part `w` and the vector part `xyz`.
+export record Quatf { w: f32, xyz: vec3f }
+
+/// A rigid placement of a body: a point `<local>` of the body is at `<at> + <rotation> <local>`.
+export record Placementf { at: vec3f, rotation: Quatf }
+
+/// A camera basis: three unit vectors at right angles, `right` cross `up` pointing back from
+/// `forward`.
+export record Basisf { right: vec3f, up: vec3f, forward: vec3f }
+
+/// The identity matrix.
+export fn identityMat3f() -> Mat3f {
+  return Mat3f(col0: vec3f(1.0, 0.0, 0.0), col1: vec3f(0.0, 1.0, 0.0), col2: vec3f(0.0, 0.0, 1.0))
+}
+
+/// The matrix with `<d>` on its diagonal and zero elsewhere.
+export fn diagonalf(d: vec3f) -> Mat3f {
+  return Mat3f(col0: vec3f(d.x, 0.0, 0.0), col1: vec3f(0.0, d.y, 0.0), col2: vec3f(0.0, 0.0, d.z))
+}
+
+/// The matrix whose rows are `<row0>`, `<row1>` and `<row2>`.
+export fn fromRowsf(row0: vec3f, row1: vec3f, row2: vec3f) -> Mat3f {
+  return Mat3f(
+    col0: vec3f(row0.x, row1.x, row2.x),
+    col1: vec3f(row0.y, row1.y, row2.y),
+    col2: vec3f(row0.z, row1.z, row2.z),
+  )
+}
+
+/// The product `<m> <v>`.
+export fn applyf(m: Mat3f, v: vec3f) -> vec3f {
+  return m.col0 * v.x + m.col1 * v.y + m.col2 * v.z
+}
+
+/// The product `<outer> <inner>`: applying it applies `<inner>` first.
+export fn composef(outer: Mat3f, inner: Mat3f) -> Mat3f {
+  return Mat3f(col0: applyf(outer, inner.col0), col1: applyf(outer, inner.col1), col2: applyf(outer, inner.col2))
+}
+
+/// The transpose of `<m>`.
+export fn transposef(m: Mat3f) -> Mat3f {
+  return fromRowsf(m.col0, m.col1, m.col2)
+}
+
+/// The determinant of `<m>`.
+export fn determinantf(m: Mat3f) -> f32 {
+  return dot(m.col0, cross(m.col1, m.col2))
+}
+
+/// The inverse of `<m>`, or none when `<m>` is singular.
+export fn inversef(m: Mat3f) -> Mat3f? {
+  let d = determinantf(m)
+  if d == 0.0 {
+    return none
+  }
+  return fromRowsf(cross(m.col1, m.col2) / d, cross(m.col2, m.col0) / d, cross(m.col0, m.col1) / d)
+}
+
+/// The rotation that turns nothing.
+export fn noTurnf() -> Quatf {
+  return Quatf(w: 1.0, xyz: vec3f(0.0, 0.0, 0.0))
+}
+
+/// The turn by `<angle>` radians about `<axis>` (any length; a zero axis turns nothing).
+export fn aboutAxisf(axis: vec3f, angle: f32) -> Quatf {
+  let n = length(axis)
+  if n == 0.0 {
+    return noTurnf()
+  }
+  return Quatf(w: cos(angle * 0.5), xyz: axis * (sin(angle * 0.5) / n))
+}
+
+/// The turn that applies `<inner>` first and then `<outer>`.
+export fn composeTurnsf(outer: Quatf, inner: Quatf) -> Quatf {
+  return Quatf(
+    w: outer.w * inner.w - dot(outer.xyz, inner.xyz),
+    xyz: inner.xyz * outer.w + outer.xyz * inner.w + cross(outer.xyz, inner.xyz),
+  )
+}
+
+/// The opposite turn of `<q>`.
+export fn reversedf(q: Quatf) -> Quatf {
+  return Quatf(w: q.w, xyz: q.xyz * -1.0)
+}
+
+/// `<q>` scaled back to unit length, against rounding drift.
+export fn renormalizedf(q: Quatf) -> Quatf {
+  let n = sqrt(q.w * q.w + dot(q.xyz, q.xyz))
+  if n == 0.0 {
+    return noTurnf()
+  }
+  return Quatf(w: q.w / n, xyz: q.xyz / n)
+}
+
+/// `<v>` turned by `<q>`: from the body's frame to the world's.
+export fn turnf(q: Quatf, v: vec3f) -> vec3f {
+  let t = cross(q.xyz, v) * 2.0
+  return v + t * q.w + cross(q.xyz, t)
+}
+
+/// `<v>` turned by the opposite of `<q>`: from the world's frame to the body's.
+export fn turnBackf(q: Quatf, v: vec3f) -> vec3f {
+  return turnf(reversedf(q), v)
+}
+
+/// The rotation matrix of `<q>`: its columns are the body's axes in the world.
+export fn toMat3f(q: Quatf) -> Mat3f {
+  return Mat3f(
+    col0: turnf(q, vec3f(1.0, 0.0, 0.0)),
+    col1: turnf(q, vec3f(0.0, 1.0, 0.0)),
+    col2: turnf(q, vec3f(0.0, 0.0, 1.0)),
+  )
+}
+
+/// The turn a fraction `<t>` of the way from `<from>` to `<to>`, the short way round, at a
+/// constant rate.
+export fn slerpf(from: Quatf, to: Quatf, t: f32) -> Quatf {
+  var c = from.w * to.w + dot(from.xyz, to.xyz)
+  let s: f32 = if c < 0.0 { -1.0 } else { 1.0 }
+  c = min(c * s, 1.0)
+  let a = acos(c)
+  let sa = sin(a)
+  if sa < 1e-6 {
+    return renormalizedf(Quatf(w: from.w + (to.w * s - from.w) * t, xyz: mix(from.xyz, to.xyz * s, t)))
+  }
+  let u = sin((1.0 - t) * a) / sa
+  let v = sin(t * a) / sa * s
+  return Quatf(w: from.w * u + to.w * v, xyz: from.xyz * u + to.xyz * v)
+}
+
+/// `<q>` after turning for `<dt>` seconds at the angular velocity `<omega>`, radians per second,
+/// given in the WORLD's frame.
+export fn advanceWorldf(q: Quatf, omega: vec3f, dt: f32) -> Quatf {
+  return renormalizedf(composeTurnsf(aboutAxisf(omega, length(omega) * dt), q))
+}
+
+/// `<q>` after turning for `<dt>` seconds at the angular velocity `<omega>`, radians per second,
+/// given in the BODY's frame.
+export fn advanceLocalf(q: Quatf, omega: vec3f, dt: f32) -> Quatf {
+  return renormalizedf(composeTurnsf(q, aboutAxisf(omega, length(omega) * dt)))
+}
+
+/// The body point `<local>` in the world.
+export fn toWorldf(p: Placementf, local: vec3f) -> vec3f {
+  return p.at + turnf(p.rotation, local)
+}
+
+/// The world point `<world>` in the body's frame.
+export fn toLocalf(p: Placementf, world: vec3f) -> vec3f {
+  return turnBackf(p.rotation, world - p.at)
+}
+
+/// The placement that applies `<inner>` first and then `<outer>`.
+export fn composePlacementsf(outer: Placementf, inner: Placementf) -> Placementf {
+  return Placementf(at: toWorldf(outer, inner.at), rotation: composeTurnsf(outer.rotation, inner.rotation))
+}
+
+/// The placement that undoes `<p>`.
+export fn inversePlacementf(p: Placementf) -> Placementf {
+  let back = reversedf(p.rotation)
+  return Placementf(at: turnf(back, p.at * -1.0), rotation: back)
+}
+
+/// A basis looking along `<forward>` (any length), its roll chosen for you; none when `<forward>`
+/// is zero. It has no direction where it fails.
+export fn basisAlongf(forward: vec3f) -> Basisf? {
+  let n = length(forward)
+  if n == 0.0 {
+    return none
+  }
+  let f = forward / n
+  let s: f32 = if f.z < 0.0 { -1.0 } else { 1.0 }
+  let a = -1.0 / (s + f.z)
+  let right = vec3f(1.0 + s * f.x * f.x * a, s * (f.x * f.y * a), -s * f.x)
+  return Basisf(right: right, up: cross(right, f), forward: f)
+}
+
+/// A camera at `<eye>` looking at `<target>`, `<up>` toward the top of the picture. None when
+/// `<eye>` is `<target>`. When `<up>` lies along the view, the roll is chosen for you.
+export fn lookAtf(eye: vec3f, target: vec3f, up: vec3f) -> Basisf? {
+  let d = target - eye
+  let n = length(d)
+  if n == 0.0 {
+    return none
+  }
+  let f = d / n
+  let side = cross(f, up)
+  let w = length(side)
+  if w <= 1e-9 * length(up) {
+    return basisAlongf(f)
+  }
+  let right = side / w
+  return Basisf(right: right, up: cross(right, f), forward: f)
+}

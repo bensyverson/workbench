@@ -1,0 +1,55 @@
+bench 1
+
+// DRAFT (leaf qaI0WU): signatures for a paper dogfood.
+//
+// Shapes of randomness from uniform numbers YOU supply, each in 0 ..< 1: a Program passes
+// `<rng>.next()`, a `gpu` function a hash of the pixel. Angles are radians. f64 here, f32 (names
+// ending in f) in chancef.bench.
+
+/// The largest a uniform is taken to be, so that no logarithm sees zero.
+let nearOne: f64 = 0.9999999999999999
+
+/// Two independent standard normals (mean 0, variance 1) from the uniforms `<u1>` and `<u2>`.
+export fn normalPair(u1: f64, u2: f64) -> vec2 {
+  let r = sqrt(-2.0 * log(1.0 - min(u1, nearOne)))
+  let a = 2.0 * pi * u2
+  return vec2(r * cos(a), r * sin(a))
+}
+
+/// A point uniform over the unit disk.
+export fn inDisk(u1: f64, u2: f64) -> vec2 {
+  let r = sqrt(u1)
+  let a = 2.0 * pi * u2
+  return vec2(r * cos(a), r * sin(a))
+}
+
+/// A point uniform over the unit sphere.
+export fn onSphere(u1: f64, u2: f64) -> vec3 {
+  let z = 1.0 - 2.0 * u1
+  let r = sqrt(max(0.0, 1.0 - z * z))
+  let a = 2.0 * pi * u2
+  return vec3(r * cos(a), r * sin(a), z)
+}
+
+/// A unit direction in the hemisphere around the unit vector `<normal>`, likelier near it in
+/// proportion to the cosine of the angle from it.
+export fn cosineDirection(normal: vec3, u1: f64, u2: f64) -> vec3 {
+  let d = inDisk(u1, u2)
+  let z = sqrt(max(0.0, 1.0 - u1))
+  let s = if normal.z < 0.0 { -1.0 } else { 1.0 }
+  let a = -1.0 / (s + normal.z)
+  let b = normal.x * normal.y * a
+  let t = vec3(1.0 + s * normal.x * normal.x * a, s * b, -s * normal.x)
+  let w = vec3(b, s + normal.y * normal.y * a, -normal.y)
+  return t * d.x + w * d.y + normal * z
+}
+
+/// A uniform in 0 ..< 1 that depends only on `<key>` and `<stream>`: the same on every run and
+/// every engine.
+export fn hashUniform(key: int, stream: int = 0) -> f64 {
+  var h = key *% 747796405 +% stream *% 289133645 +% 1013904223
+  h = (h ^ ((h >> 16) & 65535)) *% 1540483477
+  h = (h ^ ((h >> 13) & 524287)) *% 1540483477
+  h = h ^ ((h >> 16) & 65535)
+  return f64(h & 1073741823) / 1073741824.0
+}

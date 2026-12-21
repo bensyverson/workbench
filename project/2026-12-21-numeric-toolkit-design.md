@@ -78,6 +78,8 @@ Sizes are estimates, tests included. Each starts from a red probe, has an indepe
 
 **Before slice 1 is frozen:** two or three fresh Sonnet agents and a Haiku get the draft signatures of `space` and `march` and write the tumbling box and a cloth on paper, per the dogfooding ruling. What they guess wrong changes the names.
 
+> **Done (2026-12-21, leaf qaI0WU):** four legs; neither reopening sign appeared, and [the findings](2026-12-21-numeric-toolkit-paper-findings.md) list the signature changes. The packages are built from those, not from the names in sections 4 and 5.
+
 ## 7. For Ben
 
 | # | Question | Recommendation | If you pick another option |

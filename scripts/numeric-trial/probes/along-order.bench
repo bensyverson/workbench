@@ -1,0 +1,68 @@
+bench 1
+
+// The order of march's RK4 when `<along>` renormalizes (findings, 2026-12-21): the drift of angular momentum after 10 s
+// of a torque-free box. `drift(<n>, false)`: a plain `<along>`, divides by 16 per halving. `drift(<n>, true)`: `<along>`
+// renormalizes, divides by 4. `single(<n>)`: the stages summed and `<along>` applied once, divides by 16 although it
+// renormalizes.
+use space { Quat, composeTurns, renormalized, turn }
+use march { rk4Step }
+
+record Body { q: Quat, w: vec3 }
+
+record Rate { dq: Quat, dw: vec3 }
+
+let moments: vec3 = vec3(1.083, 0.833, 0.417)
+
+fn rate(b: Body) -> Rate {
+  let l = vec3(moments.x * b.w.x, moments.y * b.w.y, moments.z * b.w.z)
+  let c = cross(l, b.w)
+  let dq = composeTurns(b.q, Quat(w: 0.0, xyz: b.w * 0.5))
+  return Rate(dq: dq, dw: vec3(c.x / moments.x, c.y / moments.y, c.z / moments.z))
+}
+
+fn plain(b: Body, r: Rate, h: f64) -> Body {
+  return Body(q: Quat(w: b.q.w + r.dq.w * h, xyz: b.q.xyz + r.dq.xyz * h), w: b.w + r.dw * h)
+}
+
+fn normalizing(b: Body, r: Rate, h: f64) -> Body {
+  let n = plain(b, r, h)
+  return Body(q: renormalized(n.q), w: n.w)
+}
+
+fn momentum(b: Body) -> vec3 {
+  return turn(b.q, vec3(moments.x * b.w.x, moments.y * b.w.y, moments.z * b.w.z))
+}
+
+pub fn drift(n: int, inside: bool) -> f64 {
+  var b = Body(q: Quat(w: 1.0, xyz: vec3(0.0, 0.0, 0.0)), w: vec3(0.02, 2.0, 0.02))
+  let h = 10.0 / f64(n)
+  let first = momentum(b)
+  for _ in 0 ..< n {
+    let next = if inside { rk4Step(b, h, rate, normalizing) } else { rk4Step(b, h, rate, plain) }
+    b = Body(q: renormalized(next.q), w: next.w)
+  }
+  return length(momentum(b) - first)
+}
+
+fn sum(a: Rate, b: Rate) -> Rate {
+  return Rate(
+    dq: Quat(w: a.dq.w + 2.0 * b.dq.w, xyz: a.dq.xyz + b.dq.xyz * 2.0),
+    dw: a.dw + b.dw * 2.0,
+  )
+}
+
+pub fn single(n: int) -> f64 {
+  var b = Body(q: Quat(w: 1.0, xyz: vec3(0.0, 0.0, 0.0)), w: vec3(0.02, 2.0, 0.02))
+  let h = 10.0 / f64(n)
+  let first = momentum(b)
+  for _ in 0 ..< n {
+    let k1 = rate(b)
+    let k2 = rate(normalizing(b, k1, h * 0.5))
+    let k3 = rate(normalizing(b, k2, h * 0.5))
+    let k4 = rate(normalizing(b, k3, h))
+    let total = sum(sum(sum(Rate(dq: k1.dq, dw: k1.dw), Rate(dq: Quat(w: 0.0, xyz: vec3(0.0, 0.0, 0.0)), dw: vec3(0.0, 0.0, 0.0))), k2), k3)
+    let all = Rate(dq: Quat(w: total.dq.w + k4.dq.w, xyz: total.dq.xyz + k4.dq.xyz), dw: total.dw + k4.dw)
+    b = normalizing(b, all, h / 6.0)
+  }
+  return length(momentum(b) - first)
+}

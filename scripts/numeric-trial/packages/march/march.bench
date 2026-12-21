@@ -1,0 +1,56 @@
+bench 1
+
+// DRAFT (leaf qaI0WU): signatures for a paper dogfood.
+//
+// One time step over any state of yours, a record, a number or a list. You write the functions
+// that know your state; these call them in the method's order. None picks a step size: a stiff
+// spring blows up under any fixed step that is too long. Semi-implicit Euler and velocity Verlet
+// keep energy bounded over long runs; RK4 is the accurate one for smooth motion. Names ending in f
+// take an f32 step size, for `gpu` functions.
+
+/// One semi-implicit Euler step: `<kick>(<s>, <h>)` gives `<s>` with its velocities advanced by
+/// `<h>`, `<drift>(<s>, <h>)` with its positions advanced by `<h>` at its velocities.
+export fn eulerStep<S>(s: S, dt: f64, kick: (S, f64) -> S, drift: (S, f64) -> S) -> S {
+  return drift(kick(s, dt), dt)
+}
+
+/// One velocity Verlet step, with `<kick>` and `<drift>` as `eulerStep` takes them: half a kick,
+/// a drift, half a kick.
+export fn verletStep<S>(s: S, dt: f64, kick: (S, f64) -> S, drift: (S, f64) -> S) -> S {
+  return kick(drift(kick(s, dt * 0.5), dt), dt * 0.5)
+}
+
+/// One classical RK4 step. `<rate>(<s>)` gives the derivative of the state, of any type `<D>`;
+/// `<along>(<s>, <d>, <h>)` gives `<s> + <h> <d>`.
+export fn rk4Step<S, D>(s: S, dt: f64, rate: (S) -> D, along: (S, D, f64) -> S) -> S {
+  let k1 = rate(s)
+  let k2 = rate(along(s, k1, dt * 0.5))
+  let k3 = rate(along(s, k2, dt * 0.5))
+  let k4 = rate(along(s, k3, dt))
+  let a = along(s, k1, dt / 6.0)
+  let b = along(a, k2, dt / 3.0)
+  let c = along(b, k3, dt / 3.0)
+  return along(c, k4, dt / 6.0)
+}
+
+/// `eulerStep` with an f32 step.
+export fn eulerStepf<S>(s: S, dt: f32, kick: (S, f32) -> S, drift: (S, f32) -> S) -> S {
+  return drift(kick(s, dt), dt)
+}
+
+/// `verletStep` with an f32 step.
+export fn verletStepf<S>(s: S, dt: f32, kick: (S, f32) -> S, drift: (S, f32) -> S) -> S {
+  return kick(drift(kick(s, dt * 0.5), dt), dt * 0.5)
+}
+
+/// `rk4Step` with an f32 step.
+export fn rk4Stepf<S, D>(s: S, dt: f32, rate: (S) -> D, along: (S, D, f32) -> S) -> S {
+  let k1 = rate(s)
+  let k2 = rate(along(s, k1, dt * 0.5))
+  let k3 = rate(along(s, k2, dt * 0.5))
+  let k4 = rate(along(s, k3, dt))
+  let a = along(s, k1, dt / 6.0)
+  let b = along(a, k2, dt / 3.0)
+  let c = along(b, k3, dt / 3.0)
+  return along(c, k4, dt / 6.0)
+}

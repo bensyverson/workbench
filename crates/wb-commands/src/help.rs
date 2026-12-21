@@ -334,11 +334,16 @@ Exit codes: 0 written (and built), 1 refused (a finding, a refused Program or pa
 4 the file cannot be read, 5 no usable C compiler for `--build` or the folder cannot be written.
 ";
 
-pub(crate) const PACKAGE_PRIMER: &str = "\
+/// `wb package`: the verb's page, with the kit's packages as the registry names them.
+pub(crate) fn package_primer() -> String {
+    PACKAGE_PRIMER.replace("@KIT@", &crate::help_package::kit_packages().join(", "))
+}
+
+const PACKAGE_PRIMER: &str = "\
 wb package: work with a package folder (`packages/<name>/`, the folder `use <name>` finds).
 
 Kit packages
-  wb help package <name>  a kit package's exported signatures from its `///` docs (csv, date, host, json, png, shade, units, view, workbench)
+  wb help package <name>  a kit package's exported signatures from its `///` docs (@KIT@)
 
 Write verbs
   wb package hash <dir>     fill wb-package.json's \"files\" with each file's sha256; prints what changed
