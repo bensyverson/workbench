@@ -322,10 +322,12 @@ A precomputed lens ray table per wavelength is passed over for now. The lens is 
 | **Readback as a logged input** | a readback exists only for parity and the pixel debugger; a Program never sees the GPU's image | needed only if a Program must act on GPU results (auto-exposure, stop when converged). Record whether any leg wanted it; do not build it ahead |
 | **Spectral tables** | a top-level constant list is inlined in the shader text | prefer an analytic CIE fit (Wyman, Sloan and Shirley's Gaussian lobes: a few `exp` calls) to a 95-entry inlined table; record which the leg used and the shader's size |
 | **`f32` against the CPU oracle** | `[gpu.agree]` is 1e-3 per component per pixel | see 4.6 |
-| **`f32` precision in the lens** | no `f64` (R001) | the stable intersection form (relative to the vertex, via sag); check 5.6 measures it against rung 2's `f64` |
+| **`f32` precision in the lens** | no `f64` (R001) | trace in the lens's own frame (corrected 2026-12-21, below the table); check 5.6 measures it against rung 2's `f64` |
 | **Draw time and watchdog** | unmeasured | a long draw may lose the WebGL context on the M1. Measure 1 sample per pixel, 4 bounces, at 512×512 on this machine; past half a frame here counts as failing on the M1 |
 | **Where a surface draws** | a Program alone, not a workbench (W017) | rungs 3 and 5 must be one Program |
 | **Captures** | a lambda reading `st.<f>` captures all of `st`, refused if it holds `f64` or `String` | read into an `f32` local first; the guide already says so |
+
+> **Correction, 2026-12-21:** this table said the lens needs the stable intersection form. For the Sonnar that was wrong: the textbook form is within 0.07 µm of `f64` in the lens's own frame, and no form helps 5 m from the origin, where the error is 1.39 µm. Measured forward to the film; a trace from the sensor toward the scene is not measured ([the findings](2026-12-21-f32-lens-precision-findings.md)).
 
 ### 4.5 The order: CPU oracle first
 

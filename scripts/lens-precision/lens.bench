@@ -1,0 +1,202 @@
+bench 1
+
+// A fan of rays through a stack of spherical surfaces, traced in f64 and in f32 (the f32 trace as a GPU function, which
+// the interpreter evaluates as the f32 reference). The prescription comes in as arguments: run.js builds it from the
+// lens task's files. README.md says what each measurement is.
+
+/// One surface in f64: radius (0 flat), the z of its vertex, clear semi-diameter, the index behind it and the Sellmeier
+/// coefficients of that medium (zeros for air).
+record S64 { r: f64, z: f64, semi: f64, n: f64, b: vec3, c: vec3 }
+
+/// The same surface as the f32 trace holds it: each number rounded once.
+record S32 { r: f32, z: f32, semi: f32, n: f32 }
+
+/// Where a ray ended: its point on the image plane (x, y), why it stopped (0 it arrived, 1 missed a surface, 2 outside a
+/// clear aperture, 3 total internal reflection) and at which surface.
+record Hit64 { x: f64, y: f64, code: int, at: int }
+
+/// The index of a medium in f32, from coefficients rounded once: what a shader that holds the glass would compute.
+fn index32(b: vec3f, c: vec3f, nm: f32) -> f32 {
+  let um = nm / 1000.0
+  let l2 = um * um
+  let s = 1.0 + b.x * l2 / (l2 - c.x) + b.y * l2 / (l2 - c.y) + b.z * l2 / (l2 - c.z)
+  return sqrt(s)
+}
+
+/// The f32 trace. `form` picks how the hit with a sphere is found: 0 textbook about the center, 1 about the center with
+/// the stable root (the other root is c over it), 2 textbook from the vertex, 3 from the vertex with the stable root.
+/// Returns (x, y, code, surface).
+fn trace32(lens: [S32 max 16], o: vec3f, d: vec3f, zImage: f32, form: int, renorm: bool) -> vec4f {
+  var p = o
+  var dir = d
+  var nIn: f32 = 1.0
+  for i in 0 ..< lens.count {
+    let s = lens[i]
+    var t: f32 = 0.0
+    if s.r == 0.0 {
+      t = (s.z - p.z) / dir.z
+    } else if form < 2 {
+      let oc = vec3f(p.x, p.y, p.z - (s.z + s.r))
+      let b = dot(oc, dir)
+      let c = dot(oc, oc) - s.r * s.r
+      let disc = b * b - c
+      if disc < 0.0 { return vec4f(0.0, 0.0, 1.0, f32(i)) }
+      let q = sqrt(disc)
+      if form == 0 {
+        t = if s.r > 0.0 { -b - q } else { -b + q }
+      } else {
+        let root = if b > 0.0 { -b - q } else { -b + q }
+        let other = c / root
+        t = if s.r > 0.0 { min(root, other) } else { max(root, other) }
+      }
+    } else {
+      let q = vec3f(p.x, p.y, p.z - s.z)
+      let b = dot(q, dir) - s.r * dir.z
+      let c = dot(q, q) - 2.0 * s.r * q.z
+      let disc = b * b - c
+      if disc < 0.0 { return vec4f(0.0, 0.0, 1.0, f32(i)) }
+      let root = sqrt(disc)
+      let sr: f32 = if s.r > 0.0 { 1.0 } else { -1.0 }
+      t = if form == 2 { -b - sr * root } else { c / (-b + sr * root) }
+    }
+    p = p + dir * t
+    if length(vec2f(p.x, p.y)) > s.semi { return vec4f(0.0, 0.0, 2.0, f32(i)) }
+    var normal = vec3f(0.0, 0.0, 1.0)
+    if s.r != 0.0 {
+      let z = if form < 2 { p.z - (s.z + s.r) } else { p.z - s.z - s.r }
+      normal = vec3f(p.x / s.r, p.y / s.r, z / s.r)
+    }
+    if dot(normal, dir) > 0.0 { normal = vec3f(-normal.x, -normal.y, -normal.z) }
+    let cosi = -dot(normal, dir)
+    let mu = nIn / s.n
+    let k = 1.0 - mu * mu * (1.0 - cosi * cosi)
+    if k < 0.0 { return vec4f(0.0, 0.0, 3.0, f32(i)) }
+    let f = mu * cosi - sqrt(k)
+    dir = dir * mu + normal * f
+    if renorm { dir = normalize(dir) }
+    nIn = s.n
+  }
+  let t = (zImage - p.z) / dir.z
+  return vec4f(p.x + t * dir.x, p.y + t * dir.y, 0.0, 0.0)
+}
+
+/// The f64 trace. `vertex` false is the reference formulation (about the center, stable root, as the lens task's oracle);
+/// true is a second formulation (from the vertex, stable root), for the f64 error floor.
+fn trace64(lens: [S64], o: vec3, d: vec3, zImage: f64, vertex: bool) -> Hit64 {
+  var p = o
+  var dir = d
+  var nIn: f64 = 1.0
+  for i in 0 ..< lens.count {
+    let s = lens[i]
+    var t: f64 = 0.0
+    if s.r == 0.0 {
+      t = (s.z - p.z) / dir.z
+    } else if !vertex {
+      let oc = vec3(p.x, p.y, p.z - (s.z + s.r))
+      let b = dot(oc, dir)
+      let c = dot(oc, oc) - s.r * s.r
+      let disc = b * b - c
+      if disc < 0.0 { return Hit64(x: 0.0, y: 0.0, code: 1, at: i) }
+      let q = sqrt(disc)
+      let root = if b > 0.0 { -b - q } else { -b + q }
+      let other = c / root
+      t = if s.r > 0.0 { min(root, other) } else { max(root, other) }
+    } else {
+      let q = vec3(p.x, p.y, p.z - s.z)
+      let b = dot(q, dir) - s.r * dir.z
+      let c = dot(q, q) - 2.0 * s.r * q.z
+      let disc = b * b - c
+      if disc < 0.0 { return Hit64(x: 0.0, y: 0.0, code: 1, at: i) }
+      let sr: f64 = if s.r > 0.0 { 1.0 } else { -1.0 }
+      t = c / (-b + sr * sqrt(disc))
+    }
+    p = p + dir * t
+    if length(vec2(p.x, p.y)) > s.semi { return Hit64(x: 0.0, y: 0.0, code: 2, at: i) }
+    var normal = vec3(0.0, 0.0, 1.0)
+    if s.r != 0.0 { normal = vec3(p.x / s.r, p.y / s.r, (p.z - (s.z + s.r)) / s.r) }
+    if dot(normal, dir) > 0.0 { normal = vec3(-normal.x, -normal.y, -normal.z) }
+    let cosi = -dot(normal, dir)
+    let mu = nIn / s.n
+    let k = 1.0 - mu * mu * (1.0 - cosi * cosi)
+    if k < 0.0 { return Hit64(x: 0.0, y: 0.0, code: 3, at: i) }
+    let f = mu * cosi - sqrt(k)
+    dir = dir * mu + normal * f
+    nIn = s.n
+  }
+  let t = (zImage - p.z) / dir.z
+  return Hit64(x: p.x + t * dir.x, y: p.y + t * dir.y, code: 0, at: 0)
+}
+
+/// Park-Miller in exact f64, as the ladder's seeded streams are.
+fn next(x: f64) -> f64 {
+  return (16807.0 * x) % 2147483647.0
+}
+
+/// What a fan of rays asks for.
+record Fan {
+  /// The field angle, radians: the rays head (0, sin, cos).
+  field: f64,
+  /// The wavelength, nanometers (only for an index computed in f32).
+  nm: f64,
+  /// Rays the f64 trace must bring to the image.
+  arrived: int,
+  /// The radius of the disk the rays start on, and where that disk's plane is before `offset`.
+  radius: f64,
+  zStart: f64,
+  zImage: f64,
+  /// Added to every z before rounding: 0 is the lens's own frame.
+  offset: f64,
+  seed: f64,
+  form: int,
+  renorm: bool,
+  /// Compute each index in f32 from the coefficients, rather than rounding the f64 one.
+  glassIn32: bool,
+}
+
+/// The rays of one fan, and both traces of each. Each ray is thirteen numbers: ox, oy (on the start plane), the f64 hit
+/// (x, y, code, at), the second f64 hit (x, y, code) and the f32 hit (x, y, code, surface): 2 + 4 + 3 + 4 = 13.
+/// The fan ends when `arrived` rays have reached the image in f64; every ray before that is listed, vignetted or not.
+fn fan(lens: [S64], f: Fan) -> [f64] {
+  var shifted: [S64] = []
+  var lens32: [S32 max 16] = []
+  for s in lens {
+    let w = S64(r: s.r, z: s.z + f.offset, semi: s.semi, n: s.n, b: s.b, c: s.c)
+    shifted.push(w)
+    let n32 = if f.glassIn32 { index32(vec3f(s.b), vec3f(s.c), f32(f.nm)) } else { f32(s.n) }
+    lens32.push(S32(r: f32(w.r), z: f32(w.z), semi: f32(w.semi), n: n32))
+  }
+  let d = vec3(0.0, sin(f.field), cos(f.field))
+  let zImage = f.zImage + f.offset
+  // Centered so that the disk lands on the first vertex plane about the axis.
+  let cy = f.zStart * sin(f.field) / cos(f.field)
+  var out: [f64] = []
+  var x = f.seed
+  var got = 0
+  while got < f.arrived {
+    x = next(x)
+    let u1 = x / 2147483647.0
+    x = next(x)
+    let u2 = x / 2147483647.0
+    let rr = f.radius * sqrt(u1)
+    let th = 2.0 * pi * u2
+    let o = vec3(rr * cos(th), cy + rr * sin(th), f.zStart + f.offset)
+    let a = trace64(shifted, o, d, zImage, false)
+    let b = trace64(shifted, o, d, zImage, true)
+    let h = trace32(lens32, vec3f(o), vec3f(d), f32(zImage), f.form, f.renorm)
+    out.push(o.x)
+    out.push(o.y)
+    out.push(a.x)
+    out.push(a.y)
+    out.push(f64(a.code))
+    out.push(f64(a.at))
+    out.push(b.x)
+    out.push(b.y)
+    out.push(f64(b.code))
+    out.push(f64(h.x))
+    out.push(f64(h.y))
+    out.push(f64(h.z))
+    out.push(f64(h.w))
+    if a.code == 0 { got += 1 }
+  }
+  return out
+}
