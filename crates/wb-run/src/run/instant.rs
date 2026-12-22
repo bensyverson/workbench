@@ -55,7 +55,9 @@ impl<'a> Run<'a> {
                     _ => self.next_pending(|k| k == InputKind::Frame),
                 },
                 Clock::Frame => nominal_frame().times(self.tick),
-                Clock::Demand if self.zero && self.last_instant.is_none() => Some(Seconds::ZERO),
+                Clock::Demand if (self.zero || self.takes_start()) && self.last_instant.is_none() => {
+                    Some(Seconds::ZERO)
+                }
                 Clock::Demand => {
                     // the clock's entry makes no instant: it never wakes a demand Program, and a host's one step after
                     // an event must be the event's (`[host.date]`)
@@ -134,12 +136,26 @@ impl<'a> Run<'a> {
     pub(super) fn instant(&mut self, t: Seconds) -> Result<(), RunError> {
         // A workbench part's instant at 0 steps a demand Program once (`zero`).
         let at_zero = self.zero && self.last_instant.is_none() && t == Seconds::ZERO;
+        let first = self.last_instant.is_none();
+        if first {
+            self.log_start(t);
+        }
         // The inputs stamped by `t` apply first, in stamp order, then log order.
         let due = self.pending.partition_point(|&i| self.log[i].input.t <= t);
-        let applied: Vec<usize> = self.pending.drain(..due).collect();
+        let mut applied: Vec<usize> = self.pending.drain(..due).collect();
         let targeted = applied.iter().any(|&i| self.log[i].input.kind == InputKind::Target);
         for &i in &applied {
             self.apply(i, t);
+        }
+        // an edit landing at the first instant may be what takes `Started`
+        if first && applied.iter().any(|&i| self.log[i].input.kind == InputKind::Rebuild) {
+            self.log_start(t);
+            let due = self.pending.partition_point(|&i| self.log[i].input.t <= t);
+            let added: Vec<usize> = self.pending.drain(..due).collect();
+            for &i in &added {
+                self.apply(i, t);
+            }
+            applied.extend(added);
         }
         self.t = self.t.max(t);
         self.last_instant = Some(t);

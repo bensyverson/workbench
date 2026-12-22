@@ -17,6 +17,7 @@ mod clock;
 mod effects;
 mod exec;
 mod expect;
+mod fetch;
 #[cfg(test)]
 mod fit_tests;
 mod gestures;
@@ -31,6 +32,7 @@ mod pick;
 pub(crate) mod print;
 mod render;
 mod resolve;
+mod responses;
 mod shot;
 
 use crate::Session;
@@ -394,6 +396,18 @@ impl Page {
         self
     }
 
+    /// The answers `wb run --responses` gives fetches (`[host.responses]`): the file's `text`, `body` reading a row's
+    /// body file. A text that does not read is refused, with why.
+    pub fn with_responses(mut self, text: &str, body: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Page, String> {
+        self.host.responses = Some(responses::Responses::read(text, &body)?);
+        Ok(self)
+    }
+
+    /// The fetches no row of the response file answered, as text.
+    pub fn unmatched_requests(&self) -> &[String] {
+        &self.host.unmatched
+    }
+
     /// Gives `Save` somewhere to write: `write` takes a file's name (checked: no folder) and bytes. Without one a save
     /// is `done` and written nowhere.
     pub fn with_writer(mut self, write: impl Fn(&str, &[u8]) -> Result<(), String> + 'static) -> Page {
@@ -465,6 +479,17 @@ impl Page {
             batch.blocks.push(block);
         }
         batch
+    }
+
+    /// Answers what still waits when a script has ended (`wb run`): the block of it, `None` when nothing did.
+    pub fn finish(&mut self) -> Option<Block> {
+        exec::finish(&mut self.host)
+    }
+
+    /// What a Program file that calls out uses, as `wb check` says it for a workbench file (which lists its own):
+    /// `None` for one that calls nowhere.
+    pub fn uses_note(&self) -> Option<String> {
+        self.host.run.uses_note()
     }
 
     /// The clock: seconds of display time since the page opened.

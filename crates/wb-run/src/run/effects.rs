@@ -2,7 +2,7 @@
 //! inputs.
 
 use super::*;
-use crate::effects::{Answered, Asked, Effects, Outcome, request_json};
+use crate::effects::{Answered, Asked, Effects, Outcome, request_json, unanswered};
 use crate::ports::PortEffect;
 use bench_check::Effect;
 use wb_base::Value;
@@ -14,6 +14,7 @@ pub(crate) struct Pushed {
     pub answers: String,
     pub effect: &'static Effect,
     pub request: Value,
+    pub problem: Option<String>,
 }
 
 impl<'a> Run<'a> {
@@ -32,12 +33,19 @@ impl<'a> Run<'a> {
                 };
                 // the checker gives each request output its one outcome input (A098)
                 let answers = ports.iter().find(|p| p.effect == Some(PortEffect::Outcome(effect)))?;
+                let request = request_json(&self.cur.ck, port.item, &e.record).ok()?;
+                let problem = (effect.request == "Fetch").then(|| {
+                    let body = request.get("body").and_then(Value::as_str);
+                    let body = body.and_then(bench_rt::blob::get).map_or(0, |b| b.len());
+                    wb_host::request_problem(&request, &self.endpoints, body)
+                });
                 Some(Pushed {
                     t: e.t,
                     port: e.port.clone(),
                     answers: answers.name.clone(),
                     effect,
-                    request: request_json(&self.cur.ck, port.item, &e.record).ok()?,
+                    request,
+                    problem: problem.flatten(),
                 })
             })
             .collect();
@@ -45,12 +53,25 @@ impl<'a> Run<'a> {
         out
     }
 
-    /// The event outputs that take requests.
-    pub fn request_ports(&self) -> Vec<String> {
+    /// The endpoints this run may call: those of the build it opened with.
+    pub fn endpoints(&self) -> &[Value] {
+        &self.endpoints
+    }
+
+    /// Holds the run to `endpoints` instead of its own build's: a run that replaces another of one file may call
+    /// no more than the one it replaced.
+    pub fn lock_endpoints(&mut self, endpoints: &[Value]) {
+        self.endpoints = endpoints.to_vec();
+    }
+
+    /// The event outputs that take requests, each with the request record it takes.
+    pub fn request_ports(&self) -> Vec<(String, &'static str)> {
         let ports = self.cur.lang.ports.iter();
         ports
-            .filter(|p| matches!(p.effect, Some(PortEffect::Request(_))))
-            .map(|p| p.name.clone())
+            .filter_map(|p| match p.effect {
+                Some(PortEffect::Request(e)) => Some((p.name.clone(), e.request)),
+                _ => None,
+            })
             .collect()
     }
 
@@ -64,15 +85,27 @@ impl<'a> Run<'a> {
     pub fn take_requests(&mut self) -> Vec<Asked> {
         let pushed = self.pushed(&self.effects);
         self.effects.read_to(self.read_mark());
+        self.hand_out(pushed)
+    }
+
+    fn hand_out(&mut self, pushed: Vec<Pushed>) -> Vec<Asked> {
         pushed
             .into_iter()
-            .map(|p| self.effects.hand_out(p.t, p.port, p.answers, p.effect, p.request))
+            .map(|p| {
+                self.effects
+                    .hand_out(p.t, p.port, p.answers, p.effect, p.request, p.problem)
+            })
             .collect()
     }
 
-    /// Nothing the run has pushed so far is to be performed: what a recovery replayed was performed before.
-    pub fn skip_requests(&mut self) {
+    /// Nothing the run has pushed so far is to be performed: what a recovery replayed was performed before. The
+    /// requests it returns are those whose outcome the log lacks and that must have one (`[host.outcome]`): the host
+    /// answers each as interrupted.
+    pub fn skip_requests(&mut self) -> Vec<Asked> {
+        let pushed = self.pushed(&crate::effects::Effects::default());
+        let lost = unanswered(pushed, self.log.iter().map(|l| &l.input));
         self.effects.skip(self.read_mark());
+        self.hand_out(lost)
     }
 
     /// Where the outcome of a request pushed at `asked` is logged: later than it and than all that has run, on an audio

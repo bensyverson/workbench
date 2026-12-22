@@ -2,7 +2,7 @@
 
 use crate::parts::PartInfo;
 use crate::value::Handle;
-use bench_check::{FileId, TyId};
+use bench_check::{Checked, FileId, TyId, TyKind};
 use bench_syntax::ast::TypeId;
 use wb_run::PortKind;
 
@@ -46,6 +46,23 @@ pub struct End {
 
 pub fn part_index(parts: &[PartInfo], name: &str) -> Option<usize> {
     parts.iter().position(|p| p.name == name)
+}
+
+/// The message and tip when a wire ends in an input of `Started` (`[host.started]`): the run alone gives it.
+pub fn started_refusal(ck: &Checked, to: &End) -> Option<(String, &'static str)> {
+    let TyKind::Record(d) = ck.types.kind(to.item) else {
+        return None;
+    };
+    let host = ck.files.get(d.file.0 as usize)?.pkg.as_deref() == Some("host");
+    (host && ck.decl_name(*d) == Some("Started")).then(|| {
+        (
+            format!(
+                "the input `{}` takes `Started`, which the run alone gives, once",
+                to.text
+            ),
+            "remove the wire: every part that takes `Started` gets its own at its first instant",
+        )
+    })
 }
 
 /// The output a handle names.

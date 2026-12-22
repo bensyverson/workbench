@@ -6,13 +6,13 @@
 //! when its instant is past `through`, the furthest instant already read on this history: a replay of those instants
 //! (a rewind, the held later history) hands out nothing, and a branch lowers the mark to where it leaves.
 
-use crate::log::Input;
+use crate::log::{Input, InputKind};
 use crate::seconds::Seconds;
-use bench_check::{Checked, DeclInfo, Effect, TyId, TyKind};
+use bench_check::{Checked, DeclInfo, Effect, OnLoss, TyId, TyKind};
 use bench_rt::{Rec, Val, blob};
 use std::rc::Rc;
 use std::sync::Arc;
-use wb_base::Value;
+use wb_base::{Value, canonical};
 
 /// A request a step pushed, for the host to perform.
 #[derive(Clone, Debug)]
@@ -27,9 +27,16 @@ pub struct Asked {
     pub effect: &'static Effect,
     /// The request record, each `Bytes` in it written as the hash of a held blob.
     pub request: Value,
+    /// Why no place may perform it: a place answers `.failed` with these words and performs nothing.
+    problem: Option<String>,
 }
 
 impl Asked {
+    /// Why no place may perform the request (`[host.fetch-request]`); `None` when one may.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
     /// The held bytes whose hash the request has at `path`, field by field (a `Save`'s `bytes`, an `Encode`'s
     /// `picture` then `rgba`, a `Decode`'s `blob` then `hash`).
     pub fn bytes(&self, path: &[&str]) -> Option<Arc<Vec<u8>>> {
@@ -83,6 +90,12 @@ pub enum Outcome {
     Encoded {
         bytes: String,
     },
+    /// A `Fetch`'s `.done`: the status, the headers kept and the body, held as a blob and named by `body`.
+    Fetched {
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: String,
+    },
     Refused(Refusal),
     Failed(String),
 }
@@ -108,6 +121,15 @@ impl Outcome {
         }
     }
 
+    /// A response, its body held; a body past one blob's cap is refused and held nowhere, as a picture is.
+    pub fn fetched(status: u16, headers: Vec<(String, String)>, body: Vec<u8>) -> Outcome {
+        if crate::blobs::refusal(body.len() as u64, crate::blobs::BlobCaps::DEFAULT).is_some() {
+            return Outcome::Refused(Refusal::TooLarge);
+        }
+        let body = blob::put(body).0;
+        Outcome::Fetched { status, headers, body }
+    }
+
     /// The outcome union's value, carrying `request` (`[host.outcome]`).
     fn value(&self, request: &Value) -> Value {
         let request = ("request", request.clone());
@@ -120,6 +142,23 @@ impl Outcome {
                     ("rgba", Value::string(rgba.clone())),
                 ]);
                 Value::object([("done", Value::object([request, ("picture", picture)]))])
+            }
+            Outcome::Fetched { status, headers, body } => {
+                let headers = headers.iter().map(|(name, value)| {
+                    Value::object([
+                        ("name", Value::string(name.clone())),
+                        ("value", Value::string(value.clone())),
+                    ])
+                });
+                // a 64-bit integer is a string of digits in the kit's JSON (`bench_rt::json`)
+                let size = blob::size(body).unwrap_or(0).to_string();
+                let blob = Value::object([("size", Value::String(size)), ("hash", Value::string(body.clone()))]);
+                let response = Value::object([
+                    ("status", Value::Number(f64::from(*status))),
+                    ("headers", Value::Array(headers.collect())),
+                    ("body", blob),
+                ]);
+                Value::object([("done", Value::object([request, ("response", response)]))])
             }
             Outcome::Encoded { bytes } => Value::object([(
                 "done",
@@ -175,6 +214,7 @@ impl Effects {
         answers: String,
         effect: &'static Effect,
         request: Value,
+        problem: Option<String>,
     ) -> Asked {
         self.next_id += 1;
         self.open.push((self.next_id, t));
@@ -185,6 +225,7 @@ impl Effects {
             answers,
             effect,
             request,
+            problem,
         }
     }
 
@@ -233,6 +274,30 @@ impl Effects {
         self.open.clear();
         self.answered.clear();
     }
+}
+
+/// The requests of `pushed` with no outcome among `logged`, the log's inputs: each outcome answers one equal request.
+pub(crate) fn unanswered<'i>(
+    mut pushed: Vec<crate::run::Pushed>,
+    logged: impl Iterator<Item = &'i Input>,
+) -> Vec<crate::run::Pushed> {
+    pushed.retain(|p| p.effect.on_loss == OnLoss::Interrupted);
+    for input in logged {
+        let value = input.json_value();
+        let Some(request) = ["done", "refused", "failed"]
+            .iter()
+            .find_map(|case| value.get(case)?.get("request"))
+        else {
+            continue;
+        };
+        let answered = pushed.iter().position(|p| {
+            input.kind == InputKind::Event && p.answers == input.name && canonical(&p.request) == canonical(request)
+        });
+        if let Some(at) = answered {
+            pushed.remove(at);
+        }
+    }
+    pushed
 }
 
 /// The types of the fields of the record `ty`, with their names.

@@ -248,6 +248,7 @@ impl Cx<'_> {
             }
             let name = self.show(t);
             self.sema.note_dep(self.decl, d);
+            self.note_destination(d, span);
             let made = self.make_fields(&fields, args, &format!("`{name}`"), span);
             return Out::new(
                 t,
@@ -330,6 +331,7 @@ impl Cx<'_> {
             return Out::plain(ERROR);
         }
         self.sema.note_dep(self.decl, d);
+        self.note_destination(d, span);
         let made = self.make_fields(&fields, args, &format!("`{name}`"), span);
         Out::new(
             t,

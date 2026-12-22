@@ -15,6 +15,10 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
     host.mirror.take_touched(&[]);
     let frame = host.frame;
     host.meter.begin_look();
+    if host.opening && !matches!(cmd.verb, Verb::Respond | Verb::Names) {
+        host.opening = false;
+        host.settle();
+    }
     let status = run(host, cmd, &mut rows);
     gestures::cancel_gone(host);
     host.flush_kept();
@@ -121,6 +125,44 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
 }
 
 /// A number of seconds an argument names, or the refusal that says so.
+/// The most rounds of answers a script's end gives a Program that asks again with each.
+const LAST_ROUNDS: usize = 8;
+
+/// The end of a script: what was asked and not answered yet is answered now, so that every request gets its outcome
+/// (`[host.headless]`). `None` when nothing waited.
+pub(crate) fn finish(host: &mut Host) -> Option<Block> {
+    if host.files_out.held.is_empty() {
+        return None;
+    }
+    host.opening = false;
+    for _ in 0..LAST_ROUNDS {
+        host.settle();
+        if host.files_out.held.is_empty() {
+            break;
+        }
+    }
+    host.flush_kept();
+    let left = host.files_out.held.len();
+    let status = if left == 0 {
+        Status::Ok
+    } else {
+        Status::error(
+            UNRESOLVED,
+            format!("{left} fetches were still unanswered when the script ended"),
+            "the Program asks again with every answer: end the script with a command that stops it, or make it stop",
+        )
+    };
+    let mut rows = std::mem::take(&mut host.files_out.rows);
+    rows.append(&mut host.kept_rows);
+    rows.extend(host.notes.drain(..).map(Row::Note));
+    Some(Block {
+        line: None,
+        command: "end of script".to_owned(),
+        rows,
+        status,
+    })
+}
+
 pub(crate) fn seconds(cmd: &Command, arg: &str) -> Result<f64, Status> {
     let text = cmd.get(arg).unwrap_or("");
     let parsed = match text.split_once('/') {

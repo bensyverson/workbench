@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
 use wb_abi::{Frame, Patch, Request};
 use wb_base::Value;
-use wb_host::{Capability, MOST_PIXELS, PictureFormat, header_size};
+use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, header_size};
 use wb_run::{Answered, Asked, Outcome, Refusal};
 
 /// The tags of the files a step saves start here, apart from the tags of an action's files.
@@ -18,6 +18,9 @@ const FIRST_TAG: u32 = 1 << 24;
 
 /// The tags of the pictures a step asks for, apart from both.
 const FIRST_PICTURE_TAG: u32 = 2 << 24;
+
+/// The tags of the fetches, apart from all three.
+const FIRST_FETCH_TAG: u32 = 3 << 24;
 
 /// A request or an answer, for a host that lists them (`wb run`'s `effect` and `input` rows).
 #[derive(Clone, Debug)]
@@ -31,6 +34,9 @@ pub(super) struct Effects {
     /// The files offered to the page and the pictures asked of it, not answered.
     pending: Vec<(u32, Asked)>,
     last_picture: u32,
+    last_fetch: u32,
+    /// The fetches a headless host has yet to answer, by tag: no other place performs one yet.
+    fetches: Vec<u32>,
     /// Answers the run has not taken yet, oldest first.
     due: VecDeque<(Asked, Outcome)>,
     /// What the next frame asks of the page.
@@ -44,6 +50,8 @@ impl Default for Effects {
             downloads: Downloads::starting_after(FIRST_TAG),
             pending: Vec::new(),
             last_picture: FIRST_PICTURE_TAG,
+            last_fetch: FIRST_FETCH_TAG,
+            fetches: Vec::new(),
             due: VecDeque::new(),
             out: Vec::new(),
             journal: Vec::new(),
@@ -57,6 +65,7 @@ impl Effects {
         self.pending.clear();
         self.due.clear();
         self.out.clear();
+        self.fetches.clear();
     }
 
     fn answer(&mut self, asked: Asked, outcome: Outcome) {
@@ -111,6 +120,7 @@ impl SessionRun {
     fn perform(&mut self, asked: Asked) {
         let cap = match asked.effect.request {
             "Save" => Capability::FileSave,
+            "Fetch" => Capability::NetCall,
             _ => Capability::Image,
         };
         if self.host.denies(cap) {
@@ -120,6 +130,7 @@ impl SessionRun {
             "Save" => self.save(asked),
             "Decode" => self.decode(asked),
             "Encode" => self.encode(asked),
+            "Fetch" => self.fetch(asked),
             other => {
                 let why = format!("this place performs no `{other}`");
                 self.effects.answer(asked, Outcome::Failed(why));
@@ -142,6 +153,37 @@ impl SessionRun {
             self.effects.pending.push((*tag, asked));
         }
         self.effects.out.push(ask);
+    }
+
+    /// A `Fetch` the run judged (`Asked::problem`). The headless host answers it; no other place calls out yet.
+    fn fetch(&mut self, asked: Asked) {
+        if let Some(why) = asked.problem() {
+            let why = why.to_owned();
+            return self.effects.answer(asked, Outcome::Failed(why));
+        }
+        if self.host.place() != Place::Headless {
+            return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+        }
+        // the kept values are written before a request that changes something is performed (`[host.persist]`)
+        if wb_host::writes(&asked.request) {
+            self.collect_kept(true);
+        }
+        self.effects.last_fetch += 1;
+        let tag = self.effects.last_fetch;
+        self.effects.pending.push((tag, asked));
+        self.effects.fetches.push(tag);
+    }
+
+    /// The fetches asked since the last call, by tag (`effect_of`, `effect_answered`).
+    pub fn take_fetches(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.effects.fetches)
+    }
+
+    /// Answers a recovered run's lost requests: interrupted (`[host.outcome]`).
+    pub(super) fn answer_interrupted(&mut self, lost: Vec<Asked>) {
+        for asked in lost {
+            self.effects.answer(asked, Outcome::Failed("interrupted".to_string()));
+        }
     }
 
     fn decode(&mut self, asked: Asked) {

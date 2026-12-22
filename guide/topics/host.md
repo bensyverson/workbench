@@ -12,6 +12,7 @@ The `host` package is built in. `use host`, `csv`, `json`, `png`, `date` and `wa
     today, the time           a `WallTime` parameter of `step`
     kept between visits       `persist` on a state field; `keep`: through edits
     save a file               a `Save` output of `step`, or a view `action`
+    call an origin            a `Fetch` output of `step`; simulated only, below
 
 ## A person's file, and saving one
 
@@ -151,6 +152,21 @@ pub language Log {
 - `persist`: plain data (no `Blob`, `File`), every list and map with a `max` (a `push` past a list's traps), 64 KiB of JSON in all. Renaming the Program's `let` starts empty.
 
 The `csv`, `json`, `png` and `date` packages: `guide/topics/data-files.md`.
+
+## Call an origin
+
+Simulated: nothing reaches the network, and a page refuses every fetch.
+
+```bench-shape
+// use host { Endpoint, Auth, Secret, Fetch, Fetched, Started, get, asText }
+// top level only (A070), never in step or what it calls:
+let <api>: Endpoint = Endpoint(origin: "https://<origin>", auth: .bearer(key: Secret(name: "<name>")))  // a name, never a key
+// step(..., <s>: [Started max 1], <asks>: inout [Fetch max <n>], <got>: [Fetched max <m>])   // Started: once, with no click
+<asks>.push(<api>.get("<path>", "<tag>"))          // or Fetch(to:, method:, path:, query:, headers:, body:, tag:)
+// .done(request, response): response.status (a 404 is .done), response.body.asText()
+```
+
+Answer it with `respond to=<asks> outcome=done status=<n> body=<file>`, or `--responses <file>` (rows: `wb run --help`).
 
 ## Test it headless
 

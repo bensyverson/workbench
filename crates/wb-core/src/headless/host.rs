@@ -77,6 +77,13 @@ pub(crate) struct Host {
     pub(crate) codecs: Option<Box<dyn wb_host::PictureCodecs>>,
     /// `Save`'s answers and files (`effects.rs`).
     pub(crate) files_out: super::effects::Files,
+    /// The response file's rows, when there is one.
+    pub(crate) responses: Option<super::responses::Responses>,
+    /// The fetches no row answered.
+    pub(crate) unmatched: Vec<String>,
+    /// Until the first command that reads or moves the run: the fetches the run's opening made wait, so a response
+    /// file and a `respond` can answer them.
+    pub(crate) opening: bool,
     /// The run's stops a command has already failed on (`exec.rs`).
     pub(crate) halts_said: Vec<wb_abi::RunDiag>,
     /// Whether the command just run is one that ran into a stop: `diagnostics` is not cascaded by it.
@@ -139,6 +146,9 @@ impl Host {
             files: None,
             codecs: None,
             files_out: Default::default(),
+            responses: None,
+            unmatched: Vec::new(),
+            opening: true,
             halts_said: Vec::new(),
             halted: false,
             store: store.clone(),
@@ -160,6 +170,8 @@ impl Host {
     pub(crate) fn settle(&mut self) {
         self.carried = 0;
         self.files_out.count = 0;
+        self.files_out.fetches = 0;
+        self.answer_held_fetches();
         let mut timers = 0;
         loop {
             while let Some(c) = self.queue.pop_front() {
@@ -357,6 +369,7 @@ impl Host {
             }
         }
         self.take_effect_rows();
+        self.answer_fetches();
         if !f.commits.is_empty()
             && let Some(f) = self.editor.commit(&f.commits, f.commit_moves, now)
         {

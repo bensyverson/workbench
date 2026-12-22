@@ -5,7 +5,7 @@
 use crate::bench::plural;
 use crate::bench_play::read_json;
 use crate::help;
-use crate::play_print::{Snapshot, at, error_json, failure};
+use crate::play_print::{Snapshot, at, error_json, failure, pushed_requests, unperformed_note};
 use crate::record_files::{Overlay, missing_version};
 use crate::wb_args::{Args, Verb, parse};
 use crate::wb_file::{Pick, compose_file, file_warnings, finding_rows, load, refused};
@@ -518,6 +518,12 @@ fn play(
     } else {
         Exit::No
     };
+    let pushed: Vec<_> = names
+        .iter()
+        .filter_map(|n| run.part(n).map(|p| pushed_requests(p, &format!("{n}."))))
+        .flatten()
+        .collect();
+    let unperformed = unperformed_note(file, &pushed);
     let shown = if a.last { instants.len().saturating_sub(1) } else { 0 };
     let clock = if rec.clock == "none" { "none" } else { "display" };
     if a.json {
@@ -570,7 +576,7 @@ fn play(
         ]);
         return Output {
             stdout: canonical(&doc) + "\n",
-            stderr: String::new(),
+            stderr: unperformed,
             exit,
         };
     }
@@ -604,6 +610,7 @@ fn play(
             plural(run.hashes().len(), "instant")
         ));
     }
+    s.push_str(&unperformed);
     if let Some(p) = recorded {
         s.push_str(&format!("wrote {p}\n"));
     }

@@ -2,7 +2,9 @@
 
 use super::WorkbenchRun;
 use crate::effects::{Answered, Asked, Effects, Outcome};
+use crate::run::Pushed;
 use crate::seconds::Seconds;
+use wb_base::Value;
 
 impl<'a> WorkbenchRun<'a> {
     fn read_mark(&self) -> Option<Seconds> {
@@ -12,14 +14,39 @@ impl<'a> WorkbenchRun<'a> {
             .fold(self.last_instant, Option::max)
     }
 
+    /// `Run::endpoints` over the parts, each once.
+    pub fn endpoints(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = Vec::new();
+        for e in self.parts.iter().flat_map(crate::run::Run::endpoints) {
+            if !out.contains(e) {
+                out.push(e.clone());
+            }
+        }
+        out
+    }
+
+    /// `Run::lock_endpoints`, on every part.
+    pub fn lock_endpoints(&mut self, endpoints: &[Value]) {
+        for part in &mut self.parts {
+            part.lock_endpoints(endpoints);
+        }
+    }
+
     /// `Run::take_requests` over the parts, by instant and then in `.part` order.
     pub fn take_requests(&mut self) -> Vec<Asked> {
+        let pushed = self.pushed(&self.effects);
+        self.effects.read_to(self.read_mark());
+        self.hand_out(pushed)
+    }
+
+    /// `Run::pushed` over the parts, each port addressed by its part.
+    fn pushed(&self, effects: &Effects) -> Vec<Pushed> {
         let mut pushed: Vec<_> = self
             .parts
             .iter()
             .zip(&self.names)
             .flat_map(|(part, name)| {
-                part.pushed(&self.effects).into_iter().map(move |mut p| {
+                part.pushed(effects).into_iter().map(move |mut p| {
                     p.port = format!("{name}.{}", p.port);
                     p.answers = format!("{name}.{}", p.answers);
                     p
@@ -27,16 +54,17 @@ impl<'a> WorkbenchRun<'a> {
             })
             .collect();
         pushed.sort_by_key(|p| p.t);
-        self.effects.read_to(self.read_mark());
         pushed
-            .into_iter()
-            .map(|p| self.effects.hand_out(p.t, p.port, p.answers, p.effect, p.request))
-            .collect()
     }
 
-    /// `Run::skip_requests`.
-    pub fn skip_requests(&mut self) {
-        self.effects.skip(self.read_mark());
+    fn hand_out(&mut self, pushed: Vec<Pushed>) -> Vec<Asked> {
+        pushed
+            .into_iter()
+            .map(|p| {
+                self.effects
+                    .hand_out(p.t, p.port, p.answers, p.effect, p.request, p.problem)
+            })
+            .collect()
     }
 
     fn outcome_stamp(&self, asked: Seconds) -> Seconds {

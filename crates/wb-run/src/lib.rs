@@ -13,6 +13,7 @@ mod effects;
 mod engine;
 mod first;
 mod log;
+mod net;
 mod ports;
 mod replay;
 mod run;
@@ -39,6 +40,7 @@ pub use log::{
     HashEvery, Input, InputKind, LOG_FORMAT, Params, Payload, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash,
     committed_through, hex,
 };
+pub use net::{endpoints, refused_constant};
 pub use ports::{
     Language, Output, ParamInfo, Port, PortEffect, PortKind, ValueDefault, language_at, language_of, param_curve,
     param_overrides, param_unit,

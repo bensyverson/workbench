@@ -836,25 +836,29 @@ impl LiveBench {
     }
 
     /// The parts' event outputs that take requests, as `<part>.<port>`.
-    pub fn request_ports(&self) -> Vec<String> {
+    pub fn request_ports(&self) -> Vec<(String, &'static str)> {
         let run = &self.inner.run;
         run.part_names()
             .iter()
             .flat_map(|n| {
                 let ports = run.part(n).map(wb_run::Run::request_ports).unwrap_or_default();
-                ports.into_iter().map(move |p| format!("{n}.{p}"))
+                ports.into_iter().map(move |(p, request)| (format!("{n}.{p}"), request))
             })
             .collect()
+    }
+
+    /// The endpoints the run may call (`WorkbenchRun::endpoints`).
+    pub fn endpoints(&self) -> Vec<wb_base::Value> {
+        self.inner.run.endpoints()
+    }
+
+    pub fn lock_endpoints(&mut self, endpoints: &[wb_base::Value]) {
+        self.inner.run.lock_endpoints(endpoints);
     }
 
     /// The requests the parts' committed steps pushed since the last call.
     pub fn take_requests(&mut self) -> Vec<wb_run::Asked> {
         self.inner.run.take_requests()
-    }
-
-    /// Nothing the parts pushed so far is to be performed (a recovery's replay).
-    pub fn skip_requests(&mut self) {
-        self.inner.run.skip_requests();
     }
 
     /// Whether a later history is held: the run was moved back and has not been edited, or played to its end, since.

@@ -187,3 +187,40 @@ pub(super) fn failure(
     }
     Output::fail(exit, format!("{}{}: {}. {remedy}\n", e.code, at(e), e.message))
 }
+
+/// The event outputs of `run` that pushed a request, each shown with `prefix` before its name.
+pub(crate) fn pushed_requests(run: &Run, prefix: &str) -> Vec<(String, &'static str)> {
+    let mut ports = run.request_ports();
+    ports.retain(|(port, _)| run.emitted().iter().any(|e| &e.port == port));
+    ports.into_iter().map(|(p, r)| (format!("{prefix}{p}"), r)).collect()
+}
+
+/// The row that says a play performed none of the requests `pushed` (`[host.headless]`), empty when there is none.
+pub(crate) fn unperformed_note(file: &str, pushed: &[(String, &'static str)]) -> String {
+    let mut kinds: Vec<&str> = pushed.iter().map(|(_, r)| *r).collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    if kinds.is_empty() {
+        return String::new();
+    }
+    let each: Vec<String> = kinds
+        .iter()
+        .map(|kind| {
+            let ports: Vec<String> = pushed
+                .iter()
+                .filter(|(_, r)| r == kind)
+                .map(|(p, _)| format!("`{p}`"))
+                .collect();
+            format!("`{kind}` on {}", ports.join(", "))
+        })
+        .collect();
+    let simulated = if kinds.contains(&"Fetch") {
+        " (a `Fetch` is simulated there)"
+    } else {
+        ""
+    };
+    format!(
+        "note: not performed here: {}. `wb run {file}` performs requests{simulated}.\n",
+        each.join("; ")
+    )
+}

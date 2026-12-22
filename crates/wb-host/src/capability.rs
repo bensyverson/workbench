@@ -18,6 +18,8 @@ pub enum Capability {
     FileSave,
     /// An event output of `Decode` or `Encode`: the place's picture codecs.
     Image,
+    /// An event output of `Fetch`: calling the origins of the Program's endpoints.
+    NetCall,
 }
 
 /// The four kinds of what the host does (`[host.kinds]`).
@@ -126,7 +128,7 @@ pub struct Def {
 }
 
 /// The table. A capability leaf replaces its row's `find` (and adds the places it is not offered in).
-pub const DEFS: [Def; 5] = [
+pub const DEFS: [Def; 6] = [
     Def {
         cap: Capability::FilePick,
         kind: Kind::Input,
@@ -172,15 +174,30 @@ pub const DEFS: [Def; 5] = [
         headless_default: "PNG and JPEG, decoded and encoded by `wb`",
         find: crate::find::image,
     },
+    Def {
+        cap: Capability::NetCall,
+        kind: Kind::Effect,
+        // no place calls out yet: the headless simulator answers
+        offered: Offered {
+            page: false,
+            artifact: false,
+            headless: true,
+        },
+        artifact: &[],
+        without: "a fetch is refused `.notOffered`",
+        headless_default: "refused `.notOffered` unless `respond` or `--responses` answers",
+        find: crate::find::net_call,
+    },
 ];
 
 impl Capability {
-    pub const ALL: [Capability; 5] = [
+    pub const ALL: [Capability; 6] = [
         Capability::FilePick,
         Capability::Date,
         Capability::Store,
         Capability::FileSave,
         Capability::Image,
+        Capability::NetCall,
     ];
 
     /// The name a Program's set is printed with and `--deny` takes.
@@ -191,6 +208,7 @@ impl Capability {
             Capability::Store => "host.store",
             Capability::FileSave => "host.file.save",
             Capability::Image => "host.image",
+            Capability::NetCall => "host.net.call",
         }
     }
 
@@ -233,12 +251,27 @@ impl CapabilitySet {
         self.0.iter().copied()
     }
 
-    /// `uses: host.date, host.file.save`, or `uses: none`: the line `wb check` prints.
+    /// `uses: host.date, host.file.save`, or `uses: none`.
     pub fn uses_line(&self) -> String {
+        self.uses_line_with(&[])
+    }
+
+    /// The line `wb check` prints: `host.net.call` once for each of `scopes` (`crate::scopes`, as text), sorted.
+    pub fn uses_line_with(&self, scopes: &[String]) -> String {
         if self.0.is_empty() {
             return "uses: none".to_string();
         }
-        let ids: Vec<&str> = self.iter().map(Capability::id).collect();
+        let mut scopes: Vec<&String> = scopes.iter().collect();
+        scopes.sort();
+        scopes.dedup();
+        let mut ids = Vec::new();
+        for cap in self.iter() {
+            if cap == Capability::NetCall && !scopes.is_empty() {
+                ids.extend(scopes.iter().map(|o| format!("{} {o}", cap.id())));
+            } else {
+                ids.push(cap.id().to_string());
+            }
+        }
         format!("uses: {}", ids.join(", "))
     }
 

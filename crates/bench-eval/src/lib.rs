@@ -192,6 +192,16 @@ impl<'a> Program<'a> {
         self.m.consts.get(&d)
     }
 
+    /// Every constant of the checked files with its declaration, in no order.
+    pub fn constants(&self) -> impl Iterator<Item = (bench_check::DeclRef, &bench_rt::value::Val)> {
+        self.m.consts.iter().map(|(d, v)| (*d, v))
+    }
+
+    /// The value of every constant of the checked files, in no order.
+    pub fn constant_values(&self) -> impl Iterator<Item = &bench_rt::value::Val> {
+        self.m.consts.values()
+    }
+
     /// Which top-level params each constant's computation read the value of while the program was
     /// built, as `(the constant's let, the param's let)` pairs: every read that ran, through the
     /// functions the constant called and the records and references it held. A constant whose

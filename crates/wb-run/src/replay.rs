@@ -113,25 +113,31 @@ fn step_through(run: &mut Run, record: &RunRecord, steps: usize) {
 
 /// Logs the record's inputs into a run.
 fn feed(run: &mut Run, record: &RunRecord) -> Result<(), RunError> {
-    // An input stamped at or after the first rebuild may read only under the build that rebuild put in
-    // force, which the replay has not reached: it is logged as the run logged it, and judged as it applies.
-    let first_rebuild = record
-        .log
-        .inputs
-        .iter()
-        .filter(|i| i.kind == InputKind::Rebuild)
-        .map(|i| i.t)
-        .min();
-    for input in &record.log.inputs {
-        match first_rebuild {
-            // A frame reads the same under any build: only the run's pacing judges it.
-            Some(r) if !matches!(input.kind, InputKind::Rebuild | InputKind::Frame) && input.t >= r => {
-                run.log_forwarded(input.clone())
+    run.log_replayed(&record.log.inputs)
+}
+
+impl Run<'_> {
+    /// Logs inputs a run logged before, in their log's order, to be replayed: a whole record's, or a slice of one that
+    /// the run has not reached.
+    pub fn log_replayed(&mut self, inputs: &[crate::log::Input]) -> Result<(), RunError> {
+        // An input stamped at or after the first rebuild may read only under the build that rebuild put in
+        // force, which the replay has not reached: it is logged as the run logged it, and judged as it applies.
+        let first_rebuild = inputs
+            .iter()
+            .filter(|i| i.kind == InputKind::Rebuild)
+            .map(|i| i.t)
+            .min();
+        for input in inputs {
+            match first_rebuild {
+                // A frame reads the same under any build: only the run's pacing judges it.
+                Some(r) if !matches!(input.kind, InputKind::Rebuild | InputKind::Frame) && input.t >= r => {
+                    self.log_forwarded(input.clone())
+                }
+                _ => self.input(input.clone())?,
             }
-            _ => run.input(input.clone())?,
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn diverged(t: Option<crate::Seconds>, message: String) -> Option<RunError> {

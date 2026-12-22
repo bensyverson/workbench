@@ -15,7 +15,7 @@ use wb_verbs::Command;
 
 /// The most files one command may save before the host stops answering: a Program that saves on every answer never
 /// settles.
-const MOST_SAVES: usize = 64;
+pub(super) const MOST_REQUESTS: usize = 64;
 
 /// Writes a saved file by its name (`wb run --out`); the message when it cannot.
 pub(crate) type FileWriter = Box<dyn Fn(&str, &[u8]) -> Result<(), String>>;
@@ -24,20 +24,27 @@ pub(crate) type FileWriter = Box<dyn Fn(&str, &[u8]) -> Result<(), String>>;
 pub(crate) struct Files {
     pub(crate) writer: Option<FileWriter>,
     /// Answers `respond` queued, by port.
-    queued: BTreeMap<String, VecDeque<Outcome>>,
+    pub(super) queued: BTreeMap<String, VecDeque<Outcome>>,
     /// The requests pushed on each port since the last `expect effect=` of it, as text.
     pub(crate) asked: BTreeMap<String, Vec<String>>,
     /// Each file saved, by name.
     pub(crate) saved: BTreeMap<String, Vec<u8>>,
     /// The `effect` and `input` rows not yet in a command's block.
     pub(crate) rows: Vec<Row>,
-    /// Files saved since the cores last settled.
+    /// Saves and picture requests answered since the cores last settled.
     pub(crate) count: usize,
+    /// Fetches answered since then, counted apart so that they never leave a save unanswered.
+    pub(crate) fetches: usize,
+    /// The fetches past the most of one command, by tag.
+    pub(crate) held: Vec<u32>,
 }
 
 /// A request as Bench text, its bytes by their count.
 fn request_text(asked: &Asked) -> String {
     let at = |name: &str| asked.request.get(name);
+    if asked.effect.request == "Fetch" {
+        return super::fetch::fetch_text(&asked.request);
+    }
     let string = |name: &str| wb_base::canonical(&Value::string(at(name).and_then(Value::as_str).unwrap_or("")));
     let number = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0);
     let held = |path: &[&str]| asked.bytes(path).map_or(0, |b| b.len());
@@ -81,6 +88,11 @@ fn outcome_text(asked: &Asked, outcome: &Outcome) -> String {
             held(rgba)
         ),
         Outcome::Encoded { bytes } => format!(".done(request: {request}, bytes: {} bytes)", held(bytes)),
+        Outcome::Fetched { status, headers, body } => format!(
+            ".done(request: {request}, response: Response(status: {status}, headers: {}, body: {} bytes))",
+            headers.len(),
+            held(body)
+        ),
         Outcome::Refused(why) => format!(".refused(request: {request}, why: .{})", why.word()),
         Outcome::Failed(why) => format!(
             ".failed(request: {request}, why: {})",
@@ -96,10 +108,10 @@ impl Host {
         let port = self.run.effect_of(tag)?.port.clone();
         self.take_effect_rows();
         self.files_out.count += 1;
-        if self.files_out.count > MOST_SAVES {
-            if self.files_out.count == MOST_SAVES + 1 {
+        if self.files_out.count > MOST_REQUESTS {
+            if self.files_out.count == MOST_REQUESTS + 1 {
                 self.notes.push(format!(
-                    "one command made more than {MOST_SAVES} saves and picture requests; no more of them are answered"
+                    "one command made more than {MOST_REQUESTS} saves and picture requests; no more of them are answered"
                 ));
             }
             return Some(Err(()));
@@ -107,7 +119,7 @@ impl Host {
         Some(Ok(self.files_out.queued.get_mut(&port).and_then(VecDeque::pop_front)))
     }
 
-    fn answer_request(&mut self, tag: u32, outcome: Outcome) {
+    pub(super) fn answer_request(&mut self, tag: u32, outcome: Outcome) {
         let f = self.run.effect_answered(tag, outcome);
         self.carry_run_later(f);
     }
@@ -233,7 +245,8 @@ impl Host {
     }
 }
 
-/// `respond to=<port> outcome=<case> [why=<why>]`: the answer to the next request on the port.
+/// `respond to=<port> outcome=<case> [why=<why>]`, and on a fetch's port `[status=<n>] [body=<file>]`: the answer to
+/// the next request on the port.
 pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
     let port = cmd.get("to").unwrap_or_default().to_owned();
     let ports = match (host.run.live(), host.run.bench()) {
@@ -241,21 +254,55 @@ pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
         (None, Some(b)) => b.request_ports(),
         (None, None) => Vec::new(),
     };
-    if !ports.contains(&port) {
+    let Some(request) = ports.iter().find(|(name, _)| *name == port).map(|(_, r)| *r) else {
         let tip = if ports.is_empty() {
-            "the Program pushes no requests: it has no `inout [Save max <n>]`, `Decode` or `Encode` output".to_owned()
+            "the Program pushes no requests: it has no `inout [<Request> max <n>]` output".to_owned()
         } else {
-            format!("the ports that take requests are: {}", ports.join(", "))
+            let names: Vec<&str> = ports.iter().map(|(name, _)| name.as_str()).collect();
+            format!("the ports that take requests are: {}", names.join(", "))
         };
         return Status::error(UNRESOLVED, format!("`to={port}` takes no requests"), tip);
-    }
+    };
     let why = cmd.get("why").unwrap_or_default();
+    let response = cmd.has("status") || cmd.has("body");
+    if response && request != "Fetch" {
+        return Status::error(
+            UNRESOLVED,
+            format!("`to={port}` takes no `status=` or `body=`: they answer a `Fetch`"),
+            "leave them out",
+        );
+    }
     let outcome = match cmd.get("outcome").unwrap_or_default() {
         "refused" => match Refusal::parse(why) {
             Some(r) => Outcome::Refused(r),
             None => return Status::error(UNRESOLVED, format!("`why={why}` is no refusal"), "write why=declined"),
         },
         "failed" => Outcome::Failed(why.to_owned()),
+        _ if response => {
+            let status = match cmd.get("status") {
+                None => 200,
+                Some(text) => match text.parse().ok().and_then(super::responses::status_of) {
+                    Some(n) => n,
+                    None => {
+                        return Status::error(UNRESOLVED, format!("`status={text}` is no status"), "write status=200");
+                    }
+                },
+            };
+            let body = match cmd.get("body") {
+                None => Vec::new(),
+                Some(path) => match host.files.as_ref().and_then(|read| read(path)) {
+                    Some(bytes) => bytes,
+                    None => {
+                        return Status::error(
+                            UNRESOLVED,
+                            format!("`body={path}` cannot be read"),
+                            "name a file that is there",
+                        );
+                    }
+                },
+            };
+            Outcome::fetched(status, Vec::new(), body)
+        }
         _ => Outcome::Done,
     };
     host.files_out.queued.entry(port).or_default().push_back(outcome);

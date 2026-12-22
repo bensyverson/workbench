@@ -4,6 +4,7 @@ mod capability;
 mod decide;
 mod find;
 mod headless;
+mod net;
 mod picture;
 
 pub use capability::{ArtifactNeed, Capability, CapabilitySet, DEFS, Def, Finder, Kind, Offered, Place};
@@ -15,5 +16,9 @@ pub use find::{
 pub use headless::{
     DEFAULT_NOW_EPOCH_MS, DEFAULT_NOW_OFFSET_MINUTES, Settings, UnknownCapability, WallInstant, parse_denied,
     parse_instant,
+};
+pub use net::{
+    Scope, auth_header, endpoint_problem, origin_problem, request_problem, response_headers, scopes,
+    secret_name_problem, writes,
 };
 pub use picture::{MOST_PIXELS, Picture, PictureCodecs, PictureError, PictureFormat, fitted, header_size};

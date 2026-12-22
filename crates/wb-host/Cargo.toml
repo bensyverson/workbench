@@ -7,6 +7,7 @@ version.workspace = true
 
 [dependencies]
 bench-check = { path = "../bench-check" }
+wb-base = { path = "../wb-base" }
 
 [lints]
 workspace = true

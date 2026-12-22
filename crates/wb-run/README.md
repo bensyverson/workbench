@@ -131,6 +131,7 @@ Each is reported to the integrator; a ruling can overturn one.
 `src/effects.rs`, `src/run/effects.rs`; bench/HOST.md `[host.effect]`. The run does no I/O: the host performs.
 
 - `run.take_requests()` after a call that stepped: each request record a committed step pushed on a request port (`PortEffect::Request`), once. It reads the emitted records past the furthest instant already read, so a rewind or a replay of the held later history hands out nothing; a branch (`drop_later`, a dropping rewind) lowers that mark to where it leaves. `skip_requests()` after a recovery's replay. A host takes them before any move that rewinds.
+- `run.endpoints()`, `lock_endpoints(e)`: a `Fetch` is judged against the endpoints of the build the run opened with, whatever it is rebuilt into; a host replacing a run of one file locks the new one to the old (`[host.destination]`). `refused_constant(ck, program)` is why a build holds an `Endpoint` or `Secret` that stops it opening.
 - `run.answer(&asked, &outcome)` logs the outcome as an event on the paired port at a later stamp: `Logged`, `Later` (scrubbed back: offer it again) or `Gone` (branched away, answered, or the port is gone).
 - The logged value names each `Bytes` field of the request by its blob's hash, so the record's `blobs` holds them once.
 - A workbench has the same three calls, ports and answers addressed `<part>.<port>`.

@@ -4,7 +4,7 @@
 //! another wire both feed).
 
 use crate::cx::Cx;
-use crate::ends::resolve_in;
+use crate::ends::{resolve_in, started_refusal};
 use crate::fit::fit;
 use crate::value::{Handle, Sink};
 use std::collections::BTreeSet;
@@ -67,6 +67,12 @@ pub fn check(cx: &mut Cx) -> PageCtl {
                     format!("remove `{what}:`"),
                 );
             }
+        }
+        if let Some(to) = resolve_in(&cx.parts, h)
+            && let Some((why, tip)) = started_refusal(cx.ck, &to)
+        {
+            cx.error(w.site, "S112", format!("`page.out.{}`: {why}", w.control), tip);
+            continue;
         }
         let key = format!("{}.{}", h.part, h.port);
         if part_fed.contains(&key) || page_fed.contains(&key) {

@@ -58,7 +58,7 @@ pub(crate) fn check_ports(
     // per request type: the event outputs that send it, and the event inputs that take its outcomes
     let (mut sends, mut takes) = ([0usize; EFFECTS.len()], [0usize; EFFECTS.len()]);
     let index = |e| EFFECTS.iter().position(|x| x == e).unwrap_or(0);
-    let (mut times, mut rngs, mut audios, mut walls) = (0, 0, 0, 0);
+    let (mut times, mut rngs, mut audios, mut walls, mut starts) = (0, 0, 0, 0, 0);
     for (p, ps) in step.params.iter().zip(&sig.params).skip(2) {
         if ps.ty == ERROR {
             continue;
@@ -189,6 +189,19 @@ pub(crate) fn check_ports(
         } else {
             Port::Value
         };
+        // `[host.started]`: the run alone gives it, once, so it is an event input
+        if holds_started(src, sema, ps.ty) {
+            starts += 1;
+            if !matches!(port, Port::EventIn) || starts > 1 {
+                bad(
+                    sema,
+                    node.span,
+                    format!("`{}`: `step` takes `Started` at most once, as an event input.", p.name),
+                    "Write `<name>: [Started max 1]` (`[host.started]`).",
+                );
+                continue;
+            }
+        }
         match (&port, effect) {
             (Port::EventOut, Some(Part::Request(e))) => sends[index(e)] += 1,
             (Port::EventIn, Some(Part::Outcome(e))) => takes[index(e)] += 1,
@@ -385,6 +398,20 @@ pub(crate) fn check_ports(
         seen.push(n);
     }
     audios
+}
+
+/// Whether `ty` is the record `Started` of the built-in `host` package, or a list or an optional of it.
+fn holds_started(src: &Sources, sema: &Sema, ty: TyId) -> bool {
+    if let Some(inner) = sema.types.optional_inner(ty) {
+        return holds_started(src, sema, inner);
+    }
+    match sema.types.kind(ty) {
+        TyKind::List { elem, .. } => holds_started(src, sema, *elem),
+        TyKind::Record(d) => {
+            src.files[d.file.0 as usize].pkg.as_deref() == Some("host") && crate::sema::decl_name(src, *d) == "Started"
+        }
+        _ => false,
+    }
 }
 
 /// Whether `ty` is the record `WallTime` of the built-in `host` package (`[host.date]`).

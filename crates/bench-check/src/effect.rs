@@ -12,21 +12,39 @@ use crate::ty::{TyId, TyKind};
 pub struct Effect {
     pub request: &'static str,
     pub outcome: &'static str,
+    pub on_loss: OnLoss,
+}
+
+/// What a request still unanswered when its run is lost gets (bench/HOST.md `[host.outcome]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnLoss {
+    /// No outcome: asking again does no harm.
+    Unanswered,
+    /// `.failed(why: "interrupted")`: the request may or may not have landed.
+    Interrupted,
 }
 
 /// Every request type.
-pub const EFFECTS: [Effect; 3] = [
+pub const EFFECTS: [Effect; 4] = [
     Effect {
         request: "Save",
         outcome: "Saved",
+        on_loss: OnLoss::Unanswered,
     },
     Effect {
         request: "Decode",
         outcome: "Decoded",
+        on_loss: OnLoss::Unanswered,
     },
     Effect {
         request: "Encode",
         outcome: "Encoded",
+        on_loss: OnLoss::Unanswered,
+    },
+    Effect {
+        request: "Fetch",
+        outcome: "Fetched",
+        on_loss: OnLoss::Interrupted,
     },
 ];
 

@@ -2,7 +2,7 @@
 //! delay, and what each wire's rename and set do to the two sides before they are compared.
 
 use crate::cx::Cx;
-use crate::ends::{End, resolve_in, resolve_out};
+use crate::ends::{End, resolve_in, resolve_out, started_refusal};
 use crate::fit::{fit, shape_of};
 use crate::rings::rings;
 use crate::value::{Handle, HandleKind, Sink};
@@ -80,6 +80,10 @@ pub fn check(cx: &mut Cx) -> Vec<Planned> {
             continue;
         };
         let text = format!("{} -> {}", from.text, key_text(to_h));
+        if let Some((why, tip)) = started_refusal(cx.ck, &to) {
+            cx.error(w.site, "S112", format!("`{text}`: {why}"), tip);
+            continue;
+        }
         if from.part == to.part {
             cx.error(
                 w.site,

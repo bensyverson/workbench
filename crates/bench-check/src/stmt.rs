@@ -649,6 +649,9 @@ impl Cx<'_> {
                     self.blob_made(span);
                     return false;
                 }
+                if let Some(TyKind::Record(r)) = self.info(*object).map(|i| self.sema.types.kind(i.ty).clone()) {
+                    self.note_destination(r, span);
+                }
                 if let Some(Res::Field(i)) = self.info(e).map(|i| i.res.clone())
                     && let Some(TyKind::Record(r)) = self.info(*object).map(|o| self.sema.types.kind(o.ty).clone())
                     && let Some(DeclInfo::Record { fields }) = self.sema.info(r)

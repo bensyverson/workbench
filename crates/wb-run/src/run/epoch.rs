@@ -264,6 +264,10 @@ pub(super) fn build_epoch<'a>(
         Some(b) => b,
         None => stage(&ck, name, budget, &[])?,
     };
+    // no run holds an endpoint or a secret no place would call
+    if let Some(why) = program.with(|p| crate::net::refused_constant(&ck, p)) {
+        return Err(refuse(N022, why));
+    }
     if program.with(|p| p.program_value(name).is_none()) {
         return Err(refuse(N009, format!("no Program `{name}`")));
     }

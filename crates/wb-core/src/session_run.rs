@@ -32,7 +32,7 @@ use crate::run::run_job;
 use crate::sources::sources_of;
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use wb_abi::schema::{job_kind, refusal, severity};
 use wb_abi::{Event, LogEntry, LogTail, MeasureDecodeError, Patch, Request, RunDiag, RunFile, RunJob, RunReport, Seen};
 use wb_base::Severity;
@@ -110,6 +110,11 @@ pub struct SessionRun {
     last_wall: Option<f64>,
     /// The run's file name.
     name: String,
+    /// Per file name, the endpoints of the first run opened from it: a later run of it, after an edit or a recovery,
+    /// may call no others (`[host.destination]`).
+    opened_to: BTreeMap<String, Vec<wb_base::Value>>,
+    /// A recovery with no log, whose `Started` waits for the store to be read.
+    start_owed: bool,
     /// How many of the run's logged inputs the editor core holds; `None` for a new run whose first entry is not sent.
     log_sent: Option<usize>,
     /// The fewest inputs the run's log has held since the last tail: a `seek` back takes inputs out of it, and a length
@@ -220,6 +225,11 @@ impl SessionRun {
             names.filter_map(|n| bench.engine(n).and_then(|e| note(Some(n), e)))
         });
         one.chain(parts).collect()
+    }
+
+    /// `Live::uses_note` of the run in force; `None` for a workbench's, which `wb check` lists.
+    pub fn uses_note(&self) -> Option<String> {
+        self.live.as_ref().and_then(Live::uses_note)
     }
 
     /// A session whose runs play their hooks on `c`, the host's C engine (`wb run --engine c`).
@@ -580,6 +590,7 @@ impl SessionRun {
                 self.replace(live, &job.name);
                 self.restore_live(report);
                 self.sync_wall();
+                self.run_start();
                 Taken::Opened
             }
             Ok(None) => {
@@ -640,6 +651,7 @@ impl SessionRun {
                 self.replace(live, &job.name);
                 self.restore_live(report);
                 self.sync_wall();
+                self.run_start();
                 report.diags.push(note(
                     RESTARTED,
                     format!("A new run started, so the timeline restarted: {why}."),
@@ -669,7 +681,13 @@ impl SessionRun {
         }
     }
 
-    fn replace_bench(&mut self, bench: LiveBench, name: &str) {
+    fn replace_bench(&mut self, mut bench: LiveBench, name: &str) {
+        match self.opened_to.get(name) {
+            Some(endpoints) => bench.lock_endpoints(endpoints),
+            None => {
+                self.opened_to.insert(name.to_owned(), bench.endpoints());
+            }
+        }
         self.halts_unsent = true;
         self.keeper.forget_unwritten();
         self.effects.forget_run();
@@ -686,7 +704,42 @@ impl SessionRun {
         self.waiting = None;
     }
 
-    fn replace(&mut self, live: Live, name: &str) {
+    /// A new run whose Program takes `Started` runs its first instant now, the kept values already there: nothing
+    /// else would bring one on a demand clock (`[host.started]`).
+    fn run_start(&mut self) {
+        if let Some(live) = self.live.as_mut()
+            && live.run_start()
+        {
+            self.pending.extend(live.redraw());
+        }
+    }
+
+    /// A recovered run whose log holds no `Started` gets it once the replay is over, so that none of what it asks
+    /// for is taken for the lost worker's. With no log at all, a Program that starts on demand is a new run: the kept
+    /// values come first, once the store is read.
+    fn start_recovered(&mut self, logged: bool, report: &mut RunReport) {
+        // a Program that waits for no `Started` is left as the log has it: it writes nothing over a store it never read
+        if !logged && self.live.as_ref().is_some_and(Live::starts_on_demand) {
+            let unread = self.host.place() != wb_host::Place::Headless
+                && !self.host.denies(wb_host::Capability::Store)
+                && self.live.as_ref().is_some_and(Live::keeps_values)
+                && !self.keeper.ready();
+            if unread {
+                self.start_owed = true;
+                return;
+            }
+            self.restore_live(report);
+        }
+        self.run_start();
+    }
+
+    fn replace(&mut self, mut live: Live, name: &str) {
+        match self.opened_to.get(name) {
+            Some(endpoints) => live.lock_endpoints(endpoints),
+            None => {
+                self.opened_to.insert(name.to_owned(), live.endpoints());
+            }
+        }
         self.halts_unsent = true;
         self.keeper.forget_unwritten();
         self.effects.forget_run();
@@ -708,6 +761,7 @@ impl SessionRun {
     /// queued to replay in slices. With no log the job's own text opens a run.
     fn recover(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
         let mut entries: VecDeque<LogEntry> = job.log.entries.iter().cloned().collect();
+        let logged = !entries.is_empty();
         let (name, text) = match entries.front().and_then(log::start_of) {
             Some(start) => {
                 entries.pop_front();
@@ -745,6 +799,9 @@ impl SessionRun {
                 self.replay_text = text;
                 // now, since a log with nothing left to replay reaches no end of a replay
                 self.ask_for_recovered();
+                if !self.replaying() {
+                    self.start_recovered(logged, report);
+                }
                 Taken::Recovered
             }
             Ok(None) => Taken::NoRun,
@@ -798,6 +855,7 @@ impl SessionRun {
             if !self.replaying() {
                 self.after_recovery();
                 self.skip_replayed_requests();
+                self.start_recovered(true, &mut RunReport::default());
             }
             drawn
         } else if self.has_answers() {
@@ -1017,12 +1075,11 @@ impl SessionRun {
 
     /// What a recovery's replay pushed was performed by the worker it replaces.
     fn skip_replayed_requests(&mut self) {
+        let mut lost = Vec::new();
         if let Some(l) = self.live.as_mut() {
-            l.skip_requests();
+            lost.extend(l.skip_requests());
         }
-        if let Some(b) = self.bench.as_mut() {
-            b.skip_requests();
-        }
+        self.answer_interrupted(lost);
     }
 
     /// The node of action `i`'s button (or its Cancel), as drawn now (for tests).

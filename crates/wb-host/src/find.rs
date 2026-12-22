@@ -92,6 +92,11 @@ pub(crate) fn image(ck: &Checked, lang: &LanguageInfo) -> bool {
     sends(ck, lang, &["Decode", "Encode"])
 }
 
+/// `host.net.call`: a `step` list of the `host` package's `Fetch` (`[host.fetch]`).
+pub(crate) fn net_call(ck: &Checked, lang: &LanguageInfo) -> bool {
+    sends(ck, lang, &["Fetch"])
+}
+
 /// Whether `step` has a list of one of the request records `names`.
 fn sends(ck: &Checked, lang: &LanguageInfo, names: &[&str]) -> bool {
     let Some(step) = lang.hooks.iter().find(|h| h.name == "step") else {

@@ -84,7 +84,7 @@ impl Keeper {
         self.unwritten.clear();
     }
 
-    fn ready(&self) -> bool {
+    pub(super) fn ready(&self) -> bool {
         matches!(self.state, State::Ready(_))
     }
 
@@ -200,6 +200,10 @@ impl SessionRun {
                     message: "The kept values could not be read, so nothing is kept this visit.".to_string(),
                 });
             }
+        }
+        if std::mem::take(&mut self.start_owed) {
+            self.restore_live(&mut wb_abi::RunReport::default());
+            self.run_start();
         }
         if let Some(mut job) = self.keeper.held.take() {
             // the held text is the one the editor holds (a text with errors drops it), so it is in force

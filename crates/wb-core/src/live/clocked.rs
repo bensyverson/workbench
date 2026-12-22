@@ -274,9 +274,7 @@ impl Live {
     pub fn replay(&mut self, inputs: &[Input]) -> Result<(), String> {
         let run = &mut self.inner.run;
         let said = |e: RunError| format!("{} {}", e.code, e.message);
-        for input in inputs {
-            run.input(input.clone()).map_err(said)?;
-        }
+        run.log_replayed(inputs).map_err(said)?;
         if let Some(last) = inputs.last() {
             // a trap is the run's stop, which `stopped` reads, as it was when the inputs were first played
             let _ = run.run_until(last.t);

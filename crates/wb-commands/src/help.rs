@@ -24,7 +24,7 @@ Start here
 ";
 
 pub(crate) const WB_RUN_HELP: &str = "\
-wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--out <dir>] [--engine tree|c]
+wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--out <dir>] [--engine tree|c]
 
 Opens a Program or workbench as the page opens it, with no browser, on a clock that moves only when a command says
 so, and drives it with commands read from stdin, one a line. It prints the `names` of everything addressable first, then
@@ -51,13 +51,20 @@ A terminal: each line runs when typed and a failure does not end the session.
                  It does not end the run, which goes on reading commands from stdin: redirect `< /dev/null` when only the book is to play
 --package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
                  without it `packages/<name>/` is found beside the file or above it
---deny <capability>  the simulated host does not offer it (`host.file.pick`, `host.date`, `host.store`, `host.file.save`, `host.image`; repeat for each):
+--deny <capability>  the simulated host does not offer it (`host.file.pick`, `host.date`, `host.store`, `host.file.save`, `host.image`, `host.net.call`; repeat for each):
                     a Program that uses it runs without it, and a call the place lacks would refuse the run (N026). `wb check` prints what a file uses
 --now <instant>  the wall clock a `WallTime` reads at the start, `<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss>` and a zone (`Z`, `+<hh>:<mm>`, `-<hh>:<mm>`);
                  it moves with the run's T. Without it, 2026-01-01T12:00:00Z; the `now` verb moves it later
 --store <file>   what a Program's `persist` fields keep between runs: a JSON object by field, read at the start (a missing
                  file is empty; one that is not an object is refused) and written when a command changes one (a `store` row
                  says which). `expect store=<field>` reads it. Without it nothing is kept
+--responses <file>  answers to `Fetch` requests (simulated: nothing reaches the network): a JSON array of rows
+                 {\"request\": \"fetch\", \"to\": \"<origin>\", \"method\": \"<method>\", \"path\": \"<path>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
+                 \"status\": <n>, \"headers\": {..}, \"body\": \"<file beside it>\"}, or `\"outcome\": \"refused\"` or `\"failed\"` with `\"why\"`;
+                 `to`, `method`, `path` (the query is not matched) and `tag` are optional. Or a run record. A request takes the
+                 first unused row that matches; one that none matches is refused `notOffered`, listed, and exits 1. A file
+                 that does not read exits 4. `respond` comes first. With no answer a fetch is refused `notOffered`. A run calls only the
+                 endpoints of the file as it was opened, and answers what still waits when the script ends
 --out <dir>      where a `Save` writes its files (the folder is made; the first save of a name replaces a file of that name from before the run, and a second save of one name within the run is numbered —
                  `report-2.csv`, then `report-3.csv`, skipping a number the run has used — so a run's own output is never lost), and where the files a command makes (`record file=`, `shot file=`) land. Without it a save
                  is listed (an `effect` row) and answered `done`, and nothing is written. `respond` answers otherwise;
@@ -233,7 +240,7 @@ compose prints its findings and exits 1. Prints:
     <part>  hash <sha256>                stepped with its `text`, outputs and the event records it sent
   note <code> at <T>: ...                a delivery a part refused, noted with its wire (the run goes on)
   ran to <T>: N instants
-Every part steps once at 0, in wire order (a producer before its consumer). With `.clock(.none)` only
+No request is performed here: a `note:` says so. Every part steps once at 0, in wire order (a producer before its consumer). With `.clock(.none)` only
 demand parts run; `.display` runs headless on the nominal grid. Time is exact seconds.
 
 <log.json> is the log format a run keeps its inputs in, its "program" the workbench's name:
@@ -596,7 +603,8 @@ Checks the file (its `use <name>` packages are found as `wb bench build` finds t
   ran to <T>: N steps
 The hash is the sha256 of the state after that step: the same run always gives the same hashes.
 A `.tick(seconds:)` clock steps at every multiple of its period from 0, `.frame` at every 1/60 s,
-`.demand` only when an input arrives (so with no log it prints init only). Time is exact seconds.
+`.demand` only when an input arrives (so with no log it prints init only; a Program that takes `Started`
+steps once at 0). No request is performed here: a `note:` says so. Time is exact seconds.
 
 <log.json> is one JSON object, the format a run keeps its inputs in:
   {"format": "wb-run-log", "program": "<Program name>", "seed": 0, "inputs": [

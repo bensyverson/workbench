@@ -272,6 +272,22 @@ pub(crate) fn check_control(
         );
         return (ERROR, None);
     };
+    // `[host.started]`: the run alone gives it, once
+    if matches!(sema.types.kind(rec), TyKind::Record(r)
+        if decl_name(src, *r) == "Started" && src.files[r.file.0 as usize].pkg.as_deref() == Some("host"))
+    {
+        sema.err(
+            file,
+            codes::CONTROL,
+            head.span,
+            format!(
+                "`control {}` plays `step`'s input of `Started`, and `Started` is the run's own: it arrives once, at the run's first instant.",
+                head.name
+            ),
+            "Remove the Control. For a button a person presses, declare `record Go {}` and take `go: [Go max 1]`.",
+        );
+        return (ERROR, None);
+    }
     let (Some(kind), Some(fields)) = (kind, input_fields) else {
         return (rec, None);
     };

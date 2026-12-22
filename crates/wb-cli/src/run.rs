@@ -13,7 +13,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -31,6 +31,8 @@ struct Args<'a> {
     store: Option<&'a str>,
     /// `--out`'s folder.
     out: Option<&'a str>,
+    /// `--responses`' file.
+    responses: Option<&'a str>,
 }
 
 fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
@@ -47,6 +49,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         c: false,
         store: None,
         out: None,
+        responses: None,
     };
     let mut it = args.iter().map(String::as_str);
     while let Some(w) = it.next() {
@@ -67,6 +70,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             "--store" => match it.next() {
                 Some(f) => a.store = Some(f),
                 None => return Err(format!("`--store` needs a file. {USAGE}")),
+            },
+            "--responses" => match it.next() {
+                Some(f) => a.responses = Some(f),
+                None => return Err(format!("`--responses` needs a file. {USAGE}")),
             },
             "--out" => match it.next() {
                 Some(d) => a.out = Some(d),
@@ -385,6 +392,16 @@ fn write_store_temp(beside: &str, now: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// `page` with `file`'s answers; a row's body file is named from the folder `file` is in.
+fn with_responses(page: Page, file: &str) -> Result<Page, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("cannot be read: {e}"))?;
+    let folder = std::path::Path::new(file).parent().map(std::path::Path::to_path_buf);
+    page.with_responses(&text, move |name| {
+        let path = folder.as_deref().map_or_else(|| name.into(), |f| f.join(name));
+        wb_core::files::read_capped(&path.to_string_lossy())
+    })
+}
+
 /// Runs `wb run <args>` and answers the exit code.
 pub fn run(args: &[String], host: &dyn Host) -> i32 {
     let a = match parse_args(args) {
@@ -444,6 +461,17 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
     }
     .with_files(wb_core::files::read_capped)
     .with_codecs(crate::pictures::Codecs);
+    if let Some(file) = a.responses {
+        page = match with_responses(page, file) {
+            Ok(p) => p,
+            Err(why) => {
+                complain(&format!(
+                    "`--responses {file}`: {why}. Nothing ran; fix it or name another file.\n"
+                ));
+                return Exit::Target as i32;
+            }
+        };
+    }
     let out_dir = a.out.map(std::path::PathBuf::from);
     // where the numbered saves land, for the output to name them (see `say_landed`)
     let landed: Landed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -455,11 +483,16 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes, &taken, &written));
     }
     let mut store = store.and_then(Result::ok);
-    // the file is written when what the page keeps differs from what it holds now
+    // the file is written when what the page keeps differs from what the file held, not from what the page holds
+    // now: a run's first instant may have kept a value as it opened
     if let Some(s) = store.as_mut() {
-        s.text = page.store_text().unwrap_or_default();
+        s.text = wb_base::parse(&s.text).map_or_else(|_| s.text.clone(), |v| format!("{}\n", wb_base::canonical(&v)));
     }
     let out = Out { json: a.json };
+    // said before anything is performed: what the opening asked for waits for the first command
+    if let Some(uses) = page.uses_note() {
+        complain(&format!("note: {uses}\n"));
+    }
 
     let mut failed = false;
     let mut pre = Vec::new();
@@ -555,6 +588,13 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
                 }
             }
         }
+        if let Some(mut b) = page.finish() {
+            failed_any |= b.status.failed();
+            unwritten |= !write_files(std::slice::from_mut(&mut b), out_dir.as_deref());
+            unwritten |= !keep(&mut store, &page);
+            say(&out.block(&b));
+            say_landed(a.json, &landed);
+        }
     } else {
         let mut script = String::new();
         if let Err(e) = stdin.lock().read_to_string(&mut script) {
@@ -572,12 +612,21 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         let mut batch = page.run_script(&script);
         let mut blocks = pre;
         blocks.append(&mut batch.blocks);
+        blocks.extend(page.finish());
         let mut batch = Batch { blocks };
         failed_any |= batch.failed();
         unwritten |= !write_files(&mut batch.blocks, out_dir.as_deref());
         unwritten |= !keep(&mut store, &page);
         say(&out.batch(&batch));
         say_landed(a.json, &landed);
+    }
+    // a request no row answered fails the run: a script that expected one must not pass without it
+    if !page.unmatched_requests().is_empty() {
+        failed_any = true;
+        complain("no row of the response file answered:\n");
+        for request in page.unmatched_requests() {
+            complain(&format!("  {request}\n"));
+        }
     }
     if unparsed {
         Exit::Usage as i32

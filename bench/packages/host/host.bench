@@ -101,3 +101,58 @@ export union Encoded {
   refused(request: Encode, why: Refusal),
   failed(request: Encode, why: String),
 }
+
+// ---- fetch ([host.fetch], [host.secret], [host.endpoint]): Secret, Auth, Endpoint, Fetch, Fetched ----
+
+/// A secret's name ([host.secret]), never its value. Made by build-time code alone (A070).
+export record Secret { name: String }
+
+/// How a request to an endpoint proves who is asking: the host adds the secret's value as it performs.
+export union Auth {
+  none,
+  /// `Authorization: Bearer <value>`.
+  bearer(key: Secret),
+  /// `<name>: <value>`.
+  header(name: String, key: Secret),
+}
+
+/// One origin a Program may call ([host.endpoint]): `https://<host>[:<port>]`. Made only at build time (A070).
+export record Endpoint { origin: String, auth: Auth = .none }
+
+export enum Method { get, head, post, put, patch, delete }
+
+export record Header { name: String, value: String }
+
+export record Query { name: String, value: String }
+
+/// One HTTP request to an endpoint ([host.fetch]). `path` starts with one `/` and has no `?` or `#`: give
+/// the query in `query`. `want` names response headers beside the usual ones.
+export record Fetch {
+  to: Endpoint,
+  method: Method = .get,
+  path: String,
+  query: [Query max 16] = [],
+  headers: [Header max 32] = [],
+  body: Bytes = Bytes(count: 0),
+  want: [String max 32] = [],
+  tag: String = "",
+}
+
+/// A GET of `path` at `e`.
+export fn get(e: Endpoint, path: String, tag: String) -> Fetch {
+  return Fetch(to: e, path: path, tag: tag)
+}
+
+export record Response { status: int, headers: [Header max 32], body: Blob }
+
+/// What became of a `Fetch`. A status is data: a 404 is `.done`.
+export union Fetched {
+  done(request: Fetch, response: Response),
+  refused(request: Fetch, why: Refusal),
+  failed(request: Fetch, why: String),
+}
+
+// ---- the run's start ([host.started]): Started ----
+
+/// Taken as `<s>: [Started max 1]`: one record at the run's first instant.
+export record Started {}

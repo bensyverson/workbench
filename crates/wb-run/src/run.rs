@@ -21,6 +21,7 @@ mod audio;
 mod debug;
 mod display;
 mod effects;
+pub(crate) use effects::Pushed;
 mod epoch;
 mod input;
 mod instant;
@@ -32,6 +33,7 @@ mod read;
 mod rebuild;
 mod redo;
 mod seal;
+mod start;
 mod target;
 #[cfg(test)]
 mod tests;
@@ -343,6 +345,9 @@ pub struct Run<'a> {
     keeping: Keeping,
     /// What the host has been asked to do (`effects.rs`).
     effects: crate::effects::Effects,
+    /// The endpoints of the build the run opened with: the only ones it may call, whatever it is rebuilt into
+    /// (`[host.destination]`).
+    endpoints: Vec<wb_base::Value>,
 }
 
 /// A trap's span as a place in the source: the file's path and the span's line and column (1-based).
@@ -428,6 +433,7 @@ impl<'a> Run<'a> {
     fn from_fresh(fresh: Fresh<'a>, name: &str, options: RunOptions<'a>, source: Option<Source<'a>>) -> Run<'a> {
         let n = fresh.epoch.lang.ports.len();
         let start_params = fresh.epoch.param_numbers();
+        let endpoints = fresh.epoch.program.with(|p| crate::net::endpoints(&fresh.epoch.ck, p));
         let mut run = Run {
             cur: fresh.epoch,
             parked: Vec::new(),
@@ -489,6 +495,7 @@ impl<'a> Run<'a> {
             later: History::default(),
             keeping: Keeping::default(),
             effects: Default::default(),
+            endpoints,
         };
         let first = run.snapshot(None);
         run.budget_sum = first.bytes;

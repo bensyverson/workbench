@@ -71,7 +71,7 @@ pub(crate) struct Sema {
     /// Inside a lambda written in a top-level `let`: it runs while a Program plays (`[decide.build-only-code]`).
     pub program_lambda: bool,
     /// Each call of `reads` or `site` outside a hook: the function holding it, the file and where.
-    pub reads_sites: Vec<(DeclRef, FileId, wb_base::Span, &'static str)>,
+    pub reads_sites: Vec<(DeclRef, FileId, wb_base::Span, crate::modcheck::BuildOnly)>,
     pub data_entry: OrderedMap<DeclRef, crate::ty::TyId>,
     /// The decoded JSON of each `file` declaration whose data file the host held and that decoded
     /// into its type (`[settle.data-checked]`).

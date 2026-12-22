@@ -42,6 +42,15 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     };
     let c = &loaded.checked;
     let (mut rows, mut errors, mut warnings) = (String::new(), 0, 0);
+    // What a fetch may reach, and the constant no place would call (`[host.endpoint]`): both are the file's, so
+    // judged once. A refused value is not repeated: it may hold a credential.
+    if let Some(why) = &composed.refused {
+        rows.push_str(&format!("{file} error {why}\n"));
+        errors += 1;
+    }
+    let reach = wb_host::scopes(&composed.endpoints);
+    let reached: Vec<String> = reach.iter().map(ToString::to_string).collect();
+    let mut scopes: Vec<(String, Value)> = Vec::new();
     let mut diagnostics: Vec<Value> = Vec::new();
     let mut lines = String::new();
     // What each workbench uses of its place (`[host.by-use]`): the union of its parts', found from the checked file.
@@ -100,7 +109,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             }
             lines.push_str(&format!("checked {file}: workbench {name}: {}\n", summary(r)));
             let set = wb_host::uses_of_parts(c, r.parts.iter().map(|p| p.name.as_str()));
-            lines.push_str(&set.uses_line());
+            lines.push_str(&set.uses_line_with(&reached));
             lines.push('\n');
             // The profile check over what the parts run: findings once each, then the `needs:` line.
             let part_names: Vec<&str> = r.parts.iter().map(|p| p.name.as_str()).collect();
@@ -153,6 +162,11 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
                 Err(_) => Value::Null,
             };
             needs.push((name.clone(), needs_value));
+            if set.contains(wb_host::Capability::NetCall) {
+                let list = reach.iter().map(scope_json).collect();
+                let scope = Value::object([(wb_host::Capability::NetCall.id(), Value::Array(list))]);
+                scopes.push((name.clone(), scope));
+            }
             uses.push((
                 name.clone(),
                 Value::Array(set.iter().map(|k| Value::string(k.id())).collect()),
@@ -176,7 +190,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             .map(|p| problem_json(c, host, &loaded.text, p))
             .collect();
         let names = composed.workbenches.iter().map(|(n, _)| Value::string(n.clone()));
-        let doc = Value::object([
+        let mut doc = Value::object([
             ("ok", Value::Bool(ok)),
             ("workbenches", Value::Array(names.collect())),
             ("diagnostics", Value::Array(diagnostics)),
@@ -185,6 +199,9 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             ("needs", Value::object(needs)),
             ("limits", Value::object(limits)),
         ]);
+        if let (Value::Object(o), false) = (&mut doc, scopes.is_empty()) {
+            o.insert("scopes".to_string(), Value::object(scopes));
+        }
         return Output {
             stdout: crate::book_check::with_book_json(canonical(&doc) + "\n", book.as_ref()),
             stderr: String::new(),
@@ -217,4 +234,19 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         stderr,
         exit,
     }
+}
+
+/// A scope in `--json`: the origin alone, or with the secret it is sent.
+fn scope_json(s: &wb_host::Scope) -> Value {
+    let Some(secret) = &s.secret else {
+        return Value::string(s.origin.clone());
+    };
+    let mut fields = vec![
+        ("origin", Value::string(s.origin.clone())),
+        ("secret", Value::string(secret.clone())),
+    ];
+    if let Some(header) = &s.header {
+        fields.push(("header", Value::string(header.clone())));
+    }
+    Value::object(fields)
 }

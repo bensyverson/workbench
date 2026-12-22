@@ -225,6 +225,16 @@ pub const ARG_DOCS: &[ArgDoc] = &[
         "with refused, `notOffered`, `declined` or `tooLarge`; with failed, the words (quote them)",
     ),
     arg(
+        &[Verb::Respond],
+        "status",
+        "with done on a `Fetch` port, the response's status, 100 to 599 (200 when left out)",
+    ),
+    arg(
+        &[Verb::Respond],
+        "body",
+        "with done on a `Fetch` port, the file that holds the response's body (empty when left out)",
+    ),
+    arg(
         &[Verb::Expect],
         "path",
         "the number a bound input would show at a literal, named as `set path=` names it: `<let>.<key path>`",
@@ -380,7 +390,7 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     ),
     (
         Verb::Respond,
-        "Answers queue up per port: two `respond` lines answer the next two requests there; a request with none queued is `done`, its file written into `wb run --out <dir>` when given. A place told `--deny host.file.save` answers `refused notOffered` whatever is queued.",
+        "Answers queue up per port: two `respond` lines answer the next two requests there; a request with none queued is `done`, its file written into `wb run --out <dir>` when given. A `Fetch` with none queued takes a row of `wb run --responses`, else is `refused notOffered`. A place told `--deny` for the port's capability answers `refused notOffered` whatever is queued.",
     ),
 ];
 

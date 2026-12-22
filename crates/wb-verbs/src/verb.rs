@@ -485,7 +485,7 @@ pub const VERBS: &[VerbSpec] = &[
         "set how the host answers the next request on a port",
         &["to", "outcome"],
         &[],
-        &["why"],
+        &["why", "status", "body"],
         HEADLESS_ONLY,
         Some(respond_rule),
     ),
@@ -611,6 +611,12 @@ fn element_rule(c: &Command) -> Result<(), VerbError> {
 fn respond_rule(c: &Command) -> Result<(), VerbError> {
     const REFUSALS: [&str; 3] = ["notOffered", "declined", "tooLarge"];
     let why = c.get("why");
+    if (c.has("status") || c.has("body")) && c.get("outcome") != Some("done") {
+        return rule_error(
+            "status= and body= go with outcome=done",
+            "leave them out, or write outcome=done",
+        );
+    }
     match c.get("outcome").unwrap_or_default() {
         "done" if why.is_some() => rule_error("outcome=done takes no why=", "leave why= out"),
         "done" => Ok(()),

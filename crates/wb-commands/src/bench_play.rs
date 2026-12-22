@@ -6,7 +6,8 @@ use crate::bench::{findings_json, findings_text, plural, unreadable};
 use crate::help;
 use crate::play_args::{Args, parse_play_args, usage};
 use crate::play_print::{
-    Snapshot, at, clock_text, error_json, failure, hash_text, inputs_line, snapshot, snapshot_json, snapshot_rows,
+    Snapshot, at, clock_text, error_json, failure, hash_text, inputs_line, pushed_requests, snapshot, snapshot_json,
+    snapshot_rows, unperformed_note,
 };
 use crate::{Exit, Host, Output};
 use bench_check::Checked;
@@ -384,6 +385,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         Some(Err(o)) => return o,
         None => None,
     };
+    let unperformed = unperformed_note(file, &pushed_requests(&run, ""));
     let count = run.hashes().len();
     let shown = if a.last { steps.len().saturating_sub(1) } else { 0 };
     let exit = if capped {
@@ -427,7 +429,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         let doc = Value::object(fields);
         return Output {
             stdout: canonical(&doc) + "\n",
-            stderr: String::new(),
+            stderr: unperformed,
             exit,
         };
     }
@@ -465,6 +467,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             until.text()
         ));
     }
+    s.push_str(&unperformed);
     if let Some(p) = recorded {
         s.push_str(&format!("wrote {p}\n"));
     }

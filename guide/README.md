@@ -63,4 +63,6 @@ With `topics/text.md` (leaf `fG3XUi`, 2026-12-14), by the test's estimate: `topi
 
 With the ESP32-C3 section in `topics/native.md` (leaf `xCjBMA`, 2026-12-14), by the test's estimate: `topics/native.md` about 3,080 (the largest topic page), and the first read 8,271, so the budget is 8,300: the page had two tokens to spare, and what an agent needs of the export is three sentences here, the rest in `wb help export` and the folder's README. Not measured by the API counter.
 
+With "Call an origin" in `topics/host.md` (leaf `wKkFqm`, 2026-12-21), by the test's estimate: `topics/host.md` about 3,247 (over its 2,500 target: a warning; now the largest topic page), and the first read stayed within its budget. Not measured by the API counter.
+
 Measure with `node scripts/count-tokens/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

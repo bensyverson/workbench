@@ -52,6 +52,10 @@ pub(crate) struct Composed {
     /// Build-time warnings (a Program's `check` at `.warning`), shown before the composition's rows.
     pub(crate) warnings: Vec<Problem>,
     pub(crate) workbenches: Vec<(String, Composition)>,
+    /// Every `Endpoint` the build made, as a log writes one (`[host.destination]`).
+    pub(crate) endpoints: Vec<wb_base::Value>,
+    /// Why one of the built endpoints or secrets stops the Programs from running (`wb_run::refused_constant`).
+    pub(crate) refused: Option<String>,
 }
 
 /// Which workbenches a verb asks for.
@@ -133,6 +137,8 @@ pub(crate) fn compose_file(
         })
         .collect();
     Ok(Composed {
+        endpoints: wb_run::endpoints(c, &built.program),
+        refused: wb_run::refused_constant(c, &built.program),
         warnings: built.warnings,
         workbenches,
     })
