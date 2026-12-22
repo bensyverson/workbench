@@ -103,8 +103,13 @@ impl Responses {
         let rows = match j.as_array() {
             Some(rows) => rows
                 .iter()
+                .zip(row_texts(text))
                 .enumerate()
-                .map(|(i, r)| row(r, body).map_err(|e| format!("row {}: {e}", i + 1)))
+                .map(|(i, (r, text))| {
+                    row(r, body)
+                        .and_then(|row| as_written(row, text))
+                        .map_err(|e| format!("row {}: {e}", i + 1))
+                })
                 .collect::<Result<_, _>>()?,
             None => recorded(&j)?,
         };
@@ -233,6 +238,48 @@ fn ask_matches(request: &Value, tier: Option<Tier>, contains: Option<&str>, tag:
         && contains.is_none_or(|words| {
             text(request, "system").contains(words) || messages.iter().any(|m| text(m, "text").contains(words))
         })
+}
+
+/// The text of each element of `array`, which reads as a JSON array.
+fn row_texts(array: &str) -> Vec<&str> {
+    let (mut out, mut depth, mut from, mut in_string, mut escaped) = (Vec::new(), 0_usize, 0, false, false);
+    for (at, c) in array.char_indices() {
+        if in_string {
+            in_string = escaped || c != '"';
+            escaped = !escaped && c == '\\';
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '[' | '{' => {
+                depth += 1;
+                if depth == 1 {
+                    from = at + 1;
+                }
+            }
+            ',' if depth == 1 => {
+                out.push(&array[from..at]);
+                from = at + 1;
+            }
+            ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    out.push(&array[from..at]);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A tool's result is written again from the numbers read, so one that would not come back as written is refused. The
+/// only numbers of an invoke's row are in its result.
+fn as_written(row: Row, text: &str) -> Result<Row, String> {
+    if matches!(row.answer, Answer::Invoked(_)) && !wb_host::tool::numbers_come_back(text) {
+        return Err("a number in the result would be rounded: give it as a string".to_string());
+    }
+    Ok(row)
 }
 
 /// The keys every row may have; each outcome adds its own.
@@ -431,4 +478,36 @@ fn recorded_row(value: &Value) -> Option<Row> {
         answer,
         used: false,
     })
+}
+
+#[cfg(test)]
+mod long_number_tests {
+    use super::*;
+
+    fn read(row: &str) -> Result<Responses, String> {
+        Responses::read(
+            &format!("[{{\"request\":\"fetch\",\"outcome\":\"refused\",\"why\":\"declined\"}}, {row}]"),
+            &|_| None,
+        )
+    }
+
+    #[test]
+    fn a_result_with_a_number_that_would_be_rounded_is_refused() {
+        let row = |of: &str| format!("{{\"request\":\"invoke\",\"tool\":\"a]}}\\\"\",\"outcome\":\"done\",{of}}}");
+        for of in [
+            r#""result":{"id":12345678901234567890}"#,
+            r#""results":["a",12345678901234567890]"#,
+        ] {
+            let Err(why) = read(&row(of)) else {
+                panic!("read: {of}");
+            };
+            assert!(why.starts_with("row 2: ") && why.contains("as a string"), "{why}");
+        }
+        for of in [
+            r#""result":{"id":"12345678901234567890","n":1.50}"#,
+            r#""results":["[,{",2]"#,
+        ] {
+            assert!(read(&row(of)).is_ok(), "{of}");
+        }
+    }
 }

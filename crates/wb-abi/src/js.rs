@@ -5,7 +5,7 @@ use crate::schema as s;
 use std::fmt::Write;
 
 /// Group name in JS, and its table.
-const GROUPS: [(&str, &[(&str, u32)]); 24] = [
+const GROUPS: [(&str, &[(&str, u32)]); 25] = [
     ("HEADER", s::header::ALL),
     ("FLAGS", s::flags::ALL),
     ("SENTINEL", s::sentinel::ALL),
@@ -13,6 +13,7 @@ const GROUPS: [(&str, &[(&str, u32)]); 24] = [
     ("SEVERITY", s::severity::ALL),
     ("STRIDE", s::stride::ALL),
     ("REQUEST", s::request::ALL),
+    ("PERFORMER", s::performer::ALL),
     ("MIME", s::mime::ALL),
     ("EVENT", s::event::ALL),
     ("MODS", s::mods::ALL),

@@ -1,5 +1,4 @@
-//! `Invoke` in a run worker (bench/HOST.md `[host.tool]`, `[host.invoke]`): no page calls a tool yet, so it is refused
-//! there; the card asks about a tool an edit adds or changes; and headless, a restart does not call a tool that writes
+//! `Invoke` in a run worker (bench/HOST.md `[host.tool]`, `[host.invoke]`): a plain page refuses it; the card asks about a tool an edit adds or changes; and headless, a restart does not call a tool that writes
 //! a second time. The fake page is `fetch_page`'s.
 
 use crate::fetch_page::*;
@@ -49,6 +48,7 @@ fn artifact(denied: &[Capability]) -> SessionRun {
         .with_host(Place::Artifact, denied.to_vec())
         .with_performer()
         .with_model_performer()
+        .with_tool_performer()
 }
 
 fn headless(denied: &[Capability]) -> SessionRun {
@@ -74,14 +74,20 @@ fn titled(text: &str, title: &str) -> String {
     text.replace("/// Board", &format!("/// {title}"))
 }
 
+fn plain(denied: &[Capability]) -> SessionRun {
+    SessionRun::new()
+        .with_host(Place::Page, denied.to_vec())
+        .with_tool_performer()
+}
+
 #[test]
-fn an_artifact_calls_no_tool_yet_and_says_so_before_it_runs() {
-    let mut p = open_in(artifact, APP);
+fn a_plain_page_calls_no_tool_and_says_so_before_it_runs() {
+    let mut p = open_in(plain, APP);
     assert!(card(&p), "{}", p.run.pane_markup());
     assert!(p.run.pane_markup().contains("host.tool is not offered here"));
     p.approve();
     p.frames(2.5);
-    assert!(p.performed.is_empty());
+    assert!(p.performed.is_empty() && p.listings.is_empty());
     assert_eq!(p.said(), "|refused file notOffered|refused list notOffered");
 }
 
@@ -105,7 +111,7 @@ fn an_edit_that_adds_a_tool_changes_what_it_does_or_loosens_its_limit_is_held_on
         ),
     ] {
         let mut p = open_in(artifact, APP);
-        p.approve();
+        assert!(!card(&p), "{}", p.run.pane_markup());
         p.frames(2.5);
         let edited = titled(&APP.replace(from, to), "Two");
         assert_eq!(p.edit(&edited, 10_000.0), Taken::Kept, "{to}");
@@ -115,7 +121,6 @@ fn an_edit_that_adds_a_tool_changes_what_it_does_or_loosens_its_limit_is_held_on
     // what must still go: an edit that leaves every tool as it was, or tightens a limit
     for (from, to) in [("perHour: 5", "perHour: 4"), ("/// Board", "/// Panel")] {
         let mut p = open_in(artifact, APP);
-        p.approve();
         p.frames(2.5);
         assert_ne!(p.edit(&APP.replace(from, to), 10_000.0), Taken::Kept, "{to}");
     }

@@ -104,7 +104,7 @@ pub fn input(request: &Value) -> Result<Value, Stop> {
 }
 
 /// Whether each number written in `text`, which reads as JSON, is the number that is written again for it.
-fn numbers_come_back(text: &str) -> bool {
+pub fn numbers_come_back(text: &str) -> bool {
     let b = text.as_bytes();
     let part = |c: &u8| c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.' | b'e' | b'E');
     let mut i = 0;
@@ -210,7 +210,8 @@ pub struct ToolScope {
 
 impl std::fmt::Display for ToolScope {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}/{} that {}", self.server, self.name, self.effect.word())?;
+        let server = crate::shown::line(&self.server);
+        write!(f, "{server}/{} that {}", self.name, self.effect.word())?;
         if !self.limit.is_none() {
             write!(f, ", {}", self.limit)?;
         }

@@ -144,6 +144,30 @@ pub enum Patch {
     },
 }
 
+/// Who performs a request handed over (`schema::performer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Performer {
+    Fetch,
+    Ask,
+    Tool,
+}
+
+impl Performer {
+    fn word(self) -> u32 {
+        match self {
+            Performer::Fetch => s::performer::FETCH,
+            Performer::Ask => s::performer::ASK,
+            Performer::Tool => s::performer::TOOL,
+        }
+    }
+
+    fn of(word: u32) -> Option<Performer> {
+        [Performer::Fetch, Performer::Ask, Performer::Tool]
+            .into_iter()
+            .find(|p| p.word() == word)
+    }
+}
+
 /// Something the core asks the host to do. Not `Eq`: audio blocks hold `f32` samples.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -242,13 +266,19 @@ pub enum Request {
         step: u32,
         moves: u32,
     },
-    /// A request for its performer: `bytes` an encoded [`crate::LogTail`] of the one entry to remember first, `tag`
-    /// names the answer. For an `Ask`, `call` is the JSON the performer calls `sample` with, else empty
+    /// A request for its performer `by`: `bytes` an encoded [`crate::LogTail`] of the one entry to remember first,
+    /// `tag` names the answer. `call` is what an ask or a tool call is made with, as JSON, and empty for a fetch
     /// (`schema::request::PERFORM`).
     Perform {
         tag: u32,
+        by: Performer,
         bytes: Vec<u8>,
         call: String,
+    },
+    /// Ask the page what `server` lists (`schema::request::LIST_TOOLS`); `tag` names the answer.
+    ListTools {
+        tag: u32,
+        server: String,
     },
     /// An encoded [`crate::LogTail`].
     Log {
@@ -499,10 +529,14 @@ impl Frame {
                 }
                 Request::Locked { on } => [s::request::LOCKED, u32::from(*on), 0, 0, 0, 0, 0],
                 Request::Step { step, moves } => [s::request::STEP, *step, *moves, 0, 0, 0, 0],
-                Request::Perform { tag, bytes, call } => {
+                Request::Perform { tag, by, bytes, call } => {
                     let (a, b) = blob.put(bytes);
                     let (c, d) = blob.put(call.as_bytes());
-                    [s::request::PERFORM, a, b, c, d, 0, *tag]
+                    [s::request::PERFORM, a, b, c, d, by.word(), *tag]
+                }
+                Request::ListTools { tag, server } => {
+                    let (a, b) = blob.put(server.as_bytes());
+                    [s::request::LIST_TOOLS, a, b, 0, 0, 0, *tag]
                 }
                 Request::Log { bytes } => {
                     let (a, b) = blob.put(bytes);
@@ -807,7 +841,12 @@ impl Frame {
                     step: c[1],
                     moves: c[2],
                 },
+                s::request::LIST_TOOLS => Request::ListTools {
+                    server: text(c[1], c[2])?,
+                    tag: c[6],
+                },
                 s::request::PERFORM => Request::Perform {
+                    by: Performer::of(c[5]).ok_or(DecodeError::Corrupt("performer"))?,
                     bytes: ranged(c[1], c[2])?.to_vec(),
                     call: text(c[3], c[4])?,
                     tag: c[6],

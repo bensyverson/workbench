@@ -19,9 +19,14 @@ thread_local! {
 fn new_session() -> SessionRun {
     crate::install_beat();
     #[cfg(target_arch = "wasm32")]
-    return crate::RUNNER.with(|c| SessionRun::new().with_model_performer().with_compiler(c));
+    return crate::RUNNER.with(|c| {
+        SessionRun::new()
+            .with_model_performer()
+            .with_tool_performer()
+            .with_compiler(c)
+    });
     #[cfg(not(target_arch = "wasm32"))]
-    SessionRun::new().with_model_performer()
+    SessionRun::new().with_model_performer().with_tool_performer()
 }
 
 /// A settled text, taken by the session; the report for the editor core.
@@ -96,11 +101,19 @@ pub extern "C" fn live_fetched(
     say(session(|s| s.fetched_frame(tag, status, &headers, body, &why)))
 }
 
-/// What `sample` said of the ask under `tag`, as JSON (`web/model.js`). 0 when the tag is no ask's.
+/// What was said of the ask or the tool call under `tag`, as JSON (`web/model.js`, `web/tools.js`). 0 when the tag is
+/// neither's.
 #[unsafe(no_mangle)]
-pub extern "C" fn live_asked(tag: u32, reply: *const u8, len: usize) -> i32 {
+pub extern "C" fn live_performed(tag: u32, reply: *const u8, len: usize) -> i32 {
     let reply = String::from_utf8_lossy(bytes(reply, len));
-    say(session(|s| s.asked_frame(tag, &reply)))
+    say(session(|s| s.performed_frame(tag, &reply)))
+}
+
+/// What the page said of the listing under `tag`, as JSON (`web/tools.js`). 0 when no run waits on it.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_listed(tag: u32, reply: *const u8, len: usize) -> i32 {
+    let reply = String::from_utf8_lossy(bytes(reply, len));
+    say(session(|s| s.listed_frame(tag, &reply)))
 }
 
 /// Where the page runs (`page` or `artifact`) and what `?deny=` took away (capability names, comma-separated): the session

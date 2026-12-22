@@ -309,7 +309,10 @@ fn declaration_line(uses: Option<&Uses>) -> String {
     };
     format!(
         "artifact declaration: {}\n",
-        wb_bundle::declaration_with_tools(&wb_bundle::capabilities(&uses.set, uses.searches), &uses.tools)
+        wb_host::json_escaped(&wb_bundle::declaration_with_tools(
+            &wb_bundle::capabilities(&uses.set, uses.searches),
+            &uses.tools
+        ))
     )
 }
 

@@ -84,7 +84,7 @@ fn open(text: &str) -> Page {
 
 fn answer(p: &mut Page, at: usize, reply: &str) {
     let tag = p.performed[at].0;
-    let f = p.run.asked_frame(tag, reply).expect("an ask this run waits on");
+    let f = p.run.performed_frame(tag, reply).expect("an ask this run waits on");
     p.carry(&f);
     p.drain();
     p.frames(0.2);
@@ -121,10 +121,10 @@ fn a_second_answer_and_a_tag_that_is_no_ask_say_nothing() {
     let mut p = open(&once());
     p.frames(1.5);
     let tag = p.performed[0].0;
-    assert!(p.run.asked_frame(tag + 1, YES).is_none());
+    assert!(p.run.performed_frame(tag + 1, YES).is_none());
     assert!(p.run.fetched_frame(tag, 200, "[]", Vec::new(), "").is_none());
     answer(&mut p, 0, YES);
-    assert!(p.run.asked_frame(tag, YES).is_none());
+    assert!(p.run.performed_frame(tag, YES).is_none());
     assert_eq!(p.said(), "|done one yo");
 }
 
@@ -355,7 +355,7 @@ fn a_workbench_s_ask_is_performed_and_answered() {
     assert_eq!(p.performed.len(), 1, "{:?}", p.run.take_effect_events());
     let tag = p.performed[0].0;
     p.run.take_effect_events();
-    let f = p.run.asked_frame(tag, YES).expect("waits");
+    let f = p.run.performed_frame(tag, YES).expect("waits");
     p.carry(&f);
     p.frames(1.5);
     let events = format!("{:?}", p.run.take_effect_events());

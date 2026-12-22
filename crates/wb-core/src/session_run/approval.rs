@@ -4,6 +4,7 @@
 //! `wb run`'s responses and its policy file stand for the person (`headless/policy.rs`).
 
 use super::SessionRun;
+use super::tools::Judged;
 use crate::chrome::held_dialog::{Card, HeldAct, HeldDialog};
 use crate::chrome::held_text::{HeldFor, line, written};
 use std::collections::{BTreeMap, VecDeque};
@@ -20,6 +21,8 @@ const GUARD_MS: f64 = 500.0;
 struct Held {
     serial: u32,
     asked: Asked,
+    /// Why it is here, as judged before it came.
+    judged: Judged,
     /// What the dialog last said of it: an equal write was already sent.
     again: bool,
 }
@@ -78,17 +81,22 @@ impl Approvals {
 impl SessionRun {
     /// A write that nothing else stops, the kept values stored and its limit counted: the person's to send. Headless
     /// `wb run` stands for them.
-    pub(super) fn put_to_person(&mut self, asked: Asked) {
+    pub(super) fn put_to_person(&mut self, asked: Asked, judged: Judged) {
         if self.host.place() == Place::Headless {
-            return self.hand(asked);
+            return self.hand(asked, judged);
         }
         match self.effects.approvals.grants.get(&grant_of(&asked)) {
             Some(false) => self.effects.answer(asked, Outcome::Refused(Refusal::Declined)),
-            Some(true) if !self.sent_before(&asked) => self.hand(asked),
+            Some(true) if !self.sent_before(&asked) => self.hand(asked, judged),
             _ => {
                 let serial = self.effects.approvals.next_serial();
                 let again = false;
-                self.effects.approvals.queue.push_back(Held { serial, asked, again });
+                self.effects.approvals.queue.push_back(Held {
+                    serial,
+                    asked,
+                    judged,
+                    again,
+                });
             }
         }
     }
@@ -155,7 +163,7 @@ impl SessionRun {
         };
         let grant = grant_of(&held.asked);
         match act {
-            HeldAct::Send => self.hand(held.asked),
+            HeldAct::Send => self.hand(held.asked, held.judged),
             HeldAct::Decline => self.effects.never_sent(held.asked, Outcome::Refused(Refusal::Declined)),
             HeldAct::SendAll | HeldAct::SendNone => {
                 let all = act == HeldAct::SendAll;
@@ -170,7 +178,7 @@ impl SessionRun {
                         // not covered by *Send all*: judged here, after what was just sent
                         self.effects.approvals.queue.push_back(h);
                     } else {
-                        self.hand(h.asked);
+                        self.hand(h.asked, h.judged);
                     }
                 }
             }
@@ -214,7 +222,7 @@ impl SessionRun {
                 what: written(
                     held.asked.effect.request,
                     &held.asked.request,
-                    HeldFor::Write,
+                    held.judged.held_for().unwrap_or(HeldFor::Write),
                     &bench_rt::blob::get,
                 ),
             })

@@ -10,11 +10,12 @@ use super::counts::Counts;
 use super::frames::patches_frame;
 use super::handed::{self, Handed};
 use super::store::Stored;
+use super::tools::{Judged, Tools};
 use super::writes::{self, Writes};
 use crate::downloads::Downloads;
 use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
-use wb_abi::{Frame, LogEntry, LogTail, Patch, Request};
+use wb_abi::{Frame, LogEntry, LogTail, Patch, Performer, Request};
 use wb_base::{Value, parse};
 use wb_host::sample::{Reply, Stopped};
 use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, auth_header, header_size, response_headers};
@@ -46,7 +47,9 @@ pub(super) struct Effects {
     fetches: Vec<u32>,
     /// Writes the store has not confirmed the values for yet, in push order, each with the save it waits on (`None`:
     /// the store is not read yet).
-    waiting: Vec<(Option<u32>, Asked)>,
+    waiting: Vec<(Option<u32>, Asked, Judged)>,
+    /// The listings out, the tools proven to only read and how each call's reply is read (`tools.rs`).
+    pub(super) tools: Tools,
     /// The writes the file's runs handed over (`writes.rs`): kept from run to run.
     writes: Writes,
     /// The requests counted against each destination's limit: the file's, as the writes are.
@@ -84,6 +87,7 @@ impl Default for Effects {
             last_fetch: FIRST_FETCH_TAG,
             fetches: Vec::new(),
             waiting: Vec::new(),
+            tools: Tools::default(),
             writes: Writes::default(),
             counts: Counts::default(),
             held_before: Vec::new(),
@@ -112,6 +116,7 @@ impl Effects {
         self.out.clear();
         self.fetches.clear();
         self.waiting.clear();
+        self.tools.forget_run();
         self.held_before.clear();
         self.remembered.clear();
         self.performed_to = None;
@@ -385,37 +390,19 @@ impl SessionRun {
         if self.host.place() != Place::Headless && !performed {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
-        self.once_stored(asked);
+        let (judged, t) = (Judged::of(&asked.request), asked.t);
+        self.once_stored(asked, judged, t);
     }
 
-    /// An `Invoke` the run judged (`Asked::problem`). The headless host answers it; no page calls a tool yet. A call
-    /// that writes goes as a write does.
-    fn invoke(&mut self, asked: Asked) {
-        if let Some(why) = asked.problem() {
-            let why = why.to_owned();
-            return self.effects.answer(asked, Outcome::Failed(why));
-        }
-        if asked.too_large() {
-            return self.effects.answer(asked, Outcome::Refused(Refusal::TooLarge));
-        }
-        if self.host.place() != Place::Headless {
-            return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
-        }
-        self.once_stored(asked);
-    }
-
-    /// Passes on a request a place may perform: a write only once the store holds the values it may depend on.
-    fn once_stored(&mut self, asked: Asked) {
-        if !wb_host::writes(&asked.request) {
-            let t = asked.t;
-            return self.pass_on(asked, t);
+    /// Passes on a request a place may perform: one that is held, only once the store holds the values it may depend on.
+    /// `t` is when it counts against its limit, if it goes now.
+    pub(super) fn once_stored(&mut self, asked: Asked, judged: Judged, t: Seconds) {
+        if judged == Judged::Passes {
+            return self.pass_on(asked, judged, t);
         }
         match self.stored() {
-            Stored::Yes => {
-                let t = asked.t;
-                self.pass_on(asked, t);
-            }
-            Stored::After(save) => self.effects.waiting.push((save, asked)),
+            Stored::Yes => self.pass_on(asked, judged, t),
+            Stored::After(save) => self.effects.waiting.push((save, asked, judged)),
             Stored::Never(why) => self.effects.answer(asked, unstored(&why)),
         }
     }
@@ -435,31 +422,42 @@ impl SessionRun {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
         let t = asked.t;
-        self.pass_on(asked, t);
+        self.pass_on(asked, Judged::Passes, t);
     }
 
     /// The last of a request a place may perform, once nothing else keeps it: its limit, at the run's `t`, then whoever
     /// performs it.
-    fn pass_on(&mut self, asked: Asked, t: Seconds) {
+    fn pass_on(&mut self, asked: Asked, judged: Judged, t: Seconds) {
         let Some(asked) = self.within_limit(asked, t) else {
             return;
         };
-        if wb_host::writes(&asked.request) {
-            return self.put_to_person(asked);
+        match judged {
+            Judged::Passes => self.hand(asked, judged),
+            Judged::Write | Judged::UnvouchedRead => self.put_to_person(asked, judged),
         }
-        self.hand(asked);
     }
 
     /// Gives the request to whoever performs it: a headless host by tag, or the page's performer, which has the editor
     /// core remember it first.
-    pub(super) fn hand(&mut self, asked: Asked) {
+    pub(super) fn hand(&mut self, asked: Asked, judged: Judged) {
         // what a branch forgets is older than this: it travels ahead of it
         self.note_branch();
+        let tool = asked.effect.request == "Invoke" && self.host.place() != Place::Headless;
+        let mut call = String::new();
+        if tool {
+            // written before anything is remembered or counted: what cannot be written is not handed over
+            let Some(written) = self.caller().and_then(|c| c.call(&asked.request)) else {
+                return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+            };
+            call = written;
+        }
         self.effects.last_fetch += 1;
         let tag = self.effects.last_fetch;
         // tallied at the person's latest start heard of, which may be past the run's own
         let opens = self.effects.writes.opens();
-        let mut call = String::new();
+        if tool {
+            self.effects.tools.read_as.insert(tag, judged.effect());
+        }
         if let Some(key) = writes::tallied(&asked.request) {
             let era = writes::Era {
                 run: self.run_id,
@@ -489,6 +487,11 @@ impl SessionRun {
             self.effects.any_handed |= !workbench;
             self.effects.out.push(Request::Perform {
                 tag,
+                by: match asked.effect.request {
+                    "Ask" => Performer::Ask,
+                    "Invoke" => Performer::Tool,
+                    _ => Performer::Fetch,
+                },
                 bytes: tail.encode(),
                 call,
             });
@@ -501,7 +504,7 @@ impl SessionRun {
         let (ready, waiting): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.effects.waiting)
                 .into_iter()
-                .partition(|(save, _)| match seq {
+                .partition(|(save, ..)| match seq {
                     Some(seq) => save.is_some_and(|s| s <= seq),
                     None => save.is_none(),
                 });
@@ -509,23 +512,30 @@ impl SessionRun {
         if !ready.is_empty() {
             self.effects.in_a_row.heard();
         }
-        for (_, asked) in ready {
+        for (_, asked, judged) in ready {
             // a branch from before the request left it behind: nobody waits for it, so it is not performed
-            let awaited = match (&self.live, &self.bench) {
-                (Some(l), _) => l.awaits(&asked),
-                (None, Some(b)) => b.awaits(&asked),
-                (None, None) => false,
-            };
-            if !awaited {
+            if !self.awaits(&asked) {
                 continue;
             }
             match outcome {
                 Err(why) => self.effects.never_sent(asked, unstored(why)),
-                Ok(()) if seq.is_some() => self.pass_on(asked, self.run_t()),
-                // the store is read now: what is to be written for it is asked afresh
-                Ok(()) if asked.effect.request == "Invoke" => self.invoke(asked),
+                Ok(()) if seq.is_some() => self.pass_on(asked, judged, self.run_t()),
+                // the store is read now: what is to be written for it is asked afresh, its judgment with it
+                Ok(()) if asked.effect.request == "Invoke" => {
+                    let t = asked.t;
+                    self.once_stored(asked, judged, t);
+                }
                 Ok(()) => self.fetch(asked),
             }
+        }
+    }
+
+    /// Whether `asked` still waits for its outcome.
+    pub(super) fn awaits(&self, asked: &Asked) -> bool {
+        match (&self.live, &self.bench) {
+            (Some(l), _) => l.awaits(asked),
+            (None, Some(b)) => b.awaits(asked),
+            (None, None) => false,
         }
     }
 
@@ -735,19 +745,24 @@ impl SessionRun {
         Some(self.effect_answered(tag, outcome))
     }
 
-    /// What the page's performer got for the ask under `tag`: what `sample` said, as `wb_host::sample::read` reads it.
-    /// `None` when the tag is no ask this run waits on.
-    pub fn asked_frame(&mut self, tag: u32, reply: &str) -> Option<Frame> {
+    /// What the page's performer got for the ask or the tool call under `tag`, as text: `sample`'s word as
+    /// `wb_host::sample::read` reads it, a tool's as the place's caller does. `None` when the tag is neither's.
+    pub fn performed_frame(&mut self, tag: u32, reply: &str) -> Option<Frame> {
         let asked = self
             .effect_of(tag)
-            .filter(|a| tag > FIRST_FETCH_TAG && a.effect.request == "Ask")?;
-        let outcome = match wb_host::sample::read(&asked.request, reply) {
-            Reply::Answered(answer) => Outcome::Answered(answer),
-            Reply::Refused(Stopped::NotOffered) => Outcome::Refused(Refusal::NotOffered),
-            Reply::Refused(Stopped::Declined) => Outcome::Refused(Refusal::Declined),
-            Reply::Refused(Stopped::TooLarge) => Outcome::Refused(Refusal::TooLarge),
-            Reply::Refused(Stopped::Limited) => Outcome::Refused(Refusal::Limited),
-            Reply::Failed(why) => Outcome::Failed(why),
+            .filter(|a| tag > FIRST_FETCH_TAG && matches!(a.effect.request, "Ask" | "Invoke"))?
+            .clone();
+        let outcome = if asked.effect.request == "Invoke" {
+            self.called(tag, &asked, reply)
+        } else {
+            match wb_host::sample::read(&asked.request, reply) {
+                Reply::Answered(answer) => Outcome::Answered(answer),
+                Reply::Refused(Stopped::NotOffered) => Outcome::Refused(Refusal::NotOffered),
+                Reply::Refused(Stopped::Declined) => Outcome::Refused(Refusal::Declined),
+                Reply::Refused(Stopped::TooLarge) => Outcome::Refused(Refusal::TooLarge),
+                Reply::Refused(Stopped::Limited) => Outcome::Refused(Refusal::Limited),
+                Reply::Failed(why) => Outcome::Failed(why),
+            }
         };
         Some(self.effect_answered(tag, outcome))
     }

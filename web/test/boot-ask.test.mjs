@@ -78,5 +78,5 @@ test("an ask in an artifact reaches sample and its answer reaches the Program", 
   const [input, options] = calls[0];
   assert.deepEqual(input, [{ content: "Be brief.", role: "user" }, { content: "hello there", role: "user" }]);
   assert.deepEqual(options, { cache: { gcTime: 3600000, refresh: true }, modelTier: "quick" });
-  assert.ok(ops.indexOf("handed") >= 0 && ops.indexOf("handed") < ops.indexOf("liveasked"), ops.join(" "));
+  assert.ok(ops.indexOf("handed") >= 0 && ops.indexOf("handed") < ops.indexOf("liveperformed"), ops.join(" "));
 });

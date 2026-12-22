@@ -64,7 +64,10 @@ fn an_edit_that_derives_the_state_anew_takes_the_stored_answer() {
     let mut p = open(APP);
     p.frames(1.5);
     let tag = p.performed[0].0;
-    let f = p.run.asked_frame(tag, r#"{"result":{"text":"ok"}}"#).expect("waits");
+    let f = p
+        .run
+        .performed_frame(tag, r#"{"result":{"text":"ok"}}"#)
+        .expect("waits");
     p.carry(&f);
     p.drain();
     let edited = APP.replace("n: int = 0, said", "n: int = 0, extra: int = 0, said");

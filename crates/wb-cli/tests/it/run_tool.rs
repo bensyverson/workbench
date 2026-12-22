@@ -524,3 +524,26 @@ fn a_write_waits_for_the_kept_values_and_then_goes() {
     let (kept, answered) = (o.find("store made = 1"), o.find("input got .done"));
     assert!(kept.is_some() && kept < answered, "{o}");
 }
+
+#[test]
+fn a_server_s_hidden_characters_are_written_out_by_check_and_escaped_in_the_declaration() {
+    let d = dir("hidden");
+    let named = TRACKER.replace("<the server>", "Ma\u{202e}il");
+    d.put("hidden.bench", &named);
+    workbench(&d, "tracker", &named, "Tracker");
+    d.put("core.wasm", "\u{0}asm");
+    let shown = d.ok(&["check", "bench.bench"], "");
+    assert!(
+        shown.contains("host.tool Ma\u{27e8}U+202E\u{27e9}il/file_item that writes"),
+        "{shown}"
+    );
+    assert!(!shown.contains('\u{202e}'), "{shown}");
+    let json = d.ok(&["check", "bench.bench", "--json"], "");
+    assert!(json.contains("Ma\u{202e}il"), "{json}");
+    let bundled = d.ok(
+        &["bundle", "hidden.bench", "--wasm", "core.wasm", "--out", "page.html"],
+        "",
+    );
+    assert!(bundled.contains("\"server\": \"Ma\\u202eil\""), "{bundled}");
+    assert!(!bundled.contains('\u{202e}'), "{bundled}");
+}

@@ -182,11 +182,10 @@ impl HostGate {
             .filter(|_| asks)
             .and_then(|allowed| added_destinations(&ck, allowed));
         // a run that was lost and not recovered may have asked things already: a new one waits for the person
-        let lost = job.kind == job_kind::TEXT_AFTER_LOSS
-            && asks
-            && calls
-            && self.granted.contains(&Capability::NetCall)
-            && !self.denied.contains(&Capability::NetCall);
+        let fetches =
+            calls && self.granted.contains(&Capability::NetCall) && !self.denied.contains(&Capability::NetCall);
+        let tools = uses.contains(Capability::Tool) && offers.offers(Capability::Tool);
+        let lost = job.kind == job_kind::TEXT_AFTER_LOSS && asks && (fetches || tools);
         if decision.anyway.is_empty() && added.is_none() && !lost {
             self.held = None;
             self.accepted = None;
@@ -200,8 +199,10 @@ impl HostGate {
             destinations
         });
         if lost {
-            let all = added_destinations(&ck, &[]).map(|(_, new)| wb_host::scopes(&new));
-            let all: Vec<String> = all.into_iter().flatten().map(|s| s.to_string()).collect();
+            let all = added_destinations(&ck, &[]).map(|(_, new)| wb_host::scope_texts(&new));
+            let repeatable = |cap| (fetches && cap == Capability::NetCall) || (tools && cap == Capability::Tool);
+            let all = all.into_iter().flatten().filter(|(cap, _)| repeatable(*cap));
+            let all: Vec<String> = all.map(|(_, scope)| scope).collect();
             notes.push(format!(
                 "the run was lost and is not recovered, and a new one may repeat what it had asked of {}",
                 all.join(", ")

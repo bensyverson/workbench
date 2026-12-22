@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 use wb_base::{Value, canonical, sha256_hex};
+pub use wb_host::{line, visible};
 
 /// Why a request is put to the person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +82,9 @@ fn tool_call(request: &Value, held: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>) -> Wr
         (Some(s), Some(t)) => format!("{}: {}", line(s), line(t)),
         _ => NOWHERE.to_owned(),
     };
-    let input = wb_host::mcp::input(request).filter(|_| has_only(request, &INVOKE_FIELDS));
+    let input = wb_host::tool::input(request)
+        .ok()
+        .filter(|_| has_only(request, &INVOKE_FIELDS));
     let (Some(server), Some(tool), Some(input)) = (server, tool, input) else {
         return unknown("Invoke", request, destination, held);
     };
@@ -338,55 +341,6 @@ fn thousands(n: usize) -> String {
     out
 }
 
-/// The marks around a code point written out. The first is itself written out where the text has it, so that every
-/// one on the screen is the dialog's.
-const OPEN: char = '\u{27e8}';
-const CLOSE: char = '\u{27e9}';
-
-/// `text` as it is shown, its line breaks kept.
-pub fn visible(text: &str) -> String {
-    escaped(text, true)
-}
-
-/// `text` as one line.
-pub fn line(text: &str) -> String {
-    escaped(text, false)
-}
-
-fn escaped(text: &str, breaks: bool) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c == OPEN || (hidden(c) && !(breaks && c == '\n')) {
-            out.push(OPEN);
-            out.push_str(&format!("U+{:04X}", u32::from(c)));
-            out.push(CLOSE);
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// Whether a screen draws nothing for `c`, draws it as a plain space, or lets it move what is around it or draw over
-/// its neighbor: controls, format and bidirectional marks, variation selectors, spaces but U+0020, code points with no
-/// drawing of their own and the overlay marks. Ordinary accents are left.
-fn hidden(c: char) -> bool {
-    let n = u32::from(c);
-    c.is_control()
-        || (c.is_whitespace() && c != ' ')
-        || matches!(
-            n,
-            0x00AD | 0x034F | 0x061C | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F
-                | 0x2028..=0x202E | 0x2060..=0x206F | 0x2800 | 0x3164 | 0xE000..=0xF8FF | 0xFE00..=0xFE0F | 0xFEFF
-                | 0xFFA0 | 0xFFF0..=0xFFFC | 0x110BD | 0x110CD | 0x13430..=0x1345F | 0x16FE4 | 0x1BCA0..=0x1BCA3
-                | 0x1D159 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF | 0xF0000..=0x10FFFF
-                // the marks that strike or ring the character before them
-                | 0x0334..=0x0338 | 0x20D0..=0x20FF
-        )
-        || n & 0xFFFE == 0xFFFE
-        || (0xFDD0..=0xFDEF).contains(&n)
-}
-
 fn runs_right_to_left(c: char) -> bool {
     matches!(u32::from(c), 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF)
 }
@@ -552,7 +506,8 @@ mod tests {
             r#"{"n": 1.50, "big": 1e300, "s": "a\nb\tc d  e ", "": {"__proto__": [true, false, null]}}"#,
             r#"{"z": -0, "a": [[[]], {"k": ",:{}[]\"\\"}], "é": "中"}"#,
         ] {
-            let call = wb_host::mcp_artifact::call(&invoke(input)).expect("a call");
+            let caller = wb_host::caller::tool_caller(wb_host::Place::Artifact).expect("a caller");
+            let call = caller.call(&invoke(input)).expect("a call");
             let call = request(&call);
             let sent = call.get("input").and_then(Value::as_str).expect("input");
             let w = tool_call(input);

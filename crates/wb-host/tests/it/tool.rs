@@ -219,9 +219,9 @@ fn a_card_names_each_tool_its_effect_and_its_limit() {
     assert_eq!(Capability::parse("host.tool"), Some(Capability::Tool));
     let set: CapabilitySet = [Capability::Tool].into_iter().collect();
     assert_eq!(set.uses_line(), "uses: host.tool");
-    // no page performs one yet
-    assert!(Offers::new(Place::Headless).decide(&set).anyway.is_empty());
-    for place in [Place::Page, Place::Artifact] {
-        assert_eq!(Offers::new(place).decide(&set).anyway, [Capability::Tool]);
+    // a plain page has nothing to call with
+    for place in [Place::Artifact, Place::Headless] {
+        assert!(Offers::new(place).decide(&set).anyway.is_empty());
     }
+    assert_eq!(Offers::new(Place::Page).decide(&set).anyway, [Capability::Tool]);
 }

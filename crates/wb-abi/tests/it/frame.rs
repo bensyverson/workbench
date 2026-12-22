@@ -1,7 +1,7 @@
 //! The frame round-trips, refuses what it cannot read, and `web/abi.js` is the generator's output.
 
 use wb_abi::schema::{self, event, flags, mime, severity, span_kind};
-use wb_abi::{DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, abi_js, text_hash};
+use wb_abi::{DecodeError, Diag16, EditStep, Frame, Patch, Performer, Request, Span16, Window, abi_js, text_hash};
 
 fn full() -> Frame {
     Frame {
@@ -168,6 +168,7 @@ fn every_table_value_is_distinct_within_its_group() {
         schema::flags::ALL,
         schema::span_kind::ALL,
         schema::request::ALL,
+        schema::performer::ALL,
         schema::event::ALL,
         schema::op::ALL,
     ] {
@@ -227,4 +228,31 @@ fn a_code_word_keeps_the_letter_and_the_number() {
     assert_eq!(pack_code(""), 0);
     assert_eq!(unpack_code(0), "");
     assert_eq!(pack_code("W001") & 0xff_ffff, 1);
+}
+
+/// A request handed over says which performer it is for, and a listing names its server.
+#[test]
+fn a_perform_says_its_performer_and_a_listing_round_trips() {
+    let perform = |by, call: &str| Request::Perform {
+        tag: 7,
+        by,
+        bytes: vec![1],
+        call: call.into(),
+    };
+    let requests = vec![
+        perform(Performer::Fetch, ""),
+        perform(Performer::Ask, "{}"),
+        perform(Performer::Tool, "{}"),
+        Request::ListTools {
+            tag: 9,
+            server: "Desk\u{e9}".into(),
+        },
+    ];
+    let frame = Frame {
+        requests: requests.clone(),
+        ..Frame::default()
+    };
+    let mut bytes = Vec::new();
+    frame.encode(&mut bytes);
+    assert_eq!(Frame::decode(&bytes).expect("a frame").requests, requests);
 }

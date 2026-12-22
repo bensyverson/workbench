@@ -1,7 +1,7 @@
 // Carries what one instance said to where it goes. The page reads none of it: a mark, a log tail or a slots message is
 // bytes it hands to the other instance; storage, key tables, downloads and GPU requests are browser facts it carries out.
 // Every branch here is about where a request goes, never about what it means.
-import { MIME, PICTURE_OUTCOME, REQUEST, SAVE_OUTCOME, SEVERITY } from "./abi.js";
+import { MIME, PERFORMER, PICTURE_OUTCOME, REQUEST, SAVE_OUTCOME, SEVERITY } from "./abi.js";
 import { INSTANCE } from "./dom.js";
 
 /**
@@ -19,6 +19,8 @@ import { INSTANCE } from "./dom.js";
  * @property {(text: string) => void} say a short message over the page
  * @property {(tag: number, bytes: Uint8Array) => Promise<FetchAnswer>} [perform] performs a fetch; the page gives none yet
  * @property {(call: string) => Promise<string>} [ask] makes a Program's ask of `sample` (web/model.js): the core's call in, what came of it out
+ * @property {(call: string) => Promise<string>} [tool] makes a Program's tool call (web/tools.js), the same way
+ * @property {(server: string) => Promise<string>} [list] what a server lists (web/tools.js): always answers
  * @property {(severity: number, line: string) => void} console prints a finding's line to the browser console
  * @property {() => void} reopened the run's views were drawn afresh (the devices' first gesture unlocks them)
  * @property {{ ask: (id: number, prompt: string, tool: string) => void, abort: (id: number) => void }} agent the in-page agent: `sample` is called, or aborted, for a request of the core's
@@ -173,27 +175,56 @@ function carryFetch(tag, bytes, to) {
 }
 
 /**
- * A Program's ask, and what `sample` said of it sent back to the run worker that asked. The editor core remembers it
- * before `sample` hears of it. A worker gone meanwhile is asked nothing for: its recovery says the ask was interrupted,
- * so the person's usage is not spent on an answer nobody takes.
+ * A Program's ask or tool call, and what was said of it sent back to the run worker that asked. The editor core remembers
+ * it before anything makes it. A worker gone meanwhile has nothing made for it: its recovery says it was interrupted, so
+ * the person's usage is not spent, and nothing is changed, for an answer nobody takes.
  * @param {number} tag
  * @param {Uint8Array} bytes what the editor core remembers
- * @param {string} call what `sample` is given, as the core made it
+ * @param {string} call what the performer is given, as the core made it
+ * @param {(call: string) => Promise<string>} make
  * @param {Sinks} to
  */
-function carryAsk(tag, bytes, call, to) {
-  const ask = to.ask;
-  if (!ask) return;
+function carryCall(tag, bytes, call, make, to) {
   const current = stampFrom(to);
   const back = (/** @type {string} */ reply) => {
-    if (current()) to.live("liveasked", [tag, reply]);
+    if (current()) to.live("liveperformed", [tag, reply]);
   };
-  // what the core did not take is not asked, and is still owed an outcome: `failed`, with the words the core reads
-  const unkept = () => back(JSON.stringify({ error: { code: "not_remembered" } }));
+  // what the core did not take is not made, and is still owed an outcome, with the word the core reads
+  const unkept = () => back(JSON.stringify({ error: { code: NOT_REMEMBERED } }));
   void Promise.resolve(to.core("handed", [bytes])).then((took) => {
     if (/** @type {any} */ (took)?.code !== 0) return unkept();
-    if (current()) void ask(call).then(back, () => back(""));
+    if (current()) void make(call).then(back, () => back(""));
   }, unkept);
+}
+
+/**
+ * A server's listing, asked ahead of a tool call. Asking twice is harmless, so it is not remembered, and it is always
+ * answered: the call waits on it.
+ * @param {number} tag
+ * @param {string} server
+ * @param {Sinks} to
+ */
+function carryList(tag, server, to) {
+  const current = stampFrom(to);
+  const back = (/** @type {string} */ reply) => {
+    if (current()) to.live("livelisted", [tag, reply]);
+  };
+  if (!to.list) return void back(JSON.stringify({ missing: "mcp" }));
+  void Promise.resolve(to.list(server)).then(back, () => back(""));
+}
+
+/**
+ * A request handed over, to whoever the core says it is for. A page with no such performer asks and calls nothing.
+ * @param {number} performer a `PERFORMER`
+ * @param {number} tag
+ * @param {Uint8Array} bytes
+ * @param {string} call
+ * @param {Sinks} to
+ */
+function carryPerform(performer, tag, bytes, call, to) {
+  if (performer === PERFORMER.FETCH) return carryFetch(tag, bytes, to);
+  const make = performer === PERFORMER.TOOL ? to.tool : to.ask;
+  if (make) carryCall(tag, bytes, call, make, to);
 }
 
 /**
@@ -242,9 +273,10 @@ export function relayFromRun(f, r, to) {
     });
     case REQUEST.KEPT_REFUSED: to.say(f.str(r.a, r.b)); return true;
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code]), true); return true;
-    // a fetch or an ask (which carries its call of `sample`): the editor core remembers it before it is performed, so a
-    // run worker lost from here on does not send it twice. `handed` says yes with 0. The page performs no fetch yet.
-    case REQUEST.PERFORM: return carry(f, r.a, r.b, (b) => (r.d ? carryAsk(r.f, b, f.str(r.c, r.d), to) : carryFetch(r.f, b, to)));
+    // a request handed over: the editor core remembers it before it is performed, so a run worker lost from here on
+    // does not send it twice. `handed` says yes with 0. The page performs no fetch yet.
+    case REQUEST.PERFORM: return carry(f, r.a, r.b, (b) => carryPerform(r.e, r.f, b, f.str(r.c, r.d), to));
+    case REQUEST.LIST_TOOLS: carryList(r.f, f.str(r.a, r.b), to); return true;
     case REQUEST.DECODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.decode(b, r.c), to);
     case REQUEST.ENCODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.encode(b, r.c, r.d, r.e & 0xff, r.e >>> 8), to);
     default: return false;

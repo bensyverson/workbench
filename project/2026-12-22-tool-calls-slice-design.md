@@ -24,7 +24,7 @@ export union Invoked { done(request: Invoke, result: ToolResult), refused(reques
 2. **What no Program may hold** (N022, and `wb check`): a `server` that is empty, over 100 characters, or has a control character or a space at an end; a `name` that is not 1 to 128 letters, digits, `_`, `.` or `-`; a limit below 1; and the server `artifacts_data`, which is the page's own store and asks nobody.
 3. **`input` is one JSON object.** What is sent, and what the dialog shows, is the value the core parsed, written again by the core. Text that is no object, that has a key twice, or a number that does not come back the same (a long id written as a number) is `.failed` with words. More than 256 KiB is `.refused(why: .tooLarge)`.
 4. **A tool that writes goes the way of a write**: slice 3's hold, the store first, "already sent" after an edit, `.declined` or `interrupted` after a lost worker.
-5. **`.reads` is the Program's word, and the connector must agree.** A read goes unasked only where the connector itself says the tool only reads (`readOnlyHint: true`). Where it says otherwise, or nothing, the call is held for the person like a write, and the dialog says so: *The Program says this tool only reads. The connector does not say so.* Without this, one wrong word in a constant sends mail with nobody asked. The hint is the connector's own claim, so HOST.md says what it is worth.
+5. **`.reads` is the Program's word, and the connector must agree.** A read goes unasked only where the connector itself says the tool only reads (`readOnlyHint: true`). Where it says otherwise, or nothing, the call is held for the person like a write, and the dialog says so: *The Program says this tool only reads. The tool’s server does not say so.* Without this, one wrong word in a constant sends mail with nobody asked. The hint is the connector's own claim, so HOST.md says what it is worth.
 6. **The connector is looked up before anything is shown.** The core asks the page for the server's listing (`listTools(server)`), and the call waits. No `mcp` at all, or a server the listing says is Claude's own (`kind: "artifact"`), is `.refused(why: .notOffered)`, with no dialog. A server that is not listed, or has no tools listed, goes on: the shell asks the viewer to connect or to choose at the first call. A listing that proves a read is kept until the run ends; one that does not is asked for again, since the hints come only after the viewer has allowed the connector.
 7. **The order:** answered for a lost worker, denied, held back (headless), malformed or not on the list, not offered, the listing, the store (for a call that will be held), the limit, the person, handed over.
 8. **The core decides and the page's JavaScript carries**, as with an ask. JavaScript calls `callTool(server, tool, input, {cache: false})` and hands back what came. No time limit of the kit's own, and no retry.
@@ -60,6 +60,22 @@ export union Invoked { done(request: Invoke, result: ToolResult), refused(reques
 ## The dialog
 
 A tool call has words of its own: the connector, the tool, and the input written out over lines, whole, with every escape rule a body has. The button's destination is `<server>: <name>`.
+
+## The wiring, settled (session 117)
+
+Both halves are on `main` (`ac76b9f5`, `d1754691`). What joins them:
+
+**The seam.** `wb-host` has one trait for whoever calls tools in a place, and one function that says who that is for a `Place` (`None`: nobody). The Claude artifact's `mcp` is its first implementation. The trait is what the core needs and no more: why a request is refused before anything is asked; what a listing's reply says of the request's tool; the call as text; what the call's reply comes to. It takes and gives text and neutral types. The core calls the trait and never names `mcp_artifact` or `Place::Artifact` for a tool. `ClaudesOwn` is the adapter's reason, not the core's: the adapter answers "not offered". The client of leaf `MoXT4z` is a second implementation, and leaf `r6A3zO` puts asks behind the same function. Headless has no caller today, and keeps answering from `respond` and its rows; a place with no caller that is not headless is `.notOffered`.
+
+**What a call is held for travels with it.** `wb_host::writes(request)` cannot say that a `.reads` is unproven, since that is learned at run time. So a call carries its judgment, made once, from the listing on: *passes*, *held as a write*, or *held as an unvouched read*. The wait for the store, the limit, the dialog's words, *Send all* and the reading of the reply all use that judgment, and none of them asks `writes(request)` again for a tool call. A reply to an unvouched read is read as a write's: it may have been done.
+
+**The listing.** A request of its own to the page (the server's name and a tag) and an answer of its own. It is not logged, not counted and not remembered by the editor core, since asking twice is harmless. One listing is out for a server at a time: calls to that server made meanwhile wait for it, and go on in the order they were pushed. When it comes, a call that a branch left behind is dropped, as `release_writes` drops one. A listing for a run that was replaced is dropped by its tag. The page always answers one, within its own time limit.
+
+**Lost workers.** A `.writes` the editor core does not remember never left: `.declined`, as today. A `.reads` that is lost is always `interrupted`: whether it was vouched for died with the worker, and an answered read is not remembered.
+
+**A run that is lost and not recovered** (`TEXT_AFTER_LOSS`) waits for the person where the Program calls tools, as it does for endpoints.
+
+**The page.** A request handed to the page says which performer it is for, in the record and not by an empty string. The core reads what every performer that answers in text says through one export, since the tag names the request; an ask and a tool call share it.
 
 ## What must never happen
 

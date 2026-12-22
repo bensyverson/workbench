@@ -17,7 +17,7 @@ mod wire;
 pub use commit::{Commit, decode_commits, encode_commits};
 pub use event::{Event, EventDecodeError, Seen, SeenDecodeError};
 pub use frame::{
-    DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, pack_code, text_hash, unpack_code,
+    DecodeError, Diag16, EditStep, Frame, Patch, Performer, Request, Span16, Window, pack_code, text_hash, unpack_code,
 };
 pub use gpu::{GPU_ACCUMULATOR, GpuAnswer, GpuOutcome, GpuTable, GpuTexture, GpuUniform, MAX_TEXTURE_SIZE};
 pub use js::abi_js;

@@ -209,10 +209,10 @@ pub const DEFS: [Def; 8] = [
     Def {
         cap: Capability::Tool,
         kind: Kind::Effect,
-        // no page calls one yet: the headless simulator answers
+        // an artifact's `mcp`; a plain page has nothing to call with
         offered: Offered {
             page: false,
-            artifact: false,
+            artifact: true,
             headless: true,
         },
         artifact: &[],

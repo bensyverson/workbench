@@ -65,7 +65,7 @@ fn open(text: &str) -> Page {
 
 fn reply(p: &mut Page, at: usize, reply: &str) -> bool {
     let tag = p.performed[at].0;
-    let Some(f) = p.run.asked_frame(tag, reply) else {
+    let Some(f) = p.run.performed_frame(tag, reply) else {
         return false;
     };
     p.carry(&f);

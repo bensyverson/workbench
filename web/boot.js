@@ -19,6 +19,7 @@ import { createQueues } from "./coalesce.js";
 import { createFramePace } from "./frame-pace.js";
 import { createAgent } from "./agent.js";
 import { createModel } from "./model.js";
+import { createTools } from "./tools.js";
 import { createFiles } from "./files.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
@@ -266,6 +267,9 @@ const agent = createAgent({ core: (op, args) => send(op, args), claude: () => /*
 /** A Program's asks of `sample` (web/model.js): the core says when and what. */
 const model = createModel({ claude: () => /** @type {any} */ (globalThis).claude });
 
+/** A Program's tool calls and the listings ahead of them (web/tools.js): the core says when and what. */
+const tools = createTools({ claude: () => /** @type {any} */ (globalThis).claude });
+
 /** Where the page keeps the run's `persist` values: the artifact's `db`, else the browser's storage. */
 const kept = createKeeper(globalThis, { say: (text) => say(text) });
 watchHiding(document, window, kept, () => live("livekeep", []));
@@ -274,6 +278,8 @@ watchHiding(document, window, kept, () => live("livekeep", []));
 const relayTo = {
   agent,
   ask: (/** @type {string} */ call) => model.perform(call),
+  tool: (/** @type {string} */ call) => tools.perform(call),
+  list: (/** @type {string} */ server) => tools.list(server),
   kept,
   pictures: { decode: decodePicture, encode: encodePicture },
   core: (/** @type {string} */ op, /** @type {any[]} */ args) => send(op, args),

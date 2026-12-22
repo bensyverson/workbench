@@ -1,9 +1,10 @@
-//! The Claude artifact's `mcp` (bench/HOST.md `[host.invoke]`), the sibling of `sample`: the call the page is given,
-//! what its listing says of a tool, and how what it said of a call is read. The page's JavaScript (`web/tools.js`)
-//! carries the two; everything claude.ai's own is decided here, and MCP's own is `mcp`.
+//! The Claude artifact's `mcp` (bench/HOST.md `[host.invoke]`), the sibling of `sample` and the first [`ToolCaller`]:
+//! the call the page is given, what its listing says of a tool, and how what it said of a call is read. The page's
+//! JavaScript (`web/tools.js`) carries the two; everything claude.ai's own is decided here, and MCP's own is `mcp`.
 
-use crate::mcp::{self, Answered, Hint, ToolSaid};
-use crate::sample::Stopped;
+use crate::caller::{Listing, Reply, Stopped, ToolCaller};
+use crate::mcp::{self, Hint, ToolSaid};
+use crate::tool::{self, ToolEffect};
 use wb_base::{Value, canonical, parse};
 
 /// The page's own store, which asks the person for nothing, so no Program may reach it.
@@ -18,38 +19,29 @@ const MAY_HAVE_BEEN_DONE: &str = "; it may have been done";
 /// What the outcome says where the view's answer cannot be read.
 const UNREADABLE: &str = "the connector's answer did not read";
 
-/// Whether the call may change something, which decides what an outcome of unknown effect says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Effect {
-    Reads,
-    Writes,
-}
+/// The Claude artifact's `mcp`.
+pub(crate) struct McpArtifact;
 
-/// What came of a call.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Reply {
-    Answered(Answered),
-    Refused(Stopped),
-    Failed(String),
-}
+impl ToolCaller for McpArtifact {
+    fn refused(&self, request: &Value) -> Option<Stopped> {
+        refused(request)
+    }
 
-/// What the view's listing says of a call's tool.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Listing {
-    /// The server says the tool only reads.
-    ReadsOnly,
-    /// It says the tool does not.
-    SaysOtherwise,
-    /// Nothing is proven: the server or the tool is not listed, has no hint, or the listing did not come or read.
-    Silent,
-    /// The server is Claude's own, which no Program may call.
-    ClaudesOwn,
-    /// This view calls no tools.
-    NotOffered,
+    fn listing(&self, request: &Value, reply: &str) -> Listing {
+        listing(request, reply)
+    }
+
+    fn call(&self, request: &Value) -> Option<String> {
+        call(request)
+    }
+
+    fn read(&self, request: &Value, effect: ToolEffect, reply: &str) -> Reply {
+        read(request, effect, reply)
+    }
 }
 
 /// Why `request` is refused before anything is asked of the view or shown to the person, whatever a listing says.
-pub fn refused(request: &Value) -> Option<Stopped> {
+fn refused(request: &Value) -> Option<Stopped> {
     (name(request, "server") == Some(OWN_STORE)).then_some(Stopped::NotOffered)
 }
 
@@ -57,15 +49,15 @@ fn name<'v>(request: &'v Value, key: &str) -> Option<&'v str> {
     request.get("to")?.get(key)?.as_str()
 }
 
-/// The `server`, `tool` and `input` (the canonical text of [`mcp::input`]) of the call for `request`, as JSON. `None`
+/// The `server`, `tool` and `input` (the canonical text of [`tool::input`]) of the call for `request`, as JSON. `None`
 /// where there is nothing that may be sent.
-pub fn call(request: &Value) -> Option<String> {
+fn call(request: &Value) -> Option<String> {
     if refused(request).is_some() {
         return None;
     }
     let server = name(request, "server")?;
+    let input = canonical(&tool::input(request).ok()?);
     let tool = name(request, "name")?;
-    let input = canonical(&mcp::input(request)?);
     Some(canonical(&Value::object([
         ("server", Value::string(server)),
         ("tool", Value::string(tool)),
@@ -92,9 +84,9 @@ fn error_code(error: &Value) -> &str {
 }
 
 /// What the page said of the listing of `request`'s server, for its tool.
-pub fn listing(request: &Value, reply: &str) -> Listing {
+fn listing(request: &Value, reply: &str) -> Listing {
     if refused(request).is_some() {
-        return Listing::ClaudesOwn;
+        return Listing::NotOffered;
     }
     let Ok(said) = parse(reply) else {
         return Listing::Silent;
@@ -118,7 +110,7 @@ pub fn listing(request: &Value, reply: &str) -> Listing {
     let mut hints = Vec::new();
     for entry in servers.iter().filter(|s| named(s, "server", server)) {
         if named(entry, "kind", "artifact") {
-            return Listing::ClaudesOwn;
+            return Listing::NotOffered;
         }
         let tools = entry.get("tools").and_then(Value::as_array).unwrap_or_default();
         hints.extend(tools.iter().filter(|t| named(t, "name", tool)).map(mcp::hint));
@@ -134,27 +126,29 @@ pub fn listing(request: &Value, reply: &str) -> Listing {
 }
 
 /// `why`, saying of a write that it may have been done.
-fn unknown_effect(effect: Effect, why: &str) -> Reply {
+fn unknown_effect(effect: ToolEffect, why: &str) -> Reply {
     Reply::Failed(match effect {
-        Effect::Reads => why.to_owned(),
-        Effect::Writes => format!("{why}{MAY_HAVE_BEEN_DONE}"),
+        ToolEffect::Reads => why.to_owned(),
+        ToolEffect::Writes => format!("{why}{MAY_HAVE_BEEN_DONE}"),
     })
 }
 
-fn too_large(effect: Effect) -> Reply {
+fn too_large(effect: ToolEffect) -> Reply {
     match effect {
-        Effect::Reads => Reply::Refused(Stopped::TooLarge),
-        Effect::Writes => unknown_effect(effect, "the answer was too large to take"),
+        ToolEffect::Reads => Reply::Refused(Stopped::TooLarge),
+        ToolEffect::Writes => unknown_effect(effect, "the answer was too large to take"),
     }
 }
 
-fn rejected(request: &Value, effect: Effect, error: &Value) -> Reply {
+fn rejected(request: &Value, effect: ToolEffect, error: &Value) -> Reply {
     let server = name(request, "server").unwrap_or("");
     let failed = |why: String| Reply::Failed(why);
     match error_code(error) {
         code if not_offered(code) => Reply::Refused(Stopped::NotOffered),
         "not_in_manifest" | "consent_required" | "approval_required" | "cancelled" => Reply::Refused(Stopped::Declined),
         "rate_limited" => Reply::Refused(Stopped::Limited),
+        // the kit's own code: the page did not remember the call, so it never made it
+        "not_remembered" => failed("not performed: the page could not record the call".to_owned()),
         "needs_reauth" => failed(format!(
             "the connector \u{201c}{server}\u{201d} needs you to sign in again, in Claude's settings"
         )),
@@ -183,7 +177,7 @@ fn rejected(request: &Value, effect: Effect, error: &Value) -> Reply {
 
 /// What the page said came of the call for `request`: `{"result": …}` as `mcp` gave it, `{"error": …}` as it was
 /// rejected, or `{"missing": …}` where nothing was called.
-pub fn read(request: &Value, effect: Effect, reply: &str) -> Reply {
+fn read(request: &Value, effect: ToolEffect, reply: &str) -> Reply {
     let unreadable = || unknown_effect(effect, UNREADABLE);
     let Ok(said) = parse(reply) else {
         return unreadable();
@@ -206,8 +200,9 @@ pub fn read(request: &Value, effect: Effect, reply: &str) -> Reply {
 mod tests {
     use super::*;
     use crate::mcp::MOST_TEXT_BYTES;
+    use crate::tool::ToolResult;
 
-    const EFFECTS: [Effect; 2] = [Effect::Reads, Effect::Writes];
+    const EFFECTS: [ToolEffect; 2] = [ToolEffect::Reads, ToolEffect::Writes];
 
     fn value(json: &str) -> Value {
         parse(json).expect("JSON")
@@ -226,11 +221,11 @@ mod tests {
         to_server("Desk", input)
     }
 
-    fn read_of(effect: Effect, reply: &str) -> Reply {
+    fn read_of(effect: ToolEffect, reply: &str) -> Reply {
         read(&invoke("{}"), effect, reply)
     }
 
-    fn rejected(effect: Effect, code: &str) -> Reply {
+    fn rejected(effect: ToolEffect, code: &str) -> Reply {
         read_of(effect, &format!(r#"{{"error": {{"code": "{code}", "message": "m"}}}}"#))
     }
 
@@ -324,7 +319,7 @@ mod tests {
     fn claudes_own_server_is_known_by_its_kind() {
         for tools in ["[]".to_owned(), format!("[{YES}]")] {
             let own = entry("Desk", r#""kind": "artifact","#, &tools);
-            assert_eq!(listed(&servers(&[own])), Listing::ClaudesOwn);
+            assert_eq!(listed(&servers(&[own])), Listing::NotOffered);
         }
         let connector = entry("Desk", r#""kind": "connector","#, "[]");
         assert_eq!(listed(&servers(&[connector])), Listing::Silent);
@@ -344,7 +339,7 @@ mod tests {
             "",
             "nonsense",
         ] {
-            assert_eq!(listing(&request, reply), Listing::ClaudesOwn, "{reply}");
+            assert_eq!(listing(&request, reply), Listing::NotOffered, "{reply}");
         }
         assert_eq!(refused(&invoke("{}")), None);
         assert!(call(&invoke("{}")).is_some());
@@ -415,15 +410,15 @@ mod tests {
     #[test]
     fn a_write_whose_effect_is_not_known_is_failed_and_says_so() {
         for code in ["server_unavailable", "upstream_error", "a_code_of_tomorrow"] {
-            assert_eq!(rejected(Effect::Reads, code), Reply::Failed(code.to_owned()));
-            let why = failed(rejected(Effect::Writes, code));
+            assert_eq!(rejected(ToolEffect::Reads, code), Reply::Failed(code.to_owned()));
+            let why = failed(rejected(ToolEffect::Writes, code));
             assert!(why.starts_with(code) && why.contains("may have been done"), "{why}");
         }
         assert_eq!(
-            rejected(Effect::Reads, "response_too_large"),
+            rejected(ToolEffect::Reads, "response_too_large"),
             Reply::Refused(Stopped::TooLarge)
         );
-        assert!(failed(rejected(Effect::Writes, "response_too_large")).contains("may have been done"));
+        assert!(failed(rejected(ToolEffect::Writes, "response_too_large")).contains("may have been done"));
         for bad in [
             "",
             "nonsense",
@@ -440,11 +435,11 @@ mod tests {
             r#"{"result": {"payload": "text"}}"#,
         ] {
             assert!(
-                !failed(read_of(Effect::Reads, bad)).contains("may have been done"),
+                !failed(read_of(ToolEffect::Reads, bad)).contains("may have been done"),
                 "{bad}"
             );
             assert!(
-                failed(read_of(Effect::Writes, bad)).contains("may have been done"),
+                failed(read_of(ToolEffect::Writes, bad)).contains("may have been done"),
                 "{bad}"
             );
         }
@@ -458,16 +453,13 @@ mod tests {
             "x".repeat(MOST_TEXT_BYTES)
         );
         for effect in EFFECTS {
-            let answer = Answered {
-                texts: vec!["a".into()],
-                left: 0,
-            };
+            let answer = ToolResult::new(vec!["a".into()], 0);
             assert_eq!(read_of(effect, ok), Reply::Answered(answer));
             let error = r#"{"result": {"content": [], "isError": true}}"#;
             assert_eq!(failed(read_of(effect, error)), "the tool failed: it did not say why");
         }
-        assert_eq!(read_of(Effect::Reads, &over), Reply::Refused(Stopped::TooLarge));
-        assert!(failed(read_of(Effect::Writes, &over)).contains("may have been done"));
+        assert_eq!(read_of(ToolEffect::Reads, &over), Reply::Refused(Stopped::TooLarge));
+        assert!(failed(read_of(ToolEffect::Writes, &over)).contains("may have been done"));
     }
 
     #[test]

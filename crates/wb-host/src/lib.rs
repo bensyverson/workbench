@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod ask;
+pub mod caller;
 mod capability;
 mod decide;
 mod destination;
@@ -8,10 +9,11 @@ mod find;
 mod headless;
 mod limit;
 pub mod mcp;
-pub mod mcp_artifact;
+mod mcp_artifact;
 mod net;
 mod picture;
 pub mod sample;
+mod shown;
 pub mod tool;
 
 pub use ask::model_problem;
@@ -33,3 +35,4 @@ pub use net::{
     secret_name_problem, writes,
 };
 pub use picture::{MOST_PIXELS, Picture, PictureCodecs, PictureError, PictureFormat, fitted, header_size};
+pub use shown::{json_escaped, line, visible};

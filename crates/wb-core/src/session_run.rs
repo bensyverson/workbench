@@ -21,6 +21,7 @@ mod host_gate;
 pub(crate) mod log;
 mod package;
 mod store;
+mod tools;
 mod wall;
 pub(crate) mod writes;
 
@@ -140,6 +141,8 @@ pub struct SessionRun {
     performer: bool,
     /// A performer outside this worker performs `Ask`s (`with_model_performer`).
     asker: bool,
+    /// Something outside this worker carries tool calls and listings (`with_tool_performer`).
+    tool_performer: bool,
     /// A recovered run has yet to offer the store what it holds (`store.rs`).
     offer_all: bool,
     /// A recovery opened no run: the next new run of this worker waits for the person as a lost one does.
@@ -306,6 +309,13 @@ impl SessionRun {
     /// A session in a place where a performer outside the run worker performs an `Ask` (`Request::Perform`): the page.
     pub fn with_model_performer(mut self) -> SessionRun {
         self.asker = true;
+        self
+    }
+
+    /// A session in a place where something outside the run worker carries a tool's listing (`Request::ListTools`) and
+    /// its call (`Request::Perform`): the page. Which places call tools is `wb_host`'s word.
+    pub fn with_tool_performer(mut self) -> SessionRun {
+        self.tool_performer = true;
         self
     }
 

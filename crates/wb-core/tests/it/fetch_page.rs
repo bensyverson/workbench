@@ -2,7 +2,7 @@
 //! performer that keeps a list of what it was given.
 
 use wb_abi::schema::{event, job_kind};
-use wb_abi::{Event, Frame, LogTail, Request, RunJob};
+use wb_abi::{Event, Frame, LogTail, Performer, Request, RunJob};
 use wb_core::chrome::held_dialog::HeldAct;
 use wb_core::chrome::run_pane::PaneAct;
 use wb_core::session::Session;
@@ -96,6 +96,10 @@ pub(crate) struct Page {
     pub(crate) performed: Vec<(u32, Asked)>,
     /// The call of `sample` that came with each request performed, by tag.
     pub(crate) calls: Vec<(u32, String)>,
+    /// Whom each request performed was for, by tag.
+    pub(crate) by: Vec<(u32, Performer)>,
+    /// The listings asked of the page and not answered, by tag and server.
+    pub(crate) listings: Vec<(u32, String)>,
     /// The run worker the page starts.
     pub(crate) make: fn(&[Capability]) -> SessionRun,
     /// The saves that asked to be confirmed.
@@ -134,6 +138,8 @@ impl Page {
             run: worker(denied),
             performed: Vec::new(),
             calls: Vec::new(),
+            by: Vec::new(),
+            listings: Vec::new(),
             make: worker,
             confirms: Vec::new(),
             denied: denied.to_vec(),
@@ -205,13 +211,15 @@ impl Page {
                 Request::Log { bytes } if self.log_arrives => {
                     self.core.log_tail(LogTail::decode(bytes).expect("a tail"));
                 }
-                Request::Perform { tag, bytes, call } => {
+                Request::Perform { tag, by, bytes, call } => {
                     if self.core.handed(bytes) {
                         self.calls.push((*tag, call.clone()));
                         let asked = self.run.effect_of(*tag).expect("a request under the tag").clone();
+                        self.by.push((*tag, *by));
                         self.performed.push((*tag, asked));
                     }
                 }
+                Request::ListTools { tag, server } => self.listings.push((*tag, server.clone())),
                 Request::KeptSave { seq, .. } if *seq != 0 => self.confirms.push(*seq),
                 _ => {}
             }

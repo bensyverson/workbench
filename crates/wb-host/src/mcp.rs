@@ -1,11 +1,9 @@
-//! MCP itself, as an `Invoke` speaks it, whichever client makes the call: the arguments a tool is sent, what a tool's
-//! listing says of it, and how a tool's result is read. What a server says is outside data, so nothing in it is trusted
+//! MCP itself, as an `Invoke` speaks it, whichever client makes the call: what a tool's listing says of it, and how a
+//! tool's result is read. What a server says is outside data, so nothing in it is trusted
 //! to have the shape it should. The Claude artifact's own part is `mcp_artifact`.
 
-use wb_base::{Value, canonical, parse};
-
-/// The most texts a result holds (`ToolResult.texts`).
-pub const MOST_TEXTS: usize = 64;
+use crate::tool::ToolResult;
+use wb_base::{Value, canonical};
 
 /// The most bytes of text a tool may answer.
 pub const MOST_TEXT_BYTES: usize = 1 << 20;
@@ -13,17 +11,10 @@ pub const MOST_TEXT_BYTES: usize = 1 << 20;
 /// The most characters of the words for a tool that failed.
 pub const MOST_WHY: usize = 2_000;
 
-/// What a tool answered (`ToolResult` as the log writes it): its texts, and how many things are not among them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Answered {
-    pub texts: Vec<String>,
-    pub left: usize,
-}
-
 /// What a tool's result comes to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolSaid {
-    Answered(Answered),
+    Answered(ToolResult),
     /// The tool's own error, in words.
     Failed(String),
     /// More than [`MOST_TEXT_BYTES`] of text.
@@ -36,23 +27,6 @@ pub enum Hint {
     ReadsOnly,
     SaysOtherwise,
     Silent,
-}
-
-/// The object an `Invoke`'s `input` holds: what is sent, and what the dialog shows. `None` where it is no object or has
-/// a number JSON cannot write.
-pub fn input(request: &Value) -> Option<Value> {
-    let input = parse(request.get("input")?.as_str()?).ok()?;
-    (matches!(input, Value::Object(_)) && finite(&input)).then_some(input)
-}
-
-/// Whether every number of `v` is one JSON has: the core's reader takes `NaN` and `Infinity`.
-fn finite(v: &Value) -> bool {
-    match v {
-        Value::Number(n) => n.is_finite(),
-        Value::Array(a) => a.iter().all(finite),
-        Value::Object(o) => o.values().all(finite),
-        _ => true,
-    }
 }
 
 /// What a tool as a server lists it says: `readOnlyHint` counts only as a JSON boolean.
@@ -76,7 +50,7 @@ fn text_of(block: &Value) -> Option<&str> {
 }
 
 /// A tool's result: its structured content as one JSON text where it gives any, else each text block in order. What is
-/// neither is counted in `left`, as are texts past [`MOST_TEXTS`]. `None` where it does not read.
+/// neither is counted in `left`, as are texts past `tool::MOST_TEXTS`. `None` where it does not read.
 pub fn result(result: &Value) -> Option<ToolSaid> {
     let blocks = result.get("content").and_then(Value::as_array);
     let structured = result.get("structuredContent").filter(|s| **s != Value::Null);
@@ -96,47 +70,18 @@ pub fn result(result: &Value) -> Option<ToolSaid> {
     }
     // beside structured content, a text block says the same again
     let not_text = blocks.iter().filter(|b| text_of(b).is_none()).count();
-    let left = not_text + texts.len().saturating_sub(MOST_TEXTS);
-    let texts = texts.into_iter().take(MOST_TEXTS).collect();
-    Some(ToolSaid::Answered(Answered { texts, left }))
+    let left = u32::try_from(not_text).unwrap_or(u32::MAX);
+    Some(ToolSaid::Answered(ToolResult::new(texts, left)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tool::MOST_TEXTS;
+    use wb_base::parse;
 
     fn value(json: &str) -> Value {
         parse(json).expect("JSON")
-    }
-
-    fn holding(input: &str) -> Value {
-        Value::object([("input", Value::string(input))])
-    }
-
-    #[test]
-    fn the_input_is_the_parsed_object_written_again() {
-        let sent = input(&holding("{ \"b\" : 1.0, \"a\": \"x\\u0041\" }")).expect("an object");
-        assert_eq!(canonical(&sent), r#"{"a":"xA","b":1}"#);
-        assert!(input(&holding(r#"{"a": null}"#)).is_some());
-    }
-
-    #[test]
-    fn what_is_no_object_json_can_write_is_no_input() {
-        for bad in [
-            "",
-            "1",
-            "[]",
-            "\"{}\"",
-            "{",
-            "{} x",
-            r#"{"a": NaN}"#,
-            r#"{"a": [{"b": -Infinity}]}"#,
-            r#"{"a": 1e999}"#,
-        ] {
-            assert_eq!(input(&holding(bad)), None, "{bad}");
-        }
-        assert_eq!(input(&value("{}")), None);
-        assert_eq!(input(&value(r#"{"input": {}}"#)), None);
     }
 
     fn annotated(annotations: &str) -> Hint {
@@ -161,7 +106,7 @@ mod tests {
         assert_eq!(hint(&Value::Null), Hint::Silent);
     }
 
-    fn answered(json: &str) -> Answered {
+    fn answered(json: &str) -> ToolResult {
         match result(&value(json)) {
             Some(ToolSaid::Answered(a)) => a,
             other => panic!("not answered: {other:?}"),
@@ -176,14 +121,14 @@ mod tests {
         );
         assert_eq!(
             a,
-            Answered {
+            ToolResult {
                 texts: vec!["a".into(), "b".into()],
                 left: 3
             }
         );
         assert_eq!(
             answered(r#"{"content": []}"#),
-            Answered {
+            ToolResult {
                 texts: Vec::new(),
                 left: 0
             }
@@ -197,7 +142,7 @@ mod tests {
         );
         assert_eq!(
             a,
-            Answered {
+            ToolResult {
                 texts: vec![r#"{"a":null,"b":[1]}"#.into()],
                 left: 1
             }
