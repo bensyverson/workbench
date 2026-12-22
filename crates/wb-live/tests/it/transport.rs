@@ -466,7 +466,7 @@ fn a_child_that_does_not_end_is_stopped() {
     let c = Curl::new(env, &[], SHORT, dir.0.clone());
     let start = Instant::now();
     let got = c.send(&hurried("http://127.0.0.1:1/".to_string()));
-    assert!(matches!(got, Err(Failure::Unknown(_))), "{got:?}");
+    assert!(matches!(got, Err(Failure::TimedOut)), "{got:?}");
     assert!(start.elapsed() < Duration::from_secs(15));
 }
 
