@@ -205,6 +205,13 @@ export function makeCore(x) {
       const [r, o] = putBytes(new TextEncoder().encode(why));
       try { return x.live_fetched(tag, status, p, n, q, m, r, o); } finally { free(p, n); free(q, m); free(r, o); }
     },
+    // what `sample` said of a Program's ask (web/model.js), as JSON for the core to read
+    liveasked: (/** @type {number} */ tag, /** @type {string} */ reply) => {
+      if (typeof x.live_asked !== "function") return 0; // a core older than the page's modules asks for none
+      tellWall();
+      const [p, n] = putBytes(new TextEncoder().encode(reply));
+      try { return x.live_asked(tag, p, n); } finally { free(p, n); }
+    },
     // what the page keeps for a run's `persist` values (web/keep.js), or that it could not read it
     livekept: (/** @type {number} */ status, /** @type {Uint8Array} */ found) => {
       if (typeof x.live_kept !== "function") return 0; // a core older than the page's modules keeps nothing

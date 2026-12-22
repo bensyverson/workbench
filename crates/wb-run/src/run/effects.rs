@@ -16,6 +16,7 @@ pub(crate) struct Pushed {
     pub effect: &'static Effect,
     pub request: Value,
     pub problem: Option<Stop>,
+    pub restarts: u32,
 }
 
 impl<'a> Run<'a> {
@@ -39,9 +40,9 @@ impl<'a> Run<'a> {
                     "Fetch" => {
                         let body = request.get("body").and_then(Value::as_str);
                         let body = body.and_then(bench_rt::blob::get).map_or(0, |b| b.len());
-                        wb_host::request_problem(&request, &self.endpoints, body).map(Stop::Failed)
+                        wb_host::request_problem(&request, &self.destinations, body).map(Stop::Failed)
                     }
-                    "Ask" => wb_host::ask::problem(&request, &self.endpoints),
+                    "Ask" => wb_host::ask::problem(&request, &self.destinations),
                     _ => None,
                 };
                 if effect.request == "Fetch" {
@@ -54,6 +55,7 @@ impl<'a> Run<'a> {
                     effect,
                     request,
                     problem,
+                    restarts: self.restarts.iter().filter(|r| **r <= e.t).count() as u32,
                 })
             })
             .collect();
@@ -71,15 +73,15 @@ impl<'a> Run<'a> {
             return;
         };
         // every build's, not only the one in force: a replay reads what was pushed after it has rebuilt past it
-        if !wb_host::holds_endpoint(&self.endpoints, to) && !wb_host::holds_endpoint(&self.built, to) {
+        if !wb_host::holds_destination(&self.destinations, to) && !wb_host::holds_destination(&self.built, to) {
             let hidden = Value::object([("origin", Value::string("")), ("auth", Value::string("none"))]);
             fields.insert("to".to_string(), hidden);
         }
     }
 
-    /// Adds the build in force's endpoints to those the run has had.
+    /// Adds the build in force's destinations to those the run has had.
     pub(super) fn note_built(&mut self) {
-        let now = self.cur.program.with(|p| crate::net::endpoints(&self.cur.ck, p));
+        let now = self.cur.program.with(|p| crate::net::destinations(&self.cur.ck, p));
         for e in now {
             if !self.built.contains(&e) {
                 self.built.push(e);
@@ -97,22 +99,24 @@ impl<'a> Run<'a> {
         self.effects.is_open(asked)
     }
 
-    /// A `Fetch` an earlier worker of this run handed over and this run has not asked again: it takes an outcome
-    /// as any other.
+    /// A `Fetch` or an `Ask` an earlier worker of this run handed over and this run has not asked again: it takes an
+    /// outcome as any other. Which it is, is read from where it goes, as the run may no longer declare its port.
     pub fn adopt(&mut self, t: Seconds, port: String, answers: String, request: Value) -> Option<Asked> {
-        let fetch = bench_check::EFFECTS.iter().find(|e| e.request == "Fetch")?;
-        Some(self.effects.hand_out(t, port, answers, fetch, request, None))
+        let ask = request.get("to").is_some_and(wb_host::ask::is_model);
+        let name = if ask { "Ask" } else { "Fetch" };
+        let effect = bench_check::EFFECTS.iter().find(|e| e.request == name)?;
+        Some(self.effects.hand_out(t, port, answers, effect, request, None))
     }
 
-    /// The endpoints this run may call: those of the build it opened with.
-    pub fn endpoints(&self) -> &[Value] {
-        &self.endpoints
+    /// The destinations this run may call: those of the build it opened with.
+    pub fn destinations(&self) -> &[Value] {
+        &self.destinations
     }
 
-    /// Holds the run to `endpoints` instead of its own build's: a run that replaces another of one file may call
+    /// Holds the run to `destinations` instead of its own build's: a run that replaces another of one file may call
     /// no more than the one it replaced.
-    pub fn lock_endpoints(&mut self, endpoints: &[Value]) {
-        self.endpoints = endpoints.to_vec();
+    pub fn lock_destinations(&mut self, destinations: &[Value]) {
+        self.destinations = destinations.to_vec();
     }
 
     /// The event outputs that take requests, each with the request record it takes.
@@ -143,8 +147,11 @@ impl<'a> Run<'a> {
         pushed
             .into_iter()
             .map(|p| {
-                self.effects
-                    .hand_out(p.t, p.port, p.answers, p.effect, p.request, p.problem)
+                let mut asked = self
+                    .effects
+                    .hand_out(p.t, p.port, p.answers, p.effect, p.request, p.problem);
+                asked.restarts = p.restarts;
+                asked
             })
             .collect()
     }

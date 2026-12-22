@@ -156,7 +156,7 @@ The `csv`, `json`, `png` and `date` packages: `guide/topics/data-files.md`.
 
 ## Call an origin
 
-Simulated: nothing reaches the network, and a page refuses every fetch.
+Simulated: nothing reaches the network; a page refuses every fetch.
 
 ```bench-shape
 // use host { Endpoint, Auth, Secret, Fetch, Fetched, Started, get, asText }
@@ -180,7 +180,7 @@ let <ai>: Model = Model(tier: .<fast|balanced|best>)  // top level (A070); searc
 ```
 
 - `<turns>`: `.(from: .user or .assistant, text: <t>)`, last `.user`. A 33rd `push` traps: `if <turns>.count == 32 { <turns>.removeFirst() }` first.
-- `.json`: `answer.text` is the reply's JSON value. Simulated: `respond … text="<answer>"`.
+- `.json`: `answer.text` is the reply's JSON. Real in artifacts; `respond … text="<answer>"`.
 
 ## Test it headless
 

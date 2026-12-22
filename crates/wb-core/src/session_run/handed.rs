@@ -1,7 +1,7 @@
 //! What was handed to a performer outside the run worker, as the editor core remembers it (bench/HOST.md
 //! `[host.outcome]`): one `LogEntry` each, made by the run worker, kept before the request is performed, and given back
 //! with a recovery job so that nothing in it is performed again. It carries its run's number and file, the list of
-//! endpoints that run may call, and the request's bytes, so that it stands alone when the log's tail never arrived.
+//! destinations that run may call, and the request's bytes, so that it stands alone when the log's tail never arrived.
 //! Once the kept log holds its outcome it is dropped, the latest instant's apart: that one says how far the run had
 //! handed over.
 
@@ -17,6 +17,8 @@ pub(crate) struct Handed {
     pub run: u32,
     /// The file the run was opened from.
     pub file: String,
+    /// How often the run's state had started over (`writes::Era`).
+    pub restarts: u32,
     /// The `RunJob::opens` last heard of when it was handed over.
     pub opens: u32,
     /// The worker's tag for it: a worker's only grow, so a message handed over twice is refused.
@@ -27,14 +29,17 @@ pub(crate) struct Handed {
     /// The event input its outcome goes to.
     pub answers: String,
     pub request: Value,
-    /// The endpoints the run may call.
-    pub endpoints: Vec<Value>,
+    /// The destinations the run may call.
+    pub destinations: Vec<Value>,
+    /// A workbench's run made it: it is not recovered, so the request is not kept.
+    pub workbench: bool,
 }
 
 impl Handed {
-    pub fn of(asked: &Asked, run: u32, opens: u32, file: &str, tag: u32, endpoints: Vec<Value>) -> Handed {
+    pub fn of(asked: &Asked, run: u32, opens: u32, file: &str, tag: u32, destinations: Vec<Value>) -> Handed {
         Handed {
             run,
+            restarts: asked.restarts,
             opens,
             file: file.to_owned(),
             tag,
@@ -42,7 +47,8 @@ impl Handed {
             port: asked.port.clone(),
             answers: asked.answers().to_owned(),
             request: asked.request.clone(),
-            endpoints,
+            destinations,
+            workbench: false,
         }
     }
 
@@ -52,12 +58,14 @@ impl Handed {
             ("answers", Value::string(self.answers.clone())),
             ("request", self.request.clone()),
             ("run", Value::Number(f64::from(self.run))),
+            ("restarts", Value::Number(f64::from(self.restarts))),
             ("file", Value::string(self.file.clone())),
             ("opens", Value::Number(f64::from(self.opens))),
             ("tag", Value::Number(f64::from(self.tag))),
-            ("endpoints", Value::Array(self.endpoints.clone())),
+            ("endpoints", Value::Array(self.destinations.clone())),
         ];
         fields.extend(wb_run::blobs::of_value(&self.request).map(|b| ("blobs", b)));
+        fields.extend(self.workbench.then_some(("workbench", Value::Bool(true))));
         LogEntry {
             stamp: (self.t.as_f64() * 1000.0).round().max(0.0) as u64,
             kind: log_kind::HANDED,
@@ -75,6 +83,7 @@ impl Handed {
         wb_run::blobs::read_json(j.get("blobs")).ok()?;
         Some(Handed {
             run: j.get("run").and_then(Value::as_f64).unwrap_or(0.0) as u32,
+            restarts: j.get("restarts").and_then(Value::as_f64).unwrap_or(0.0) as u32,
             file: j.get("file")?.as_str()?.to_owned(),
             opens: j.get("opens").and_then(Value::as_f64).unwrap_or(0.0) as u32,
             tag: j.get("tag").and_then(Value::as_f64)? as u32,
@@ -82,7 +91,8 @@ impl Handed {
             port: e.name.clone(),
             answers: j.get("answers")?.as_str()?.to_owned(),
             request: j.get("request")?.clone(),
-            endpoints: j.get("endpoints")?.as_array()?.to_vec(),
+            destinations: j.get("endpoints")?.as_array()?.to_vec(),
+            workbench: matches!(j.get("workbench"), Some(Value::Bool(true))),
         })
     }
 }

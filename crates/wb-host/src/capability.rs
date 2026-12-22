@@ -193,10 +193,10 @@ pub const DEFS: [Def; 7] = [
     Def {
         cap: Capability::Model,
         kind: Kind::Effect,
-        // no place asks a model yet: the headless simulator answers
+        // an artifact's `sample`; a plain page has no model to ask
         offered: Offered {
             page: false,
-            artifact: false,
+            artifact: true,
             headless: true,
         },
         artifact: &[],

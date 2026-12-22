@@ -565,6 +565,9 @@ impl<'a> Run<'a> {
             }
         }
         self.rebuild_inits.push(hash);
+        if fate == StateFate::Init {
+            self.restarts.push(t);
+        }
         self.rebuild_params
             .push((t, crate::log::params_hash(&epoch.param_numbers())));
         epoch.id = self.next_epoch;

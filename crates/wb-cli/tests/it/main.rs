@@ -82,6 +82,7 @@ mod stages;
 mod target_profiles;
 mod text_package;
 mod trace;
+mod triage;
 mod warnings;
 mod wav_package;
 mod workbench;

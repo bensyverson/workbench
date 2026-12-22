@@ -5,8 +5,10 @@
 pub enum Capability {
     /// Saving a file: the Run view's Actions section and the Download button.
     Downloads,
-    /// The in-page agent's model calls (the Ask box).
+    /// The in-page agent's model calls (the Ask box) and a Program's asks.
     Sample,
+    /// `Sample` for a page whose `Model` constants search.
+    SampleSearch,
     /// Values kept outside the page: a Program's `persist` fields (`host.store`).
     Db,
     /// The person's id, which the per-person `db` path needs (`data/users/<id>/`).
@@ -17,10 +19,14 @@ pub enum Capability {
 pub const PAGE_SET: [Capability; 2] = [Capability::Downloads, Capability::Sample];
 
 /// The capabilities a page publishing `set` must declare: what every page uses ([`PAGE_SET`]) and what each capability
-/// the Program uses needs of an artifact host (`wb_host::DEFS`). The one function from a Program's set to its
-/// declaration, with [`declaration`].
-pub fn capabilities(set: &wb_host::CapabilitySet) -> Vec<Capability> {
+/// the Program uses needs of an artifact host (`wb_host::DEFS`); `searches` says a `Model` constant of the Program asks
+/// for web search. The one function from a Program's set to its declaration, with [`declaration`].
+pub fn capabilities(set: &wb_host::CapabilitySet, searches: bool) -> Vec<Capability> {
     let mut all = PAGE_SET.to_vec();
+    if searches {
+        all.retain(|c| *c != Capability::Sample);
+        all.push(Capability::SampleSearch);
+    }
     all.extend(set.artifact_needs(&wb_host::DEFS).into_iter().map(|n| match n {
         wb_host::ArtifactNeed::Downloads => Capability::Downloads,
         wb_host::ArtifactNeed::Db => Capability::Db,
@@ -42,6 +48,7 @@ pub fn declaration(set: &[Capability]) -> String {
         .map(|c| match c {
             Capability::Downloads => "\"downloads\": true",
             Capability::Sample => "\"sample\": {}",
+            Capability::SampleSearch => "\"sample\": {\"webSearch\": true}",
             Capability::Db => "\"db\": {}",
             Capability::User => "\"user\": {}",
         })
@@ -66,7 +73,7 @@ mod tests {
     }
 
     fn caps(set: &[wb_host::Capability]) -> String {
-        declaration(&capabilities(&set.iter().copied().collect()))
+        declaration(&capabilities(&set.iter().copied().collect(), false))
     }
 
     #[test]
@@ -95,6 +102,16 @@ mod tests {
             wb_host::Capability::Date,
         ]);
         assert_eq!(both, r#"{"downloads": true, "sample": {}, "db": {}, "user": {}}"#);
+    }
+
+    #[test]
+    fn a_searching_model_declares_web_search_in_sample_s_place() {
+        let asks = [wb_host::Capability::Model].into_iter().collect();
+        assert_eq!(
+            declaration(&capabilities(&asks, true)),
+            r#"{"downloads": true, "sample": {"webSearch": true}}"#
+        );
+        assert_eq!(declaration(&capabilities(&asks, false)), declaration(&PAGE_SET));
     }
 
     #[test]

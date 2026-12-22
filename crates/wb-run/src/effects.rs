@@ -30,6 +30,9 @@ pub struct Asked {
     pub request: Value,
     /// Why no place may perform it: a place answers with this and performs nothing.
     problem: Option<Stop>,
+    /// How many times the state of the Program (a workbench's part) had started over by `t` without the run doing so:
+    /// what it asked before the latest is an earlier run's (`[host.outcome]`).
+    pub restarts: u32,
 }
 
 impl Asked {
@@ -243,6 +246,7 @@ impl Effects {
             effect,
             request,
             problem,
+            restarts: 0,
         }
     }
 

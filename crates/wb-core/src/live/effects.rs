@@ -5,20 +5,20 @@ use wb_abi::Patch;
 use wb_run::{Answered, Asked, Clock, Outcome, Seconds};
 
 impl Live {
-    /// The endpoints the run may call (`Run::endpoints`).
-    pub fn endpoints(&self) -> Vec<wb_base::Value> {
-        self.inner.run.endpoints().to_vec()
+    /// The destinations the run may call (`Run::destinations`).
+    pub fn destinations(&self) -> Vec<wb_base::Value> {
+        self.inner.run.destinations().to_vec()
     }
 
-    pub fn lock_endpoints(&mut self, endpoints: &[wb_base::Value]) {
-        self.inner.run.lock_endpoints(endpoints);
+    pub fn lock_destinations(&mut self, destinations: &[wb_base::Value]) {
+        self.inner.run.lock_destinations(destinations);
     }
 
     /// What a Program that calls out or asks a model uses, as `wb check` says it of a workbench.
     pub fn uses_note(&self) -> Option<String> {
         // every Program of the file, since `program open` can change which one runs
         let set = wb_host::uses_of_entry(self.inner.run.checked());
-        let scopes = wb_host::scope_texts(self.inner.run.endpoints());
+        let scopes = wb_host::scope_texts(self.inner.run.destinations());
         (set.contains(wb_host::Capability::NetCall) || set.contains(wb_host::Capability::Model))
             .then(|| set.uses_line_scoped(&scopes))
     }

@@ -187,7 +187,7 @@ fn a_card_names_each_model_by_its_tier_and_whether_it_searches() {
 }
 
 #[test]
-fn a_model_is_offered_headless_alone_and_prints_once_a_scope() {
+fn a_model_is_offered_headless_and_in_an_artifact_and_prints_once_a_scope() {
     let set: CapabilitySet = [Capability::Model].into_iter().collect();
     assert_eq!(Capability::Model.id(), "host.model");
     assert_eq!(Capability::parse("host.model"), Some(Capability::Model));
@@ -196,8 +196,8 @@ fn a_model_is_offered_headless_alone_and_prints_once_a_scope() {
         "uses: host.model best with search, host.model fast"
     );
     assert_eq!(set.uses_line(), "uses: host.model");
-    assert!(Offers::new(Place::Headless).decide(&set).anyway.is_empty());
-    for place in [Place::Page, Place::Artifact] {
-        assert_eq!(Offers::new(place).decide(&set).anyway, [Capability::Model]);
+    for place in [Place::Headless, Place::Artifact] {
+        assert!(Offers::new(place).decide(&set).anyway.is_empty(), "{place:?}");
     }
+    assert_eq!(Offers::new(Place::Page).decide(&set).anyway, [Capability::Model]);
 }

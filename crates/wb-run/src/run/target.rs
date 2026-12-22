@@ -310,6 +310,7 @@ impl<'a> Run<'a> {
             }
         }
         self.read = vec![None; self.cur.lang.ports.len()];
+        self.restarts.push(t);
         self.rebase();
         Ok(())
     }

@@ -1,6 +1,6 @@
 //! A fresh run worker in a page that is given a job without the editor core's tally of writes cannot know what was
 //! handed over before it, so it holds a Program that fetches for the person (bench/HOST.md `[host.outcome]`). No
-//! ordinary path sends one. An ask is a read and is not tallied; a job the page dropped is told of once, whatever else
+//! ordinary path sends one. An ask is a read: it is remembered for its stored answer, and never held back; a job the page dropped is told of once, whatever else
 //! it dropped; headless keeps the tally through `play`.
 
 use crate::fetch_page::*;
@@ -183,7 +183,7 @@ fn handed(core: &mut Session, opens: u32, request: &str) -> bool {
 }
 
 #[test]
-fn an_ask_handed_over_is_not_tallied() {
+fn an_ask_handed_over_is_remembered_apart_from_the_writes() {
     let job_at = |core: &mut Session, now| settled(core, Some(&format!("{STARTED}\n// {now}\n")), now);
     let writes = |core: &mut Session, now| {
         let entries = job_at(core, now).log.entries;
@@ -200,14 +200,22 @@ fn an_ask_handed_over_is_not_tallied() {
         "{\"messages\":[],\"to\":{\"tier\":\"fast\"}}"
     ));
     p.trap();
-    assert_eq!(writes(&mut p.core, 4000.0), before);
+    // one more entry, under a key of its own that no write's can equal
+    let entries = job_at(&mut p.core, 3000.0).log.entries;
+    assert_eq!(
+        entries.iter().filter(|e| e.value.contains("\"ask:")).count(),
+        1,
+        "{entries:?}"
+    );
+    p.trap();
+    assert_eq!(writes(&mut p.core, 4000.0), before + 1);
     assert!(handed(
         &mut p.core,
         opens,
         "{\"method\":\"post\",\"path\":\"/other\",\"to\":{\"origin\":\"x\"}}"
     ));
     p.trap();
-    assert_eq!(writes(&mut p.core, 6000.0), before + 1);
+    assert_eq!(writes(&mut p.core, 6000.0), before + 2);
 }
 
 /// A headless `play` replays on a fresh run of the same session: what was handed over before it is still held.

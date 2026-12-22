@@ -113,7 +113,7 @@ pub struct SessionRun {
     last_wall: Option<f64>,
     /// The run's file name.
     name: String,
-    /// Per file name, the endpoints of the first run opened from it: a later run of it, after an edit or a recovery,
+    /// Per file name, the destinations of the first run opened from it: a later run of it, after an edit or a recovery,
     /// may call no others (`[host.destination]`).
     opened_to: BTreeMap<String, Vec<wb_base::Value>>,
     /// The number of the run in force, as its log's start entry and what it hands over name it.
@@ -134,6 +134,8 @@ pub struct SessionRun {
     tell_allowed: bool,
     /// A performer outside this worker performs `Fetch`es (`with_performer`).
     performer: bool,
+    /// A performer outside this worker performs `Ask`s (`with_model_performer`).
+    asker: bool,
     /// A recovered run has yet to offer the store what it holds (`store.rs`).
     offer_all: bool,
     /// A recovery opened no run: the next new run of this worker waits for the person as a lost one does.
@@ -295,6 +297,12 @@ impl SessionRun {
         self.host.set_words(place, deny);
     }
 
+    /// A session in a place where a performer outside the run worker performs an `Ask` (`Request::Perform`): the page.
+    pub fn with_model_performer(mut self) -> SessionRun {
+        self.asker = true;
+        self
+    }
+
     /// A session in a place where a performer outside the run worker performs a `Fetch` (`Request::Perform`).
     pub fn with_performer(mut self) -> SessionRun {
         self.performer = true;
@@ -385,7 +393,7 @@ impl SessionRun {
     /// `take` for a job known to be in force (not stale).
     fn take_checked(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
         self.prune();
-        self.seed_endpoints(job);
+        self.seed_destinations(job);
         self.effects.start_writes(job.opens);
         let report = run_job(job, compiler);
         let clean = report.diags.iter().all(|d| d.severity != severity::ERROR);
@@ -754,9 +762,9 @@ impl SessionRun {
 
     fn replace_bench(&mut self, mut bench: LiveBench, name: &str) {
         match self.opened_to.get(name) {
-            Some(endpoints) => bench.lock_endpoints(endpoints),
+            Some(destinations) => bench.lock_destinations(destinations),
             None => {
-                self.opened_to.insert(name.to_owned(), bench.endpoints());
+                self.opened_to.insert(name.to_owned(), bench.destinations());
             }
         }
         self.halts_unsent = true;
@@ -809,9 +817,9 @@ impl SessionRun {
 
     fn replace(&mut self, mut live: Live, name: &str) {
         match self.opened_to.get(name) {
-            Some(endpoints) => live.lock_endpoints(endpoints),
+            Some(destinations) => live.lock_destinations(destinations),
             None => {
-                self.opened_to.insert(name.to_owned(), live.endpoints());
+                self.opened_to.insert(name.to_owned(), live.destinations());
             }
         }
         self.halts_unsent = true;
@@ -861,21 +869,33 @@ impl SessionRun {
         let start = entries.front().and_then(log::start_of);
         let mut remembered: Vec<handed::Handed> = remembered.iter().filter_map(handed::Handed::read).collect();
         // the list the run may call lives with its log; with no log, with what it handed over
-        let (name, text, endpoints, run, program) = match start {
+        let (name, text, destinations, run, program) = match start {
             Some(start) => {
                 entries.pop_front();
                 remembered.retain(|h| h.run == start.run);
                 let program = start.program.or_else(|| job.program.clone());
-                (start.name, start.text, Some(start.endpoints), Some(start.run), program)
+                (
+                    start.name,
+                    start.text,
+                    Some(start.destinations),
+                    Some(start.run),
+                    program,
+                )
             }
             // no log: it is the newest run that handed anything over, or that the tally knows of
             None => {
                 let handed = remembered.iter().map(|h| h.run).max();
                 let run = handed.max(self.effects.newest_run(&job.name));
                 let newest = remembered.iter().rfind(|h| Some(h.run) == handed);
-                let endpoints = newest.map(|h| h.endpoints.clone());
+                let destinations = newest.map(|h| h.destinations.clone());
                 remembered.retain(|h| Some(h.run) == run);
-                (job.name.clone(), job.text.clone(), endpoints, run, job.program.clone())
+                (
+                    job.name.clone(),
+                    job.text.clone(),
+                    destinations,
+                    run,
+                    job.program.clone(),
+                )
             }
         };
         match Live::open_program(
@@ -894,13 +914,13 @@ impl SessionRun {
                     self.run_opens = job.opens.saturating_sub(1);
                 }
                 // a log put there to be played (a book's `play`) is of no run: a new one, with a new number
-                let played = run == Some(0) && endpoints.as_ref().is_some_and(|e| !e.is_empty());
+                let played = run == Some(0) && destinations.as_ref().is_some_and(|e| !e.is_empty());
                 self.run_id = run.filter(|r| *r != 0).unwrap_or(self.run_id);
                 self.last_run = self.last_run.max(self.run_id);
                 self.effects.recover_holds(&name, self.run_id);
-                if let (Some(endpoints), Some(live)) = (endpoints, self.live.as_mut()) {
-                    live.lock_endpoints(&endpoints);
-                    self.opened_to.insert(name.clone(), endpoints);
+                if let (Some(destinations), Some(live)) = (destinations, self.live.as_mut()) {
+                    live.lock_destinations(&destinations);
+                    self.opened_to.insert(name.clone(), destinations);
                 }
                 self.effects.remember(remembered, &entries);
                 // the editor core holds this log: only what follows it is sent (a played one is sent again, to name its run)
@@ -1097,7 +1117,7 @@ impl SessionRun {
                 let start = log::start_entry(
                     &self.name,
                     live.opened_text(),
-                    &live.endpoints(),
+                    &live.destinations(),
                     self.run_id,
                     live.program(),
                     self.run_opens,
@@ -1531,10 +1551,10 @@ impl SessionRun {
         Some(out)
     }
 
-    /// *Run anyway*: the held text is taken. Where it names endpoints the run may not call, its list becomes the run's,
+    /// *Run anyway*: the held text is taken. Where it names destinations the run may not call, its list becomes the run's,
     /// which its log's start entry then says.
     fn run_anyway(&mut self) {
-        let Some((mut job, endpoints, lost)) = self.host.accept() else {
+        let Some((mut job, destinations, lost)) = self.host.accept() else {
             return;
         };
         // the press on the card after a loss starts the run: the person's own, unlike an approved edit
@@ -1549,7 +1569,7 @@ impl SessionRun {
         let followed = self.editor_step != job.step;
         job.base_step = self.editor_step;
         job.moves = self.moves;
-        let was = endpoints.map(|new| self.allow(&job.name, Some(new)));
+        let was = destinations.map(|new| self.allow(&job.name, Some(new)));
         let answer = self.take(&job, None);
         if let Some(was) = was
             && matches!(answer.taken, Taken::Kept | Taken::Refused | Taken::Stale)
@@ -1563,32 +1583,32 @@ impl SessionRun {
         self.report_out = Some(answer.report);
     }
 
-    /// Makes `endpoints` the list of the file `name` and of its run, and answers the list it had.
-    fn allow(&mut self, name: &str, endpoints: Option<Vec<wb_base::Value>>) -> Option<Vec<wb_base::Value>> {
-        let was = match endpoints.clone() {
+    /// Makes `destinations` the list of the file `name` and of its run, and answers the list it had.
+    fn allow(&mut self, name: &str, destinations: Option<Vec<wb_base::Value>>) -> Option<Vec<wb_base::Value>> {
+        let was = match destinations.clone() {
             Some(list) => self.opened_to.insert(name.to_owned(), list),
             None => self.opened_to.remove(name),
         };
         if name == self.name
-            && let Some(list) = endpoints
+            && let Some(list) = destinations
         {
             if let Some(live) = self.live.as_mut() {
-                live.lock_endpoints(&list);
+                live.lock_destinations(&list);
                 // the start entry names the list: the whole log goes again
                 self.log_sent = None;
             }
             if let Some(bench) = self.bench.as_mut() {
-                bench.lock_endpoints(&list);
+                bench.lock_destinations(&list);
                 self.tell_allowed = true;
             }
         }
         was
     }
 
-    /// A job's log says which endpoints each file's run may call, as the editor core keeps them: a worker that knows
+    /// A job's log says which destinations each file's run may call, as the editor core keeps them: a worker that knows
     /// no list for a file takes that one, so an endpoint the person never saw is held here as it is by the worker it
     /// replaced.
-    fn seed_endpoints(&mut self, job: &RunJob) {
+    fn seed_destinations(&mut self, job: &RunJob) {
         if job.tally && !self.tallied {
             self.tallied = true;
             self.last_run = self.last_run.max(self.effects.seed_writes(&job.log.entries));

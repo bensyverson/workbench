@@ -847,13 +847,13 @@ impl LiveBench {
             .collect()
     }
 
-    /// The endpoints the run may call (`WorkbenchRun::endpoints`).
-    pub fn endpoints(&self) -> Vec<wb_base::Value> {
-        self.inner.run.endpoints()
+    /// The destinations the run may call (`WorkbenchRun::destinations`).
+    pub fn destinations(&self) -> Vec<wb_base::Value> {
+        self.inner.run.destinations()
     }
 
-    pub fn lock_endpoints(&mut self, endpoints: &[wb_base::Value]) {
-        self.inner.run.lock_endpoints(endpoints);
+    pub fn lock_destinations(&mut self, destinations: &[wb_base::Value]) {
+        self.inner.run.lock_destinations(destinations);
     }
 
     /// The requests the parts' committed steps pushed since the last call.

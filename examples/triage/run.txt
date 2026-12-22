@@ -1,0 +1,15 @@
+# Sort a message, then meet a refusal, a failure and a reply that is not the form asked for.
+control name=write value="Hi, I was charged twice for my March order. Can you fix it?"
+control name=go
+expect state=phase value=sorted
+expect state=category value=billing
+expect state=urgency value=high
+respond to=asks outcome=refused why=declined
+control name=go
+expect state=phase value=refused
+respond to=asks outcome=failed why=rate_limited
+control name=go
+expect state=phase value=failed
+respond to=asks outcome=done text="Sorry, I cannot help with that."
+control name=go
+expect state=phase value=unreadable

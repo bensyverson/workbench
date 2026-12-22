@@ -243,10 +243,12 @@ pub enum Request {
         moves: u32,
     },
     /// A request for its performer: `bytes` an encoded [`crate::LogTail`] of the one entry to remember first, `tag`
-    /// names the answer (`schema::request::PERFORM`).
+    /// names the answer. For an `Ask`, `call` is the JSON the performer calls `sample` with, else empty
+    /// (`schema::request::PERFORM`).
     Perform {
         tag: u32,
         bytes: Vec<u8>,
+        call: String,
     },
     /// An encoded [`crate::LogTail`].
     Log {
@@ -497,9 +499,10 @@ impl Frame {
                 }
                 Request::Locked { on } => [s::request::LOCKED, u32::from(*on), 0, 0, 0, 0, 0],
                 Request::Step { step, moves } => [s::request::STEP, *step, *moves, 0, 0, 0, 0],
-                Request::Perform { tag, bytes } => {
+                Request::Perform { tag, bytes, call } => {
                     let (a, b) = blob.put(bytes);
-                    [s::request::PERFORM, a, b, 0, 0, 0, *tag]
+                    let (c, d) = blob.put(call.as_bytes());
+                    [s::request::PERFORM, a, b, c, d, 0, *tag]
                 }
                 Request::Log { bytes } => {
                     let (a, b) = blob.put(bytes);
@@ -806,6 +809,7 @@ impl Frame {
                 },
                 s::request::PERFORM => Request::Perform {
                     bytes: ranged(c[1], c[2])?.to_vec(),
+                    call: text(c[3], c[4])?,
                     tag: c[6],
                 },
                 s::request::LOG => Request::Log {

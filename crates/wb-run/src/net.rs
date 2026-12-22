@@ -47,7 +47,7 @@ fn records<'v>(v: &'v Val, decl: DeclRef, out: &mut Vec<&'v Val>) {
 }
 
 /// Each `Endpoint` and then each `Model` among the built constants, once, as a log writes one.
-pub fn endpoints(ck: &Checked, program: &Program) -> Vec<Value> {
+pub fn destinations(ck: &Checked, program: &Program) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     for ty in [endpoint_ty(ck), to_ty(ck, "Ask")].into_iter().flatten() {
         let TyKind::Record(decl) = ck.types.kind(ty) else {

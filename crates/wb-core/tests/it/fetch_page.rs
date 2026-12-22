@@ -93,6 +93,10 @@ pub(crate) struct Page {
     pub(crate) run: SessionRun,
     /// What the performer was given, across workers, with the tag each worker gave it.
     pub(crate) performed: Vec<(u32, Asked)>,
+    /// The call of `sample` that came with each request performed, by tag.
+    pub(crate) calls: Vec<(u32, String)>,
+    /// The run worker the page starts.
+    pub(crate) make: fn(&[Capability]) -> SessionRun,
     /// The saves that asked to be confirmed.
     pub(crate) confirms: Vec<u32>,
     pub(crate) denied: Vec<Capability>,
@@ -123,6 +127,8 @@ impl Page {
             core,
             run: worker(denied),
             performed: Vec::new(),
+            calls: Vec::new(),
+            make: worker,
             confirms: Vec::new(),
             denied: denied.to_vec(),
             wall: 0,
@@ -143,8 +149,9 @@ impl Page {
                 Request::Log { bytes } if self.log_arrives => {
                     self.core.log_tail(LogTail::decode(bytes).expect("a tail"));
                 }
-                Request::Perform { tag, bytes } => {
+                Request::Perform { tag, bytes, call } => {
                     if self.core.handed(bytes) {
+                        self.calls.push((*tag, call.clone()));
                         let asked = self.run.effect_of(*tag).expect("a request under the tag").clone();
                         self.performed.push((*tag, asked));
                     }
@@ -251,7 +258,7 @@ impl Page {
         recovery.step = 9;
         recovery.base_step = 9;
         recovery.program = program.or(recovery.program);
-        self.run = worker(&self.denied);
+        self.run = (self.make)(&self.denied);
         self.confirms.clear();
         let taken = self.take(&recovery);
         assert_eq!(taken, Taken::Recovered);
@@ -366,7 +373,7 @@ impl Page {
     pub(crate) fn trap(&mut self) {
         self.replaced += 1;
         self.core.run_replaced();
-        self.run = worker(&self.denied);
+        self.run = (self.make)(&self.denied);
         self.confirms.clear();
     }
 

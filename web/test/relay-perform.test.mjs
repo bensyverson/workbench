@@ -60,7 +60,7 @@ test("a request the editor core refused is not performed", async () => {
   const { f, r } = frame();
   relayFromRun(f, r, to);
   await settle();
-  assert.deepEqual(to.log, [["core", "handed", bytes]]);
+  assert.deepEqual(to.log, [["core", "handed", bytes], ["live", "livefetched", 7, 0, "[]", new Uint8Array(0), "not_remembered"]]);
 });
 
 test("an answer for a run worker that is gone is dropped", async () => {

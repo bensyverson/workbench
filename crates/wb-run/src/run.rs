@@ -273,6 +273,9 @@ pub struct Run<'a> {
     start_params: crate::log::Params,
     /// The stamp and the hash of the params each landed rebuild put in force, in order.
     rebuild_params: Vec<(Seconds, [u8; 32])>,
+    /// The instants at which `init` made the state again during the run: a rebuild that derived it anew, or a demand
+    /// Program's target.
+    restarts: Vec<Seconds>,
     log: Vec<Logged>,
     /// Log indexes not yet applied, in stamp order, then log order.
     pending: Vec<usize>,
@@ -345,10 +348,10 @@ pub struct Run<'a> {
     keeping: Keeping,
     /// What the host has been asked to do (`effects.rs`).
     effects: crate::effects::Effects,
-    /// The endpoints of the build the run opened with: the only ones it may call, whatever it is rebuilt into
+    /// The destinations of the build the run opened with: the only ones it may call, whatever it is rebuilt into
     /// (`[host.destination]`).
-    endpoints: Vec<wb_base::Value>,
-    /// The endpoints of every build the run has had: one among them was made at build time, so a row may show it.
+    destinations: Vec<wb_base::Value>,
+    /// The destinations of every build the run has had: one among them was made at build time, so a row may show it.
     built: Vec<wb_base::Value>,
 }
 
@@ -435,7 +438,10 @@ impl<'a> Run<'a> {
     fn from_fresh(fresh: Fresh<'a>, name: &str, options: RunOptions<'a>, source: Option<Source<'a>>) -> Run<'a> {
         let n = fresh.epoch.lang.ports.len();
         let start_params = fresh.epoch.param_numbers();
-        let endpoints = fresh.epoch.program.with(|p| crate::net::endpoints(&fresh.epoch.ck, p));
+        let destinations = fresh
+            .epoch
+            .program
+            .with(|p| crate::net::destinations(&fresh.epoch.ck, p));
         let mut run = Run {
             cur: fresh.epoch,
             parked: Vec::new(),
@@ -462,6 +468,7 @@ impl<'a> Run<'a> {
             rebuild_inits: Vec::new(),
             start_params,
             rebuild_params: Vec::new(),
+            restarts: Vec::new(),
             log: Vec::new(),
             pending: Vec::new(),
             queues: vec![VecDeque::new(); n],
@@ -497,8 +504,8 @@ impl<'a> Run<'a> {
             later: History::default(),
             keeping: Keeping::default(),
             effects: Default::default(),
-            built: endpoints.clone(),
-            endpoints,
+            built: destinations.clone(),
+            destinations,
         };
         let first = run.snapshot(None);
         run.budget_sum = first.bytes;

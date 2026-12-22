@@ -14,10 +14,10 @@ impl<'a> WorkbenchRun<'a> {
             .fold(self.last_instant, Option::max)
     }
 
-    /// `Run::endpoints` over the parts, each once.
-    pub fn endpoints(&self) -> Vec<Value> {
+    /// `Run::destinations` over the parts, each once.
+    pub fn destinations(&self) -> Vec<Value> {
         let mut out: Vec<Value> = Vec::new();
-        for e in self.parts.iter().flat_map(crate::run::Run::endpoints) {
+        for e in self.parts.iter().flat_map(crate::run::Run::destinations) {
             if !out.contains(e) {
                 out.push(e.clone());
             }
@@ -25,10 +25,10 @@ impl<'a> WorkbenchRun<'a> {
         out
     }
 
-    /// `Run::lock_endpoints`, on every part.
-    pub fn lock_endpoints(&mut self, endpoints: &[Value]) {
+    /// `Run::lock_destinations`, on every part.
+    pub fn lock_destinations(&mut self, destinations: &[Value]) {
         for part in &mut self.parts {
-            part.lock_endpoints(endpoints);
+            part.lock_destinations(destinations);
         }
     }
 
@@ -61,8 +61,11 @@ impl<'a> WorkbenchRun<'a> {
         pushed
             .into_iter()
             .map(|p| {
-                self.effects
-                    .hand_out(p.t, p.port, p.answers, p.effect, p.request, p.problem)
+                let mut asked = self
+                    .effects
+                    .hand_out(p.t, p.port, p.answers, p.effect, p.request, p.problem);
+                asked.restarts = p.restarts;
+                asked
             })
             .collect()
     }
@@ -87,9 +90,17 @@ impl<'a> WorkbenchRun<'a> {
             return Answered::Later;
         }
         let at = self.outcome_stamp(asked.t);
-        let input = Effects::input(asked, outcome, at);
-        if self.input(input.clone()).is_err() {
-            return Answered::Gone;
+        let mut input = Effects::input(asked, outcome, at);
+        if let Err(refused) = self.input(input.clone()) {
+            // as `Run::answer`: whatever a place gives, the request gets its one outcome
+            let why = format!(
+                "the place's answer could not be taken as the Program's input ({})",
+                refused.code
+            );
+            input = Effects::input(asked, &Outcome::Failed(why), at);
+            if self.input(input.clone()).is_err() {
+                return Answered::Gone;
+            }
         }
         self.effects.logged(asked, input);
         Answered::Logged(at)

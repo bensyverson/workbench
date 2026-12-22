@@ -1,5 +1,5 @@
 //! What the editor core holds for a run worker that is thrown away (bench/HOST.md `[host.outcome]`): the run's log, what
-//! it handed to a performer and each file's endpoints, all of it outside the worker. However the worker went (a trap,
+//! it handed to a performer and each file's destinations, all of it outside the worker. However the worker went (a trap,
 //! `onerror`, the watchdog), the next text recovers the run from them. Where that cannot be done, because the recovery
 //! was lost too, the page gave up on it or the editor core was itself restarted, a Program that fetches waits for the
 //! person before it runs again.
@@ -96,7 +96,7 @@ impl Session {
     }
 
     /// What a text job carries besides its text: the kept log when its run is to be recovered, and else each file's
-    /// endpoints, which a worker with no run holds the file to.
+    /// destinations, which a worker with no run holds the file to.
     pub(super) fn send_loss(&mut self, job: &mut RunJob) {
         match self.loss {
             Loss::Recover { .. } => {
@@ -113,7 +113,7 @@ impl Session {
             Loss::Held => job.kind = job_kind::TEXT_AFTER_LOSS,
             Loss::None | Loss::Unproved => {}
         }
-        // the endpoints go with every job, the tally only until the worker is known to have it
+        // the destinations go with every job, the tally only until the worker is known to have it
         job.log.entries = self.allowed_entries().collect();
         if !self.tally_taken {
             job.log.entries.extend(self.writes.entries());
@@ -126,7 +126,7 @@ impl Session {
         self.allowed.iter().map(|(name, list)| allowed_entry(name, list))
     }
 
-    /// What a recovery carries beside the log: each file's endpoints and the writes handed over.
+    /// What a recovery carries beside the log: each file's destinations and the writes handed over.
     fn side_entries(&self) -> Vec<LogEntry> {
         self.allowed_entries().chain(self.writes.entries()).collect()
     }
@@ -172,7 +172,7 @@ impl Session {
         !log.is_empty() || !handed.is_empty()
     }
 
-    /// What a recovery job carries: the log, what was handed to a performer, then the files' endpoints.
+    /// What a recovery job carries: the log, what was handed to a performer, then the files' destinations.
     pub(super) fn kept_log(&self) -> LogTail {
         let (mut entries, handed) = self.kept_of_entry();
         entries.extend(handed);
@@ -194,14 +194,18 @@ impl Session {
         }
         self.last_tag = new.tag;
         self.writes.take_notes(&mut tail.entries);
-        if wb_host::writes(&new.request) {
-            let key = writes::key(&new.request);
-            self.writes.written(&new.file, new.opens, new.run, &key);
+        if let Some(key) = writes::tallied(&new.request) {
+            let era = writes::Era {
+                run: new.run,
+                restarts: new.restarts,
+            };
+            self.writes.written(&new.file, new.opens, era, &key, new.t);
         }
         // a branch the run left travels ahead of what it hands over; a cut past 0 keeps a start entry out of it
         handed::apply_tail(&mut self.handed, 1, &mut tail.entries);
+        let kept = !new.workbench;
         self.handed
-            .extend(tail.entries.into_iter().filter(|e| e.kind == log_kind::HANDED));
+            .extend(tail.entries.into_iter().filter(|e| kept && e.kind == log_kind::HANDED));
         true
     }
 
@@ -228,7 +232,7 @@ impl Session {
         self.loss = Loss::None;
         handed::apply_tail(&mut self.handed, tail.cut_to, &mut tail.entries);
         if let Some((name, start)) = tail.entries.iter().find_map(|e| Some((e.name.clone(), start_of(e)?))) {
-            self.allowed.insert(name, start.endpoints);
+            self.allowed.insert(name, start.destinations);
         }
         let was = self.run_log.split_off(cut);
         if !self.handed.is_empty() {

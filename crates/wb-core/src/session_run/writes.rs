@@ -2,7 +2,8 @@
 //! answered interrupted, once each time, for a write equal to one an earlier run handed over. The run worker decides;
 //! the editor core keeps the same tally outside it, adding what it is handed and applying what a log tail notes, and
 //! sends it with every job for a worker that has none. It holds only since a person last started a run
-//! (`RunJob::opens`). A write is kept as a digest of its canonical request alone, so that renaming a port or a part sends nothing again.
+//! (`RunJob::opens`). A write is kept as a digest of its canonical request alone, so that renaming a port or a part sends nothing again. The
+//! asks handed over are tallied beside them, for the stored answer of one made before (`[host.ask]`).
 
 use super::log::log_kind;
 use std::collections::BTreeMap;
@@ -21,11 +22,37 @@ pub(crate) fn key(request: &Value) -> String {
 }
 
 /// One run's dealings with one write.
+const ASK: &str = "ask:";
+
+/// What an ask is to the tally. An ask is a read and is never held back: the tally only says whether an earlier run
+/// made an equal one, whose stored answer will then do. Its keys cannot meet a write's.
+pub(crate) fn ask_key(request: &Value) -> String {
+    format!("{ASK}{}", key(request))
+}
+
+/// The key a handed request is tallied under: a write's or an ask's. A read of an endpoint is not tallied.
+pub(crate) fn tallied(request: &Value) -> Option<String> {
+    if request.get("to").is_some_and(wb_host::ask::is_model) {
+        return Some(ask_key(request));
+    }
+    wb_host::writes(request).then(|| key(request))
+}
+
+/// Which part of which run: the run's number, and how often its state had started over. What was handed over before
+/// the latest start is as an earlier run's (`[host.outcome]`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Era {
+    pub run: u32,
+    pub restarts: u32,
+}
+
+/// One run's dealings with one write.
 #[derive(Clone, Debug, Default)]
 struct Tally {
     /// How many times it handed the write over.
     written: u32,
-    /// The instants of the pushes it held back.
+    /// The instants of the pushes it held back. An ask is never held: its tally has the instant it was first handed
+    /// over at.
     held: Vec<Seconds>,
 }
 
@@ -33,8 +60,8 @@ struct Tally {
 pub(crate) struct Writes {
     /// The person's latest start these follow.
     opens: u32,
-    /// By file, write and run.
-    tallies: BTreeMap<(String, String, u32), Tally>,
+    /// By file, write and era.
+    tallies: BTreeMap<(String, String, Era), Tally>,
 }
 
 impl Writes {
@@ -53,39 +80,43 @@ impl Writes {
     /// The newest run of `file` the tally knows of.
     pub fn newest_run(&self, file: &str) -> Option<u32> {
         let runs = self.tallies.keys().filter(|(f, ..)| f == file);
-        runs.map(|(.., run)| *run).max()
+        runs.map(|(.., era)| era.run).max()
     }
 
     pub fn forget(&mut self, file: &str) {
         self.tallies.retain(|(f, ..), _| f != file);
     }
 
-    fn tally(&mut self, file: &str, run: u32, key: &str) -> &mut Tally {
-        self.tallies.entry((file.to_owned(), key.to_owned(), run)).or_default()
+    fn tally(&mut self, file: &str, era: Era, key: &str) -> &mut Tally {
+        self.tallies.entry((file.to_owned(), key.to_owned(), era)).or_default()
     }
 
-    /// Run `run` of `file`, started after `opens` starts of a person's, handed the write over.
-    pub fn written(&mut self, file: &str, opens: u32, run: u32, key: &str) {
+    /// `era` of `file`, started after `opens` starts of a person's, handed over the request pushed at `t`.
+    pub fn written(&mut self, file: &str, opens: u32, era: Era, key: &str, t: Seconds) {
         self.start(opens);
         if opens == self.opens {
-            self.tally(file, run, key).written += 1;
+            let tally = self.tally(file, era, key);
+            tally.written += 1;
+            if key.starts_with(ASK) && tally.held.is_empty() {
+                tally.held.push(t);
+            }
         }
     }
 
-    fn of<'a>(&'a self, file: &'a str, key: &'a str) -> impl Iterator<Item = (u32, &'a Tally)> {
-        let from = (file.to_owned(), key.to_owned(), 0);
+    fn of<'a>(&'a self, file: &'a str, key: &'a str) -> impl Iterator<Item = (Era, &'a Tally)> {
+        let from = (file.to_owned(), key.to_owned(), Era::default());
         self.tallies
             .range(from..)
             .take_while(move |((f, k, _), _)| f == file && k == key)
-            .map(|((.., run), t)| (*run, t))
+            .map(|((.., era), t)| (*era, t))
     }
 
-    /// Whether run `run` of `file` is still to hold the write back: earlier runs handed it over more times than this
-    /// one has held it.
-    pub fn owes(&self, file: &str, run: u32, key: &str) -> bool {
+    /// Whether `era` of `file` is still to hold the write back: earlier eras handed it over more times than this one
+    /// has held it.
+    pub fn owes(&self, file: &str, era: Era, key: &str) -> bool {
         let (mut earlier, mut held) = (0, 0);
-        for (r, t) in self.of(file, key) {
-            if r == run {
+        for (e, t) in self.of(file, key) {
+            if e == era {
                 held += t.held.len();
             } else {
                 earlier += t.written as usize;
@@ -94,40 +125,56 @@ impl Writes {
         earlier > held
     }
 
-    /// Run `run` held the write it pushed at `t`; the answer is the note of it for a log tail.
-    pub fn hold(&mut self, file: &str, run: u32, key: &str, t: Seconds) -> LogEntry {
-        self.tally(file, run, key).held.push(t);
+    /// Whether the ask pushed at `t` by `era` of `file` takes the stored answer: an earlier era made an equal one, and
+    /// this one has not, or first did at this same instant.
+    pub fn made_before(&self, file: &str, era: Era, key: &str, t: Seconds) -> bool {
+        let (mut earlier, mut later) = (false, false);
+        for (e, tally) in self.of(file, key) {
+            if e == era {
+                later = tally.held.first().is_some_and(|first| *first != t);
+            } else {
+                earlier = true;
+            }
+        }
+        earlier && !later
+    }
+
+    /// `era` held the write it pushed at `t`; the answer is the note of it for a log tail.
+    pub fn hold(&mut self, file: &str, era: Era, key: &str, t: Seconds) -> LogEntry {
+        self.tally(file, era, key).held.push(t);
         entry(
             log_kind::HELD_BACK,
             file,
             [
                 ("opens", Value::Number(f64::from(self.opens))),
-                ("run", Value::Number(f64::from(run))),
+                ("run", Value::Number(f64::from(era.run))),
+                ("restarts", Value::Number(f64::from(era.restarts))),
                 ("key", Value::string(key)),
                 ("T", Value::string(t.text())),
             ],
         )
     }
 
-    /// The writes run `run` of `file` held back, and when.
+    /// The writes run `run` of `file` held back, and when, whatever its state has been since.
     pub fn held_by(&self, file: &str, run: u32) -> Vec<(String, Seconds)> {
         self.tallies
             .iter()
-            .filter(|((f, _, r), _)| f == file && *r == run)
+            .filter(|((f, k, era), _)| f == file && era.run == run && !k.starts_with(ASK))
             .flat_map(|((_, k, _), t)| t.held.iter().map(move |at| (k.clone(), *at)))
             .collect()
     }
 
     /// What the editor core sends with a job.
     pub fn entries(&self) -> impl Iterator<Item = LogEntry> {
-        self.tallies.iter().map(|((file, key, run), t)| {
+        self.tallies.iter().map(|((file, key, era), t)| {
             let held = t.held.iter().map(|at| Value::string(at.text())).collect();
             entry(
                 log_kind::WRITES,
                 file,
                 [
                     ("opens", Value::Number(f64::from(self.opens))),
-                    ("run", Value::Number(f64::from(*run))),
+                    ("run", Value::Number(f64::from(era.run))),
+                    ("restarts", Value::Number(f64::from(era.restarts))),
                     ("key", Value::string(key.clone())),
                     ("written", Value::Number(f64::from(t.written))),
                     ("held", Value::Array(held)),
@@ -147,10 +194,10 @@ impl Writes {
             let written = read.value.get("written").and_then(Value::as_f64).unwrap_or(0.0) as u32;
             let held = read.value.get("held").and_then(Value::as_array);
             let held = held.into_iter().flatten().filter_map(|t| Seconds::parse(t.as_str()?));
-            let tally = self.tally(&e.name, read.run, &read.key);
+            let tally = self.tally(&e.name, read.era, &read.key);
             tally.written = written;
             tally.held = held.collect();
-            last = last.max(read.run);
+            last = last.max(read.era.run);
         }
         last
     }
@@ -167,7 +214,7 @@ impl Writes {
                     self.start(read.opens);
                     let at = read.value.get("T").and_then(Value::as_str).and_then(Seconds::parse);
                     if let Some(at) = at.filter(|_| read.opens == self.opens) {
-                        self.tally(&e.name, read.run, &read.key).held.push(at);
+                        self.tally(&e.name, read.era, &read.key).held.push(at);
                     }
                 }
                 false
@@ -194,7 +241,7 @@ fn entry<const N: usize>(kind: u32, file: &str, fields: [(&str, Value); N]) -> L
 /// What a `WRITES` entry and a note of a held write share.
 struct Read {
     opens: u32,
-    run: u32,
+    era: Era,
     key: String,
     value: Value,
 }
@@ -205,7 +252,10 @@ impl Read {
         let number = |name: &str| value.get(name).and_then(Value::as_f64).map(|n| n as u32);
         Some(Read {
             opens: number("opens")?,
-            run: number("run")?,
+            era: Era {
+                run: number("run")?,
+                restarts: number("restarts")?,
+            },
             key: value.get("key")?.as_str()?.to_owned(),
             value,
         })

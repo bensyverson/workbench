@@ -356,7 +356,7 @@ impl Session {
         let mut entries = vec![start_entry(
             &name,
             &start.text,
-            &start.endpoints,
+            &start.destinations,
             0,
             program,
             self.opens(),

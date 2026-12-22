@@ -186,7 +186,7 @@ table! {
         KEPT_SAVE = 41,
         /// The kept values are not read or written, and why (additive): `a`/`b` the message, for the person.
         KEPT_REFUSED = 42,
-        /// A `Fetch` for the side that performs it (additive, no `VERSION` bump): `a`/`b` an encoded `LogTail`: what is handed over, behind what the run has to say first, `f` the run's tag for it. A page that performs (none does yet) has the editor core's `handed` remember the bytes BEFORE it performs, and performs only what that call accepted; the answer goes to the run worker's `live_fetched` with the tag.
+        /// A `Fetch` or an `Ask` for the side that performs it (additive, no `VERSION` bump): `a`/`b` an encoded `LogTail`: what is handed over, behind what the run has to say first, `c`/`d` an `Ask`'s call of `sample` as JSON (UTF-8, empty for a `Fetch`), `f` the run's tag for it. A page that performs has the editor core's `handed` remember the bytes BEFORE it performs, and performs only what that call accepted; the answer goes to the run worker's `live_asked` (an ask) or `live_fetched` (a fetch) with the tag.
         PERFORM = 43,
     }
 }

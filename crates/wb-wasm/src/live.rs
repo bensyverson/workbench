@@ -19,9 +19,9 @@ thread_local! {
 fn new_session() -> SessionRun {
     crate::install_beat();
     #[cfg(target_arch = "wasm32")]
-    return crate::RUNNER.with(|c| SessionRun::new().with_compiler(c));
+    return crate::RUNNER.with(|c| SessionRun::new().with_model_performer().with_compiler(c));
     #[cfg(not(target_arch = "wasm32"))]
-    SessionRun::new()
+    SessionRun::new().with_model_performer()
 }
 
 /// A settled text, taken by the session; the report for the editor core.
@@ -94,6 +94,13 @@ pub extern "C" fn live_fetched(
     let why = String::from_utf8_lossy(bytes(why, why_len));
     let body = bytes(body, body_len).to_vec();
     say(session(|s| s.fetched_frame(tag, status, &headers, body, &why)))
+}
+
+/// What `sample` said of the ask under `tag`, as JSON (`web/model.js`). 0 when the tag is no ask's.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_asked(tag: u32, reply: *const u8, len: usize) -> i32 {
+    let reply = String::from_utf8_lossy(bytes(reply, len));
+    say(session(|s| s.asked_frame(tag, &reply)))
 }
 
 /// Where the page runs (`page` or `artifact`) and what `?deny=` took away (capability names, comma-separated): the session

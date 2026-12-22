@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
 use wb_abi::{Frame, LogEntry, LogTail, Patch, Request};
 use wb_base::{Value, canonical, parse};
+use wb_host::sample::{Reply, Stopped};
 use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, auth_header, header_size, response_headers};
 use wb_run::{Answered, Asked, Outcome, Refusal, Seconds};
 
@@ -135,16 +136,20 @@ impl Effects {
 
     /// Whether `asked`, a write of run `run` of `file`, is one an earlier run handed over and is so held back.
     fn holds_back(&mut self, asked: &Asked, file: &str, run: u32) -> bool {
+        let era = writes::Era {
+            run,
+            restarts: asked.restarts,
+        };
         let key = writes::key(&asked.request);
         let again = self.held_before.iter().position(|(k, t)| *k == key && asked.t <= *t);
         if let Some(at) = again {
             self.held_before.remove(at);
             return true;
         }
-        if !self.writes.owes(file, run, &key) {
+        if !self.writes.owes(file, era, &key) {
             return false;
         }
-        let note = self.writes.hold(file, run, &key, asked.t);
+        let note = self.writes.hold(file, era, &key, asked.t);
         self.notes.push(note);
         true
     }
@@ -263,7 +268,8 @@ impl SessionRun {
             _ => Capability::Image,
         };
         // a worker before this one may have performed it: it is never performed again (`[host.outcome]`)
-        if cap == Capability::NetCall && self.effects.performed_to.is_some_and(|to| asked.t <= to) {
+        let outside = matches!(cap, Capability::NetCall | Capability::Model);
+        if outside && self.effects.performed_to.is_some_and(|to| asked.t <= to) {
             self.effects.recall(&asked);
             return self.effects.answer(asked, interrupted());
         }
@@ -329,7 +335,8 @@ impl SessionRun {
         }
     }
 
-    /// An `Ask` the run judged. It is a read, so it waits for no store; only a headless host answers one yet.
+    /// An `Ask` the run judged. It is a read, so it waits for no store. The headless host answers it, or in an artifact
+    /// a performer outside the worker does.
     fn ask(&mut self, asked: Asked) {
         if let Some(why) = asked.problem() {
             let why = why.to_owned();
@@ -338,7 +345,8 @@ impl SessionRun {
         if asked.too_large() {
             return self.effects.answer(asked, Outcome::Refused(Refusal::TooLarge));
         }
-        if self.host.place() != Place::Headless {
+        let performed = self.asker && self.host.place() == Place::Artifact;
+        if self.host.place() != Place::Headless && !performed {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
         self.hand(asked)
@@ -353,22 +361,38 @@ impl SessionRun {
         let tag = self.effects.last_fetch;
         // tallied at the person's latest start heard of, which may be past the run's own
         let opens = self.effects.writes.opens();
-        if wb_host::writes(&asked.request) {
-            let key = writes::key(&asked.request);
-            self.effects.writes.written(&self.name, opens, self.run_id, &key);
+        let mut call = String::new();
+        if let Some(key) = writes::tallied(&asked.request) {
+            let era = writes::Era {
+                run: self.run_id,
+                restarts: asked.restarts,
+            };
+            if asked.effect.request == "Ask" && self.host.place() != Place::Headless {
+                let stored = self.effects.writes.made_before(&self.name, era, &key, asked.t);
+                call = wb_host::sample::call(&asked.request, stored);
+            }
+            self.effects.writes.written(&self.name, opens, era, &key, asked.t);
         }
+        // a workbench's fetch never gets this far (`fetch`); its ask is performed, and its run is not recovered
+        let of = match (&self.live, &self.bench) {
+            (Some(l), _) => Some((l.destinations(), false)),
+            (None, Some(b)) => Some((b.destinations(), true)),
+            (None, None) => None,
+        };
         if self.host.place() == Place::Headless {
             self.effects.fetches.push(tag);
-        } else if let Some(live) = &self.live {
-            let entry = Handed::of(&asked, self.run_id, opens, &self.name, tag, live.endpoints()).entry();
+        } else if let Some((destinations, workbench)) = of {
+            let mut handed = Handed::of(&asked, self.run_id, opens, &self.name, tag, destinations);
+            handed.workbench = workbench;
             let tail = LogTail {
                 cut_to: 0,
-                entries: self.effects.take_forget().into_iter().chain([entry]).collect(),
+                entries: self.effects.take_forget().into_iter().chain([handed.entry()]).collect(),
             };
-            self.effects.any_handed = true;
+            self.effects.any_handed |= !workbench;
             self.effects.out.push(Request::Perform {
                 tag,
                 bytes: tail.encode(),
+                call,
             });
         }
         self.effects.pending.push((tag, asked));
@@ -584,11 +608,29 @@ impl SessionRun {
     /// What the page's performer got for the fetch under `tag`: the response, or `why` when there is none. `None` when
     /// the tag is no fetch this run waits on.
     pub fn fetched_frame(&mut self, tag: u32, status: u32, headers: &str, body: Vec<u8>, why: &str) -> Option<Frame> {
-        let asked = self.effect_of(tag).filter(|_| tag > FIRST_FETCH_TAG)?;
+        let asked = self
+            .effect_of(tag)
+            .filter(|a| tag > FIRST_FETCH_TAG && a.effect.request == "Fetch")?;
         let outcome = match u16::try_from(status) {
             _ if !why.is_empty() => Outcome::Failed(why.to_owned()),
             Ok(status) => fetched(asked, status, &header_pairs(headers), body),
             Err(_) => Outcome::Failed("the status is none".to_owned()),
+        };
+        Some(self.effect_answered(tag, outcome))
+    }
+
+    /// What the page's performer got for the ask under `tag`: what `sample` said, as `wb_host::sample::read` reads it.
+    /// `None` when the tag is no ask this run waits on.
+    pub fn asked_frame(&mut self, tag: u32, reply: &str) -> Option<Frame> {
+        let asked = self
+            .effect_of(tag)
+            .filter(|a| tag > FIRST_FETCH_TAG && a.effect.request == "Ask")?;
+        let outcome = match wb_host::sample::read(&asked.request, reply) {
+            Reply::Answered(answer) => Outcome::Answered(answer),
+            Reply::Refused(Stopped::NotOffered) => Outcome::Refused(Refusal::NotOffered),
+            Reply::Refused(Stopped::Declined) => Outcome::Refused(Refusal::Declined),
+            Reply::Refused(Stopped::TooLarge) => Outcome::Refused(Refusal::TooLarge),
+            Reply::Failed(why) => Outcome::Failed(why),
         };
         Some(self.effect_answered(tag, outcome))
     }

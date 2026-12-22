@@ -48,9 +48,9 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         rows.push_str(&format!("{file} error {why}\n"));
         errors += 1;
     }
-    let reach = wb_host::scopes(&composed.endpoints);
-    let models = wb_host::ask::model_scopes(&composed.endpoints);
-    let reached = wb_host::scope_texts(&composed.endpoints);
+    let reach = wb_host::scopes(&composed.destinations);
+    let models = wb_host::ask::model_scopes(&composed.destinations);
+    let reached = wb_host::scope_texts(&composed.destinations);
     let mut scopes: Vec<(String, Value)> = Vec::new();
     let mut diagnostics: Vec<Value> = Vec::new();
     let mut lines = String::new();

@@ -1,0 +1,3 @@
+[
+  {"request": "ask", "tier": "balanced", "contains": "charged twice", "outcome": "done", "text": "{\"category\": \"billing\", \"urgency\": \"high\", \"reply\": \"Sorry about that. We are checking the two charges and will write back today.\"}"}
+]

@@ -1,5 +1,5 @@
-//! `Ask` in the page's run worker (bench/HOST.md `[host.model]`, `[host.ask]`): the page asks no model yet, so it refuses;
-//! an edit that names a model the run may not ask is held; a run lost with an ask unanswered recovers interrupted.
+//! `Ask` in a run worker with no performer (bench/HOST.md `[host.model]`, `[host.ask]`; with one, `session_run_model.rs`):
+//! a place that cannot ask refuses; an edit that names a model the run may not ask is held; a run lost with an ask unanswered recovers interrupted.
 
 use wb_abi::schema::job_kind;
 use wb_abi::{LogEntry, LogTail, Request, RunJob};
@@ -108,21 +108,26 @@ fn said(s: &SessionRun) -> String {
     state.get("said").and_then(|v| v.as_str()).expect("said").to_owned()
 }
 
-/// A page that has run the text of job 1, its card accepted.
+/// A page that has run the text of job 1: a plain page asks first, on its card, which is accepted; an artifact offers
+/// models and runs.
 fn accepted(place: Place) -> SessionRun {
     let mut s = SessionRun::new().with_host(place, vec![]);
     s.take(&program(1), None);
-    assert!(s.live().is_none(), "the card asks first");
     s.show_frame(0);
-    let node = s
-        .pane_node(wb_core::chrome::run_pane::PaneAct::RunAnyway)
-        .expect("the card");
-    s.event_frame(&super::session_run_host::click(node)).expect("the pane");
+    if place == Place::Page {
+        assert!(s.live().is_none(), "the card asks first");
+        let node = s
+            .pane_node(wb_core::chrome::run_pane::PaneAct::RunAnyway)
+            .expect("the card");
+        s.event_frame(&super::session_run_host::click(node)).expect("the pane");
+    } else {
+        assert!(s.live().is_some(), "an artifact offers models");
+    }
     s
 }
 
 #[test]
-fn the_page_asks_first_then_refuses_an_ask_as_not_offered() {
+fn a_place_with_no_performer_refuses_an_ask_as_not_offered() {
     for place in [Place::Page, Place::Artifact] {
         let mut s = accepted(place);
         let asked = frames(&mut s, 0, &mut Vec::new());

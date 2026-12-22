@@ -24,7 +24,7 @@ pub mod log_kind {
     pub const HANDED: u32 = 7;
     /// In a tail: a branch left the history after an instant, and what was handed over after it is forgotten.
     pub const FORGET: u32 = 8;
-    /// The endpoints a file's run may call, kept beside the log for a worker that has no run of that file.
+    /// The destinations a file's run may call, kept beside the log for a worker that has no run of that file.
     pub const ALLOWED: u32 = 9;
     /// The writes a file's runs handed over, kept beside the log so that a restarted run does not repeat them
     /// (`writes.rs`).
@@ -51,9 +51,9 @@ fn kind_of(k: InputKind) -> u32 {
 pub struct Start {
     pub name: String,
     pub text: String,
-    /// The endpoints the run may call (`[host.destination]`): none where the entry names none, as one written before it
+    /// The destinations the run may call (`[host.destination]`): none where the entry names none, as one written before it
     /// carried them.
-    pub endpoints: Vec<Value>,
+    pub destinations: Vec<Value>,
     /// Tells the run from the ones before it in the editor core's memory of what was handed to a performer.
     pub run: u32,
     /// The Program of the file the run plays, where the entry names one.
@@ -62,15 +62,15 @@ pub struct Start {
     pub opens: u32,
 }
 
-/// The entry that opens a run's log. Its value is the text alone for a run with no endpoints, and else an object, so
+/// The entry that opens a run's log. Its value is the text alone for a run with no destinations, and else an object, so
 /// that the list lives as long as the log does.
-pub fn start_entry(name: &str, text: &str, endpoints: &[Value], run: u32, program: &str, opens: u32) -> LogEntry {
-    let value = if endpoints.is_empty() && opens == 0 {
+pub fn start_entry(name: &str, text: &str, destinations: &[Value], run: u32, program: &str, opens: u32) -> LogEntry {
+    let value = if destinations.is_empty() && opens == 0 {
         Value::string(text)
     } else {
         Value::object([
             ("text", Value::string(text)),
-            ("endpoints", Value::Array(endpoints.to_vec())),
+            ("endpoints", Value::Array(destinations.to_vec())),
             ("run", Value::Number(f64::from(run))),
             ("program", Value::string(program)),
             ("opens", Value::Number(f64::from(opens))),
@@ -84,13 +84,13 @@ pub fn start_entry(name: &str, text: &str, endpoints: &[Value], run: u32, progra
     }
 }
 
-/// The entry that says which endpoints the run of file `name` may call (none is a list too).
-pub fn allowed_entry(name: &str, endpoints: &[Value]) -> LogEntry {
+/// The entry that says which destinations the run of file `name` may call (none is a list too).
+pub fn allowed_entry(name: &str, destinations: &[Value]) -> LogEntry {
     LogEntry {
         stamp: 0,
         kind: log_kind::ALLOWED,
         name: name.to_owned(),
-        value: canonical(&Value::Array(endpoints.to_vec())),
+        value: canonical(&Value::Array(destinations.to_vec())),
     }
 }
 
@@ -108,7 +108,7 @@ pub fn start_of(e: &LogEntry) -> Option<Start> {
         return None;
     }
     let value = parse(&e.value).ok()?;
-    let (text, endpoints, run) = match value.as_str() {
+    let (text, destinations, run) = match value.as_str() {
         Some(text) => (text.to_owned(), Vec::new(), 0),
         None => (
             value.get("text")?.as_str()?.to_owned(),
@@ -119,7 +119,7 @@ pub fn start_of(e: &LogEntry) -> Option<Start> {
     Some(Start {
         name: e.name.clone(),
         text,
-        endpoints,
+        destinations,
         run,
         program: value
             .get("program")

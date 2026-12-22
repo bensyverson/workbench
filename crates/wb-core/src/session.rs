@@ -115,7 +115,7 @@ pub struct Session {
     run_log: Vec<wb_abi::LogEntry>,
     /// What the run worker handed to a performer, kept beside its log (`session_run::handed`).
     handed: Vec<wb_abi::LogEntry>,
-    /// By file, the endpoints its run may call, as the last start entry of its log said.
+    /// By file, the destinations its run may call, as the last start entry of its log said.
     allowed: BTreeMap<String, Vec<wb_base::Value>>,
     /// The tag of the last request remembered for the worker in force (`handed`).
     last_tag: u32,

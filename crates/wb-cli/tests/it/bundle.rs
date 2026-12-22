@@ -737,3 +737,30 @@ fn bundle_names_a_module_that_is_not_utf8_and_prints_its_warnings() {
     );
     assert!(!page.exists());
 }
+
+#[test]
+fn a_searching_model_declares_web_search_and_another_declares_sample_alone() {
+    let wasm = scratch("core-search.wasm", &[0, 97, 115, 109]);
+    let program = |search: bool| {
+        format!(
+            "bench 1\nuse host {{ Model, Tier, Ask, Answered }}\nlet ai: Model = Model(tier: .fast, search: {search})\nrecord St {{ n: int = 0 }}\npub builder B {{ x: int = 0 }}\npub language B {{\n  fn init(p: B) -> St {{ return St() }}\n  fn step(st: inout St, p: B, asks: inout [Ask max 1], got: [Answered max 1]) {{}}\n}}\npub let b = B()\n"
+        )
+    };
+    for (search, sample) in [(true, "{\"webSearch\": true}"), (false, "{}")] {
+        let root = fresh(&format!("search-{search}"));
+        let main = root.join("w.bench");
+        std::fs::write(&main, program(search)).expect("write");
+        let page = root.join("page.html");
+        let o = wb(&[
+            "bundle",
+            main.to_str().expect("path"),
+            "--wasm",
+            &wasm,
+            "--out",
+            page.to_str().expect("path"),
+        ]);
+        assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+        let want = format!("artifact declaration: {{\"downloads\": true, \"sample\": {sample}}}\n");
+        assert!(out(&o).contains(&want), "{}", out(&o));
+    }
+}

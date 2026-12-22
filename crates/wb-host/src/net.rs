@@ -217,8 +217,8 @@ impl std::fmt::Display for Scope {
 
 /// The scopes of the endpoints a place would call, sorted, each once. One `endpoint_problem` refuses is left out:
 /// its values are not to be repeated.
-pub fn scopes(endpoints: &[Value]) -> Vec<Scope> {
-    let mut out: Vec<Scope> = endpoints
+pub fn scopes(destinations: &[Value]) -> Vec<Scope> {
+    let mut out: Vec<Scope> = destinations
         .iter()
         .filter(|e| endpoint_problem(e).is_none())
         .map(|e| {
@@ -236,17 +236,17 @@ pub fn scopes(endpoints: &[Value]) -> Vec<Scope> {
 }
 
 /// Whether `endpoint` is one of `list`, by what it says: a list read back from a log has its fields in another order.
-pub fn holds_endpoint(list: &[Value], endpoint: &Value) -> bool {
+pub fn holds_destination(list: &[Value], endpoint: &Value) -> bool {
     let text = canonical(endpoint);
     list.iter().any(|e| canonical(e) == text)
 }
 
-/// Why no place may perform `request` (a `Fetch` as the log writes it, its body `body_len` bytes), when `endpoints`
-/// are the endpoints of the build the run opened with. `None`: it may be performed.
-pub fn request_problem(request: &Value, endpoints: &[Value], body_len: usize) -> Option<String> {
+/// Why no place may perform `request` (a `Fetch` as the log writes it, its body `body_len` bytes), when `destinations`
+/// are the destinations of the build the run opened with. `None`: it may be performed.
+pub fn request_problem(request: &Value, destinations: &[Value], body_len: usize) -> Option<String> {
     let to = request.get("to").unwrap_or(&Value::Null);
     // the whole endpoint, so a constant's secret is sent to that constant's origin and nowhere else
-    if !holds_endpoint(endpoints, to) {
+    if !holds_destination(destinations, to) {
         return Some(
             "`to` is none of the endpoints this run may call: the endpoint changed after the run opened, or was not \
              made in a top-level `let`. `wb check` lists them. To call another: in the page, edit the text and press Run \

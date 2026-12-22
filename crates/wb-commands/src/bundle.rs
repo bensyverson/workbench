@@ -153,7 +153,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     let mut notes = Output::ok("");
     // What the Program uses of its place, which an artifact host must be told (`[host.by-use]`).
     // `None`: not known, so no declaration is printed (a short one would leave a capability out)
-    let uses: Option<wb_host::CapabilitySet>;
+    let uses: Option<Uses>;
     if allow_errors {
         notes.stderr = "--allow-errors: the files were not checked; the page shows its own diagnostics.\n".to_owned();
         // checked here only for what they use: a file with errors says nothing sure of that
@@ -268,15 +268,37 @@ fn size_warning(page_len: usize, loader: bool) -> String {
     )
 }
 
+/// What the Programs of the bundled files use of their place.
+#[derive(Default)]
+struct Uses {
+    set: wb_host::CapabilitySet,
+    /// A `Model` constant asks for web search, which an artifact host must be told beside `sample`.
+    searches: bool,
+}
+
+impl Uses {
+    fn add(&mut self, ck: &bench_check::Checked) {
+        let found = wb_host::uses_of_entry(ck);
+        // the constants are built only where a Program asks: a file that does not build searches nothing
+        if found.contains(wb_host::Capability::Model)
+            && let Ok(built) = bench_eval::Program::build(ck, Default::default())
+        {
+            let destinations = wb_run::destinations(ck, &built.program);
+            self.searches |= wb_host::ask::model_scopes(&destinations).iter().any(|m| m.search);
+        }
+        self.set.extend(&found);
+    }
+}
+
 /// The `artifact declaration:` line: the JSON an artifact host's `declare_capabilities` needs for a page whose Programs
 /// use `uses` (bench/HOST.md `[host.by-use]`).
-fn declaration_line(uses: Option<&wb_host::CapabilitySet>) -> String {
+fn declaration_line(uses: Option<&Uses>) -> String {
     let Some(uses) = uses else {
         return String::new();
     };
     format!(
         "artifact declaration: {}\n",
-        wb_bundle::declaration(&wb_bundle::capabilities(uses))
+        wb_bundle::declaration(&wb_bundle::capabilities(&uses.set, uses.searches))
     )
 }
 
@@ -859,8 +881,8 @@ fn check_all(
     package_files: &[PackageFile],
     book: Option<(&str, &str)>,
     host: &dyn Host,
-) -> Result<(String, wb_host::CapabilitySet), Output> {
-    let mut uses = wb_host::CapabilitySet::new();
+) -> Result<(String, Uses), Output> {
+    let mut uses = Uses::default();
     // What `use <name>` finds is the manifest's `modules`, not every `.bench` it lists (examples, refusals).
     let mut modules: HashMap<String, Vec<(String, String)>> = HashMap::new();
     for (label, name, bytes) in package_files {
@@ -886,7 +908,7 @@ fn check_all(
     for f in files {
         // `read_entry` also tells the host which folder to search for `packages/<name>/`
         let text = bundled.read_entry(f).unwrap_or_default();
-        uses.extend(&wb_host::uses_of_entry(&bench_check::check(f, &text, &bundled)));
+        uses.add(&bench_check::check(f, &text, &bundled));
         let uses_workbench = bench_syntax::parse(&text)
             .file
             .uses
