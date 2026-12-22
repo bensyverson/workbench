@@ -61,3 +61,25 @@ fn a_category_or_an_urgency_the_instructions_do_not_name_is_unreadable() {
         );
     }
 }
+
+/// The first person to try the page took the draft for a summary (2026-12-22): each part of the result says what it is.
+#[test]
+fn each_part_of_the_result_is_labeled_and_a_message_that_needs_no_reply_says_so() {
+    let d = dir("labels");
+    let answer = |reply: &str| {
+        format!(
+            r#"respond to=asks outcome=done text="{{\"category\": \"other\", \"urgency\": \"low\", \"reply\": \"{reply}\"}}""#
+        )
+    };
+    d.ok(
+        &["run", "triage.bench"],
+        &format!(
+            "expect pane=desk has=\"one message\"\n{}\ncontrol name=write value=\"Our spring news\"\ncontrol name=go\n\
+             expect state=phase value=sorted\nexpect pane=desk has=\"About: other\"\nexpect pane=desk has=\"Urgency: low\"\n\
+             expect pane=desk has=\"No reply needed\"\n{}\ncontrol name=go\n\
+             expect pane=desk has=\"Draft reply to the sender\"\nexpect pane=desk has=\"Thank you\"\nexpect pane=desk lacks=\"No reply needed\"\n",
+            answer(""),
+            answer("Thank you")
+        ),
+    );
+}
