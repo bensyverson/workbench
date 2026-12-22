@@ -609,8 +609,8 @@ pub fn manifest_from(
         if license.is_some() && !files.keys().any(|p| is_license_text(p)) {
             let d = source.hash_finding(
                 "K004",
-                format!("\"license\" is declared but \"files\" lists no license text at the package root, such as {LICENSE_PATH}"),
-                &format!("put the text in a file named {LICENSE_PATH} at the package root (or one per license, such as {LICENSE_PATH}-<id>) and list it; or remove \"license\""),
+                format!("\"license\" is declared but \"files\" lists no license text at the package root or in LICENSES/, such as {LICENSE_PATH} or LICENSES/<id>.txt"),
+                &format!("put the text in a file named {LICENSE_PATH} at the package root (or one per license, such as {LICENSE_PATH}-<id> or LICENSES/<id>.txt) and list it; or remove \"license\""),
                 MANIFEST_PATH,
             );
             if source == PackageSource::Delivered {

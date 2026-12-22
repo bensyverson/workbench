@@ -120,10 +120,11 @@ drop_repo_copies() {
   return 0
 }
 
-# Every .bench in a leg's source root, one path per line, sorted; wb/, bin/ and .claude/ are never read.
+# Every .bench in a leg's source root, one path per line, sorted; wb/, bin/, .claude/ and downloads/ (a
+# package the request hands over, which checks only inside a packages/ folder) are never read.
 bench_files() {
   local root="$1"
-  find "$root" \( -path "$root/wb" -o -path "$root/bin" -o -path "$root/.wb-bin" -o -path "$root/.claude" \) -prune -o -type f -name '*.bench' -print | drop_repo_copies "$root" | LC_ALL=C sort
+  find "$root" \( -path "$root/wb" -o -path "$root/bin" -o -path "$root/.wb-bin" -o -path "$root/.claude" -o -path "$root/downloads" \) -prune -o -type f -name '*.bench' -print | drop_repo_copies "$root" | LC_ALL=C sort
 }
 
 # True for a path (relative to the root) inside a packages/ folder.

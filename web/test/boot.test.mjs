@@ -28,6 +28,10 @@ test("the page boots, plots, offers a download and survives a panic", async () =
   globalThis.URL.createObjectURL = (b) => { downloads.push(b); return "blob:fake"; };
   globalThis.location = { search: "?trace", hash: "#events" }; // a viewer that drops the query keeps the hash
   globalThis.window = globalThis;
+  // `?trace` starts a readout on a repeating timer: unref'd, it cannot hold the process open after a failed wait
+  // (node would wait for it forever), however late boot.js starts it.
+  const every = globalThis.setInterval;
+  globalThis.setInterval = /** @type {any} */ ((/** @type {() => void} */ f, /** @type {number} */ ms) => every(f, ms).unref());
   await import("../boot.js");
 
   await until("the chrome", () => root.find("select").length === 2);

@@ -1,0 +1,35 @@
+bench 1
+
+/// One letter group and what it is worth.
+export record Numeral { letters: String, worth: int }
+
+let table: [Numeral] = [
+  Numeral(letters: "M", worth: 1000), Numeral(letters: "CM", worth: 900),
+  Numeral(letters: "D", worth: 500), Numeral(letters: "CD", worth: 400),
+  Numeral(letters: "C", worth: 100), Numeral(letters: "XC", worth: 90),
+  Numeral(letters: "L", worth: 50), Numeral(letters: "XL", worth: 40),
+  Numeral(letters: "X", worth: 10), Numeral(letters: "IX", worth: 9),
+  Numeral(letters: "V", worth: 5), Numeral(letters: "IV", worth: 4),
+  Numeral(letters: "I", worth: 1),
+]
+
+/// The groups of `n`, largest first; empty when `n` is under 1 or over 3999.
+export fn numerals(n: int) -> [Numeral] {
+  var out: [Numeral] = []
+  if n < 1 || n > 3999 { return out }
+  var left = n
+  for t in table {
+    while left >= t.worth {
+      out.push(t)
+      left -= t.worth
+    }
+  }
+  return out
+}
+
+/// `n` in Roman numerals; "" when `n` is under 1 or over 3999.
+export fn roman(n: int) -> String {
+  var out = ""
+  for t in numerals(n) { out += t.letters }
+  return out
+}

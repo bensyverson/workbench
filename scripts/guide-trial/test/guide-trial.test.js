@@ -287,6 +287,22 @@ test("check.sh and judge.sh skip a subfolder that is a copy of the wb repo (.git
   assert.doesNotMatch(log, /clone-git|tree\/|ref\/c\.bench/);
 });
 
+test("check.sh skips the package the request handed over in downloads/, but not the leg's own files", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const leg = legWith(w.trial, "numerals-sonnet", {
+    "downloads/given-1.0.0/given.bench": "bench 1\nGIVEN\n",
+    "src/downloads/own.bench": "bench 1\nOWN\n",
+  });
+  mkdirSync(join(leg, "bin"));
+  writeFileSync(join(leg, "bin/wb"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(leg, "bin/wb"), 0o755);
+  sh("check.sh", [leg], w.env);
+  const log = readFileSync(`${leg}.run/check.txt`, "utf8");
+  assert.doesNotMatch(log, /given\.bench/);
+  assert.match(log, /PASS bench check src\/downloads\/own\.bench/);
+});
+
 test("opus never runs", () => {
   const w = world();
   const r = sh("run.sh", ["drums", "opus"], w.env, { WB_TRIAL_DIR: w.trial });

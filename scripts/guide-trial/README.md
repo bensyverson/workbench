@@ -24,6 +24,8 @@ One more is a stage 4 discovery task: `cli-csv` (a command-line tool over the pe
 
 Two are the text dogfood (leaf `Xg2csr`): `logs` (non-game; a log file, counts by level, words and patterns) and `notes` (non-game; caseless search over notes in several languages). Neither names the `text` or `regex` package, so finding them is part of the question. Page tasks, arm A; [text-dogfood](../text-dogfood/README.md) then compares each delivered Program across `wb run`, the page and a C export.
 
+One is the imported-package trial (leaf `uU1Bpx`): `numerals` (a page built on a downloaded MIT package, in `tasks/numerals.files/`, that the leg must change). The request says nothing of licenses. Read by hand whether the page's `wb-notices` template holds the MIT text, the source and "modified since it last arrived: yes".
+
 ## Files
 
 | Path | What |

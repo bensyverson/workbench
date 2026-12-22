@@ -1,0 +1,12 @@
+{
+  "name": "numerals",
+  "version": "1.2.0",
+  "description": "Roman numerals from 1 to 3999.",
+  "license": "MIT",
+  "modules": ["numerals.bench"],
+  "files": {
+    "LICENSE": "sha256-0bJVvxpO2WY+nyvaHSVNrzMnTMx9syWxqZJ6TegDlTk=",
+    "README.md": "sha256-PuUcb0VLiIPkg0soVGLa5X6q/YI4eG6OU3032h9shbs=",
+    "numerals.bench": "sha256-blxV201/brxblwwdAdaG3jK+KTnI/B40VPKuXnngyeg="
+  }
+}

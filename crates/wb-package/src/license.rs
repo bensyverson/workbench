@@ -154,6 +154,8 @@ const DOCUMENT_EXTENSIONS: &[&str] = &["txt", "text", "md", "markdown", "rst", "
 const REUSE_FILE: &str = "reuse.toml";
 /// Folders whose files are license texts (the REUSE layout's `LICENSES/`).
 const LICENSE_FOLDERS: &[&str] = &["license", "licence", "licenses", "licences"];
+/// A license agreement spelled as one word or several: its PDF is named, though not every word of it says license.
+const AGREEMENTS: &[&str] = &["licenseagreement", "licenceagreement"];
 /// Source and data files: named for what they are about, not license texts.
 const SOURCE_EXTENSIONS: &[&str] = &[
     "bench", "js", "mjs", "cjs", "ts", "jsx", "tsx", "rs", "py", "go", "c", "h", "cpp", "hpp", "cc", "java", "swift",
@@ -199,7 +201,8 @@ fn whole_name_says(stem: &str) -> bool {
 /// file is one to print when its name holds a [`LICENSE_WORDS`] or [`ATTRIBUTION_WORDS`] word, its stem is a
 /// [`COMMON_IDS`] id, or it is under a [`LICENSE_FOLDERS`] folder; a name that only holds "license" inside a word
 /// (`LicenseAgreement.txt`) is not printed. A picture, PDF or office file is one, and not printed, only when its whole
-/// name says so (`LICENSE.pdf`), so a picture of license plates is none.
+/// name says so (`LICENSE.pdf`), so a picture of license plates is none, or when it names a license agreement
+/// (`LicenseAgreement.pdf`).
 pub fn license_name(path: &str) -> Option<LicenseName> {
     let mut parts = path.rsplit('/');
     let written = parts.next().unwrap_or_default();
@@ -214,7 +217,10 @@ pub fn license_name(path: &str) -> Option<LicenseName> {
     let in_license_folder = parts.any(|folder| LICENSE_FOLDERS.contains(&folder.to_ascii_lowercase().as_str()));
     if BINARY_EXTENSIONS.contains(&extension) {
         // an id alone says nothing of a picture, unless its folder says what the ids are
-        let says = whole_name_says(stem) || (in_license_folder && COMMON_IDS.contains(&stem));
+        let joined: String = words(stem).collect();
+        let says = whole_name_says(stem)
+            || AGREEMENTS.iter().any(|a| joined.contains(a))
+            || (in_license_folder && COMMON_IDS.contains(&stem));
         return says.then_some(LicenseName::Unprinted);
     }
     let stem = if DOCUMENT_EXTENSIONS.contains(&extension) {
@@ -243,18 +249,35 @@ pub fn is_license_file(path: &str) -> bool {
 }
 
 /// Whether `path` can be the text a declared license asks for: a text at the package's root that is named as a license
-/// ([`LICENSE_PATH`], `LICENSE-MIT`, `COPYING`, `MIT.txt`), not only as an attribution (`NOTICE`, `REUSE.toml`).
+/// ([`LICENSE_PATH`], `LICENSE-MIT`, `COPYING`, `MIT.txt`), not only as an attribution (`NOTICE`, `REUSE.toml`), or a
+/// text directly in a [`LICENSE_FOLDERS`] folder at the root (the REUSE layout's `LICENSES/<id>.txt`), a README or an
+/// attribution aside.
 pub fn is_license_text(path: &str) -> bool {
-    let name = path.to_ascii_lowercase();
-    let (stem, extension) = name.rsplit_once('.').unwrap_or((&name, ""));
+    if license_name(path) != Some(LicenseName::Text) {
+        return false;
+    }
+    let lower = path.to_ascii_lowercase();
+    let (folder, name) = match lower.split_once('/') {
+        Some((folder, name)) => (Some(folder), name),
+        None => (None, lower.as_str()),
+    };
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
     let stem = if DOCUMENT_EXTENSIONS.contains(&extension) {
         stem
     } else {
-        name.as_str()
+        name
     };
-    !path.contains('/')
-        && license_name(path) == Some(LicenseName::Text)
-        && (COMMON_IDS.contains(&stem) || words(&name).any(|w| LICENSE_WORDS.contains(&w)))
+    let says_license = COMMON_IDS.contains(&stem) || words(name).any(|w| LICENSE_WORDS.contains(&w));
+    match folder {
+        None => says_license,
+        // any id is a text's name there, one this list does not hold too
+        Some(folder) => {
+            LICENSE_FOLDERS.contains(&folder)
+                && !name.contains('/')
+                && name != REUSE_FILE
+                && (says_license || !words(name).any(|w| w == "readme" || ATTRIBUTION_WORDS.contains(&w)))
+        }
+    }
 }
 
 /// Whether a link at `path` hides license texts, since it is not read: a link named as a license file, or a linked

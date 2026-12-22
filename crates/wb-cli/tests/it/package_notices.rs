@@ -592,3 +592,78 @@ fn a_linked_license_folder_stops_add_and_notices_and_is_named_by_bundle() {
     assert!(err(&o).contains("LICENSES: a link, which is not read"), "{}", err(&o));
     assert!(in_page(&page).contains("LICENSES is a link"), "{}", in_page(&page));
 }
+
+/// Declares `license` in the manifest `package` wrote and rehashes, returning `wb package hash`'s run.
+fn declare(dir: &std::path::Path, license: &str) -> std::process::Output {
+    let manifest = dir.join("wb-package.json");
+    let text = read(&manifest).replacen('{', &format!("{{\"license\": \"{license}\", "), 1);
+    put(&manifest, text);
+    wb(&["package", "hash", &s(dir)])
+}
+
+#[test]
+fn a_reuse_package_is_added_and_bundled_with_its_texts() {
+    let d = root("reuse-only");
+    let from = d.join("up/geo");
+    package(&from, "geo", Some("MIT"), &[("LICENSES/MIT.txt", "the reuse terms\n")]);
+    let app = d.join("app");
+    let o = wb(&[
+        "package",
+        "add",
+        &s(&from),
+        &s(&app.join("packages/geo")),
+        "--source",
+        "upstream",
+    ]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(!all(&o).contains("no license text"), "{}", all(&o));
+    let t = notices(&s(&app.join("packages/geo")));
+    assert!(t.contains("LICENSES/MIT.txt:\n    the reuse terms"), "{t}");
+    let f = program(&app, &["geo"]);
+    let (page, o) = bundle(&d, &f, &[]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(in_page(&page).contains("the reuse terms"), "{}", in_page(&page));
+}
+
+#[test]
+fn a_licenses_folder_with_no_text_stops_add_and_bundle() {
+    let d = root("reuse-no-text");
+    let app = d.join("app");
+    let dir = app.join("packages/geo");
+    package(&dir, "geo", None, &[("LICENSES/MIT.pdf", "%PDF terms\n")]);
+    let o = declare(&dir, "MIT");
+    assert_eq!(code(&o), 1, "{}", all(&o));
+    let o = wb(&["package", "add", &s(&dir), &s(&d.join("copy/geo"))]);
+    assert_eq!(code(&o), 4, "{}", all(&o));
+    assert!(err(&o).contains("K004") && err(&o).contains("LICENSES/"), "{}", err(&o));
+    assert!(!d.join("copy").exists());
+    let f = program(&app, &["geo"]);
+    let (page, o) = bundle(&d, &f, &[]);
+    assert_eq!(code(&o), 4, "{}", all(&o));
+    assert!(err(&o).contains("K004") && err(&o).contains("LICENSES/"), "{}", err(&o));
+    assert!(page.is_empty());
+}
+
+#[test]
+fn an_unlisted_license_agreement_pdf_ships_and_is_named() {
+    let d = root("agreement-pdf");
+    let app = d.join("app");
+    let dir = app.join("packages/geo");
+    package(&dir, "geo", None, &[]);
+    put(&dir.join("LicenseAgreement.pdf"), [0x25, 0x50, 0x44, 0x46, 0xff, 0xfe]);
+    let t = notices(&s(&dir));
+    assert!(
+        t.contains("WARNING: LicenseAgreement.pdf ships with the package but is not printed"),
+        "{t}"
+    );
+    let f = program(&app, &["geo"]);
+    let (page, o) = bundle(&d, &f, &[]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(
+        err(&o).contains("LicenseAgreement.pdf ships with the package but is not printed"),
+        "{}",
+        err(&o)
+    );
+    assert!(!err(&o).contains("K024"), "{}", err(&o));
+    assert!(in_page(&page).contains("LicenseAgreement.pdf"), "{}", in_page(&page));
+}

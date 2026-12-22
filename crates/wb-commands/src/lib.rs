@@ -297,6 +297,16 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
     }
 }
 
+/// `arg` as one word of a shell command: itself when nothing in it means anything to a shell, else single-quoted.
+pub(crate) fn shell_word(arg: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "_./-+=:,@%".contains(c);
+    if !arg.is_empty() && arg.chars().all(plain) {
+        arg.to_string()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
 #[cfg(test)]
 mod debugger_tests;
 

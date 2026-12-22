@@ -631,3 +631,47 @@ fn the_registered_codes_are_distinct_and_well_formed() {
         assert!(seen.contains(code), "{code}");
     }
 }
+
+/// A manifest declaring MIT whose only other listed file is `path`.
+fn licensed_by(path: &str) -> String {
+    format!(
+        "{{\"name\": \"x\", \"version\": \"1.0.0\", \"license\": \"MIT\", \"modules\": [\"x.bench\"], \"files\": {{\"x.bench\": \"{h}\", \"{path}\": \"{h}\"}}}}",
+        h = wb_package::hash_bytes(b"x")
+    )
+}
+
+#[test]
+fn a_text_in_the_root_licenses_folder_carries_a_declared_license() {
+    for p in [
+        "LICENSES/MIT.txt",
+        "LICENSES/CC-BY-SA-3.0.txt",
+        "LICENSES/LicenseRef-ours.txt",
+        "licenses/Apache-2.0",
+        "LICENSES/EUPL-1.2.md",
+    ] {
+        assert!(wb_package::is_license_text(p), "{p}");
+        assert!(wb_package::check_manifest(&licensed_by(p)).is_ok(), "{p}");
+    }
+}
+
+#[test]
+fn a_licenses_folder_with_no_license_text_is_still_refused() {
+    for p in [
+        "LICENSES/MIT.pdf",
+        "LICENSES/plate.png",
+        "LICENSES/index.bench",
+        "LICENSES/ids.json",
+        "LICENSES/README.md",
+        "LICENSES/NOTICE",
+        "LICENSES/REUSE.toml",
+        "LICENSES/old/MIT.txt",
+        "vendor/LICENSES/MIT.txt",
+        "docs/MIT.txt",
+    ] {
+        assert!(!wb_package::is_license_text(p), "{p}");
+        let found = wb_package::check_manifest(&licensed_by(p)).expect_err(p);
+        assert_eq!(found[0].code, "K004", "{p}");
+        assert!(found[0].message.contains("LICENSES/"), "{}", found[0].message);
+        assert!(found[0].fix.contains("LICENSES/"), "{}", found[0].fix);
+    }
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mechanical checks of what a guide-trial leg delivered. It cannot judge quality: a page that passes
 # every step may still be the wrong thing, or an ugly one. Read shot.png and the REPORT.
-#   1. every entry .bench (any .bench outside a packages/ folder, wb/ and bin/) passes `wb bench check`;
+#   1. every entry .bench (any .bench outside a packages/ folder, wb/, bin/ and downloads/) passes `wb bench check`;
 #      one that holds a `workbench` block also passes `wb check`
 #   2. page.html exists, or `wb bundle` makes one from the entry file
 #      A native task (tasks/<task>.native) has no Bench: native/check.js compiles main.c with -Wall -Wextra -Werror,
@@ -125,7 +125,7 @@ fi
 
 # Entry files: .bench outside packages/, wb/ and bin/, sorted.
 entries=()
-while IFS= read -r f; do entries+=("$f"); done < <(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" -o -path "$leg/.wb-bin" -o -name packages \) -prune -o -type f -name '*.bench' -print | drop_repo_copies "$leg" | LC_ALL=C sort)
+while IFS= read -r f; do entries+=("$f"); done < <(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" -o -path "$leg/.wb-bin" -o -path "$leg/downloads" -o -name packages \) -prune -o -type f -name '*.bench' -print | drop_repo_copies "$leg" | LC_ALL=C sort)
 
 # A leg that delivered only a bundled page.html (worked in $TMPDIR, say): check the sources the page embeds, written
 # to <leg>.run/recovered/, entries named "recovered/<file>" so the log says where they came from.

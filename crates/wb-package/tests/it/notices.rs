@@ -314,6 +314,10 @@ fn a_name_says_whether_a_file_is_a_license_text_only_looks_like_one_or_neither()
         "LICENSE-MIT.pdf",
         "MIT-LICENSE.pdf",
         "LicenseAgreement.txt",
+        "LicenseAgreement.pdf",
+        "license-agreement.docx",
+        "Software Licence Agreement.pdf",
+        "vendor/licenseagreement.PDF",
         "MITLICENSE",
         "LICENSE2",
         "licensing.md",
@@ -334,7 +338,8 @@ fn a_name_says_whether_a_file_is_a_license_text_only_looks_like_one_or_neither()
         "license-plate.PDF",
         "copyright.png",
         "LICENSES/plate.png",
-        "LicenseAgreement.pdf",
+        "agreement.pdf",
+        "license-plate-agreement.png",
         "mit.png",
         "zlib.zip",
     ];
@@ -548,4 +553,12 @@ fn a_later_entry_that_matches_the_one_before_says_nothing_extra() {
     put(&mut f, MANIFEST_PATH, &wb_base::json::canonical(&Value::Object(m)));
     let t = report(f);
     assert!(t.contains("    2. ") && !t.contains("differs"), "{t}");
+}
+
+#[test]
+fn a_reuse_packages_texts_carry_its_license_and_are_printed() {
+    let f = package(Some("MIT"), &[("LICENSES/MIT.txt", "reuse terms\n")]);
+    assert!(kinds(f.clone()).is_empty(), "{:?}", kinds(f.clone()));
+    let t = report(f);
+    assert!(t.contains("x 0.1.0, LICENSES/MIT.txt:\n    reuse terms\n"), "{t}");
 }

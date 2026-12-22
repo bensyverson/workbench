@@ -19,7 +19,7 @@ let zip = zip_stored(&entries)?;                 // the same bytes the retired J
 ```
 tiles/
   wb-package.json   the manifest: data, read before anything else
-  LICENSE           the text of the license the manifest declares (with "license": this or another license text at the root)
+  LICENSE           the text of the license the manifest declares (with "license": this or another license text at the root, or LICENSES/<id>.txt)
   tiles.bench       a module
   lib/noise.bench   another, named by its exact path
   data/levels.json  any other file is data: hashed, never read as a module
@@ -30,7 +30,7 @@ tiles/
 | `name` | required; `^[a-z][a-z0-9]*$`; what `use <name>` finds. Not `page`, the built-in page's name, nor a reserved word (`bench_syntax::lexer::is_reserved`: `use record` could not be written) |
 | `version` | required; semver 2.0.0 |
 | `description` | optional string |
-| `license` | optional SPDX license expression (syntax only; there is no SPDX list). Declaring it requires a license text at the root in `files` (K004): `LICENSE`, `LICENSE-MIT`, `COPYING`, `MIT.txt` (`license::is_license_text`; a `NOTICE` or `REUSE.toml` is not one, nor is anything in a subfolder) |
+| `license` | optional SPDX license expression (syntax only; there is no SPDX list). Declaring it requires a license text in `files` (K004): at the root, `LICENSE`, `LICENSE-MIT`, `COPYING`, `MIT.txt`; or a text directly in the root's `LICENSES/` folder (`LICENSES/<id>.txt`, the REUSE layout) (`license::is_license_text`; a `NOTICE`, `REUSE.toml` or `LICENSES/README.md` is not one, nor is a picture or PDF, nor anything in another subfolder) |
 | `modules` | required, non-empty: exact paths of the package's `.bench` files. No globs |
 | `examples` | optional exact `.bench` paths: Programs that must check clean (the package's regression suite; the checker runs them, this crate only names them) |
 | `refusals` | optional `[{ module, code }]`: a `.bench` file that must be refused, with the code: a registry code (capital letters, three or more digits) or a language's own problem code, the name of its `check` case (MODULES.md `[check.code]`: an identifier starting lowercase, leaf `dzJcwU`). A module is not both an example and a refusal |
@@ -75,7 +75,7 @@ The rules of [package edits, origin and reload](../../project/2026-12-03-package
 | `notices_of(&[(label, Files)])` | per package: license, origin, changes, terms, license files' texts and warnings (all rights reserved, no text or only empty ones, not UTF-8, license changed). Under each origin entry after the first it names what differed from the one before (`differed` in the JSON), since "modified" speaks only of the last arrival. A text prints without its byte order mark. A package whose manifest cannot be read is listed under `unread`, never left out |
 | `format_notices`, `notices_json` | the report. Every control, bidi and other format character is spelled `\uXXXX`, license texts are indented, odd file names are quoted |
 | `license_terms` | the identifiers with share-alike, noncommercial or no-derivatives terms (by identifier; there is no SPDX list) |
-| `license::license_name(path)` | what a name says, in any letter case. `Text`, printed: a word `license`, `licence`, `copying`, `notice`, `unlicense`, `copyright` or `eula` (or a plural) in the name (`LICENSE.html`, `COPYING.LESSER`, `MIT-LICENSE`), `notice`, `copying` or `copyright` as a capitalized part (`ThirdPartyNotices.txt`), a stem that is a common SPDX id (`MIT.txt`, `OFL.txt`), any file under `LICENSES/`, or `REUSE.toml`. `Unprinted`, named in a warning: a text holding a NUL, "license" inside a longer word (`LicenseAgreement.txt`), or a picture, PDF or office file whose whole name says license (`LICENSE.pdf`, not `license-plate.png` or `copyright.png`). Source and data files (`license.bench`, `.js`, `.json`, `.csv`, other `.toml`) are neither. Either kind is part of the package even when it is not UTF-8 (`is_license_file`) |
+| `license::license_name(path)` | what a name says, in any letter case. `Text`, printed: a word `license`, `licence`, `copying`, `notice`, `unlicense`, `copyright` or `eula` (or a plural) in the name (`LICENSE.html`, `COPYING.LESSER`, `MIT-LICENSE`), `notice`, `copying` or `copyright` as a capitalized part (`ThirdPartyNotices.txt`), a stem that is a common SPDX id (`MIT.txt`, `OFL.txt`), any file under `LICENSES/`, or `REUSE.toml`. `Unprinted`, named in a warning: a text holding a NUL, "license" inside a longer word (`LicenseAgreement.txt`), or a picture, PDF or office file whose whole name says license (`LICENSE.pdf`, not `license-plate.png` or `copyright.png`), or names a license agreement (`LicenseAgreement.pdf`). Source and data files (`license.bench`, `.js`, `.json`, `.csv`, other `.toml`) are neither. Either kind is part of the package even when it is not UTF-8 (`is_license_file`) |
 | `Notices::skipped_link(label, path)` | a warning that a link was not read; the verbs call it for every link in a package |
 
 ## Invariants
@@ -104,7 +104,7 @@ The rules of [package edits, origin and reload](../../project/2026-12-03-package
 |---|---|
 | K001 | No `wb-package.json`, or one that is not UTF-8 text, JSON with no repeated key, or a JSON object |
 | K002 | A manifest field that is missing, unknown or the wrong shape: a glob, a path that is not a normalized relative path, holds a format control, names a dotfile or is a file and a folder of another,  a module that does not end in `.bench`, a bad name (`page` and the reserved words among them), version, license expression, hash, refusal code or origin entry, a module that is both an example and a refusal |
-| K004 | A file the manifest names (in `files`, `modules`, `examples` or `refusals`) that `files` does not list, a declared license with no license text at the root in `files`, or a file in `files` that the package does not hold (all warnings for an `Authored` package) |
+| K004 | A file the manifest names (in `files`, `modules`, `examples` or `refusals`) that `files` does not list, a declared license with no license text at the root or in `LICENSES/` in `files`, or a file in `files` that the package does not hold (all warnings for an `Authored` package) |
 | K005 | A file in the package that the manifest's `files` does not list (a warning for an `Authored` package) |
 | K006 | A file whose hash is not the one the manifest lists: it changed after the package was hashed (a warning for an `Authored` package) |
 | K007 | A `.bench` module that is not UTF-8 text |

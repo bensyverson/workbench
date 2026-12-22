@@ -1,6 +1,7 @@
 //! `wb package add` and `wb package mine`: a package arriving from elsewhere, its origin recorded, and a person
 //! taking the last record off. The rules are `wb-package`'s; this is the folders.
 
+use crate::package_hash::linked_folder_line;
 use crate::package_notices::warning_lines;
 use crate::{Exit, Host, Output, PathKind, help};
 use std::path::Path;
@@ -343,14 +344,9 @@ pub(crate) fn mine(args: &[&str], host: &dyn Host) -> Output {
         "{path}: removed the last origin entry: {}",
         origin_line(&removed)
     ));
-    // the write went through the link, to a folder the argument does not name
-    let folder = trimmed(trimmed(dir).trim_end_matches("/."));
-    if host.path_kind(folder) == Ok(PathKind::Link) {
-        let real = host.real_path(folder).unwrap_or_default();
+    if let Some(line) = linked_folder_line(host, dir) {
         said.push('\n');
-        said.push_str(&visible(&format!(
-            "{dir} is a link: the folder it names was changed, {real}"
-        )));
+        said.push_str(&line);
     }
     let rest = match removal.remaining {
         0 => "no origin is left: its edits are just edits".to_string(),

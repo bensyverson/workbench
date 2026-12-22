@@ -1,6 +1,6 @@
 //! `wb bundle`: the single-file page.
 
-use crate::{Exit, Host, Output};
+use crate::{Exit, Host, Output, shell_word};
 use bench_check::{PackageNote, SourceProvider};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -250,16 +250,6 @@ fn notices_command(files: &[&str], packages: &[&str]) -> String {
     words.extend(files.iter().map(|f| shell_word(f)));
     words.extend(packages.iter().map(|p| format!("--package {}", shell_word(p))));
     words.join(" ")
-}
-
-/// `arg` as one word of a shell command: itself when nothing in it means anything to a shell, else single-quoted.
-fn shell_word(arg: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "_./-+=:,@%".contains(c);
-    if !arg.is_empty() && arg.chars().all(plain) {
-        arg.to_string()
-    } else {
-        format!("'{}'", arg.replace('\'', "'\\''"))
-    }
 }
 
 /// The K027 warning, when a page is over the cap a published artifact holds: the page is still written, but the publish

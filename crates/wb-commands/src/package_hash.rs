@@ -1,6 +1,6 @@
 //! `wb package hash`: fills a package manifest's `files` with each file's hash.
 
-use crate::{Exit, Host, Output, help};
+use crate::{Exit, Host, Output, PathKind, help, shell_word};
 use wb_base::json::{Value, parse};
 use wb_base::{OrderedMap, Severity};
 use wb_package::{FileHashes, MANIFEST_PATH, check_package, file_hashes, pretty};
@@ -22,6 +22,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         return Output::usage("usage: wb package hash <dir>. See `wb package hash --help`.\n");
     };
     let dir = if dir.len() > 1 { dir.trim_end_matches('/') } else { dir };
+    let word = wb_package::visible(&shell_word(dir));
     let manifest_path = format!("{dir}/{MANIFEST_PATH}");
     let files = match host.read_folder(dir) {
         Ok(f) => f,
@@ -29,7 +30,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             return Output::fail(
                 Exit::Target,
                 format!(
-                    "cannot read the folder `{dir}`: {e}. Check the path, then run `wb package hash {dir}` again.\n"
+                    "cannot read the folder `{dir}`: {e}. Check the path, then run `wb package hash {word}` again.\n"
                 ),
             );
         }
@@ -38,7 +39,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         return Output::fail(
             Exit::Target,
             format!(
-                "`{dir}` has no {MANIFEST_PATH}. Write one with a \"name\" (the folder's), a \"version\" and \"modules\" (the .bench files it offers), for example {{\"name\": \"tiles\", \"version\": \"1.0.0\", \"modules\": [\"tiles.bench\"]}}, then run `wb package hash {dir}` again.\n"
+                "`{dir}` has no {MANIFEST_PATH}. Write one with a \"name\" (the folder's), a \"version\" and \"modules\" (the .bench files it offers), for example {{\"name\": \"tiles\", \"version\": \"1.0.0\", \"modules\": [\"tiles.bench\"]}}, then run `wb package hash {word}` again.\n"
             ),
         );
     };
@@ -52,7 +53,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             return Output::fail(
                 Exit::Target,
                 format!(
-                    "`{manifest_path}` is not a JSON object, so it was left as it was. Write it as {{\"name\": ..., \"version\": ..., \"modules\": [...]}}, then run `wb package hash {dir}` again.\n"
+                    "`{manifest_path}` is not a JSON object, so it was left as it was. Write it as {{\"name\": ..., \"version\": ..., \"modules\": [...]}}, then run `wb package hash {word}` again.\n"
                 ),
             );
         }
@@ -72,7 +73,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         return Output::fail(
             Exit::Target,
             wb_package::visible(&format!(
-                "`{dir}/{}` is a link, which is not read, so the manifest was left as it was. Put the files themselves in the folder, then run `wb package hash {dir}` again.",
+                "`{dir}/{}` is a link, which is not read, so the manifest was left as it was. Put the files themselves in the folder, then run `wb package hash {word}` again.",
                 l.path
             )) + "\n",
         );
@@ -93,9 +94,13 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             return Output::fail(
                 Exit::Target,
                 format!(
-                    "cannot write `{manifest_path}`: {e}. Check that it is writable, then run `wb package hash {dir}` again.\n"
+                    "cannot write `{manifest_path}`: {e}. Check that it is writable, then run `wb package hash {word}` again.\n"
                 ),
             );
+        }
+        if let Some(line) = linked_folder_line(host, dir) {
+            stdout.push_str(&line);
+            stdout.push('\n');
         }
         for r in &rows {
             stdout.push_str(r);
@@ -126,11 +131,22 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     Output {
         stdout,
         stderr: format!(
-            "The hashes are filled in, but the package is not valid yet:\n{}Fix the manifest, then run `wb package hash {dir}` again.\n",
+            "The hashes are filled in, but the package is not valid yet:\n{}Fix the manifest, then run `wb package hash {word}` again.\n",
             problems.concat()
         ),
         exit: Exit::No,
     }
+}
+
+/// What a verb that wrote into `dir` says when `dir` is a link: the write went to a folder its argument does not name.
+pub(crate) fn linked_folder_line(host: &dyn Host, dir: &str) -> Option<String> {
+    // `link/` and `link/.` name the link too
+    let folder = dir.trim_end_matches('/').trim_end_matches("/.").trim_end_matches('/');
+    let folder = if folder.is_empty() { dir } else { folder };
+    (host.path_kind(folder) == Ok(PathKind::Link)).then(|| {
+        let real = host.real_path(folder).unwrap_or_default();
+        wb_package::visible(&format!("{dir} is a link: the folder it names was changed, {real}"))
+    })
 }
 
 /// A manifest's text split into its byte order mark, if any, and the JSON.

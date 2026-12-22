@@ -278,3 +278,66 @@ fn a_module_that_is_not_utf8_is_one_k007_finding() {
     assert!(!all(&o).contains("K004"), "{}", all(&o));
     assert!(!all(&o).contains("skipped tiles.bench"), "{}", all(&o));
 }
+
+#[test]
+fn hashing_through_a_linked_folder_says_which_folder_was_written() {
+    let d = hand_written("linked-real");
+    let link = root("linked-from").join("here");
+    std::os::unix::fs::symlink(&d, &link).expect("symlink");
+    let dir = link.display().to_string();
+    let real = d.canonicalize().expect("real").display().to_string();
+    for arg in [dir.clone(), format!("{dir}/"), format!("{dir}/.")] {
+        std::fs::write(d.join("data/names.json"), format!("[\"{}\"]", arg.len())).expect("write");
+        let o = wb(&["package", "hash", &arg]);
+        assert_eq!(code(&o), 0, "{}", all(&o));
+        let said = out(&o);
+        assert!(
+            said.contains("is a link: the folder it names was changed") && said.contains(&real),
+            "{arg}: {said}"
+        );
+    }
+    // nothing written, nothing to say; and a folder that is no link draws no such line
+    let o = wb(&["package", "hash", &dir]);
+    assert!(
+        out(&o).starts_with("unchanged") && !out(&o).contains("is a link"),
+        "{}",
+        out(&o)
+    );
+    let plain = hand_written("not-linked");
+    let o = wb(&["package", "hash", &plain.display().to_string()]);
+    assert!(!out(&o).contains("is a link"), "{}", out(&o));
+}
+
+#[test]
+fn the_run_it_again_hints_quote_a_folder_a_shell_would_split() {
+    let quoted = |d: &Path| format!("`wb package hash '{}'`", d.display());
+    let run = |d: &Path| err(&wb(&["package", "hash", &d.display().to_string()]));
+    let base = root("quoted hints");
+
+    let gone = base.join("no such folder");
+    assert!(run(&gone).contains(&quoted(&gone)), "{}", run(&gone));
+
+    let bare = base.join("no manifest");
+    put(&bare.join("a.bench"), MODULE);
+    assert!(run(&bare).contains(&quoted(&bare)), "{}", run(&bare));
+
+    let broken = base.join("bad json");
+    put(&broken.join("wb-package.json"), "[1");
+    assert!(run(&broken).contains(&quoted(&broken)), "{}", run(&broken));
+
+    let invalid = base.join("not valid");
+    put(&invalid.join("wb-package.json"), "{\"name\": \"tiles\"}");
+    assert!(run(&invalid).contains(&quoted(&invalid)), "{}", run(&invalid));
+
+    let linked = base.join("linked license");
+    put(&linked.join("wb-package.json"), "{\"name\": \"tiles\"}");
+    std::os::unix::fs::symlink(base.join("elsewhere"), linked.join("LICENSE")).expect("symlink");
+    assert!(run(&linked).contains(&quoted(&linked)), "{}", run(&linked));
+
+    let plain = root("plain-hint");
+    let said = run(&plain);
+    assert!(
+        said.contains(&format!("`wb package hash {}`", plain.display())),
+        "{said}"
+    );
+}
