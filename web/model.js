@@ -7,8 +7,9 @@
  * first one waits for the person's consent, and an answer may take minutes. */
 export const USE_MS = 10_000;
 
-/** A string with each lone surrogate replaced, which the core could not read as JSON. */
-const wellFormed = (/** @type {string} */ _key, /** @type {unknown} */ v) => (typeof v === "string" ? v.replace(/\p{Surrogate}/gu, "�") : v);
+/** A string with each lone surrogate replaced, which the core could not read as JSON. The replacement is
+ * written as an escape: an artifact host refuses a page that holds the character. */
+const wellFormed = (/** @type {string} */ _key, /** @type {unknown} */ v) => (typeof v === "string" ? v.replace(/\p{Surrogate}/gu, "\u{fffd}") : v);
 
 /** @param {unknown} said  empty where it cannot be written, which the core reads as no answer it can take */
 function write(said) {

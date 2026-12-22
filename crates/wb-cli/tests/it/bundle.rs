@@ -48,6 +48,22 @@ fn bundle_writes_one_html_file_with_the_wasm_and_the_documents_inside() {
     assert!(!html.contains("<!--wb:"));
 }
 
+/// An artifact host refuses a page that holds U+FFFD, taking it for a sign of broken UTF-8, so none of the page's own
+/// files may write one: they spell it as an escape.
+#[test]
+fn a_bundled_page_holds_no_replacement_character() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bundle-replacement");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bench = dir.join("x.bench");
+    std::fs::write(&bench, "bench 1\n").unwrap();
+    let html = dir.join("x.html");
+    let o = wb(&["bundle", bench.to_str().unwrap(), "--out", html.to_str().unwrap()]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let page = std::fs::read_to_string(&html).unwrap();
+    let at = page.lines().position(|l| l.contains('\u{fffd}'));
+    assert_eq!(at, None, "line {:?} of the page holds U+FFFD", at.map(|n| n + 1));
+}
+
 #[test]
 fn bundle_titles_the_page_by_the_programs_stem_and_title_overrides_it() {
     let wasm = scratch("core-title.wasm", &[0, 97, 115, 109, 1, 0, 0, 0]);
