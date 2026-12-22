@@ -1,11 +1,15 @@
-//! `wb run --live` (bench/HOST.md `[host.live]`): a fetch to an origin the person named is performed by the transport
-//! the caller gives. The core opens no connection and reads no file of its own.
+//! `wb run --live` (bench/HOST.md `[host.live]`, `[host.live-models]`): a fetch to an origin the person named, and an
+//! ask where they said `models`, is performed by the transport the caller gives. The core opens no connection and reads
+//! no file of its own.
 
 use super::Page;
 use super::host::Host;
 use crate::session_run::fetched;
 use wb_base::{Value, canonical};
+use wb_host::Stopped;
+use wb_host::ask::{AnsweredBy, Fallback, preferred};
 use wb_host::live::{Reply, Transport, perform};
+use wb_host::model::{self, Absent, Models, Row};
 use wb_host::secrets::Secrets;
 use wb_run::{Asked, Outcome, Refusal, blobs::MAX_BLOB_BYTES};
 
@@ -20,7 +24,9 @@ pub const MOST_LIVE_REQUESTS: u32 = 100;
 pub struct Live {
     /// The origins fetched for real.
     pub origins: Vec<String>,
-    /// Their endpoints' secrets, each bound to its origin.
+    /// The settings' rows for asks, when models are asked for real.
+    pub models: Option<Models>,
+    /// The secrets of the endpoints and of the rows, each bound to its origin: every reply is searched for all of them.
     pub secrets: Secrets,
     pub transport: Box<dyn Transport>,
     /// Called with the store's text before a write leaves.
@@ -61,11 +67,44 @@ impl Page {
     }
 }
 
+/// What the run makes of a model's outcome, where `by` answered.
+fn ran(outcome: model::Outcome, by: AnsweredBy) -> Outcome {
+    match outcome {
+        model::Outcome::Answered(mut answer) => {
+            answer.by = by;
+            Outcome::Answered(answer)
+        }
+        model::Outcome::Refused(why) => Outcome::Refused(match why {
+            Stopped::NotOffered => Refusal::NotOffered,
+            Stopped::Declined => Refusal::Declined,
+            Stopped::TooLarge => Refusal::TooLarge,
+            Stopped::Limited => Refusal::Limited,
+        }),
+        model::Outcome::Failed(why) => Outcome::Failed(why),
+        model::Outcome::Absent(absent) => Outcome::Failed(absent.why().to_string()),
+    }
+}
+
+/// What the run says of a fallback, from the row `from` to the row `to`.
+fn fell_back(absent: &Absent, from: &str, to: &str) -> String {
+    let why = match absent {
+        Absent::NotSent(why) => format!("{why}, so nothing was sent"),
+        Absent::NoSuchModel(_) => "the provider answered 404, it has no such model".to_string(),
+    };
+    format!("settings row `{from}`: {why}; the row `{to}` was asked")
+}
+
 impl Host {
-    /// Whether `asked` is a fetch to an origin that is performed.
+    /// Whether `asked` is performed: a fetch to an origin that is, or an ask where models are.
     pub(super) fn is_live(&self, asked: &Asked) -> bool {
-        let origins = self.live.as_ref().map_or(&[][..], |l| &l.origins);
-        asked.effect.request == "Fetch" && origins.iter().any(|o| o == origin(&asked.request))
+        let Some(live) = &self.live else {
+            return false;
+        };
+        match asked.effect.request {
+            "Fetch" => live.origins.iter().any(|o| o == origin(&asked.request)),
+            "Ask" => live.models.is_some(),
+            _ => false,
+        }
     }
 
     /// Performs the fetch `asked`, a write only once the store's file holds the kept values. `Err` when nothing is
@@ -79,16 +118,9 @@ impl Host {
             }
             return Err(Refusal::NotOffered);
         }
-        if let Some(most) = self.live.as_ref().map(|l| l.most)
-            && self.live_sent >= most
-        {
-            if !std::mem::replace(&mut self.past_most, true) {
-                self.notes.push(format!(
-                    "one run performs at most {most} live requests: this one and those after it are \
-                     `.refused(why: .limited)`; `--live-most <n>` changes it"
-                ));
-            }
-            return Err(Refusal::Limited);
+        self.within_most()?;
+        if asked.effect.request == "Ask" {
+            return self.ask_live(asked);
         }
         let kept = self.store.as_ref().map(|s| format!("{}\n", canonical(s)));
         let Some(live) = self.live.as_mut() else {
@@ -120,5 +152,59 @@ impl Host {
                 Reply::Failed(why) => Outcome::Failed(why),
             },
         )
+    }
+}
+
+impl Host {
+    /// The refusal of a request past the most the run sends.
+    fn within_most(&mut self) -> Result<(), Refusal> {
+        if let Some(most) = self.live.as_ref().map(|l| l.most)
+            && self.live_sent >= most
+        {
+            if !std::mem::replace(&mut self.past_most, true) {
+                self.notes.push(format!(
+                    "one run performs at most {most} live requests: this one and those after it are \
+                     `.refused(why: .limited)`; `--live-most <n>` changes it"
+                ));
+            }
+            return Err(Refusal::Limited);
+        }
+        Ok(())
+    }
+
+    /// Asks the `Model`'s preferred row and, only where that one is known not to have answered and the model falls
+    /// back, its tier's.
+    fn ask_live(&mut self, asked: &Asked) -> Result<Outcome, Refusal> {
+        let to = asked.request.get("to").unwrap_or(&Value::Null);
+        let tier = text(to, "tier");
+        let prefer = preferred(to);
+        let models = self.live.as_ref().and_then(|l| l.models.as_ref());
+        let row = |key: &str| models.and_then(|m| m.get(key)).cloned();
+        let first = prefer.and_then(row);
+        let may_fall = prefer.is_none() || Fallback::of(to) == Fallback::Tier;
+        let second = row(tier).filter(|_| may_fall);
+        let Some(first) = first else {
+            return Ok(match second {
+                Some(row) => ran(self.send_ask(asked, &row), AnsweredBy::Tier),
+                None => Outcome::Failed("the settings have no row for this model; nothing was sent".to_string()),
+            });
+        };
+        match (self.send_ask(asked, &first), second) {
+            (model::Outcome::Absent(absent), Some(second)) => {
+                self.within_most()?;
+                self.notes.push(fell_back(&absent, &first.key, &second.key));
+                Ok(ran(self.send_ask(asked, &second), AnsweredBy::Tier))
+            }
+            (outcome, _) => Ok(ran(outcome, AnsweredBy::Preferred)),
+        }
+    }
+
+    /// One request of an ask, counted as a fetch's is.
+    fn send_ask(&mut self, asked: &Asked, row: &Row) -> model::Outcome {
+        let Some(live) = &self.live else {
+            return model::Outcome::Refused(Stopped::NotOffered);
+        };
+        self.live_sent += 1;
+        model::perform(live.transport.as_ref(), &asked.request, row, &live.secrets)
     }
 }

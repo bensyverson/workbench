@@ -4,12 +4,14 @@
 #[path = "../../../wb-live/tests/it/server.rs"]
 mod server;
 
-use server::Server;
+pub(crate) use server::Server;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::run_live_models::{ASKER, DOWN, chat, go as go_asks, live as live_models, model_server, usual};
 
 const WB: &str = env!("CARGO_BIN_EXE_wb");
 
@@ -298,6 +300,47 @@ fn the_canary_is_in_nothing_the_run_makes_or_prints() {
         assert!(!o.contains(key()), "{o}");
     }
     assert_eq!(requests(&api).iter().filter(|r| r.contains(key())).count(), 8);
+    // an ask, a fallback and an echo of a model's server, its own files searched with the rest
+    let echo = Server::reading(|s, request| {
+        let auth = request
+            .lines()
+            .find_map(|l| l.strip_prefix("Authorization: "))
+            .unwrap_or("");
+        ok_body(s, 200, "", &chat("m", &format!("you sent {auth}")));
+    });
+    let gone = model_server(404, format!(r#"{{"error": {{"message": "{}"}}}}"#, key()));
+    let good = model_server(200, chat("m", "from the tier"));
+    d.put("asker.bench", ASKER);
+    for (name, preferred) in [
+        ("echo", echo.origin()),
+        ("gone", gone.origin()),
+        ("down", DOWN.to_string()),
+    ] {
+        d.put("models.json", &usual(&preferred, &good.origin()));
+        let record = go_asks(&[0, 1]) + &format!("record file={name}.json\n");
+        let flags = ["--store", "store.json", "--out", "out"];
+        let text = d.ok(&live_models("asker.bench", &flags), &record);
+        let json = d.ok(
+            &live_models("asker.bench", &[&flags[..], &["--json"]].concat()),
+            &record,
+        );
+        for o in [&text, &json] {
+            assert_eq!(
+                o.contains("|ai the response held the secret"),
+                name != "down",
+                "{name}: {o}"
+            );
+            assert_eq!(
+                o.contains("|ai tier balanced m from the tier"),
+                name == "down",
+                "{name}: {o}"
+            );
+            assert!(!o.contains(key()), "{name}: {o}");
+        }
+        assert!(d.0.join(format!("out/{name}.json")).exists(), "{name}");
+    }
+    let keyed = |s: &Server| s.all().iter().filter(|r| r.contains(key())).count();
+    assert_eq!((keyed(&echo), keyed(&gone), keyed(&good)), (4, 4, 2));
     std::fs::write(d.0.join("core.wasm"), [0, 97, 115, 109, 1, 0, 0, 0]).expect("write");
     let bundled = d.ok(
         &["bundle", "calls.bench", "--wasm", "core.wasm", "--out", "bundled"],

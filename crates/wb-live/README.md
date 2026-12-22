@@ -1,6 +1,6 @@
 # wb-live: what a live run needs of this machine
 
-What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`) reads and runs: the person's settings file and the system's `curl` as a child process. The rules (the request a `Fetch` makes, the binding of a secret to an origin, the echo search, the outcomes) are pure and in [wb-host](../wb-host/README.md); this crate holds the I/O. Native only in use, with no dependency outside the workspace.
+What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`, `[host.live-models]`) reads and runs: the person's settings file and the system's `curl` as a child process. The rules (the request a `Fetch` makes, the binding of a secret to an origin, the echo search, the outcomes) are pure and in [wb-host](../wb-host/README.md); this crate holds the I/O. Native only in use, with no dependency outside the workspace.
 
 ## API
 
@@ -8,7 +8,7 @@ What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`) reads 
 |---|---|
 | `Curl::new(vars, withheld, limits, scratch)` | the transport (`wb_host::live::Transport`): `vars` is this process's environment, filtered here; `withheld` names variables never passed (those that hold secrets); `limits` is the connect time (the time of the whole exchange is each request's `time`); `scratch` is where a request's body is written, in a new `0700` folder removed after it |
 | `Curl::present()` | whether there is a `curl` and `curl --version` runs |
-| `load_settings(named, env)`, `load(named, env)`, `settings_path(env)` | the settings (`secrets` and `models`), or their secrets alone: the file named, which must be there, else the default one, which may be missing |
+| `load(named, env)`, `settings_path(env)` | the settings, `secrets` and `models`: the file named, which must be there, else the default one, which may be missing |
 
 ## Invariants
 

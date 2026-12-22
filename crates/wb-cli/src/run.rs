@@ -14,7 +14,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>]... [--live-most <n>] [--settings <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>|models]... [--live-most <n>] [--settings <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -38,6 +38,8 @@ struct Args<'a> {
     policy: Option<&'a str>,
     /// `--live`'s origins.
     live: Vec<&'a str>,
+    /// `--live models`.
+    live_models: bool,
     /// `--live-most`'s number.
     live_most: Option<u32>,
     /// `--settings`' file.
@@ -61,6 +63,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         responses: None,
         policy: None,
         live: Vec::new(),
+        live_models: false,
         live_most: None,
         settings: None,
     };
@@ -97,11 +100,12 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
                 None => return Err(format!("`--policy` needs a file. {USAGE}")),
             },
             "--live" => match it.next() {
+                Some("models") => a.live_models = true,
                 Some(origin) => match wb_host::origin_problem(origin) {
                     None => a.live.push(origin),
-                    Some(why) => return Err(format!("`--live` takes an origin: {why}. {USAGE}")),
+                    Some(why) => return Err(format!("`--live` takes an origin or `models`: {why}. {USAGE}")),
                 },
-                None => return Err(format!("`--live` needs an origin. {USAGE}")),
+                None => return Err(format!("`--live` needs an origin or `models`. {USAGE}")),
             },
             "--live-most" => match it.next().and_then(|n| n.parse().ok()).filter(|n| *n > 0) {
                 Some(n) => a.live_most = Some(n),
@@ -137,14 +141,15 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
     if !a.sizes.is_empty() && !a.layouts {
         return Err(format!("`--size` goes with `--layouts`. {USAGE}"));
     }
-    if a.settings.is_some() && a.live.is_empty() {
+    let live = a.live_models || !a.live.is_empty();
+    if a.settings.is_some() && !live {
         return Err(format!("`--settings` goes with `--live`. {USAGE}"));
     }
-    if a.live_most.is_some() && a.live.is_empty() {
+    if a.live_most.is_some() && !live {
         return Err(format!("`--live-most` goes with `--live`. {USAGE}"));
     }
     // a live call is made now, not on the simulator's fixed day
-    if !a.live.is_empty() && !now_given {
+    if live && !now_given {
         let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         a.host.now_epoch_ms = since.map_or(a.host.now_epoch_ms, |d| d.as_millis() as i64);
         a.host.now_offset_minutes = 0;
@@ -592,11 +597,22 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
     }
     let store: Shared = store.map(|s| std::rc::Rc::new(std::cell::RefCell::new(s)));
     // looked for before anything runs: what `--live` needs and lacks
-    if !a.live.is_empty() {
+    if a.live_models || !a.live.is_empty() {
         let writer = keeper(store.clone(), std::fs::File::sync_all);
-        let most = a.live_most.unwrap_or(MOST_LIVE_REQUESTS);
-        page = match crate::live::live_of(&page, &a.live, a.settings, writer, most) {
-            Ok(live) => page.with_live(live),
+        let asked = crate::live::Asked {
+            origins: &a.live,
+            models: a.live_models,
+            models_denied: a.host.denied().any(|c| c == wb_host::Capability::Model),
+            settings: a.settings,
+            most: a.live_most.unwrap_or(MOST_LIVE_REQUESTS),
+        };
+        page = match crate::live::live_of(&page, &asked, writer) {
+            Ok((live, notes)) => {
+                for note in notes {
+                    complain(&format!("note: {note}\n"));
+                }
+                page.with_live(live)
+            }
             Err((exit, why)) => {
                 complain(&format!("{why}. Nothing ran.\n"));
                 return exit as i32;
@@ -759,6 +775,24 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    #[test]
+    fn a_run_that_asks_models_reads_the_real_clock_and_takes_the_live_flags() {
+        let args: Vec<String> = [
+            "a.bench",
+            "--live",
+            "models",
+            "--settings",
+            "s.json",
+            "--live-most",
+            "2",
+        ]
+        .map(String::from)
+        .to_vec();
+        let a = parse_args(&args).expect("arguments");
+        assert!(a.live_models && a.live.is_empty());
+        assert_ne!(a.host.now_epoch_ms, wb_host::DEFAULT_NOW_EPOCH_MS);
+    }
 
     #[test]
     fn the_file_is_on_the_disk_before_it_takes_the_stores_place_for_a_live_write() {

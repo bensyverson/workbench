@@ -1,7 +1,7 @@
 //! The headless host's fetches, asks and tool calls (bench/HOST.md `[host.headless]`, `[host.responses]`): there is
-//! no model and no server of tools, and no network but the origins `wb run --live` names, so each is answered by what
-//! `respond` queued for its port, else for a live origin by the network, else by a row of the response file, else
-//! refused `.notOffered`.
+//! no server of tools, and no network or model but what `wb run --live` names, so each is answered by what `respond`
+//! queued for its port, else where it is live by who performs it, else by a row of the response file, else refused
+//! `.notOffered`.
 
 use super::ask::answered;
 use super::effects::{MOST_REQUESTS, Queued, request_text};

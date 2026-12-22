@@ -5,4 +5,4 @@ mod head;
 mod settings;
 
 pub use curl::{Curl, Limits};
-pub use settings::{load, load_settings, settings_path};
+pub use settings::{load, settings_path};
