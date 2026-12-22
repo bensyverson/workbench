@@ -59,3 +59,7 @@ pub let pair = Workbench()
 `.show(<cell>)` lays out the parts' views, in the same cells as a package's `page` (`guide/topics/drawing.md`, Layout), naming views as `<part>.view.<view>`. A part's own `page` is ignored here.
 
 `wb bundle <workbench>.bench --out <page>.html` builds the page as for a Program.
+
+## A package from elsewhere
+
+Download it, then `wb package add <downloaded folder> packages/<package> --source <url>`: the copy records where it came from. When you edit it, keep its `LICENSE` and `origin`, and run `wb package hash packages/<package>` once, after editing. The page carries its license and whether you modified it (`wb package notices <program>.bench` prints that).

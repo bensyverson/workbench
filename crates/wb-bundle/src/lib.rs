@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+use wb_package::{Files, Notices};
+
 /// A document the page opens: a name and the file's bytes. A file whose bytes are UTF-8 is written as text in the page
 /// file (readable and editable there); any other (a picture, a ROM) as base64.
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +126,38 @@ fn page_title(docs: &[Doc], title: Option<&str>) -> String {
     escape_html(title.or(stem).unwrap_or("Bench"))
 }
 
+/// The notices report's data for the packages among `docs` (the kit's own are never documents of a page). `skipped`
+/// are the links the files were read past, as (package, path).
+pub fn notices_of_docs(docs: &[Doc], skipped: &[(String, String)]) -> Notices {
+    let mut packages: Vec<(String, Files)> = Vec::new();
+    for d in docs {
+        let Some(label) = d.package else { continue };
+        let at = packages.iter().position(|(l, _)| l == label).unwrap_or_else(|| {
+            packages.push((label.to_owned(), Files::new()));
+            packages.len() - 1
+        });
+        packages[at].1.insert(d.name.to_owned(), d.bytes.to_vec());
+    }
+    let mut notices = wb_package::notices_of(&packages);
+    for (label, path) in skipped {
+        notices.skipped_link(label, path);
+    }
+    notices
+}
+
+/// The notices as a page holds them: the report as inert, escaped text, so nothing a package holds can close the
+/// element. Empty when no package has a license, a license file or an origin.
+fn notices_element(docs: &[Doc], skipped: &[(String, String)]) -> String {
+    let notices = notices_of_docs(docs, skipped);
+    if !notices.belongs_in_a_page() {
+        return String::new();
+    }
+    format!(
+        "<template id=\"wb-notices\"><pre>{}</pre></template>\n",
+        escape_html(&wb_package::format_notices(&notices))
+    )
+}
+
 /// The single-file page: opens from disk with no sibling files. `title` is the page's `<title>`;
 /// `None` takes the Program's file stem.
 pub fn build(wasm: &[u8], docs: &[Doc], title: Option<&str>) -> String {
@@ -133,8 +167,20 @@ pub fn build(wasm: &[u8], docs: &[Doc], title: Option<&str>) -> String {
 /// [`build`] with a book: each of `book` is listed in `wb-docs` after the documents, with `"role":"book"` (its name is
 /// its path, `book/<file>`). The page reads them as the workbench's book, not as Programs or package files.
 pub fn build_with_book(wasm: &[u8], docs: &[Doc], book: &[Doc], title: Option<&str>) -> String {
+    build_skipping(wasm, docs, book, title, &[])
+}
+
+/// [`build_with_book`] for files read from folders with links in them: the notices name each of `skipped`.
+pub fn build_skipping(
+    wasm: &[u8],
+    docs: &[Doc],
+    book: &[Doc],
+    title: Option<&str>,
+    skipped: &[(String, String)],
+) -> String {
     let data = format!(
-        "<script type=\"application/octet-stream\" id=\"wb-wasm\" data-encoding=\"gzip\">{}</script>\n{}",
+        "{}<script type=\"application/octet-stream\" id=\"wb-wasm\" data-encoding=\"gzip\">{}</script>\n{}",
+        notices_element(docs, skipped),
         wb_base::base64::encode(&gzip::gzip(wasm)),
         docs_script(docs, book)
     );
@@ -314,5 +360,84 @@ mod tests {
             !docs.contains("\\ufffd") && !docs.contains('\u{FFFD}'),
             "no byte is guessed into text"
         );
+    }
+
+    fn licensed(text: &'static str) -> [Doc<'static>; 4] {
+        let of = |name, text| Doc::of_text(name, text, Some("geo"));
+        let manifest =
+            "{\"name\":\"geo\",\"version\":\"1.0.0\",\"license\":\"MIT\",\"modules\":[\"geo.bench\"],\"files\":{}}";
+        [
+            Doc::of_text("a.bench", "bench 1\n", None),
+            of("wb-package.json", manifest),
+            of("geo.bench", "bench 1\n"),
+            of("LICENSE", text),
+        ]
+    }
+
+    /// The text of the page's notices element, as the parser would give it: up to the first closing tag.
+    fn notices(page: &str) -> &str {
+        let start = page
+            .find("<template id=\"wb-notices\"><pre>")
+            .expect("a notices element")
+            + 31;
+        let rest = &page[start..];
+        &rest[..rest.to_ascii_lowercase().find("</").expect("closed")]
+    }
+
+    #[test]
+    fn a_page_carries_the_notices_of_a_licensed_package_and_its_text_cannot_close_the_element() {
+        let text = "Copyright A & B\n</template></TEMPLATE></pre></Script></script> --> <!-- <script>\nlast line\n";
+        let docs = licensed(text);
+        for page in [
+            build(&[1], &docs, None),
+            loader::page(
+                &[
+                    docs[0],
+                    docs[1],
+                    docs[2],
+                    Doc::of_text("LICENSE", "MIT terms\n", Some("geo")),
+                ],
+                &[],
+                None,
+            )
+            .expect("a page"),
+        ] {
+            assert_eq!(page.matches("id=\"wb-notices\"").count(), 1);
+            let n = notices(&page);
+            assert!(n.starts_with("Notices: 1 package\n"), "{n}");
+            assert!(n.contains("geo 1.0.0\n  license: MIT"), "{n}");
+            assert!(!n.contains('<') && !n.contains('>'), "{n}");
+        }
+        let page = build(&[1], &docs, None);
+        let n = notices(&page);
+        assert!(n.contains("Copyright A &amp; B"), "{n}");
+        assert!(
+            n.contains("&lt;/template&gt;&lt;/TEMPLATE&gt;") && n.contains("--&gt; &lt;!--"),
+            "{n}"
+        );
+        assert!(n.contains("    last line\n"), "the whole text is inside: {n}");
+    }
+
+    #[test]
+    fn a_page_of_packages_with_no_license_and_no_origin_carries_no_notices() {
+        let plain = Doc::of_text(
+            "wb-package.json",
+            "{\"name\":\"geo\",\"version\":\"1.0.0\",\"modules\":[\"geo.bench\"],\"files\":{}}",
+            Some("geo"),
+        );
+        let program = Doc::of_text("a.bench", "bench 1\n", None);
+        for docs in [vec![program], vec![program, plain]] {
+            assert!(!build(&[1], &docs, None).contains("<template id=\"wb-notices\""));
+            assert!(!loader::page(&docs, &[], None).expect("a page").contains("wb-notices"));
+        }
+    }
+
+    #[test]
+    fn a_package_whose_manifest_cannot_be_read_is_named_in_the_pages_notices() {
+        let docs = [
+            Doc::of_text("a.bench", "bench 1\n", None),
+            Doc::of_text("wb-package.json", "{", Some("geo")),
+        ];
+        assert!(notices(&build(&[1], &docs, None)).contains("geo: its manifest cannot be read"));
     }
 }

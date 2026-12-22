@@ -8,6 +8,7 @@ version.workspace = true
 [dependencies]
 wb-base = { path = "../wb-base" }
 wb-host = { path = "../wb-host" }
+wb-package = { path = "../wb-package" }
 
 [lints]
 workspace = true

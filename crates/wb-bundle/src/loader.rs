@@ -1,6 +1,6 @@
 //! The CDN loader: the page's runtime as a versioned npm package, and the small page that loads it.
 
-use crate::{BASE64, CSS, Doc, INDEX, MODULES, escape_html, join_modules, json_string, page_title};
+use crate::{BASE64, CSS, Doc, INDEX, MODULES, escape_html, join_modules, json_string, notices_element, page_title};
 
 const LICENSE: &str = "MIT";
 
@@ -97,6 +97,16 @@ fn rides_base64(d: &Doc) -> bool {
 /// `application/octet-stream` element that says `data-wb-encoding="base64"`. Short on purpose: an agent writes it whole.
 /// An error names a text file whose text holds `</script` or `<!--`.
 pub fn page(docs: &[Doc], book: &[Doc], title: Option<&str>) -> Result<String, String> {
+    page_skipping(docs, book, title, &[])
+}
+
+/// [`page`] whose notices name each of `skipped`, as [`crate::build_skipping`]'s do.
+pub fn page_skipping(
+    docs: &[Doc],
+    book: &[Doc],
+    title: Option<&str>,
+    skipped: &[(String, String)],
+) -> Result<String, String> {
     let base = format!("{CDN}/{PACKAGE_NAME}@{PACKAGE_VERSION}");
     let mut elements = String::new();
     for d in docs.iter().chain(book) {
@@ -124,8 +134,9 @@ pub fn page(docs: &[Doc], book: &[Doc], title: Option<&str>) -> Result<String, S
         }
     }
     Ok(format!(
-        "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{}</title>\n<div id=\"wb-root\"></div>\n{elements}<script src=\"{base}/{CORE_FILE}\"></script>\n<script type=\"module\" src=\"{base}/{PAGE_FILE}\"></script>\n",
-        page_title(docs, title)
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{}</title>\n<div id=\"wb-root\"></div>\n{}{elements}<script src=\"{base}/{CORE_FILE}\"></script>\n<script type=\"module\" src=\"{base}/{PAGE_FILE}\"></script>\n",
+        page_title(docs, title),
+        notices_element(docs, skipped)
     ))
 }
 

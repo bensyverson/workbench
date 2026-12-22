@@ -1,9 +1,9 @@
 //! `wb package hash`: fills a package manifest's `files` with each file's hash.
 
 use crate::{Exit, Host, Output, help};
-use wb_base::json::{Value, canonical, parse};
+use wb_base::json::{Value, parse};
 use wb_base::{OrderedMap, Severity};
-use wb_package::{FileHashes, MANIFEST_PATH, check_package, file_hashes};
+use wb_package::{FileHashes, MANIFEST_PATH, check_package, file_hashes, pretty};
 
 pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     let mut words = Vec::new();
@@ -45,7 +45,8 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     // A non-UTF-8 file the manifest does not list (a screenshot, say) is no part of the package: skipped and said so, not hashed.
     let (mut files, skipped) = carried_files(&files);
     let old_text = String::from_utf8_lossy(old_bytes).into_owned();
-    let mut manifest = match parse(&old_text) {
+    let (mark, bare) = without_mark(&old_text);
+    let mut manifest = match parse(bare) {
         Ok(Value::Object(m)) => m,
         Ok(_) | Err(_) => {
             return Output::fail(
@@ -56,13 +57,33 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             );
         }
     };
+    // a link is not read, so rewriting "files" would drop the license text at or behind one
+    let listed_under = |link: &str| match manifest.get("files") {
+        Some(Value::Object(f)) => f.iter().any(|(p, _)| {
+            wb_package::is_license_file(p) && p.strip_prefix(link).is_some_and(|rest| rest.starts_with('/'))
+        }),
+        _ => false,
+    };
+    if let Some(l) = host
+        .links_in(dir)
+        .iter()
+        .find(|l| (!l.folder && wb_package::is_license_file(&l.path)) || listed_under(&l.path))
+    {
+        return Output::fail(
+            Exit::Target,
+            wb_package::visible(&format!(
+                "`{dir}/{}` is a link, which is not read, so the manifest was left as it was. Put the files themselves in the folder, then run `wb package hash {dir}` again.",
+                l.path
+            )) + "\n",
+        );
+    }
     let new_hashes = file_hashes(&files);
     let rows = changes(&manifest, &new_hashes);
     let mut listed: Vec<(&String, &String)> = new_hashes.iter().collect();
     listed.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
     let files_value = Value::Object(listed.iter().map(|(p, h)| ((*p).clone(), Value::string(*h))).collect());
     manifest.insert("files".to_string(), files_value);
-    let new_text = pretty(&Value::Object(manifest));
+    let new_text = format!("{mark}{}", pretty(&Value::Object(manifest)));
     let count = new_hashes.len();
     let mut stdout = String::new();
     if new_text == old_text {
@@ -84,7 +105,8 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     }
     for p in &skipped {
         stdout.push_str(&format!(
-            "skipped {p}: not UTF-8 text; a package holds text files only\n"
+            "skipped {}: not UTF-8 text; a package holds text files only\n",
+            wb_package::visible(p)
         ));
     }
     files.insert(MANIFEST_PATH.to_string(), new_text.into_bytes());
@@ -111,6 +133,14 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
+/// A manifest's text split into its byte order mark, if any, and the JSON.
+fn without_mark(text: &str) -> (&'static str, &str) {
+    match text.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", text),
+    }
+}
+
 /// The files a package carries: every UTF-8 file, every `.bench` module (a module that is not UTF-8 is kept so the
 /// package check names it, K007) and every file the folder's manifest lists (a picture or a ROM the package ships, which
 /// travels as bytes), and the paths of the rest (sorted), which a package skips (K024: a non-text file nobody listed is
@@ -119,7 +149,7 @@ pub(crate) fn carried_files(files: &wb_package::Files) -> (wb_package::Files, Ve
     let listed: Vec<String> = match files
         .get(MANIFEST_PATH)
         .and_then(|m| std::str::from_utf8(m).ok())
-        .map(parse)
+        .map(|m| parse(without_mark(m).1))
     {
         Some(Ok(Value::Object(m))) => match m.get("files") {
             Some(Value::Object(f)) => f.iter().map(|(p, _)| p.clone()).collect(),
@@ -130,7 +160,12 @@ pub(crate) fn carried_files(files: &wb_package::Files) -> (wb_package::Files, Ve
     let mut kept = wb_package::Files::new();
     let mut skipped = Vec::new();
     for (p, b) in files.iter() {
-        if std::str::from_utf8(b).is_ok() || wb_package::paths::is_module_path(p) || listed.contains(p) {
+        // a license text is the package's own whatever its encoding
+        if std::str::from_utf8(b).is_ok()
+            || wb_package::paths::is_module_path(p)
+            || wb_package::is_license_file(p)
+            || listed.contains(p)
+        {
             kept.insert(p.clone(), b.clone());
         } else {
             skipped.push(p.clone());
@@ -162,6 +197,13 @@ pub fn hashed_manifest_all_missing_kept(manifest_text: &str, files: &wb_package:
     rewrite(manifest_text, files, MissingFiles::Keep)
 }
 
+/// [`hashed_manifest`], a license file the folder no longer holds still listed as it was: what `wb bundle` carries,
+/// so the notices a page reads from its own documents name the loss.
+pub(crate) fn hashed_manifest_listing_lost_licenses(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
+    let (carried, _) = carried_files(files);
+    rewrite(manifest_text, &carried, MissingFiles::KeepLicenses)
+}
+
 /// What a rewrite does with a path the manifest's `files` lists and the given set does not hold.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MissingFiles {
@@ -169,19 +211,21 @@ enum MissingFiles {
     Drop,
     /// Listed as delivered, hash included.
     Keep,
+    /// Only a license file is.
+    KeepLicenses,
 }
 
 fn rewrite(manifest_text: &str, files: &wb_package::Files, missing: MissingFiles) -> Option<String> {
-    let Ok(Value::Object(mut manifest)) = parse(manifest_text) else {
+    let Ok(Value::Object(mut manifest)) = parse(without_mark(manifest_text).1) else {
         return None;
     };
     let hashes = file_hashes(files);
     let mut listed: Vec<(String, Value)> = hashes.iter().map(|(p, h)| (p.clone(), Value::string(h))).collect();
-    if missing == MissingFiles::Keep
+    if missing != MissingFiles::Drop
         && let Some(Value::Object(old)) = manifest.get("files")
     {
         for (p, v) in old.iter() {
-            if !hashes.contains_key(p) {
+            if !hashes.contains_key(p) && (missing == MissingFiles::Keep || wb_package::is_license_file(p)) {
                 listed.push((p.clone(), v.clone()));
             }
         }
@@ -218,56 +262,6 @@ fn changes(manifest: &OrderedMap<String, Value>, new: &FileHashes) -> Vec<String
         }
     }
     rows
-}
-
-/// The manifest as text: an object a key to a line, a list of plain values on one line, two spaces
-/// of indent, a final newline.
-fn pretty(v: &Value) -> String {
-    let mut out = String::new();
-    write(v, 0, &mut out);
-    out.push('\n');
-    out
-}
-
-fn write(v: &Value, depth: usize, out: &mut String) {
-    let pad = |n: usize| "  ".repeat(n);
-    match v {
-        Value::Object(m) if !m.is_empty() => {
-            out.push_str("{\n");
-            let last = m.len() - 1;
-            for (i, (k, item)) in m.iter().enumerate() {
-                out.push_str(&pad(depth + 1));
-                out.push_str(&canonical(&Value::string(k.as_str())));
-                out.push_str(": ");
-                write(item, depth + 1, out);
-                out.push_str(if i == last { "\n" } else { ",\n" });
-            }
-            out.push_str(&pad(depth));
-            out.push('}');
-        }
-        Value::Array(items) if items.iter().any(|i| matches!(i, Value::Object(_) | Value::Array(_))) => {
-            out.push_str("[\n");
-            let last = items.len() - 1;
-            for (i, item) in items.iter().enumerate() {
-                out.push_str(&pad(depth + 1));
-                write(item, depth + 1, out);
-                out.push_str(if i == last { "\n" } else { ",\n" });
-            }
-            out.push_str(&pad(depth));
-            out.push(']');
-        }
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&canonical(item));
-            }
-            out.push(']');
-        }
-        other => out.push_str(&canonical(other)),
-    }
 }
 
 #[cfg(test)]

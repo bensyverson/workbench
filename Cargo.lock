@@ -494,6 +494,7 @@ version = "0.2.0"
 dependencies = [
  "wb-base",
  "wb-host",
+ "wb-package",
 ]
 
 [[package]]

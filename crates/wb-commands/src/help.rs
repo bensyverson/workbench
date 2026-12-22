@@ -345,11 +345,59 @@ wb package: work with a package folder (`packages/<name>/`, the folder `use <nam
 Kit packages
   wb help package <name>  a kit package's exported signatures from its `///` docs (@KIT@)
 
-Write verbs
-  wb package hash <dir>     fill wb-package.json's \"files\" with each file's sha256; prints what changed
+Read verbs
+  wb package notices <entry.bench or package folder>...  each package's license, origin, edits and license texts;
+                                                         `wb bundle` puts the same report in its page
 
-Exit codes: 0 ok, 1 written but the package is still not valid, 2 usage, 4 folder or manifest not usable.
-Run `wb package hash --help` for an example.
+Write verbs
+  wb package add <from> <to>  copy a package from elsewhere, recording its origin
+  wb package hash <dir>       fill wb-package.json's \"files\" with each file's sha256; prints what changed
+  wb package mine <dir>       drop the last origin record (the package is now yours)
+
+Exit codes: 0 ok, 1 the answer is no (see each verb), 2 usage, 3 the destination is taken, 4 a folder, file or
+manifest is not usable, 5 a write failed.
+Run `wb package <verb> --help` for an example.
+";
+
+pub(crate) const PACKAGE_ADD_HELP: &str = "\
+wb package add <from> <to> [--source <text>]
+
+Write verb. Copies the package folder <from> to <to>, its files unchanged, and appends an \"origin\"
+entry (source, name, version, license, file hashes) to the copy's wb-package.json, unless it already
+matches its last one. It fetches nothing: download <from> first. <to> must not exist, or be an empty
+folder; make it `packages/<name>/` so `use <name>` finds it. Links inside <from> are not copied, and one that hides a license text stops the copy.
+--source is one line saying where the package is from (a URL, say), never a path of this machine; the
+default is <from>'s folder name. A license never stops the copy; terms that bear on the use are warned.
+Exit 0 copied, 2 usage, 3 <to> is taken, 4 <from> is unreadable or its manifest does not describe its
+files (nothing written), 5 a write failed.
+
+example
+  wb package add <downloaded folder> packages/<name> --source <url>
+";
+
+pub(crate) const PACKAGE_MINE_HELP: &str = "\
+wb package mine <dir>
+
+Write verb. Removes the last \"origin\" entry of <dir>/wb-package.json, and only that: a person says the
+package is now theirs. Earlier entries stay. Each run removes one more. It proves no authorship.
+Exit 0 removed, 1 there is no origin, 2 usage, 4 the manifest cannot be read, 5 it cannot be written.
+
+example
+  wb package mine packages/<name>
+";
+
+pub(crate) const PACKAGE_NOTICES_HELP: &str = "\
+wb package notices <entry.bench or package folder>... [--package <folder>]... [--json]
+
+Read verb. For each package the Program uses (the kit's own aside), or for a package folder and what it
+uses: name, version, license, origin, whether it was modified since it last arrived, terms that bear on
+the use, warnings, and the license texts. It computes no license for the workbench and refuses none.
+`wb bundle` puts the same report in its page. --package and --json are as named; redirect to keep it.
+Exit 0 reported (warnings are part of the report), 2 usage, 4 a package or file cannot be read, and then
+nothing is reported.
+
+example
+  wb package notices <entry.bench> > NOTICES.txt
 ";
 
 pub(crate) const PACKAGE_HASH_HELP: &str = "\

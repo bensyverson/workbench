@@ -30,7 +30,9 @@ mod help_codes;
 mod help_package;
 mod help_pages;
 mod lowering_check;
+mod package_add;
 mod package_hash;
+mod package_notices;
 mod packages;
 mod play_args;
 mod play_print;
@@ -110,6 +112,27 @@ pub struct CoreWasm<'a> {
     pub build: &'a str,
 }
 
+/// What stands at a path, links not followed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathKind {
+    Absent,
+    EmptyDir,
+    Dir,
+    File,
+    Link,
+    /// A part of the path before its end is a file.
+    UnderFile,
+}
+
+/// A link under a package folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// Relative to the folder, `/`-separated.
+    pub path: String,
+    /// Whether it leads to a folder. A broken or looping link does not.
+    pub folder: bool,
+}
+
 /// Where a command's files come from. The one place a disk is touched is whatever implements
 /// this (the `wb` binary's disk host, an in-memory host in tests).
 pub trait Host: SourceProvider {
@@ -135,6 +158,42 @@ pub trait Host: SourceProvider {
     }
     /// Writes a file; the only verbs that call it are the ones that say they write.
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
+    /// What stands at `path`, for the verbs that must not write over anything.
+    fn path_kind(&self, _path: &str) -> Result<PathKind, String> {
+        Err("this host holds no folders".to_string())
+    }
+    /// `path` made absolute, its links followed as far as it exists.
+    fn real_path(&self, _path: &str) -> Result<String, String> {
+        Err("this host holds no folders".to_string())
+    }
+    /// Writes a new file and the folders it needs; fails if anything is there already.
+    fn create_new(&self, _path: &str, _bytes: &[u8]) -> Result<(), String> {
+        Err("this host holds no folders".to_string())
+    }
+    /// Makes one folder, its parent being there; fails if anything is there already.
+    fn create_dir(&self, _path: &str) -> Result<(), String> {
+        Err("this host holds no folders".to_string())
+    }
+    /// Moves a file or folder to a path where nothing is, or a folder onto an empty one.
+    fn rename(&self, _from: &str, _to: &str) -> Result<(), String> {
+        Err("this host holds no folders".to_string())
+    }
+    /// Removes a folder, only if it is empty.
+    fn remove_dir(&self, _path: &str) -> Result<(), String> {
+        Err("this host holds no folders".to_string())
+    }
+    /// Removes a file, or a folder with all it holds: for what a command made itself and must take back.
+    fn remove_tree(&self, _path: &str) -> Result<(), String> {
+        Err("this host holds no folders".to_string())
+    }
+    /// The links under a folder, by path relative to it, dotfiles aside: what `read_folder` does not read.
+    fn links_in(&self, _dir: &str) -> Vec<Link> {
+        Vec::new()
+    }
+    /// The home folder, whose path and name no package or report may carry.
+    fn home_dir(&self) -> Option<String> {
+        None
+    }
     /// The page's wasm core, when this host carries one (the `wb` binary embeds it, so `wb bundle` needs no `--wasm`).
     fn embedded_core(&self) -> Option<CoreWasm<'_>> {
         None
@@ -215,9 +274,12 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ),
         ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::package_primer()),
         ["package", "hash", rest @ ..] => package_hash::run(rest, host),
+        ["package", "add", rest @ ..] => package_add::add(rest, host),
+        ["package", "mine", rest @ ..] => package_add::mine(rest, host),
+        ["package", "notices", rest @ ..] => package_notices::run(rest, host),
         ["package", other, ..] => Output::usage(format!(
             "`wb package {other}` is not a verb.{} Run `wb package` to list them.\n",
-            help::near(other, &["hash"]).map_or(String::new(), |n| format!(" Did you mean `wb package {n}`?"))
+            help::near(other, &["add", "hash", "mine", "notices"]).map_or(String::new(), |n| format!(" Did you mean `wb package {n}`?"))
         )),
         ["bench", other, ..] => Output::usage(format!(
             "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",

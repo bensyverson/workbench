@@ -8,7 +8,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
-use wb_commands::{CoreWasm, Host, run_cli};
+use wb_commands::{CoreWasm, Host, Link, PathKind, run_cli};
 
 mod book_run;
 mod export;
@@ -133,6 +133,39 @@ impl Host for DiskHost {
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
         write_atomically(Path::new(path), bytes).map_err(|e| e.to_string())
+    }
+    fn path_kind(&self, path: &str) -> Result<PathKind, String> {
+        disk_packages::path_kind(Path::new(path))
+    }
+    fn real_path(&self, path: &str) -> Result<String, String> {
+        let real = disk_packages::real_path(Path::new(path)).map_err(|e| e.to_string())?;
+        real.into_os_string()
+            .into_string()
+            .map_err(|_| "the path is not UTF-8".to_string())
+    }
+    fn create_new(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        disk_packages::create_new(Path::new(path), bytes).map_err(|e| e.to_string())
+    }
+    fn create_dir(&self, path: &str) -> Result<(), String> {
+        std::fs::create_dir(path).map_err(|e| e.to_string())
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<(), String> {
+        std::fs::rename(from, to).map_err(|e| e.to_string())
+    }
+    fn remove_dir(&self, path: &str) -> Result<(), String> {
+        std::fs::remove_dir(path).map_err(|e| e.to_string())
+    }
+    fn remove_tree(&self, path: &str) -> Result<(), String> {
+        disk_packages::remove_tree(Path::new(path)).map_err(|e| e.to_string())
+    }
+    fn links_in(&self, dir: &str) -> Vec<Link> {
+        let mut links = Vec::new();
+        disk_packages::links_in(Path::new(dir), "", &mut links);
+        links
+    }
+    fn home_dir(&self) -> Option<String> {
+        let home = std::env::var("HOME").ok().filter(|h| !h.is_empty())?;
+        self.real_path(&home).ok()
     }
     fn embedded_core(&self) -> Option<CoreWasm<'_>> {
         embedded_core::EMBEDDED.map(|e| CoreWasm {

@@ -2,6 +2,9 @@
 //! tests run as parallel threads and link once. To add a test file: put it here and add
 //! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
 
+#[path = "../common/pkg.rs"]
+mod pkg;
+
 mod at;
 mod bench_out;
 mod bench_stats;
@@ -39,7 +42,9 @@ mod kit_packages;
 mod lowering_all;
 mod macos_robustness;
 mod metronome;
+mod package_add;
 mod package_hash;
+mod package_notices;
 mod packages;
 mod page_only_errors;
 mod play;

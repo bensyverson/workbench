@@ -129,6 +129,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         texts,
         packages: package_files,
         warnings: skipped,
+        links,
     } = match gather(&files, &packages, host, "wb bundle") {
         Ok(g) => g,
         Err(o) => return o,
@@ -197,14 +198,27 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         .iter()
         .map(|(name, text)| Doc::of_text(name, text, None))
         .collect();
+    notes.stderr.extend(links.iter().map(SkippedLink::line));
+    let skipped_links: Vec<(String, String)> = links.iter().map(|l| (l.package.clone(), l.path.clone())).collect();
+    let notices = wb_bundle::notices_of_docs(&docs, &skipped_links);
+    if notices.belongs_in_a_page() {
+        for line in crate::package_notices::warning_lines(&notices) {
+            notes.stderr.push_str(&line);
+            notes.stderr.push('\n');
+        }
+        notes.stdout.push_str(&format!(
+            "the page carries the notices of its packages (`{}` prints them)\n",
+            wb_package::visible(&notices_command(&files, &packages))
+        ));
+    }
     if loader {
-        let mut o = write_loader(out_path, &bytes, &docs, &book, title, notes, host);
+        let mut o = write_loader(out_path, &bytes, &docs, &book, title, &skipped_links, notes, host);
         if o.exit == Exit::Ok {
             o.stdout.push_str(&declaration_line(uses.as_ref()));
         }
         return o;
     }
-    let page = wb_bundle::build_with_book(&bytes, &docs, &book, title);
+    let page = wb_bundle::build_skipping(&bytes, &docs, &book, title, &skipped_links);
     match host.write_file(out_path, page.as_bytes()) {
         Ok(()) => {
             notes.stdout.push_str(&format!(
@@ -227,6 +241,24 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             Exit::Target,
             format!("cannot write `{out_path}`: {e}. Check the folder exists and is writable.\n"),
         ),
+    }
+}
+
+/// The `wb package notices` call that reports what this bundle's page holds, to paste in a shell.
+fn notices_command(files: &[&str], packages: &[&str]) -> String {
+    let mut words = vec!["wb package notices".to_string()];
+    words.extend(files.iter().map(|f| shell_word(f)));
+    words.extend(packages.iter().map(|p| format!("--package {}", shell_word(p))));
+    words.join(" ")
+}
+
+/// `arg` as one word of a shell command: itself when nothing in it means anything to a shell, else single-quoted.
+fn shell_word(arg: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "_./-+=:,@%".contains(c);
+    if !arg.is_empty() && arg.chars().all(plain) {
+        arg.to_string()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
     }
 }
 
@@ -263,18 +295,20 @@ const LOADER_FILE: &str = "loader.html";
 
 /// `wb bundle --loader`: the loader page and the npm package's files, flat in the `--out` folder (it must exist, as every
 /// `--out` folder must). The package's `files` list keeps `loader.html` out of an `npm publish` run in that folder.
+#[allow(clippy::too_many_arguments)]
 fn write_loader(
     dir: &str,
     wasm: &[u8],
     docs: &[Doc],
     book: &[Doc],
     title: Option<&str>,
+    skipped: &[(String, String)],
     mut notes: Output,
     host: &dyn Host,
 ) -> Output {
     use wb_bundle::loader;
     let dir = dir.trim_end_matches('/');
-    let page = match loader::page(docs, book, title) {
+    let page = match loader::page_skipping(docs, book, title, skipped) {
         Ok(p) => p,
         Err(why) => return Output::fail(Exit::No, format!("refusing to write the loader: {why}")),
     };
@@ -320,6 +354,31 @@ pub struct Gathered {
     pub texts: Vec<(String, String)>,
     pub packages: Vec<PackageFile>,
     pub warnings: Vec<String>,
+    pub links: Vec<SkippedLink>,
+}
+
+/// A link in a package folder, which was read past.
+pub struct SkippedLink {
+    pub package: String,
+    /// The folder as the command found it.
+    pub dir: String,
+    /// The link, relative to the folder.
+    pub path: String,
+}
+
+impl SkippedLink {
+    /// The line a verb says of it on stderr.
+    pub(crate) fn line(&self) -> String {
+        let at = wb_package::visible(&format!("{}/{}", self.dir, self.path));
+        format!("skipped {at}: a link, which is not read, so nothing behind it is in the page or its notices\n")
+    }
+}
+
+/// What reading package folders has to say besides their documents.
+#[derive(Default)]
+struct Said {
+    warnings: Vec<String>,
+    links: Vec<SkippedLink>,
 }
 
 /// Reads `files` and the packages they use (the named `package_dirs`, then every `packages/<name>/` found as `wb check`
@@ -327,6 +386,26 @@ pub struct Gathered {
 /// found is a refusal (exit 4) whose advice says to run `command` again. A package file that is not UTF-8 text and that
 /// the manifest does not list is skipped with a line in `Gathered::warnings` (K024); one it lists travels as bytes.
 pub fn gather(files: &[&str], package_dirs: &[&str], host: &dyn Host, command: &str) -> Result<Gathered, Output> {
+    gather_as(files, package_dirs, host, command, Reading::Carry)
+}
+
+/// What the packages are read for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// To carry in a page: each manifest rehashed and valid.
+    Carry,
+    /// To report on: whole or nothing, so anything that could hide a package or a license text stops the read; a
+    /// manifest the report can warn about is read all the same.
+    Report,
+}
+
+pub(crate) fn gather_as(
+    files: &[&str],
+    package_dirs: &[&str],
+    host: &dyn Host,
+    command: &str,
+    reading: Reading,
+) -> Result<Gathered, Output> {
     let mut texts = Vec::new();
     for f in files {
         match host.read_entry(f) {
@@ -340,16 +419,51 @@ pub fn gather(files: &[&str], package_dirs: &[&str], host: &dyn Host, command: &
         }
     }
     let mut packages: Vec<PackageFile> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
+    let mut said = Said::default();
     for dir in package_dirs {
-        packages.append(&mut package_docs(dir, host, command, &mut warnings)?);
+        let found = read_package(dir, host, command, reading, &mut said)?;
+        hold(&mut packages, found, command)?;
     }
-    carry_found_packages(files, &texts, &mut packages, &mut warnings, host, command)?;
+    let programs = files
+        .iter()
+        .zip(&texts)
+        .map(|(path, (_, text))| ((*path).to_owned(), text.clone()))
+        .collect();
+    // the package search starts beside the first file, else the first folder
+    let anchor = files.first().map(|f| (*f).to_owned()).or_else(|| {
+        package_dirs
+            .first()
+            .map(|d| format!("{d}/{}", wb_package::MANIFEST_PATH))
+    });
+    if let Some(anchor) = anchor {
+        carry_found_packages(&anchor, programs, &mut packages, &mut said, host, command, reading)?;
+    }
     Ok(Gathered {
         texts,
         packages,
-        warnings,
+        warnings: said.warnings,
+        links: said.links,
     })
+}
+
+/// Adds one folder's documents to those held. Two folders of one name would merge into one package that is neither,
+/// and drop one's license from the notices: the same documents are held once, different ones refused.
+fn hold(packages: &mut Vec<PackageFile>, found: Vec<PackageFile>, command: &str) -> Result<(), Output> {
+    let Some((label, _, _)) = found.first() else {
+        return Ok(());
+    };
+    let held: Vec<&PackageFile> = packages.iter().filter(|(l, _, _)| l == label).collect();
+    if held.is_empty() {
+        packages.extend(found);
+    } else if !held.iter().copied().eq(found.iter()) {
+        return Err(Output::fail(
+            Exit::Target,
+            format!(
+                "two folders hold a package named `{label}`, and one name finds one package. Keep one of them under that name, then run `{command}` again.\n"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// The check `wb bundle` runs over what it gathered (`wb bench check` per file, `wb check` for one that uses
@@ -358,56 +472,228 @@ pub fn check_gathered(files: &[&str], gathered: &Gathered, host: &dyn Host) -> R
     check_all(files, &gathered.packages, None, host).map(|(printed, _)| printed)
 }
 
-/// Every package a bundled file or a carried package `use`s that no `--package` named and the kit does not hold:
-/// found as `wb check` finds it (`packages/<name>/` in the first file's folder or the first folder above it with
-/// one) and carried along, or refused with where it looked. A page opened on a lone file would otherwise say A005.
+/// A text whose `use`s are still to be followed.
+struct Pending {
+    /// A Program file's path (its file imports are followed from it), or a package module's name.
+    from: String,
+    text: String,
+    program: bool,
+    /// Whether a report must be able to read it: a refusal module is not expected to parse.
+    required: bool,
+}
+
+/// The `.bench` files of a package's documents.
+fn modules_of(docs: &[PackageFile]) -> Vec<Pending> {
+    let listed = docs
+        .iter()
+        .find(|(_, name, _)| name == wb_package::MANIFEST_PATH)
+        .and_then(|(_, _, b)| std::str::from_utf8(b).ok())
+        .and_then(|t| wb_package::manifest_from(t, wb_package::PackageSource::Authored).ok())
+        .map(|(m, _)| m.modules)
+        .unwrap_or_default();
+    docs.iter()
+        .filter(|(_, name, _)| name.ends_with(".bench"))
+        .map(|(label, name, bytes)| Pending {
+            from: format!("{label}/{name}"),
+            text: String::from_utf8_lossy(bytes).into_owned(),
+            program: false,
+            required: listed.contains(name),
+        })
+        .collect()
+}
+
+/// `specifier` as written in the file at `from`: beside it, `.` and `..` resolved as the checker does.
+fn beside(from: &str, specifier: &str) -> String {
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    for s in specifier.split('/') {
+        match s {
+            "." => {}
+            ".." if parts.last().is_some_and(|p| !p.is_empty() && *p != "..") => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+/// Every package a bundled file, a file it imports or a carried package `use`s that no `--package` named and the kit
+/// does not hold: found as `wb check` finds it (`packages/<name>/` in the first file's folder or the first folder above
+/// it with one) and carried along, or refused with where it looked. A page opened on a lone file would otherwise say
+/// A005.
 fn carry_found_packages(
-    files: &[&str],
-    texts: &[(String, String)],
+    anchor: &str,
+    programs: Vec<(String, String)>,
     package_files: &mut Vec<PackageFile>,
-    warnings: &mut Vec<String>,
+    said: &mut Said,
     host: &dyn Host,
     command: &str,
+    reading: Reading,
 ) -> Result<(), Output> {
-    let Some(first) = files.first() else {
-        return Ok(());
-    };
     // the search starts at the folder of the file the page opens, which the host remembers as the last it read
-    let _ = host.read_entry(first);
+    let _ = host.read_entry(anchor);
+    let stop = |why: String| {
+        Output::fail(
+            Exit::Target,
+            format!(
+                "{}\n",
+                wb_package::visible(&format!("{why}, then run `{command}` again."))
+            ),
+        )
+    };
     let mut carried: HashSet<String> = package_files.iter().map(|(label, _, _)| label.clone()).collect();
-    let mut pending: Vec<(String, String)> = texts.to_vec();
-    pending.extend(
-        package_files
-            .iter()
-            .filter(|(_, name, _)| name.ends_with(".bench"))
-            .map(|(_, name, bytes)| (name.clone(), String::from_utf8_lossy(bytes).into_owned())),
-    );
-    while let Some((from, text)) = pending.pop() {
-        for u in &bench_syntax::parse(&text).file.uses {
-            if u.is_file || bench_check::is_builtin_package(&u.path) || carried.contains(&u.path) {
+    let mut seen: HashSet<String> = programs.iter().map(|(path, _)| path.clone()).collect();
+    let mut pending: Vec<Pending> = programs
+        .into_iter()
+        .map(|(from, text)| Pending {
+            from,
+            text,
+            program: true,
+            required: true,
+        })
+        .collect();
+    pending.extend(modules_of(package_files));
+    while let Some(p) = pending.pop() {
+        let parsed = bench_syntax::parse(&p.text);
+        if reading == Reading::Report && p.required && !parsed.ok() {
+            return Err(stop(format!(
+                "no report: `{}` does not parse, so the packages it uses are not all known. Fix it (`wb check`)",
+                p.from
+            )));
+        }
+        for u in &parsed.file.uses {
+            if u.is_file {
+                // a package's own files are all carried with it
+                if !p.program {
+                    continue;
+                }
+                let path = beside(&p.from, &u.path);
+                if !seen.insert(path.clone()) {
+                    continue;
+                }
+                match host.file(&path) {
+                    Some(text) => pending.push(Pending {
+                        from: path,
+                        text,
+                        program: true,
+                        required: true,
+                    }),
+                    None if reading == Reading::Report => {
+                        return Err(stop(format!(
+                            "no report: `{}` imports `{path}`, which cannot be read. Fix the path",
+                            p.from
+                        )));
+                    }
+                    None => {}
+                }
+                continue;
+            }
+            if bench_check::is_builtin_package(&u.path) || carried.contains(&u.path) {
                 continue;
             }
             let Some(dir) = host.package_dir(&u.path) else {
                 return Err(Output::fail(
                     Exit::Target,
                     format!(
-                        "`{from}` uses the package `{name}`, and no `packages/{name}/` folder is in the folder of `{first}` or above it. Make the folder, or name it with `--package <folder>`.\n",
+                        "`{from}` uses the package `{name}`, and no `packages/{name}/` folder is in the folder of `{anchor}` or above it. Make the folder, or name it with `--package <folder>`.\n",
+                        from = file_name(&p.from),
                         name = u.path
                     ),
                 ));
             };
-            let mut found = package_docs(&dir, host, command, warnings)?;
+            let found = read_package(&dir, host, command, reading, said)?;
             carried.insert(u.path.clone());
-            pending.extend(
-                found
-                    .iter()
-                    .filter(|(_, name, _)| name.ends_with(".bench"))
-                    .map(|(_, name, bytes)| (name.clone(), String::from_utf8_lossy(bytes).into_owned())),
-            );
-            package_files.append(&mut found);
+            pending.extend(modules_of(&found));
+            hold(package_files, found, command)?;
         }
     }
     Ok(())
+}
+
+/// One package folder's documents, and the links read past: each is said, and a report stops at a license file that
+/// is one, since its text is the thing the report is for.
+fn read_package(
+    dir: &str,
+    host: &dyn Host,
+    command: &str,
+    reading: Reading,
+    said: &mut Said,
+) -> Result<Vec<PackageFile>, Output> {
+    let links = host.links_in(dir);
+    if reading == Reading::Report
+        && let Some(l) = links.iter().find(|l| wb_package::link_hides_license(&l.path, l.folder))
+    {
+        let link = wb_package::visible(&format!("{dir}/{}", l.path));
+        return Err(Output::fail(
+            Exit::Target,
+            format!(
+                "no report: `{link}` is a link, which is not read, so its license text would be left out. Put the files themselves in the folder, then run `{command}` again.\n"
+            ),
+        ));
+    }
+    let found = match reading {
+        Reading::Carry => package_docs(dir, host, command, &mut said.warnings),
+        Reading::Report => report_docs(dir, host, command, &mut said.warnings),
+    }?;
+    if let Some((package, _, _)) = found.first() {
+        for l in links {
+            if !said.links.iter().any(|s| s.package == *package && s.path == l.path) {
+                said.links.push(SkippedLink {
+                    package: package.clone(),
+                    dir: dir.to_owned(),
+                    path: l.path,
+                });
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// A package folder's documents as a report reads them: every file the page would carry, the manifest as it is.
+fn report_docs(
+    dir: &str,
+    host: &dyn Host,
+    command: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<PackageFile>, Output> {
+    let stop = |why: String| {
+        Output::fail(
+            Exit::Target,
+            format!(
+                "{}\n",
+                wb_package::visible(&format!("no report: {why}, then run `{command}` again."))
+            ),
+        )
+    };
+    let folder = host
+        .read_folder(dir)
+        .map_err(|e| stop(format!("cannot read the package folder `{dir}`: {e}. Check it")))?;
+    let (files, skipped) = crate::package_hash::carried_files(&folder);
+    warnings.extend(skipped.iter().map(|p| {
+        let path = wb_package::visible(&format!("{dir}/{p}"));
+        format!("skipped {path}: not UTF-8 text and not listed in wb-package.json (K024)\n")
+    }));
+    let manifest = files
+        .get(wb_package::MANIFEST_PATH)
+        .ok_or_else(|| stop(format!("`{dir}` has no wb-package.json. Give a package's folder")))?;
+    let text = std::str::from_utf8(manifest)
+        .map_err(|_| stop(format!("`{dir}/wb-package.json` is not UTF-8 text. Save it as UTF-8")))?;
+    let (m, _) = wb_package::manifest_from(text, wb_package::PackageSource::Authored).map_err(|e| {
+        let found: Vec<String> = e.iter().map(|d| format!("{} {}", d.code, d.message)).collect();
+        stop(format!(
+            "`{dir}/wb-package.json`: {}. Fix the manifest",
+            found.join("; ")
+        ))
+    })?;
+    let mut out = vec![(m.name.clone(), wb_package::MANIFEST_PATH.to_owned(), manifest.clone())];
+    out.extend(
+        files
+            .iter()
+            .filter(|(p, _)| p.as_str() != wb_package::MANIFEST_PATH && !wb_package::paths::is_dot_path(p))
+            .map(|(p, b)| (m.name.clone(), p.clone(), b.clone())),
+    );
+    Ok(out)
 }
 
 /// The last path component, as the page names the document.
@@ -451,8 +737,9 @@ fn package_docs_inner(
     let folder = host.read_folder(dir).map_err(|e| unreadable(dir, &e))?;
     let (files, skipped) = crate::package_hash::carried_files(&folder);
     for p in &skipped {
+        let path = wb_package::visible(&format!("{dir}/{p}"));
         warnings.push(format!(
-            "skipped {dir}/{p}: not UTF-8 text and not listed in wb-package.json, so it is no part of the package (K024)\n"
+            "skipped {path}: not UTF-8 text and not listed in wb-package.json, so it is no part of the package (K024)\n"
         ));
     }
     // A module that is not text is the one K007 finding, as every tool words it, before the manifest is read.
@@ -478,10 +765,18 @@ fn package_docs_inner(
     let old = String::from_utf8(old.clone()).map_err(|_| unreadable(&manifest_path, "it is not UTF-8 text"))?;
     let manifest = crate::package_hash::hashed_manifest(&old, &files)
         .ok_or_else(|| unreadable(&manifest_path, "it is not a JSON object"))?;
-    let m = wb_package::check_manifest(&manifest).map_err(|e| {
-        let found: Vec<String> = e.iter().map(|d| format!("{} {}", d.code, d.message)).collect();
-        unreadable(&manifest_path, &found.join("; "))
-    })?;
+    let checked = |text: &str| {
+        wb_package::check_manifest(text).map_err(|e| {
+            let found: Vec<String> = e.iter().map(|d| format!("{} {}", d.code, d.message)).collect();
+            unreadable(&manifest_path, &found.join("; "))
+        })
+    };
+    // judged on what the folder holds: a declared license whose texts are all gone is refused here
+    let m = checked(&manifest)?;
+    // a license file the folder lost stays listed, so the page's report warns of it as `wb package notices` does
+    let manifest = crate::package_hash::hashed_manifest_listing_lost_licenses(&old, &files)
+        .ok_or_else(|| unreadable(&manifest_path, "it is not a JSON object"))?;
+    checked(&manifest)?;
     let mut out = vec![(
         m.name.clone(),
         wb_package::MANIFEST_PATH.to_owned(),
@@ -770,7 +1065,7 @@ mod tests {
         let text = "x".repeat(wb_bundle::ARTIFACT_CAP);
         let docs = [Doc::of_text("a.bench", &text, None)];
         let host = host_of(WASM_MAGIC);
-        let o = write_loader("d", WASM_MAGIC, &docs, &[], None, Output::ok(""), &host);
+        let o = write_loader("d", WASM_MAGIC, &docs, &[], None, &[], Output::ok(""), &host);
         assert_eq!(o.exit, Exit::Ok, "{}{}", o.stdout, o.stderr);
         assert!(o.stdout.contains("K027"), "{}", o.stdout);
         assert!(

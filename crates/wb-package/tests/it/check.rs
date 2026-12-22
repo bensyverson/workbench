@@ -356,3 +356,35 @@ fn duplicate_paths_gives_nothing_when_every_path_is_unique() {
     assert!(wb_package::duplicate_paths(["a.bench", "b.bench", "data/x.json"]).is_empty());
     assert!(wb_package::duplicate_paths([] as [&str; 0]).is_empty());
 }
+
+#[test]
+fn several_stale_hashes_on_disk_are_one_warning_naming_the_command_and_delivered_keeps_one_each() {
+    let list: [(&str, &[u8]); 3] = [
+        ("a.bench", MODULE.as_bytes()),
+        ("data/x.json", b"{}"),
+        ("data/y.json", b"[]"),
+    ];
+    let mut f = files(&list, &manifest_for(&list, ""));
+    f.insert("data/x.json".to_string(), b"[1]".to_vec());
+    f.insert("data/y.json".to_string(), b"[2]".to_vec());
+    let authored = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(severities(&authored), [("K006", wb_base::Severity::Warning)]);
+    let d = &authored.diagnostics[0];
+    assert!(
+        d.message.contains("data/x.json") && d.message.contains("data/y.json"),
+        "{}",
+        d.message
+    );
+    assert!(d.message.starts_with("2 files"), "{}", d.message);
+    assert!(d.fix.contains("wb package hash"), "{}", d.fix);
+    assert!(!d.message.contains('\n') && !d.fix.contains('\n'));
+    assert_eq!(codes(&check_package(&f)), ["K006", "K006"]);
+}
+
+#[test]
+fn an_unlisted_license_file_that_is_not_text_is_part_of_the_package() {
+    let mut f = good();
+    f.insert("LICENSE".to_string(), b"Copyright \xa9\n".to_vec());
+    let c = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(codes(&c), ["K005"]);
+}

@@ -421,7 +421,7 @@ fn license_is_an_spdx_expression_when_present() {
 }
 
 #[test]
-fn a_declared_license_needs_license_at_the_root_in_files_k004() {
+fn a_declared_license_needs_a_license_text_at_the_root_in_files_k004() {
     let m = |license: &str, paths: &[&str]| {
         let Value::Object(mut m) = good() else { unreachable!() };
         m.insert("license".to_string(), Value::string(license));
@@ -436,7 +436,26 @@ fn a_declared_license_needs_license_at_the_root_in_files_k004() {
         canonical(&Value::Object(m))
     };
     assert!(run(&m("MIT", &["LICENSE"])).is_ok());
-    for paths in [&[][..], &["LICENSE.md"], &["docs/LICENSE"], &["license"]] {
+    // any license text at the root carries it
+    for paths in [
+        &["LICENSE-MIT", "LICENSE-APACHE"][..],
+        &["LICENSE.md"],
+        &["COPYING"],
+        &["license"],
+        &["MIT.txt"],
+    ] {
+        assert!(run(&m("MIT OR Apache-2.0", paths)).is_ok(), "{paths:?}");
+    }
+    for paths in [
+        &[][..],
+        &["docs/LICENSE"],
+        &["NOTICE"],
+        &["COPYRIGHT"],
+        &["REUSE.toml"],
+        &["LICENSE.pdf"],
+        &["license.bench"],
+        &["rows.csv"],
+    ] {
         let d = run(&m("MIT", paths)).err().unwrap();
         assert_eq!(d.iter().map(|d| d.code).collect::<Vec<_>>(), ["K004"], "{paths:?}");
     }

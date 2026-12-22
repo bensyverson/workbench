@@ -30,3 +30,7 @@ A package on disk already only warns when its hashes are stale (K006). The one c
 ## Done when
 
 The table is built and reviewed twice (a license report that is wrong is silently wrong), and a blind Sonnet leg adds an MIT package, edits it and bundles, with a correct notice in its page.
+
+> **Built 2026-12-21** (leaf `uU1Bpx`), as above; [wb-package](../crates/wb-package/README.md#origin-and-notices) and [wb-commands](../crates/wb-commands/README.md) are the record. Decided while building: the report is computed by `wb-bundle` from the page's own documents, so the page's Download carries it too and shows edits made in the page (passed over: `wb bundle` alone building it); it prints every license and `NOTICE` file, not only `LICENSE` (Apache-2.0 wants NOTICE); a changed license or license text is a warning; `--source` refuses a path of this machine; `notices` also takes several targets and `--package`, as `bundle` does; the JavaScript report's stale-hash warning is gone, since both callers derive "modified" from the files.
+>
+> **Reviewed twice and fixed the same day.** Changed from the above: a declared license is satisfied by any license text listed at the package's root, not only `LICENSE`; each later origin entry names what differed from the one before ("modified" still speaks of the last arrival); a picture, PDF or office file is a license only when its whole name says so; a linked `LICENSES/` folder stops `add` and `notices`.

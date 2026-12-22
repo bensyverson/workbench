@@ -2,6 +2,7 @@
 
 use crate::codes::{PackageDiagnostic, diag, warn};
 use crate::hash::{FileHashes, hash_bytes};
+use crate::license::is_license_file;
 use crate::manifest::{MANIFEST_PATH, Manifest, manifest_from};
 use crate::paths::{is_dot_path, is_module_path};
 use wb_base::OrderedMap;
@@ -16,6 +17,9 @@ pub struct Checked {
     pub manifest: Option<Manifest>,
     pub diagnostics: Vec<PackageDiagnostic>,
 }
+
+const REHASH_FIX: &str =
+    "run `wb package hash <the package's folder>` to rewrite the manifest's \"files\" from the folder";
 
 fn visible(files: &Files) -> impl Iterator<Item = (&String, &Vec<u8>)> {
     files.iter().filter(|(p, _)| !is_dot_path(p))
@@ -77,12 +81,7 @@ impl PackageSource {
     ) -> PackageDiagnostic {
         match self {
             PackageSource::Delivered => diag(code, message, delivered_fix, Some(file)),
-            PackageSource::Authored => warn(
-                code,
-                message,
-                "run `wb package hash <the package's folder>` to rewrite the manifest's \"files\" from the folder",
-                Some(file),
-            ),
+            PackageSource::Authored => warn(code, message, REHASH_FIX, Some(file)),
         }
     }
 }
@@ -157,6 +156,28 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
     };
     let mut listed: Vec<&String> = manifest.files.keys().collect();
     listed.sort_by(by_utf16);
+    // An author's edits leave many stale hashes at once, and one command fixes them all: one finding.
+    let stale: Vec<&str> = listed
+        .iter()
+        .filter(|p| {
+            held.get(p.as_str())
+                .is_some_and(|b| Some(&hash_bytes(b)) != manifest.files.get(p.as_str()))
+        })
+        .map(|p| p.as_str())
+        .collect();
+    let together = source == PackageSource::Authored && stale.len() > 1;
+    if together {
+        ds.push(warn(
+            "K006",
+            format!(
+                "{} files do not match their hashes in {MANIFEST_PATH}: {}",
+                stale.len(),
+                stale.join(", ")
+            ),
+            REHASH_FIX,
+            None,
+        ));
+    }
     for p in listed {
         let want = &manifest.files.get(p.as_str()).expect("listed");
         match held.get(p.as_str()) {
@@ -168,7 +189,7 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
             )),
             Some(bytes) => {
                 let got = hash_bytes(bytes);
-                if &got != *want {
+                if &got != *want && !together {
                     ds.push(source.hash_finding(
                         "K006",
                         format!("{p} does not match its hash in {MANIFEST_PATH} (the file is {got}, the manifest says {want})"),
@@ -187,6 +208,7 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
             // K005's "list it with its hash" would name no fix.
             if source == PackageSource::Authored
                 && !is_module_path(p)
+                && !is_license_file(p)
                 && std::str::from_utf8(held.get(p.as_str()).expect("held")).is_err()
             {
                 continue;
@@ -210,6 +232,7 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
     if source == PackageSource::Authored {
         for p in &paths {
             if !is_module_path(p)
+                && !is_license_file(p)
                 && !manifest.files.contains_key(p.as_str())
                 && std::str::from_utf8(held.get(p.as_str()).expect("held")).is_err()
             {

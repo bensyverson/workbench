@@ -34,7 +34,7 @@ Keep every word a person would change, even while it runs (`guide/topics/traps.m
   <workbench>.bench              only to compose packages (guide/topics/composing.md)
 ```
 
-**Copy `guide/skeleton/` to start**, renaming every name to your domain's. A stale hash is a K006 warning: `wb package hash packages/<package>`. One file works (every declaration `pub`) but shows the machinery: use the package.
+**Copy `guide/skeleton/` to start**, renaming every name to your domain's. A stale hash is a K006 warning: `wb package hash packages/<package>`. From elsewhere: `wb package add` (composing.md). One file works (every declaration `pub`) but shows the machinery: use the package.
 
 ```bench-shape
 export builder <B> {

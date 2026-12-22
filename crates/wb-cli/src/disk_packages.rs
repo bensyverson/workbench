@@ -6,7 +6,8 @@ use bench_check::PackageNote;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use wb_commands::{Package, PackageProblem, PackageReport, load_package};
+use wb_commands::Link;
+use wb_commands::{Package, PackageProblem, PackageReport, PathKind, load_package};
 use wb_package::{Files, PackageSource};
 
 /// What the search for one name ended in.
@@ -151,4 +152,80 @@ pub fn read_folder(dir: &Path, prefix: &str, files: &mut Files) -> Result<(), (S
         }
     }
     Ok(())
+}
+
+/// What stands at `path`, links not followed.
+pub fn path_kind(path: &Path) -> Result<PathKind, String> {
+    use std::io::ErrorKind;
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_symlink() => Ok(PathKind::Link),
+        Ok(m) if m.is_dir() => {
+            let mut held = std::fs::read_dir(path).map_err(|e| e.to_string())?;
+            Ok(if held.next().is_some() {
+                PathKind::Dir
+            } else {
+                PathKind::EmptyDir
+            })
+        }
+        Ok(_) => Ok(PathKind::File),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(PathKind::Absent),
+        Err(e) if e.kind() == ErrorKind::NotADirectory => Ok(PathKind::UnderFile),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// `path` made absolute, its links followed as far as it exists, as the disk spells it.
+pub fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    let absolute = std::path::absolute(path)?;
+    let mut rest = Vec::new();
+    let mut at = absolute.as_path();
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return Ok(rest.iter().rev().fold(real, |p, part| p.join(part)));
+        }
+        let (Some(parent), Some(last)) = (at.parent(), at.components().next_back()) else {
+            return Ok(absolute);
+        };
+        rest.push(last.as_os_str().to_owned());
+        at = parent;
+    }
+}
+
+/// Writes a new file and its folders; an existing file, or a link there, is an error.
+pub fn create_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::File::create_new(path)?.write_all(bytes)
+}
+
+/// Removes the file or folder at `path`, a folder with all it holds; a link is removed, never followed.
+pub fn remove_tree(path: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path)?.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// The links under `dir`, by `/`-separated path relative to it, dotfiles aside.
+pub fn links_in(dir: &Path, prefix: &str, links: &mut Vec<Link>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let rel = format!("{prefix}{name}");
+        match entry.file_type() {
+            // what it leads to is asked, never read
+            Ok(t) if t.is_symlink() => links.push(Link {
+                folder: entry.path().is_dir(),
+                path: rel,
+            }),
+            Ok(t) if t.is_dir() => links_in(&entry.path(), &format!("{rel}/"), links),
+            _ => {}
+        }
+    }
+    links.sort_by(|a, b| a.path.cmp(&b.path));
 }

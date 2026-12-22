@@ -3,7 +3,7 @@
 use crate::check::PackageSource;
 use crate::codes::{PackageDiagnostic, diag};
 use crate::hash::FileHashes;
-use crate::license::{LICENSE_PATH, is_license_expression};
+use crate::license::{LICENSE_PATH, is_license_expression, is_license_text};
 use crate::paths::{file_and_folder, is_dot_path, is_module_path, is_package_path};
 use wb_base::{OrderedMap, Value, parse};
 
@@ -121,7 +121,8 @@ fn is_diagnostic_code(s: &str) -> bool {
     registry || problem
 }
 
-fn is_source(s: &str) -> bool {
+/// Whether `s` can be recorded as a source: one line that says something.
+pub fn is_source(s: &str) -> bool {
     !s.trim().is_empty()
         && !s
             .chars()
@@ -605,11 +606,11 @@ pub fn manifest_from(
         Some(v) => c.hashes(v, "\"files\"", "list every file but the manifest with its hash"),
     };
     if let Some(files) = &files {
-        if license.is_some() && !files.contains_key(LICENSE_PATH) {
+        if license.is_some() && !files.keys().any(|p| is_license_text(p)) {
             let d = source.hash_finding(
                 "K004",
-                format!("\"license\" is declared but {LICENSE_PATH}, the license's text, is not in \"files\""),
-                &format!("put the text in a file named {LICENSE_PATH} at the package root (one file, with every text the expression names) and list it; or remove \"license\""),
+                format!("\"license\" is declared but \"files\" lists no license text at the package root, such as {LICENSE_PATH}"),
+                &format!("put the text in a file named {LICENSE_PATH} at the package root (or one per license, such as {LICENSE_PATH}-<id>) and list it; or remove \"license\""),
                 MANIFEST_PATH,
             );
             if source == PackageSource::Delivered {
