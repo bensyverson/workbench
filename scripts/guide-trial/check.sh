@@ -61,6 +61,7 @@ if [ "$(cat "$leg.run/deliverable.txt" 2>/dev/null)" = native ]; then
     case "$line" in
       PASS\ *) step PASS "${line#PASS }" ;;
       FAIL\ *) step FAIL "${line#FAIL }" ;;
+      SKIP\ *) echo "$line" | tee -a "$log" ;;
       *) [ -z "$line" ] || step FAIL "native/check.js: $line" ;;
     esac
   done <<< "$nout"

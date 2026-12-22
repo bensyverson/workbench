@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASES, FAULTS } from "../cases.js";
-import { compareReadback, draw, findWb, jobOf, outsideFigure, probe, readbackBytes, rendererLine, runCases, shaderOf } from "../lib.js";
+import { compareReadback, draw, findWb, jobOf, outsideFigure, probe, readbackBytes, rendererLine, runCases, programOf } from "../lib.js";
 
 const p = probe();
 const skip = p.ok ? false : `GPU parity skipped: ${p.why}`;
@@ -24,7 +24,7 @@ test("every recorded case (noise, lens, every fields sketch; the warp's stress c
 test("every planted fault is caught, except the ones with a recorded reason, and the unplanted control passes", { skip }, (t) => {
   assert.ok(p.ok);
   const c = CASES[CASES.length - 1];
-  const shader = shaderOf(wb, c);
+  const shader = programOf(wb, c);
   const planted = [{ id: "control", glsl: shader.glsl }, ...FAULTS.map((f) => ({ id: f.id, glsl: f.plant(shader.glsl) }))];
   const drawn = draw(p.sleepy, planted.map((x) => jobOf(shader, x.glsl)));
   const outcome = planted.map((x, i) => {

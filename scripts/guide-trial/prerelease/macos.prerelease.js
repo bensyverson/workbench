@@ -32,10 +32,17 @@ const bash = (args, env) =>
     child.on("close", (status) => resolve({ status, out }));
   });
 
-const leg = async (/** @type {string} */ task, /** @type {string} */ main) => {
+// The tree replays 300 frames of the dish in about two and a half minutes. The reference leg proves it does; a leg here
+// that must fail for its picture or its pointer asks check-macos.js to leave that one replay out, and still replays on c.
+// The release tier (`WB_SWEEP=full`) leaves nothing out.
+const FULL = process.env.WB_SWEEP === "full";
+const NO_TREE = { WB_CHECK_SKIP_TREE_REPLAY: FULL ? "" : "1" };
+const DISH_TREE = FULL ? /PASS the leg's record replays on tree/ : /^SKIP the record's replay on tree/m;
+
+const leg = async (/** @type {string} */ task, /** @type {string} */ main, /** @type {NodeJS.ProcessEnv} */ extra = {}) => {
   assert.ok(knowsPointer, `${wb} is older than the macOS app's \`--do <n>:pointer=\`: rebuild it: ${REBUILD}`);
   const trial = realpathSync(mkdtempSync(join(tmpdir(), "guide-trial-macos-e2e-")));
-  const env = { ...process.env, WB_TRIAL_DIR: trial, WB_BIN: wb };
+  const env = { ...process.env, WB_CHECK_SKIP_TREE_REPLAY: "", ...extra, WB_TRIAL_DIR: trial, WB_BIN: wb };
   const s = await bash([join(dir, "setup.sh"), task, "sonnet"], env);
   assert.equal(s.status, 0, s.out);
   const l = join(trial, `${task}-sonnet`);
@@ -48,8 +55,7 @@ const leg = async (/** @type {string} */ task, /** @type {string} */ main) => {
 
 const BLANK = '#include "wb_macos.h"\nvoid wb_macos_setup(wb_macos_config *c) { c->width = 64; c->height = 32; }\n';
 
-// Each leg has a folder of its own. The three dish legs are most of the time (the tree replays 300 frames of it in
-// about two minutes), so they overlap.
+// Each leg has a folder of its own. The reference dish leg is most of the time (its tree replay), so the legs overlap.
 describe("the macOS steps", { concurrency: 4 }, () => {
 for (const task of ["photo-mac", "chip8-mac", "reaction-mac", "loan-mac"]) {
   test(`${task}: the reference main.c passes every macOS step`, { skip, timeout: 900000 }, async () => {
@@ -58,22 +64,28 @@ for (const task of ["photo-mac", "chip8-mac", "reaction-mac", "loan-mac"]) {
     assert.doesNotMatch(log, /^FAIL/m);
     assert.match(log, /PASS the leg's record replays on tree/);
     assert.match(log, /PASS the leg's record replays on c/);
+    assert.doesNotMatch(log, /^SKIP/m);
   });
 
   test(`${task}: a main.c that draws nothing builds clean and fails the picture`, { skip, timeout: 900000 }, async () => {
-    const { r, log } = await leg(task, BLANK);
+    const dish = task === "reaction-mac";
+    const { r, log } = await leg(task, BLANK, dish ? NO_TREE : {});
     assert.equal(r.status, 1, log);
     assert.match(log, /PASS main\.c compiles with -Wall -Wextra -Werror/);
     assert.match(log, /PASS the printed cc line builds main\.c/);
     assert.match(log, /FAIL /);
+    assert.match(log, /PASS the leg's record replays on c/);
+    assert.match(log, dish ? DISH_TREE : /PASS the leg's record replays on tree/);
   });
 }
 
 test("reaction-mac: a main.c that draws the dish but takes no pointer fails the paint step alone", { skip, timeout: 900000 }, async () => {
   const ref = readFileSync(join(dir, "test/fixtures/reaction-mac-main.c"), "utf8");
   const noPointer = ref.slice(0, ref.indexOf("wb_status wb_macos_pointer"));
-  const { r, log } = await leg("reaction-mac", noPointer);
+  const { r, log } = await leg("reaction-mac", noPointer, NO_TREE);
   assert.equal(r.status, 1, log);
+  assert.match(log, DISH_TREE);
+  assert.match(log, /PASS the leg's record replays on c/);
   assert.match(log, /FAIL a drag on the dish changes the dish/);
   assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
 });

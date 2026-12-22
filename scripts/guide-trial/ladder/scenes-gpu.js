@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { draw, findSleepy } from "../../gpu-parity/lib.js";
-import { pngOf } from "./accum.js";
+import { pngOf, unusable } from "./accum.js";
 const [leg, file, out, side, passes, ...names] = process.argv.slice(2);
 /** `wb gpu --json` for one Program at a tiny grid. @param {string} n @param {number} grid */
 const ask = (n, grid) => {
@@ -37,9 +37,15 @@ const sleepy = findSleepy();
 if (!sleepy) throw new Error("`sleepy` is not installed (brew install bensyverson/tap/sleepy)");
 const got = draw(sleepy, jobs);
 got.jobs.forEach((g, i) => {
-  if (g.error) return console.log(names[i], g.error);
+  if (g.error) {
+    process.exitCode = 1;
+    return console.log(names[i], g.error);
+  }
   const b = Buffer.from(g.sets[0], "base64");
   const f = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
   writeFileSync(`${out}-${names[i]}.png`, pngOf(f, Number(side), Number(side)));
-  console.log(names[i], "ok");
+  // a blank picture is no render: a heavy scene at many passes comes back empty with no error from the GPU
+  const why = unusable(f, "accumulate");
+  if (why) process.exitCode = 1;
+  console.log(names[i], why ? `NOT DRAWN: ${why}; try a smaller side or fewer passes` : "ok");
 });

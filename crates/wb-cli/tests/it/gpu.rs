@@ -629,3 +629,52 @@ fn it_prints_the_static_cost_of_a_pixel_and_the_heaviest_loops_line() {
     assert_eq!(heavy.get("line").and_then(Value::as_f64), Some(line as f64));
     assert_eq!(heavy.get("iterations").and_then(Value::as_f64), Some(1000.0));
 }
+
+/// A driver that will compare a readback does not need the pixels before it draws: the interpreter computes them in the
+/// comparison, and they cost minutes on the data-texture cases.
+#[test]
+fn without_a_reference_the_json_is_the_same_but_for_the_pixels() {
+    let dir = setup("no-reference");
+    let sets = ["--set", "angle=2.4,cx=75,cy=75", "--set", "angle=-5.5,cx=40,cy=110"];
+    let full = json(&dir, "8", &sets);
+    let mut args = sets.to_vec();
+    args.push("--no-reference");
+    let bare = json(&dir, "8", &args);
+    let keys = |v: &Value| match v {
+        Value::Object(o) => o.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
+        other => panic!("an object, not {other:?}"),
+    };
+    assert_eq!(keys(&bare), keys(&full));
+    for key in keys(&full).iter().filter(|k| *k != "sets") {
+        assert_eq!(bare.get(key), full.get(key), "{key}");
+    }
+    let sets_of = |v: &Value| v.get("sets").unwrap().as_array().unwrap().to_vec();
+    assert_eq!(sets_of(&bare).len(), 2);
+    for (without, with) in sets_of(&bare).iter().zip(&sets_of(&full)) {
+        let mut wanted = keys(with);
+        wanted.retain(|k| k != "reference");
+        assert_eq!(wanted.len(), keys(with).len() - 1, "each full set has a reference");
+        assert_eq!(keys(without), wanted);
+        for key in &wanted {
+            assert_eq!(without.get(key), with.get(key), "{key}");
+        }
+    }
+}
+
+#[test]
+fn no_reference_is_only_for_json_that_compares_nothing() {
+    let dir = setup("no-reference-refused");
+    let zeros = write_floats(&dir, "zeros.bin", &[0.0; 8 * 8 * 4]);
+    for more in [
+        vec!["--no-reference"],
+        vec!["--no-reference", "--json", "--readback", zeros.as_str()],
+        vec!["--no-reference", "--pixels", "--json"],
+        vec!["--no-reference", "--pixel", "1,1"],
+    ] {
+        let mut args = vec!["gpu", "fields.bench", "--grid", "8"];
+        args.extend(more.iter().copied());
+        let o = wb(&dir, &args);
+        assert_eq!(code(&o), 2, "{more:?}: {}{}", out(&o), err(&o));
+        assert!(err(&o).contains("`--no-reference` only"), "{more:?}: {}", err(&o));
+    }
+}

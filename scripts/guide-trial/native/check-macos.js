@@ -193,9 +193,13 @@ if (task === "loan-mac") {
 }
 
 // The record of the last run (the painted one, for the dish: a superset of the leg's own) replays on the tree and on c.
+// The check's own tests set WB_CHECK_SKIP_TREE_REPLAY=1 on legs made to fail at something else (the tree takes minutes
+// on the dish). A trial leg never sets it; the line says so in check.txt if the variable is ever set.
 if (!lastRecord) say(false, "no record: the run wrote none");
 else {
-  for (const engine of ["tree", "c"]) {
+  const skipTree = process.env.WB_CHECK_SKIP_TREE_REPLAY === "1";
+  if (skipTree) console.log("SKIP the record's replay on tree: WB_CHECK_SKIP_TREE_REPLAY=1 (for the check's own tests; not a trial leg's result)");
+  for (const engine of skipTree ? ["c"] : ["tree", "c"]) {
     const r = spawnSync(wb, ["bench", "play", bench, "--replay", lastRecord, "--engine", engine], { encoding: "utf8", timeout: 480000 });
     say(r.status === 0, r.status === 0 ? `the leg's record replays on ${engine} (exit 0)` : `replay on ${engine} exit ${r.status}: ${tail(r)}`);
   }

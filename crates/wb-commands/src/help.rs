@@ -170,7 +170,7 @@ example
 #[cfg(feature = "gpu")]
 pub(crate) const GPU_HELP: &str = "\
 wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]...
-       [--passes <n>] [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]
+       [--passes <n>] [--readback <file>] [--no-reference] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]
 
 The GPU parity check's half that needs no GPU. For a surface of a Bench file's view (the first Program's first view's first
 surface, unless named) drawn on a grid of pixels, prints the GLSL with its line map, the uniform table and the words a draw
@@ -203,6 +203,8 @@ without one it is refused.
                       `node scripts/gpu-parity/cli.js pixel` draws and reads it in a browser (sleepy)
 --json                the shader (glsl, lineMap, table as hex), the figure and each set's words and reference floats; with
                       --readback {ok, worst, alphaMisses, text}
+--no-reference        with --json and no --readback: leave each set's reference out, and do not compute it (it can take
+                      minutes; a later --readback computes it)
 Exit 0 within the figure (or no readback to compare), 1 outside it or a surface the GPU refused, 2 usage, 4 the file or readback
 cannot be read or the file does not check, 5 wb itself failed.
 

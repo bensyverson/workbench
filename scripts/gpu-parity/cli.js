@@ -4,7 +4,7 @@
 
 import { fileURLToPath } from "node:url";
 import { CASES, FAULTS } from "./cases.js";
-import { caseArgs, compareReadback, draw, findSleepy, findWb, gridLabel, jobOf, outsideFigure, parsePixel, probe, readbackBytes, rendererLine, runCases, runWb, shaderOf } from "./lib.js";
+import { caseArgs, compareReadback, draw, findSleepy, findWb, gridLabel, jobOf, outsideFigure, parsePixel, probe, readbackBytes, rendererLine, runCases, runWb, programOf } from "./lib.js";
 
 const USAGE = `gpu-parity: the browser parity check for Bench's GLSL, the GPU against the IR interpreter.
 
@@ -84,7 +84,7 @@ function faults(args) {
   }
   const wb = findWb();
   const c = CASES[CASES.length - 1];
-  const shader = shaderOf(wb, c);
+  const shader = programOf(wb, c);
   /** @type {Array<{ id: string, glsl: string }>} */
   const planted = [{ id: "(control: no fault)", glsl: shader.glsl }];
   for (const f of FAULTS) planted.push({ id: f.id, glsl: f.plant(shader.glsl) });
@@ -149,7 +149,7 @@ function pixel(args) {
     console.error(`GPU value not read: ${p.why}`);
     return r.status === 0 ? 0 : 2;
   }
-  const shader = shaderOf(wb, parsed.case);
+  const shader = programOf(wb, parsed.case);
   const drawn = draw(p.sleepy, [jobOf(shader)]);
   const d = drawn.jobs[0];
   if (d.error) {

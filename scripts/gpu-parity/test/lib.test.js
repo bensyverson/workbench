@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CASES, FAULTS } from "../cases.js";
-import { caseArgs, gridLabel, jobOf, outsideFigure, pageHtml, parsePixel, plain, readbackBytes, softwareRenderer } from "../lib.js";
+import { caseArgs, gridLabel, jobOf, outsideFigure, pageHtml, parsePixel, plain, programOf, readbackBytes, softwareRenderer } from "../lib.js";
 
 test("a fault counts as caught only by wb's verdict (exit 1), never by a failure to compare", () => {
   assert.equal(outsideFigure({ ok: false, status: 1, text: "" }), true);
@@ -122,4 +125,14 @@ test("the page holds the accumulation's targets as well as gpu.js, and composes 
   const html = pageHtml([{ glsl: "p", table: "00", width: 1, height: 1, words: [[1]], accumulate: { passes: 2, show: { glsl: "s", table: "00" }, showWords: [[9]] } }]);
   assert.match(html, /function makeTargets\(/);
   assert.match(html, /\[\.\.\.words, showId, job\.accumulate\.passes, \.\.\.job\.accumulate\.showWords\[s\]\]/);
+});
+
+test("a case's program is asked for without the interpreter's pixels, which the comparison computes once", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gpu-parity-test-"));
+  const wb = join(dir, "wb");
+  // stands in for `wb`: it answers with the arguments it was given
+  writeFileSync(wb, `#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)));\n`);
+  chmodSync(wb, 0o755);
+  const c = { name: "a", file: "a.bench", grid: "8", sets: ["k=1"] };
+  assert.deepEqual(programOf(wb, c), [...caseArgs(c), "--json", "--no-reference"]);
 });

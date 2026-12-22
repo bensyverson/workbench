@@ -88,9 +88,11 @@ opt-level = 3
 [profile.dev.package.bench-math]
 opt-level = 3
 
-# The native compiled engine (crates/bench-wasmi): unoptimized, wasmi runs about 12 times slower.
+# The native compiled engine (crates/bench-wasmi): unoptimized, wasmi runs about 12 times slower. Its build script
+# picks tail-call dispatch only without debug assertions; with them a debug `wb` runs compiled code 7 times slower.
 [profile.dev.package.wasmi]
 opt-level = 3
+debug-assertions = false
 
 [profile.dev.package.wasmi_core]
 opt-level = 3

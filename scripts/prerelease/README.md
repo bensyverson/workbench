@@ -18,7 +18,9 @@ It runs three parts at the same time and prints one line each, with each failing
 
 Every part runs at niceness 10 (`LOW_PRIORITY`), so other work on the machine goes first.
 
-**Where the time goes, and what keeps it down.** The oracle (the tree interpreter) costs far more than any C it checks. A test that compares several builds with it makes each pass once: `oracle_memo` in `crates/bench-export/tests/it/` shares the passes and the exports between tests that run at the same time, and `split` spreads a long loop of logs over threads. Use them for a new sweep.
+**Where the time goes, and what keeps it down.** The oracle (the tree interpreter) costs far more than any C it checks. A test that compares several builds with it makes each pass once: `oracle_memo` in `crates/bench-export/tests/it/` shares the passes and the exports between tests that run at the same time, and `split` spreads a long loop of logs over threads. Use them for a new sweep. A readback is compared by `wb gpu --readback`, which computes the reference, so a driver asks for the shader with `--no-reference` (`programOf` in `scripts/gpu-parity/lib.js`). A debug `wb` runs compiled code at release speed only with wasmi's debug assertions off (the root `Cargo.toml`).
+
+**What one test leaves out.** Two `reaction-mac` legs in `macos.prerelease.js` that must fail (a `main.c` that draws nothing, one that takes no pointer) skip, in the prerelease tier only, the tree replay of their 300-frame record (`WB_CHECK_SKIP_TREE_REPLAY=1`, and `check.txt` says `SKIP`); both still replay on c, and the reference leg replays on tree and c. The release tier (`WB_SWEEP=full`) replays all three on the tree, and a trial leg never sets the variable.
 
 ## Which `#[ignore]` runs
 

@@ -3,7 +3,7 @@
 use crate::Output;
 use bench_gpu::compare::Figure;
 
-pub(crate) const USAGE: &str = "usage: wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]... [--passes <n>] [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]\nSee `wb gpu --help`.\n";
+pub(crate) const USAGE: &str = "usage: wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]... [--passes <n>] [--readback <file>] [--no-reference] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]\nSee `wb gpu --help`.\n";
 
 /// The most a side of the grid may be.
 const MOST: u32 = 4096;
@@ -27,6 +27,8 @@ pub(crate) struct Args<'a> {
     /// One pixel to trace (column, row from the bottom), instead of the whole report.
     pub(crate) pixel: Option<(u32, u32)>,
     pub(crate) json: bool,
+    /// `--json` without the interpreter's pixels, for a driver that compares a readback afterward.
+    pub(crate) no_reference: bool,
 }
 
 pub(crate) enum Parsed<'a> {
@@ -75,6 +77,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
     let (mut surface, mut grid_text, mut tolerance) = (0usize, None, None::<&str>);
     let mut passes = None::<u32>;
     let (mut sets, mut pixels, mut json) = (Vec::new(), false, false);
+    let mut no_reference = false;
     let mut pixel_text = None::<&str>;
     let mut it = args.iter().copied().peekable();
     while let Some(a) = it.next() {
@@ -84,6 +87,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
         };
         match a {
             "--json" => json = true,
+            "--no-reference" => no_reference = true,
             "--pixels" => pixels = true,
             "--pixel" => pixel_text = Some(value("--pixel", "a pixel, `<i>,<j>` (column, row from the bottom)")?),
             "--program" => program = Some(value("--program", "a Program's name")?),
@@ -150,6 +154,12 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
             Figure::overridden(x, why.unwrap_or("")).map_err(|e| bad(format!("`--tolerance {t}`: {e}.")))?
         }
     };
+    if no_reference && (!json || readback.is_some() || pixels || pixel_text.is_some()) {
+        return Err(bad(
+            "`--no-reference` only leaves the reference pixels out of `--json`; give it with `--json` and without `--readback`, `--pixels` or `--pixel`."
+                .to_string(),
+        ));
+    }
     let pixel = match pixel_text {
         None => None,
         Some(t) => {
@@ -195,5 +205,6 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
         pixels,
         pixel,
         json,
+        no_reference,
     }))
 }

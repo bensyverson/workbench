@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 /** @typedef {{ name: string, file: string, grid: string, sets: string[], view?: string, passes?: number, figure?: { tolerance: number, reason: string } }} Case a recorded case; `passes` marks an accumulating surface and says how many passes the check sums (`wb gpu --passes`) */
 /** @typedef {{ glsl: string, table: string, width: number, height: number, sets: { label: string, words: number[], showWords?: number[], reference: number[] }[], accumulate?: { passes: number, show: { glsl: string, table: string } } }} Shader what `wb gpu --json` says of a case (the fields this file reads): for an accumulating surface `glsl`, `table` and `words` are the pass program's */
+/** @typedef {Omit<Shader, "sets"> & { sets: Omit<Shader["sets"][number], "reference">[] }} Program a `Shader` without the reference: all a draw needs */
 /** @typedef {{ vendor: string, renderer: string, version: string, floatReadback: boolean }} Renderer */
 /** @typedef {{ id: number, error: string | null, sets: string[] }} Drawn one job's answer: the base64 of each set's RGBA32F floats */
 
@@ -111,7 +112,27 @@ export function parsePixel(args) {
  * @returns {Shader}
  */
 export function shaderOf(wb, c) {
-  const r = runWb(wb, [...caseArgs(c), "--json"]);
+  return gpuJson(wb, c, []);
+}
+
+/**
+ * `shaderOf` without the interpreter's reference, for a caller that only draws: `compareReadback` computes the reference,
+ * so asking for it here too computes it twice (minutes on the data-texture cases).
+ * @param {string} wb
+ * @param {Case} c
+ * @returns {Program}
+ */
+export function programOf(wb, c) {
+  return gpuJson(wb, c, ["--no-reference"]);
+}
+
+/**
+ * @param {string} wb
+ * @param {Case} c
+ * @param {string[]} more
+ */
+function gpuJson(wb, c, more) {
+  const r = runWb(wb, [...caseArgs(c), "--json", ...more]);
   if (r.status !== 0) throw new Error(`wb gpu failed for ${c.name} (exit ${r.status}): ${r.stderr || r.stdout}`.slice(0, 800));
   return JSON.parse(r.stdout);
 }
@@ -344,7 +365,7 @@ export function outsideFigure(r) {
 
 /**
  * A shader's job for the page.
- * @param {Shader} s
+ * @param {Program} s
  * @param {string} [glsl] the text to draw instead of the shader's own (a planted fault)
  * @returns {Job}
  */
@@ -379,7 +400,7 @@ function compareDrawn(wb, cases, drawn, plant) {
  * @returns {{ renderer: Renderer | null, results: { case: Case, ok: boolean, text: string }[] }}
  */
 export function runCases(wb, sleepy, cases) {
-  const shaders = cases.map((c) => shaderOf(wb, c));
+  const shaders = cases.map((c) => programOf(wb, c));
   const drawn = draw(sleepy, shaders.map((s) => jobOf(s)));
   return { renderer: drawn.renderer, results: compareDrawn(wb, cases, drawn) };
 }
@@ -392,7 +413,7 @@ export function runCases(wb, sleepy, cases) {
  * @returns {Promise<{ renderer: Renderer | null, results: { case: Case, ok: boolean, text: string }[] }>}
  */
 export async function runCasesChromium(wb, cases, options = {}) {
-  const shaders = cases.map((c) => shaderOf(wb, c));
+  const shaders = cases.map((c) => programOf(wb, c));
   const drawn = await drawChromium(shaders.map((s) => jobOf(s)), options);
   return { renderer: drawn.renderer, results: compareDrawn(wb, cases, drawn, options.plant) };
 }

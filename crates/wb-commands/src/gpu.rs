@@ -421,6 +421,9 @@ pub(crate) fn gpu_verb(args: &[&str], host: &dyn Host) -> Output {
     if let Some(at) = a.pixel {
         return crate::gpu_pixel::pixel(&a, &built, &texts, at, host);
     }
+    if a.no_reference {
+        return Output::ok(describe_json(&a, &built, None));
+    }
     let mut froms = Froms::default();
     let mut sets = Vec::new();
     for b in &built {
@@ -444,7 +447,7 @@ pub(crate) fn gpu_verb(args: &[&str], host: &dyn Host) -> Output {
         return compared(&a, path, &reference, first, host, &files);
     }
     if a.json {
-        return Output::ok(describe_json(&a, &built, &reference));
+        return Output::ok(describe_json(&a, &built, Some(&reference)));
     }
     Output::ok(describe(&a, &built, &reference, &texts[0]))
 }
@@ -509,11 +512,11 @@ fn compared(
     }
 }
 
-fn describe_json(a: &Args, built: &[Built], r: &Reference) -> String {
+fn describe_json(a: &Args, built: &[Built], r: Option<&Reference>) -> String {
     let first = &built[0];
-    let sets = built.iter().zip(&r.sets).map(|(b, s)| {
+    let sets = built.iter().enumerate().map(|(i, b)| {
         let mut set = vec![
-            ("label", Value::string(s.label.clone())),
+            ("label", Value::string(b.label.clone())),
             (
                 "words",
                 Value::Array(
@@ -524,17 +527,11 @@ fn describe_json(a: &Args, built: &[Built], r: &Reference) -> String {
                         .collect(),
                 ),
             ),
-            (
-                "reference",
-                Value::Array(
-                    s.pixels
-                        .iter()
-                        .flatten()
-                        .map(|x| Value::Number(f64::from(*x)))
-                        .collect(),
-                ),
-            ),
         ];
+        if let Some(s) = r.map(|r| &r.sets[i]) {
+            let pixels = s.pixels.iter().flatten().map(|x| Value::Number(f64::from(*x)));
+            set.push(("reference", Value::Array(pixels.collect())));
+        }
         // the second program's words follow, as the draw carries them after the passes
         if let Some(acc) = b.shader.accumulation() {
             let words = acc.show_words().iter().map(|w| Value::Number(f64::from(*w))).collect();

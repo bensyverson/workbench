@@ -15,7 +15,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASES } from "../../../gpu-parity/cases.js";
-import { compareReadback, drawChromium, findWb, jobOf, outsideFigure, readbackBytes, rendererLineWithSoftware, runCasesChromium, shaderOf, softwareRenderer } from "../../../gpu-parity/lib.js";
+import { compareReadback, drawChromium, findWb, jobOf, outsideFigure, readbackBytes, rendererLineWithSoftware, runCasesChromium, programOf, softwareRenderer } from "../../../gpu-parity/lib.js";
 import { GPU_FLAGS } from "../../chromium.js";
 import { probeEngine } from "../../engines.js";
 import { skipFor } from "../../testing.js";
@@ -77,7 +77,7 @@ test("every recorded case within the kit's figure of the interpreter on Chrome, 
 
 test("the faults control on Chrome: the unplanted swirl-74 shader is within the kit's figure [chromium]", { skip }, async (t) => {
   const c = CASES[CASES.length - 1];
-  const shader = shaderOf(wb, c);
+  const shader = programOf(wb, c);
   const drawn = await drawChromium([jobOf(shader)], { timeoutMs: 60000 });
   const d = drawn.jobs[0];
   assert.equal(d.error, null, `the GPU did not draw the control: ${d.error}`);
