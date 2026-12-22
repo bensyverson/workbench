@@ -13,8 +13,12 @@ It runs three parts at the same time and prints one line each, with each failing
 | Part | Runs |
 |---|---|
 | `js` | `**/prerelease/*.prerelease.js` (`node --test`): the browser-driven probes (slow-probe, gpu-parity, the guide trial's check, `host-conformance` in WebKit and Chrome) and the wasm review files |
-| `rust` | `node scripts/rust-tests/rust-tests.js --prerelease`: every test binary at once, only the tests ignored as `"prerelease"` (as `"release"` too under `--release`); `timed_*` tests alone afterward |
+| `rust` | `node scripts/rust-tests/rust-tests.js --prerelease --jobs 6`: six test binaries at once, the long ones first, only the tests ignored as `"prerelease"` (as `"release"` too under `--release`); `timed_*` tests alone afterward |
 | `doc` | `cargo test --workspace --doc` |
+
+Every part runs at niceness 10 (`LOW_PRIORITY`), so other work on the machine goes first.
+
+**Where the time goes, and what keeps it down.** The oracle (the tree interpreter) costs far more than any C it checks. A test that compares several builds with it makes each pass once: `oracle_memo` in `crates/bench-export/tests/it/` shares the passes and the exports between tests that run at the same time, and `split` spreads a long loop of logs over threads. Use them for a new sweep.
 
 ## Which `#[ignore]` runs
 

@@ -25,6 +25,7 @@ mod json_parity;
 mod json_reasons;
 mod json_ties;
 mod memory;
+mod oracle_memo;
 mod parity;
 mod pictures;
 mod picwire;

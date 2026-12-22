@@ -427,6 +427,9 @@ fn a_window_opens_and_shows_frames_or_the_session_has_no_window_server() {
 
 // ---- the founding readers (prerelease: each builds and replays on three engines) ----
 
+/// The tree walks 65,536 cells a step, close to a second each here, so it replays a record of the first 60 frames
+/// (all 300 under `WB_SWEEP=full`); wasm and c replay all 300. The same suite's `macos.prerelease.js` replays a
+/// 300-frame painted dish on the tree with a release `wb`.
 #[test]
 #[ignore = "prerelease"]
 fn reaction_diffusion_runs_300_frames_and_its_record_replays_everywhere() {
@@ -438,22 +441,31 @@ fn reaction_diffusion_runs_300_frames_and_its_record_replays_everywhere() {
     let file = example("reaction-diffusion/reaction.bench");
     let (folder, o) = export(&dir, &file, &[]);
     let bin = build(&folder, &cc_line(&o), Some(&fixture("dish_main.c"))).expect("builds");
-    let ran = app(
-        &bin,
-        &dir,
-        &[
-            "--headless",
-            "--frames",
-            "300",
-            "--record",
-            "rec.json",
-            "--shot",
-            "dish.png",
-        ],
-    );
-    assert_eq!(code(&ran), 0, "{}", all(&ran));
-    assert_eq!(png_size(&dir.join("dish.png")), (256, 256));
-    replays_everywhere(&file, &dir.join("rec.json"));
+    let run = |frames: usize, record: &str| {
+        let frames = frames.to_string();
+        let ran = app(
+            &bin,
+            &dir,
+            &[
+                "--headless",
+                "--frames",
+                &frames,
+                "--record",
+                record,
+                "--shot",
+                "dish.png",
+            ],
+        );
+        assert_eq!(code(&ran), 0, "{}", all(&ran));
+        assert_eq!(png_size(&dir.join("dish.png")), (256, 256));
+        dir.join(record)
+    };
+    let whole = run(300, "rec.json");
+    let short = run(wb_sweep::Sweep::new().count(60, 300), "short.json");
+    for (engine, record) in [("wasm", &whole), ("c", &whole), ("tree", &short)] {
+        let o = replays(&file, record, engine);
+        assert_eq!(code(&o), 0, "the record must replay on {engine}: {}", all(&o));
+    }
 }
 
 #[test]

@@ -296,7 +296,14 @@ fn a_param_wire_that_outgrows_its_slider_is_refused_at_both_ends() {
 /// at every instant. At 100,000 instants the instant reaches 100 s (whole ms, far from zero for a
 /// double). The cost grows superlinearly (measured 2026-12-12: 30,000 instants about 10 s, 100,000
 /// about 135 s), so the default suite runs 3,000 and the full run is a prerelease test.
-fn a_long_run_of_the_chain(instants: usize, label: &str) {
+fn a_long_run_of_the_chain(instants: usize, label: &'static str) {
+    // on one stack, as `wb` runs: a call made anywhere else starts a thread of its own, and this makes millions
+    bench_eval::run_on_stack(bench_eval::NATIVE_STACK_CAP + (64 << 20), move || {
+        the_chain_agrees(instants, label);
+    });
+}
+
+fn the_chain_agrees(instants: usize, label: &str) {
     let Some((ck, c, b)) = built(CHAIN, label) else {
         return;
     };

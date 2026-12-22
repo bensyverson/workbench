@@ -7,6 +7,7 @@
 
 use crate::cc::{compile, compilers, scratch};
 use crate::fixtures::Fixture;
+use crate::oracle_memo::split;
 use bench_c::Budgets;
 use bench_check::{MemorySources, check};
 use bench_eval::{Budget, Program as EvalProgram};
@@ -997,13 +998,13 @@ fn logs(
     c: &Composed,
     b: &Built,
     tpls: &[Tpl],
-    n: u64,
+    n: std::ops::Range<u64>,
     len: usize,
     size: usize,
 ) -> (usize, usize) {
     let base = seed_base();
     let (mut instants, mut calls) = (0, 0);
-    for k in 0..n {
+    for k in n {
         let script = log_of(tpls, base + k, len);
         calls += script.iter().filter(|o| matches!(o, Op::Call { .. })).count();
         instants += parity(ck, c, b, &script, (k % 5) as u32, size).instants.len();
@@ -1064,15 +1065,25 @@ fn fifty_seeded_logs_of_the_designed_camera_agree_with_the_oracle() {
     let Some(b) = build(&mut fix, &c, "camera", &["-O0"]) else {
         return;
     };
-    let (instants, calls) = logs(fix.ck, &c, &b, &camera_tpls(), 50, 30, 1 << 24);
+    let (instants, calls) = logs(fix.ck, &c, &b, &camera_tpls(), 0..50, 30, 1 << 24);
     assert!(instants > 300 && calls > 500, "{instants} instants, {calls} calls");
 }
 
 fn lens_bench_logs(n: u64) {
+    // the oracle takes seconds a log and a built program stays on its thread: each run of logs builds its own
+    let ran: Option<Vec<(usize, usize)>> = split(n, 6, lens_bench_run).into_iter().collect();
+    let Some(ran) = ran else { return };
+    let (instants, calls) = ran.iter().fold((0, 0), |(i, c), r| (i + r.0, c + r.1));
+    assert!(
+        instants > 2 * n as usize && calls > 4 * n as usize,
+        "{instants} instants, {calls} calls"
+    );
+}
+
+/// The instants and calls of these logs, or `None` with no compiler.
+fn lens_bench_run(ks: std::ops::Range<u64>) -> Option<(usize, usize)> {
     let (mut fix, c) = lens_bench();
-    let Some(b) = build(&mut fix, &c, "lensbench", &["-O1"]) else {
-        return;
-    };
+    let b = build(&mut fix, &c, "lensbench", &["-O1"])?;
     let m = |ty: &str| members(&b, "design", ty);
     let tpls = vec![
         tpl(
@@ -1154,11 +1165,7 @@ fn lens_bench_logs(n: u64) {
             vec![Draw::Range(150.0, 1.0e6)],
         ),
     ];
-    let (instants, calls) = logs(fix.ck, &c, &b, &tpls, n, 14, 3 << 26);
-    assert!(
-        instants > 2 * n as usize && calls > 4 * n as usize,
-        "{instants} instants, {calls} calls"
-    );
+    Some(logs(fix.ck, &c, &b, &tpls, ks, 14, 3 << 26))
 }
 
 /// Lens-bench: a lens design (a demand part of heavy steps) and its scene, wired both ways (a value wire

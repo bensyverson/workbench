@@ -3,9 +3,9 @@
 // passes every step; a main.c that draws nothing, paints nothing or takes the run as bytes fails the step it should and no other.
 // `wb` is $WB_BIN, else the main checkout's release build; it must know `--platform macos` (a stale release does not: skipped).
 // A `wb` that knows macos but whose exported app predates `--do <n>:pointer=` fails every leg loudly (it is stale, not absent).
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -20,33 +20,48 @@ const knowsPointer = knowsMacos && readFileSync(wb).includes("pointer=<down|move
 const REBUILD = "cargo build --release -p wb-cli (in the checkout that owns the binary), or point WB_BIN at a current build";
 const skip = (process.platform !== "darwin" && "needs macOS") || (!knowsMacos && `${wb} is missing or has no --platform macos: set WB_BIN`) || (spawnSync("sh", ["-c", "command -v cc"]).status !== 0 && "no cc");
 
-const leg = (/** @type {string} */ task, /** @type {string} */ main) => {
+/** Runs a command to its end without blocking the other legs: its exit status and what it printed.
+ * @param {string[]} args @param {NodeJS.ProcessEnv} env @returns {Promise<{ status: number | null, out: string }>} */
+const bash = (args, env) =>
+  new Promise((resolve, reject) => {
+    let out = "";
+    const child = spawn("bash", args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, out }));
+  });
+
+const leg = async (/** @type {string} */ task, /** @type {string} */ main) => {
   assert.ok(knowsPointer, `${wb} is older than the macOS app's \`--do <n>:pointer=\`: rebuild it: ${REBUILD}`);
   const trial = realpathSync(mkdtempSync(join(tmpdir(), "guide-trial-macos-e2e-")));
   const env = { ...process.env, WB_TRIAL_DIR: trial, WB_BIN: wb };
-  const s = spawnSync("bash", [join(dir, "setup.sh"), task, "sonnet"], { env, encoding: "utf8" });
-  assert.equal(s.status, 0, s.stdout + s.stderr);
+  const s = await bash([join(dir, "setup.sh"), task, "sonnet"], env);
+  assert.equal(s.status, 0, s.out);
   const l = join(trial, `${task}-sonnet`);
   writeFileSync(join(l, "REPORT.md"), "# report\n");
   if (main.endsWith(".c")) copyFileSync(main, join(l, "main.c"));
   else writeFileSync(join(l, "main.c"), main);
-  const r = spawnSync("bash", [join(dir, "check.sh"), l], { env, encoding: "utf8" });
+  const r = await bash([join(dir, "check.sh"), l], env);
   return { r, log: readFileSync(`${l}.run/check.txt`, "utf8") };
 };
 
 const BLANK = '#include "wb_macos.h"\nvoid wb_macos_setup(wb_macos_config *c) { c->width = 64; c->height = 32; }\n';
 
+// Each leg has a folder of its own. The three dish legs are most of the time (the tree replays 300 frames of it in
+// about two minutes), so they overlap.
+describe("the macOS steps", { concurrency: 4 }, () => {
 for (const task of ["photo-mac", "chip8-mac", "reaction-mac", "loan-mac"]) {
-  test(`${task}: the reference main.c passes every macOS step`, { skip, timeout: 900000 }, () => {
-    const { r, log } = leg(task, join(dir, `test/fixtures/${task}-main.c`));
+  test(`${task}: the reference main.c passes every macOS step`, { skip, timeout: 900000 }, async () => {
+    const { r, log } = await leg(task, join(dir, `test/fixtures/${task}-main.c`));
     assert.equal(r.status, 0, log);
     assert.doesNotMatch(log, /^FAIL/m);
     assert.match(log, /PASS the leg's record replays on tree/);
     assert.match(log, /PASS the leg's record replays on c/);
   });
 
-  test(`${task}: a main.c that draws nothing builds clean and fails the picture`, { skip, timeout: 900000 }, () => {
-    const { r, log } = leg(task, BLANK);
+  test(`${task}: a main.c that draws nothing builds clean and fails the picture`, { skip, timeout: 900000 }, async () => {
+    const { r, log } = await leg(task, BLANK);
     assert.equal(r.status, 1, log);
     assert.match(log, /PASS main\.c compiles with -Wall -Wextra -Werror/);
     assert.match(log, /PASS the printed cc line builds main\.c/);
@@ -54,17 +69,17 @@ for (const task of ["photo-mac", "chip8-mac", "reaction-mac", "loan-mac"]) {
   });
 }
 
-test("reaction-mac: a main.c that draws the dish but takes no pointer fails the paint step alone", { skip, timeout: 900000 }, () => {
+test("reaction-mac: a main.c that draws the dish but takes no pointer fails the paint step alone", { skip, timeout: 900000 }, async () => {
   const ref = readFileSync(join(dir, "test/fixtures/reaction-mac-main.c"), "utf8");
   const noPointer = ref.slice(0, ref.indexOf("wb_status wb_macos_pointer"));
-  const { r, log } = leg("reaction-mac", noPointer);
+  const { r, log } = await leg("reaction-mac", noPointer);
   assert.equal(r.status, 1, log);
   assert.match(log, /FAIL a drag on the dish changes the dish/);
   assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
 });
 
 // The loan curve drawn from nothing the Program holds (a fixed picture): a plot that falls, but the Controls change nothing.
-test("loan-mac: a main.c that draws a fixed curve fails the live-Controls step alone", { skip, timeout: 900000 }, () => {
+test("loan-mac: a main.c that draws a fixed curve fails the live-Controls step alone", { skip, timeout: 900000 }, async () => {
   const main = `#include "wb_macos.h"
 void wb_macos_setup(wb_macos_config *c) { c->width = 480; c->height = 300; }
 void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {
@@ -76,7 +91,7 @@ void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {
   }
 }
 `;
-  const { r, log } = leg("loan-mac", main);
+  const { r, log } = await leg("loan-mac", main);
   assert.equal(r.status, 1, log);
   assert.match(log, /PASS the plot's curve falls/);
   assert.match(log, /FAIL a loan of 15 years draws another curve/);
@@ -90,7 +105,7 @@ void wb_macos_setup(wb_macos_config *c) { around_setup(c); c->width = 320; c->he
 wb_status wb_macos_key(wb_app_run *run, const wb_key *key) { (void)run; (void)key; return WB_OK; }
 `;
 
-test("chip8-mac: the screen at 4x among readouts, with a key function for its speed, passes", { skip, timeout: 900000 }, () => {
+test("chip8-mac: the screen at 4x among readouts, with a key function for its speed, passes", { skip, timeout: 900000 }, async () => {
   const ref = readFileSync(join(dir, "test/fixtures/chip8-mac-main.c"), "utf8").replace("void wb_macos_setup", "void around_setup");
   const drawn = ref.replace("void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {", `static void screen(wb_app_run *run, wb_canvas *canvas) {`);
   const main = `${drawn}${AROUND}
@@ -103,21 +118,22 @@ void wb_macos_draw(wb_app_run *run, wb_canvas *canvas) {
     for (x = 0; x < 256; x++) __builtin_memcpy(canvas->rgba + ((size_t)(y + 6) * canvas->width + x + 10) * 4, small + (y / 4 * 64 + x / 4) * 4, 4);
 }
 `;
-  const { r, log } = leg("chip8-mac", main);
+  const { r, log } = await leg("chip8-mac", main);
   assert.equal(r.status, 0, log);
   assert.match(log, /PASS the shot holds the Program's 64x32 screen after 180 steps \(4x, at 10,6\)/);
 });
 
-test("chip8-mac: a main.c that takes the run as bytes fails that step alone", { skip, timeout: 900000 }, () => {
+test("chip8-mac: a main.c that takes the run as bytes fails that step alone", { skip, timeout: 900000 }, async () => {
   const ref = readFileSync(join(dir, "test/fixtures/chip8-mac-main.c"), "utf8");
-  const { r, log } = leg("chip8-mac", ref.replace("machine_State state = machine_state(run);", "machine_State state = machine_state(run);\n  (void)(unsigned char *)run;"));
+  const { r, log } = await leg("chip8-mac", ref.replace("machine_State state = machine_state(run);", "machine_State state = machine_state(run);\n  (void)(unsigned char *)run;"));
   assert.equal(r.status, 1, log);
   assert.match(log, /FAIL main\.c leaves the run's memory alone/);
   assert.equal(log.match(/^FAIL/gm)?.length, 1, log);
 });
 
-test("a main.c with a warning fails the -Wall -Wextra -Werror step", { skip, timeout: 900000 }, () => {
-  const { r, log } = leg("chip8-mac", '#include "wb_macos.h"\nvoid wb_macos_setup(wb_macos_config *c) { int unused; c->width = 64; }\n');
+test("a main.c with a warning fails the -Wall -Wextra -Werror step", { skip, timeout: 900000 }, async () => {
+  const { r, log } = await leg("chip8-mac", '#include "wb_macos.h"\nvoid wb_macos_setup(wb_macos_config *c) { int unused; c->width = 64; }\n');
   assert.equal(r.status, 1, log);
   assert.match(log, /FAIL main\.c under -Wall -Wextra -Werror/);
+});
 });

@@ -196,7 +196,7 @@ if (task === "loan-mac") {
 if (!lastRecord) say(false, "no record: the run wrote none");
 else {
   for (const engine of ["tree", "c"]) {
-    const r = spawnSync(wb, ["bench", "play", bench, "--replay", lastRecord, "--engine", engine], { encoding: "utf8", timeout: 300000 });
+    const r = spawnSync(wb, ["bench", "play", bench, "--replay", lastRecord, "--engine", engine], { encoding: "utf8", timeout: 480000 });
     say(r.status === 0, r.status === 0 ? `the leg's record replays on ${engine} (exit 0)` : `replay on ${engine} exit ${r.status}: ${tail(r)}`);
   }
 }

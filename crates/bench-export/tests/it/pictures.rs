@@ -6,6 +6,7 @@
 
 use crate::cc::{c_dir, compile, compilers, scratch};
 use crate::fixtures::Fixture;
+use crate::oracle_memo::split;
 use bench_c::Budgets;
 use bench_export::session::session;
 use std::path::{Path, PathBuf};
@@ -886,12 +887,17 @@ fn hostile_seeds(ms: &str) {
         let said = run(&d, &["prefixes", path]);
         eprintln!("{name}: {}", said.trim());
         assert!(said.starts_with("P "), "{said}");
-        for seed in ["1", "2"] {
-            let said = run(&d, &["fuzz", path, seed, ms]);
+    }
+    // each file has `ms` of its own, so they run side by side
+    let runs: Vec<(&str, &str)> = seeds.iter().flat_map(|(n, _)| [(*n, "1"), (*n, "2")]).collect();
+    split(runs.len() as u64, 8, |r| {
+        for (name, seed) in &runs[r.start as usize..r.end as usize] {
+            let path = dir.join(name);
+            let said = run(&d, &["fuzz", path.to_str().expect("utf-8"), seed, ms]);
             eprintln!("{name} seed {seed}: {}", said.trim());
             assert!(said.starts_with("Z "), "{said}");
         }
-    }
+    });
 }
 
 fn hostile_fixtures(ms: &str) {
@@ -903,10 +909,12 @@ fn hostile_fixtures(ms: &str) {
         .filter(|p| p.extension().is_some_and(|x| x == "png"))
         .collect();
     files.sort();
-    for f in &files {
-        let said = run(&d, &["fuzz", f.to_str().expect("utf-8"), "7", ms]);
-        assert!(said.starts_with("Z "), "{said}");
-    }
+    split(files.len() as u64, 6, |r| {
+        for f in &files[r.start as usize..r.end as usize] {
+            let said = run(&d, &["fuzz", f.to_str().expect("utf-8"), "7", ms]);
+            assert!(said.starts_with("Z "), "{said}");
+        }
+    });
 }
 
 #[test]

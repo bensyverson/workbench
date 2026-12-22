@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { binariesOf, countsOf, droppedTests, runAll, runPhased, summary } from "../rust-tests.js";
+import { binariesOf, countsOf, droppedTests, longestFirst, runAll, runPhased, summary } from "../rust-tests.js";
 
 /** One cargo `compiler-artifact` message. @param {Record<string, unknown>} over */
 function artifact(over) {
@@ -200,4 +200,10 @@ test("a run of no binaries is a failure: a gate that ran nothing must not pass",
   const none = summary([], 0, 3);
   assert.equal(none.ok, false);
   assert.match(none.text, /no test binaries/);
+});
+
+test("longestFirst starts the binaries known to be long first and keeps every other in cargo's order", () => {
+  const bin = (/** @type {string} */ name) => ({ exe: name, dir: "/", name });
+  const names = longestFirst(["a it", "bench-export it", "b it", "wb-cli it", "wb-cli wb"].map(bin)).map((b) => b.name);
+  assert.deepEqual(names, ["wb-cli it", "bench-export it", "a it", "b it", "wb-cli wb"]);
 });

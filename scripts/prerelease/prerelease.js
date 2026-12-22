@@ -4,6 +4,7 @@
 // once. With --release, every sweep runs in full (WB_SWEEP=full); without, each sweep is its extremes plus a seeded
 // sample (WB_SEED=<n> replays one). See README.md.
 import { spawn } from "node:child_process";
+import { setPriority } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -14,7 +15,7 @@ const REPO = fileURLToPath(new URL("../..", import.meta.url));
 /** The jobs of the suite, by name. */
 export const JOBS = /** @type {Job[]} */ ([
   { name: "js", cmd: process.execPath, args: ["--test", "--test-timeout=600000", "**/prerelease/*.prerelease.js"] },
-  { name: "rust", cmd: process.execPath, args: ["scripts/rust-tests/rust-tests.js", "--prerelease"] },
+  { name: "rust", cmd: process.execPath, args: ["scripts/rust-tests/rust-tests.js", "--prerelease", "--jobs", "6"] },
   { name: "doc", cmd: "cargo", args: ["test", "--workspace", "--doc", "--no-fail-fast", "--quiet"] },
 ]);
 
@@ -31,6 +32,9 @@ export function plan({ release, only, env }) {
   else delete shared.WB_SWEEP;
   return { jobs, env: shared };
 }
+
+/** The niceness of every part: the suite fills the machine for minutes, and other work goes first. */
+export const LOW_PRIORITY = 10;
 
 /** How long one part may run before it is killed, in seconds: `WB_PRERELEASE_TIMEOUT_SECS`, else 25 minutes. */
 export const DEFAULT_TIMEOUT_SECONDS = 1500;
@@ -54,6 +58,12 @@ export function runJobs(jobs, env, cwd, timeoutSeconds = Number(env.WB_PRERELEAS
           /** @param {number} code */
           const done = (code) => resolve({ job, code, output, seconds: (performance.now() - started) / 1000 });
           const child = spawn(job.cmd, job.args, { cwd, env, detached: true });
+          try {
+            // a child started later inherits it
+            if (child.pid !== undefined) setPriority(child.pid, LOW_PRIORITY);
+          } catch {
+            // already ended: nothing to lower
+          }
           let timedOut = false;
           const timer = setTimeout(() => {
             timedOut = true;

@@ -12,6 +12,7 @@
 
 use crate::cc::{compilers, scratch};
 use crate::fixtures::Fixture;
+use crate::oracle_memo::Memo;
 use crate::ports::{Arg, Op, Oracle};
 use bench_c::Budgets;
 use bench_check::{Checked, DeclInfo, FloatTy, IntTy, MemorySources, TyId, TyKind, check};
@@ -23,7 +24,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use wb_run::composed::Composed;
 use wb_run::{Input, PortKind, RunOptions, Seconds, WallReading, WorkbenchRun};
 
@@ -1004,8 +1005,50 @@ fn rig(fix: &mut Fixture, label: &str, program: &str, budgets: Budgets) -> Resul
     })
 }
 
+/// What the oracle did with a Program's log: at init, at each op, and the wall reading each step is told.
+type Pass = (Expect, Vec<Expect>, Vec<i64>);
+
+/// The passes made so far, shared by every flavor of every test (`oracle_memo`).
+static PASSES: LazyLock<Memo<Pass>> = LazyLock::new(Memo::new);
+static WPASSES: LazyLock<Memo<Vec<WExpect>>> = LazyLock::new(Memo::new);
+
+/// The exports made so far: most flavors differ only in how the same C is compiled, and a font takes 18 s to export.
+static RIGS: LazyLock<Memo<Result<Arc<Rig>, String>>> = LazyLock::new(Memo::new);
+static WRIGS: LazyLock<Memo<Result<Arc<WRig>, String>>> = LazyLock::new(Memo::new);
+
+/// The export of target `label` with these budgets, or why it is refused, made once for each program text.
+fn shared_rig<R>(
+    memo: &Memo<Result<Arc<R>, String>>,
+    fix: &mut Fixture,
+    label: &str,
+    budgets: Budgets,
+    make: impl FnOnce(&mut Fixture) -> Result<R, String>,
+) -> Result<Arc<R>, String> {
+    let key = pass_scope(fix, &format!("{label} {budgets:?}"), &[], (false, false));
+    let made = memo.get(&key, || Some(make(fix).map(Arc::new)));
+    Result::clone(&made.expect("a rig is made or refused"))
+}
+
+/// Everything an oracle's pass reads but its log: the text of every file of the checked program, which Program or
+/// workbench is played, and what the script's call numbers mean. Not the emitted C, nor what the export does with
+/// budgets: the oracle never sees them. A package's `data/` files are named by the fixture alone, as they do not
+/// change while the tests run.
+fn pass_scope(fix: &Fixture, program: &str, calls: &[CallSpec], clock: (bool, bool)) -> String {
+    let said = format!("{program} {calls:?} {clock:?}");
+    let mut parts: Vec<&[u8]> = vec![fix.name.as_bytes(), said.as_bytes()];
+    for f in &fix.ck.files {
+        parts.extend([f.path.as_bytes(), f.text.as_bytes()]);
+    }
+    digest(&parts)
+}
+
+/// The key of one log's pass.
+fn pass_key(scope: &str, script: &[Sc], seed: u32) -> String {
+    format!("{scope} {seed} {script:?}")
+}
+
 /// Plays `script` through the oracle (wb-run's `Run`); what each op did, and the wall reading each step is told.
-fn oracle_pass(fix: &Fixture, rig: &Rig, script: &[Sc], seed: u32) -> (Expect, Vec<Expect>, Vec<i64>) {
+fn oracle_pass(fix: &Fixture, rig: &Rig, script: &[Sc], seed: u32) -> Pass {
     let mut oracle = Oracle::new(fix, seed);
     if matches!(oracle.run.clock(), wb_run::Clock::Frame) {
         // a frame clock steps at 1/60 s headless, as the export's does
@@ -1214,33 +1257,44 @@ fn play(fix: &mut Fixture, rig: &Rig, bin: &Path, logs: u64, len: usize, skip_tr
     let base = seed_base();
     let mut bad = Vec::new();
     let mut stats = Stats::default();
-    for k in 0..logs {
-        let seed = (k % 7) as u32;
-        let script = log_of(&rig.calls, base + k, len);
-        let passed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| oracle_pass(fix, rig, &script, seed)));
-        let Ok((first, want, epochs)) = passed else {
+    let fix = &*fix;
+    let scope = pass_scope(fix, &rig.prefix, &rig.calls, (rig.has_step, rig.wall));
+    let scripts: Vec<Vec<Sc>> = (0..logs).map(|k| log_of(&rig.calls, base + k, len)).collect();
+    let seed_of = |k: usize| (k % 7) as u32;
+    let keys: Vec<String> = scripts
+        .iter()
+        .enumerate()
+        .map(|(k, s)| pass_key(&scope, s, seed_of(k)))
+        .collect();
+    PASSES.each(&keys, |i| {
+        let (k, seed, script) = (i as u64, seed_of(i), &scripts[i]);
+        let passed = PASSES.get(&keys[i], || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| oracle_pass(fix, rig, script, seed))).ok()
+        });
+        let Some(passed) = passed else {
             bad.push(format!(
                 "{} log {k} (WB_SEED {}): the oracle's run failed on {script:?}",
                 rig.label,
                 base + k
             ));
-            continue;
+            return;
         };
+        let (first, want, epochs) = &*passed;
         if skip_traps && matches!(want.last(), Some(Expect::Trap)) {
             stats.skipped += 1;
-            continue;
+            return;
         }
-        let text = script_text(rig, &script, want.len(), &epochs);
+        let text = script_text(rig, script, want.len(), epochs);
         stats.logs += 1;
         match run_bin(bin, seed, &text) {
             Err(e) => bad.push(format!("{} log {k} (WB_SEED {}): {e}", rig.label, base + k)),
             Ok(out) => {
-                for m in compare(rig, &script, &first, &want, &out, &mut stats) {
+                for m in compare(rig, script, first, want, &out, &mut stats) {
                     bad.push(format!("{} log {k} (WB_SEED {}): {m}", rig.label, base + k));
                 }
             }
         }
-    }
+    });
     (bad, stats)
 }
 
@@ -1639,31 +1693,47 @@ fn wplay(
     let base = seed_base();
     let mut bad = Vec::new();
     let mut stats = Stats::default();
-    for k in 0..logs {
-        let seed = (k % 5) as u32;
-        let mut script = vec![Sc::Step];
-        script.extend(log_of(&rig.calls, base + k, len));
-        let passed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            woracle_pass(fix, rig, composed, &script, seed)
-        }));
-        let Ok(want) = passed else {
+    let fix = &*fix;
+    let scope = pass_scope(fix, &rig.label, &rig.calls, (true, false));
+    let scripts: Vec<Vec<Sc>> = (0..logs)
+        .map(|k| {
+            let mut script = vec![Sc::Step];
+            script.extend(log_of(&rig.calls, base + k, len));
+            script
+        })
+        .collect();
+    let seed_of = |k: usize| (k % 5) as u32;
+    let keys: Vec<String> = scripts
+        .iter()
+        .enumerate()
+        .map(|(k, s)| pass_key(&scope, s, seed_of(k)))
+        .collect();
+    WPASSES.each(&keys, |i| {
+        let (k, seed, script) = (i as u64, seed_of(i), &scripts[i]);
+        let passed = WPASSES.get(&keys[i], || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                woracle_pass(fix, rig, composed, script, seed)
+            }))
+            .ok()
+        });
+        let Some(want) = passed else {
             bad.push(format!(
                 "{} log {k} (WB_SEED {}): the oracle's run failed",
                 rig.label,
                 base + k
             ));
-            continue;
+            return;
         };
         stats.logs += 1;
-        match run_bin(bin, seed, &wscript_text(&script)) {
+        match run_bin(bin, seed, &wscript_text(script)) {
             Err(e) => bad.push(format!("{} log {k} (WB_SEED {}): {e}", rig.label, base + k)),
             Ok(out) => {
-                for m in wcompare(rig, &script, &want, &out, &mut stats) {
+                for m in wcompare(rig, script, &want, &out, &mut stats) {
                     bad.push(format!("{} log {k} (WB_SEED {}): {m}", rig.label, base + k));
                 }
             }
         }
-    }
+    });
     (bad, stats)
 }
 
@@ -1796,7 +1866,10 @@ fn drive(flavors: &[Flavor], plan: &Plan, only: &(dyn Fn(&str) -> bool + Sync)) 
                         for (fi, fl) in flavors.iter().enumerate() {
                             let t0 = std::time::Instant::now();
                             let made = match composed {
-                                None => rig(&mut s.fix, &tl, &name, fl.budgets).map(|r| {
+                                None => shared_rig(&RIGS, &mut s.fix, &tl, fl.budgets, |fix| {
+                                    rig(fix, &tl, &name, fl.budgets)
+                                })
+                                .map(|r| {
                                     let b = build(&tl, &r.folder, &r.main, &r.wrappers, fl);
                                     (
                                         (
@@ -1806,7 +1879,10 @@ fn drive(flavors: &[Flavor], plan: &Plan, only: &(dyn Fn(&str) -> bool + Sync)) 
                                         b.map(|b| (b, Some(r), None)),
                                     )
                                 }),
-                                Some(c) => wrig(&mut s.fix, &tl, &name, c, fl.budgets).map(|r| {
+                                Some(c) => shared_rig(&WRIGS, &mut s.fix, &tl, fl.budgets, |fix| {
+                                    wrig(fix, &tl, &name, c, fl.budgets)
+                                })
+                                .map(|r| {
                                     let b = build(&tl, &r.folder, &r.main, &r.wrappers, fl);
                                     (
                                         (
@@ -2149,6 +2225,48 @@ fn the_whole_corpus_agrees_on_the_compiler_wb_cc_names() {
     report(&o);
     assert_refusals(&o, true);
     assert!(o.bad.is_empty(), "disagreements:\n{}", o.bad.join("\n"));
+}
+
+// ---- the shared passes: a key that misses an input would compare a build with another program's answers ----
+
+#[test]
+fn a_pass_key_changes_with_everything_the_oracle_reads() {
+    let scope = |src: &str, program: &str, calls: &[CallSpec], clock| {
+        pass_scope(&Fixture::source("k", src), program, calls, clock)
+    };
+    let one = crate::fixtures::KINDS;
+    let two = one.replace("st.n += 1", "st.n += 2");
+    assert_ne!(one, two);
+    let call = CallSpec {
+        func: "a_give_x".into(),
+        input: "x".into(),
+        kind: Kind::Event,
+        fields: vec!["value"],
+        slots: vec![Gen::Bool],
+    };
+    let mut other = call.clone();
+    other.input = "y".into();
+    let calls = [call];
+    let base = scope(one, "a", &calls, (true, false));
+    assert_eq!(
+        base,
+        scope(one, "a", &calls, (true, false)),
+        "the same program, built twice"
+    );
+    for (what, changed) in [
+        ("the source", scope(&two, "a", &calls, (true, false))),
+        ("the Program", scope(one, "b", &calls, (true, false))),
+        ("a call", scope(one, "a", &[other], (true, false))),
+        ("the wall clock", scope(one, "a", &calls, (true, true))),
+    ] {
+        assert_ne!(base, changed, "{what}");
+    }
+    let script = [Sc::Call(0, vec![Arg::F(0.1)]), Sc::Step];
+    let key = pass_key(&base, &script, 1);
+    assert_ne!(key, pass_key(&base, &script, 2), "the seed");
+    assert_ne!(key, pass_key(&base, &script[..1], 1), "the length");
+    let near = [Sc::Call(0, vec![Arg::F(0.1_f64.next_up())]), Sc::Step];
+    assert_ne!(key, pass_key(&base, &near, 1), "the last bit of an argument");
 }
 
 // ---- the mutation: the harness fails when the emitted C is wrong ----

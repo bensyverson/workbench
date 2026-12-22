@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use wb_base::Value;
 use wb_base::json::{canonical, parse};
@@ -352,8 +353,11 @@ fn the_check_command_the_docs_name_works_on_the_export_s_file() {
 
 // ---- under QEMU (prerelease) ----
 
-/// One build or QEMU at a time: each is heavy, and the suite runs every test at once.
-static ESP: Mutex<()> = Mutex::new(());
+/// Two builds or QEMUs at a time: each is heavy, and the suite runs every test at once. One at a time, these four
+/// tests were the last three minutes of the suite, on an idle machine.
+static ESP: [Mutex<()>; 2] = [Mutex::new(()), Mutex::new(())];
+/// Which of the two the next test takes.
+static TURN: AtomicUsize = AtomicUsize::new(0);
 
 /// The lock and `true` when ESP-IDF and QEMU are here.
 fn esp() -> Option<MutexGuard<'static, ()>> {
@@ -366,7 +370,8 @@ fn esp() -> Option<MutexGuard<'static, ()>> {
         eprintln!("skipped: {missing} is not there (scripts/esp32-spike/README.md installs ESP-IDF and QEMU)");
         return None;
     }
-    Some(ESP.lock().unwrap_or_else(PoisonError::into_inner))
+    let turn = TURN.fetch_add(1, Ordering::Relaxed) % ESP.len();
+    Some(ESP[turn].lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 /// What a run of `run.sh` left.

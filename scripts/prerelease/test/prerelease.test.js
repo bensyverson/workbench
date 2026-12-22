@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { JOBS, plan, report, runJobs } from "../prerelease.js";
+import { JOBS, LOW_PRIORITY, plan, report, runJobs } from "../prerelease.js";
 
 test("the prerelease tier runs all three parts and leaves sweeps sampled, even if the caller asked for full", () => {
   const { jobs, env } = plan({ release: false, only: null, env: { WB_SWEEP: "full", PATH: "/bin" } });
@@ -73,4 +73,15 @@ test("runJobs kills a part that runs past its time limit and says which one", as
   assert.ok(Date.now() - started < 20_000);
   assert.equal(outcomes[0].code, 124);
   assert.match(outcomes[0].output, /timed out: slow after 1 s/);
+});
+
+test("runJobs runs a part and its children at low priority, so the machine stays usable", async () => {
+  const sh = { name: "nice", cmd: "/bin/sh", args: ["-c", "sleep 0.2; sh -c 'ps -o nice= -p $$'"] };
+  const outcomes = await runJobs([sh], { PATH: process.env.PATH }, "/");
+  assert.equal(Number(outcomes[0].output), LOW_PRIORITY, outcomes[0].output);
+});
+
+test("the rust part limits how many test binaries run at once", () => {
+  const rust = JOBS.find((j) => j.name === "rust");
+  assert.match(rust?.args.join(" ") ?? "", /--prerelease --jobs [1-9]/);
 });

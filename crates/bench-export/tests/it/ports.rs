@@ -6,6 +6,7 @@
 
 use crate::cc::{compilers, scratch};
 use crate::fixtures::Fixture;
+use crate::oracle_memo::split;
 use bench_c::Budgets;
 use bench_check::{Checked, TyId, TyKind};
 use bench_export::header::WB_H;
@@ -1379,16 +1380,27 @@ fn stage() -> Fixture {
 #[test]
 #[ignore = "prerelease"]
 fn lens_benchs_scene_agrees_over_seeded_logs() {
+    // a sample of 30 logs, split over threads (each builds its own: a built program stays on its thread);
+    // `WB_SWEEP=full` runs all 100
+    let logs = wb_sweep::Sweep::new().count(30, 100) as u64;
+    let done: Option<Vec<(usize, usize)>> = split(logs, 6, stage_run).into_iter().collect();
+    let Some(done) = done else { return };
+    let (ran, pushed) = done.iter().fold((0, 0), |(r, p), d| (r + d.0, p + d.1));
+    assert!(ran > 5 * logs as usize, "the logs step: {ran}");
+    assert!(
+        pushed > logs as usize / 2,
+        "the scene's focus requests were compared: {pushed}"
+    );
+}
+
+/// These logs of the scene: the steps that ran and the focus requests pushed, or `None` with no compiler.
+fn stage_run(ks: std::ops::Range<u64>) -> Option<(usize, usize)> {
     let inputs = ["set_lens", "give_pick", "give_ask"];
     let mut fix = stage();
-    let Some(c) = compiled(&mut fix, &inputs, &[&["-O0"], &["-O1"]]) else {
-        return;
-    };
+    let c = compiled(&mut fix, &inputs, &[&["-O0"], &["-O1"]])?;
     let base = seed_base();
     let (mut ran, mut pushed) = (0, 0);
-    // a sample (30 logs, about 170 s); `WB_SWEEP=full` runs all 100
-    let logs = wb_sweep::Sweep::new().count(30, 100) as u64;
-    for k in 0..logs {
+    for k in ks {
         let mut r = Rng((base + k).wrapping_mul(0x9e3779b97f4a7c15) | 1);
         let mut script = Vec::new();
         for _ in 0..30 {
@@ -1426,11 +1438,7 @@ fn lens_benchs_scene_agrees_over_seeded_logs() {
         ran += steps(&p[0]).iter().filter(|s| **s == 0).count();
         pushed += outs(&p[0], "focusRequest").iter().sum::<usize>();
     }
-    assert!(ran > 5 * logs as usize, "the logs step: {ran}");
-    assert!(
-        pushed > logs as usize / 2,
-        "the scene's focus requests were compared: {pushed}"
-    );
+    Some((ran, pushed))
 }
 
 /// The design Program: eight `last` inputs of enums, numbers and a flag, no step parameter but them.

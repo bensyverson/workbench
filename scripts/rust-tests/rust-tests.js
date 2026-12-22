@@ -138,6 +138,19 @@ export async function runAll(bins, { jobs, args, timeoutSeconds = timeoutFromEnv
   return results;
 }
 
+/** The binaries that take minutes in a prerelease run, longest first (`--top` prints them): one that starts last ends it. */
+const LONG = ["wb-cli it", "bench-export it", "wb-core it"];
+
+/**
+ * The binaries with the long ones in front.
+ * @param {Binary[]} bins
+ * @returns {Binary[]}
+ */
+export function longestFirst(bins) {
+  const rank = (/** @type {Binary} */ b) => (LONG.includes(b.name) ? LONG.indexOf(b.name) : LONG.length);
+  return [...bins].sort((a, b) => rank(a) - rank(b));
+}
+
 /** The name prefix of a test that asserts on wall time: it runs only while no other binary does. */
 export const TIMED = "timed_";
 
@@ -232,7 +245,7 @@ async function main(argv) {
   const prerelease = own.includes("--prerelease") && !args;
   const plan = prerelease ? ignoredPlan(REPO, process.env.WB_SWEEP === "full") : null;
   const extra = plan ? ["--ignored", ...plan.skips.flatMap((n) => ["--skip", n])] : [];
-  const results = args ? await runAll(bins, { jobs, args }) : await runPhased(bins, jobs, extra);
+  const results = args ? await runAll(bins, { jobs, args }) : await runPhased(plan ? longestFirst(bins) : bins, jobs, extra);
   const done = summary(results, (performance.now() - started) / 1000, top);
   const dropped = plan ? droppedTests(results, plan.expected) : "";
   const text = done.text + dropped;
