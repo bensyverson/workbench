@@ -131,6 +131,28 @@ fn send_all_covers_its_destination_until_the_text_changes() {
     assert_eq!(p.performed.len(), sent, "{:?}", p.tags());
 }
 
+/// The replay takes every outcome from the log: it asks for nothing again and performs nothing again.
+#[test]
+fn what_send_all_covered_replays_with_nothing_asked_or_sent_again() {
+    let text = app(EVERY);
+    let mut p = held(&text);
+    p.press(HeldAct::SendAll);
+    p.frames(2.0);
+    p.confirm(Ok(()));
+    let sent = p.performed.len();
+    assert!(sent >= 2, "{:?}", p.tags());
+    for n in 0..sent {
+        p.answer(n, done());
+    }
+    p.frames(0.3);
+    p.confirm(Ok(()));
+    let (said, sent) = (p.said(), p.performed.len());
+    p.lose(&text);
+    p.loaded(Some("{}"));
+    assert!(p.said().starts_with(&said), "{} then {}", said, p.said());
+    assert_eq!(p.performed.len(), sent, "{:?}", p.tags());
+}
+
 #[test]
 fn send_all_releases_what_waits_for_the_same_destination_and_no_other() {
     let text = app("if st.n == 0 {
