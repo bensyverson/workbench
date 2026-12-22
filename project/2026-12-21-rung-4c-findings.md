@@ -81,3 +81,5 @@ Pictures by `scenes-gpu.js` at 256 or 320 pixels a side, judged by eye by the ma
 Friction it reported that the guide still has: `gpu.md` does not say a shader cannot build a list (`push`), nor that a record holding a list works inside a captured list; nothing says what a page does on a machine with no graphics card; W018 did not point to a builder chain inside a function; the guide does not mention `wb`'s step budget.
 
 **A fault in our tool:** `scenes-gpu.js` prints "ok" for a picture that came back blank. At 320 pixels and 1,500 passes the prism, marbles and burning glass did; at 256 and 200 they drew. The cause was not looked for (a lost GPU context is a guess).
+
+> **Fixed the same evening:** `scenes-gpu.js` now says `NOT DRAWN` with the reason and exits 1 for a picture that is black, white or not finite. Why the GPU gives an empty picture is still not known.
