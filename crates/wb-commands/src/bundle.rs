@@ -2,7 +2,7 @@
 
 use crate::{Exit, Host, Output, shell_word};
 use bench_check::{PackageNote, SourceProvider};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use wb_bundle::Doc;
 
@@ -274,17 +274,28 @@ struct Uses {
     set: wb_host::CapabilitySet,
     /// A `Model` constant asks for web search, which an artifact host must be told beside `sample`.
     searches: bool,
+    /// The tools an artifact host must be told the page calls: each server's, by name.
+    tools: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Uses {
     fn add(&mut self, ck: &bench_check::Checked) {
         let found = wb_host::uses_of_entry(ck);
         // the constants are built only where a Program asks: a file that does not build searches nothing
-        if found.contains(wb_host::Capability::Model)
+        let (asks, calls) = (
+            found.contains(wb_host::Capability::Model),
+            found.contains(wb_host::Capability::Tool),
+        );
+        if (asks || calls)
             && let Ok(built) = bench_eval::Program::build(ck, Default::default())
         {
             let destinations = wb_run::destinations(ck, &built.program);
             self.searches |= wb_host::ask::model_scopes(&destinations).iter().any(|m| m.search);
+            if calls {
+                for tool in wb_host::tool::tool_scopes(&destinations) {
+                    self.tools.entry(tool.server).or_default().insert(tool.name);
+                }
+            }
         }
         self.set.extend(&found);
     }
@@ -298,7 +309,7 @@ fn declaration_line(uses: Option<&Uses>) -> String {
     };
     format!(
         "artifact declaration: {}\n",
-        wb_bundle::declaration(&wb_bundle::capabilities(&uses.set, uses.searches))
+        wb_bundle::declaration_with_tools(&wb_bundle::capabilities(&uses.set, uses.searches), &uses.tools)
     )
 }
 

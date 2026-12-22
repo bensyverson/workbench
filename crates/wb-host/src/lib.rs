@@ -3,6 +3,7 @@
 pub mod ask;
 mod capability;
 mod decide;
+mod destination;
 mod find;
 mod headless;
 mod limit;
@@ -11,11 +12,13 @@ pub mod mcp_artifact;
 mod net;
 mod picture;
 pub mod sample;
+pub mod tool;
 
 pub use ask::model_problem;
 
 pub use capability::{ArtifactNeed, Capability, CapabilitySet, DEFS, Def, Finder, Kind, Offered, Place, scope_texts};
 pub use decide::{Decision, Offers};
+pub use destination::Destination;
 pub use find::{
     language_of, let_named, uses_of_entry, uses_of_language, uses_of_parts, uses_of_parts_with, uses_of_program,
     uses_of_program_with, uses_with,

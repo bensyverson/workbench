@@ -226,11 +226,6 @@ impl Answer {
     }
 }
 
-/// Whether the destination `v` is a `Model` rather than an `Endpoint`.
-pub fn is_model(v: &Value) -> bool {
-    v.get("tier").is_some()
-}
-
 /// A model a Program may ask: what a person reads before running it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModelScope {

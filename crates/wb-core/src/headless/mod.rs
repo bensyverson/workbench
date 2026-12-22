@@ -36,6 +36,7 @@ mod render;
 mod resolve;
 mod responses;
 mod shot;
+mod tool;
 
 use crate::Session;
 use crate::session_run::SessionRun;

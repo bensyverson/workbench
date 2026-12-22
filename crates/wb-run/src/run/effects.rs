@@ -7,6 +7,7 @@ use crate::log::Told;
 use crate::ports::PortEffect;
 use bench_check::Effect;
 use wb_base::Value;
+use wb_host::Destination;
 use wb_host::ask::Stop;
 
 /// A request among the emitted records, not yet handed out.
@@ -44,6 +45,7 @@ impl<'a> Run<'a> {
                         wb_host::request_problem(&request, &self.destinations, body).map(Stop::Failed)
                     }
                     "Ask" => wb_host::ask::problem(&request, &self.destinations),
+                    "Invoke" => wb_host::tool::problem(&request, &self.destinations),
                     _ => None,
                 };
                 if effect.request == "Fetch" {
@@ -100,11 +102,14 @@ impl<'a> Run<'a> {
         self.effects.is_open(asked)
     }
 
-    /// A `Fetch` or an `Ask` an earlier worker of this run handed over and this run has not asked again: it takes an
+    /// A `Fetch`, an `Ask` or an `Invoke` an earlier worker of this run handed over and this run has not asked again: it takes an
     /// outcome as any other. Which it is, is read from where it goes, as the run may no longer declare its port.
     pub fn adopt(&mut self, t: Seconds, port: String, answers: String, request: Value) -> Option<Asked> {
-        let ask = request.get("to").is_some_and(wb_host::ask::is_model);
-        let name = if ask { "Ask" } else { "Fetch" };
+        let name = match request.get("to").and_then(Destination::of) {
+            Some(Destination::Model) => "Ask",
+            Some(Destination::Tool) => "Invoke",
+            Some(Destination::Endpoint) | None => "Fetch",
+        };
         let effect = bench_check::EFFECTS.iter().find(|e| e.request == name)?;
         Some(self.effects.hand_out(t, port, answers, effect, request, None))
     }

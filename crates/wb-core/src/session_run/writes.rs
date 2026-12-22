@@ -10,6 +10,7 @@ use super::log::log_kind;
 use std::collections::BTreeMap;
 use wb_abi::LogEntry;
 use wb_base::{Value, canonical, parse, sha256_hex};
+use wb_host::Destination;
 use wb_run::Seconds;
 
 /// How many hex digits of a write's digest are kept: 128 bits.
@@ -37,12 +38,14 @@ pub(crate) fn ask_key(request: &Value) -> String {
     format!("{ASK}{}", key(request))
 }
 
-/// The key a handed request is tallied under: a write's or an ask's. A read of an endpoint is not tallied.
+/// The key a handed request is tallied under: a write's, an ask's or a tool call's. A read of an endpoint is not
+/// tallied. A tool that reads is, so that a call shown to a person can be said to be already sent; no read is held back.
 pub(crate) fn tallied(request: &Value) -> Option<String> {
-    if request.get("to").is_some_and(wb_host::ask::is_model) {
-        return Some(ask_key(request));
+    match request.get("to").and_then(Destination::of) {
+        Some(Destination::Model) => Some(ask_key(request)),
+        Some(Destination::Tool) => Some(key(request)),
+        Some(Destination::Endpoint) | None => wb_host::writes(request).then(|| key(request)),
     }
-    wb_host::writes(request).then(|| key(request))
 }
 
 /// Which part of which run: the run's number, and how often its state had started over. What was handed over before
@@ -279,5 +282,24 @@ impl Read {
             key: value.get("key")?.as_str()?.to_owned(),
             value,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_call_of_a_tool_is_tallied_and_a_read_of_an_endpoint_is_not() {
+        let request = |to: &str, rest: &str| parse(&format!(r#"{{"to": {to}{rest}}}"#)).expect("JSON");
+        for effect in ["reads", "writes"] {
+            let tool = format!(r#"{{"server": "s", "name": "n", "effect": "{effect}"}}"#);
+            let r = request(&tool, "");
+            assert_eq!(tallied(&r), Some(key(&r)), "{effect}");
+        }
+        let api = r#"{"origin": "https://a.example"}"#;
+        assert!(tallied(&request(api, r#", "method": "get""#)).is_none());
+        assert!(tallied(&request(api, r#", "method": "post""#)).is_some());
+        assert!(tallied(&request(r#"{"tier": "fast"}"#, "")).is_some_and(|k| k.starts_with(ASK)));
     }
 }

@@ -214,11 +214,15 @@ pub(crate) fn unperformed_note(file: &str, pushed: &[(String, &'static str)]) ->
             format!("`{kind}` on {}", ports.join(", "))
         })
         .collect();
-    let simulated = match (kinds.contains(&"Fetch"), kinds.contains(&"Ask")) {
-        (true, true) => " (a `Fetch` and an `Ask` are simulated there)",
-        (true, false) => " (a `Fetch` is simulated there)",
-        (false, true) => " (an `Ask` is simulated there)",
-        (false, false) => "",
+    let called: Vec<&str> = [("Fetch", "a `Fetch`"), ("Ask", "an `Ask`"), ("Invoke", "an `Invoke`")]
+        .into_iter()
+        .filter(|(kind, _)| kinds.contains(kind))
+        .map(|(_, words)| words)
+        .collect();
+    let simulated = match called.split_last() {
+        None => String::new(),
+        Some((one, [])) => format!(" ({one} is simulated there)"),
+        Some((last, rest)) => format!(" ({} and {last} are simulated there)", rest.join(", ")),
     };
     format!(
         "note: not performed here: {}. `wb run {file}` performs requests{simulated}.\n",

@@ -215,6 +215,7 @@ mod session_run_model;
 mod session_run_persist;
 mod session_run_restart;
 mod session_run_save;
+mod session_run_tool;
 mod session_stage3;
 mod session_texts;
 mod session_timeline;

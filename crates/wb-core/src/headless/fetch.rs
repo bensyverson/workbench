@@ -1,8 +1,8 @@
-//! The headless host's fetches and asks (bench/HOST.md `[host.headless]`, `[host.responses]`): there is no network
-//! and no model, so each is answered by what `respond` queued for its port, else by a row of the response file, else refused `.notOffered`.
+//! The headless host's fetches, asks and tool calls (bench/HOST.md `[host.headless]`, `[host.responses]`): there is
+//! no network, no model and no server of tools, so each is answered by what `respond` queued for its port, else by a row of the response file, else refused `.notOffered`.
 
-use super::ask::{answered, ask_text};
-use super::effects::MOST_REQUESTS;
+use super::ask::answered;
+use super::effects::{MOST_REQUESTS, request_text};
 use super::host::Host;
 use super::responses::Answer;
 use crate::session_run::fetched;
@@ -46,7 +46,7 @@ pub(super) fn fetch_text(request: &Value) -> String {
 }
 
 impl Host {
-    /// Answers the fetch or the ask under `tag`. Past the most one command answers, it waits for the next command: every request
+    /// Answers the fetch, the ask or the tool call under `tag`. Past the most one command answers, it waits for the next command: every request
     /// gets an outcome.
     pub(super) fn answer_fetch(&mut self, tag: u32) {
         // what a limit refused takes its own row of a record first, so no later request is given it
@@ -71,7 +71,7 @@ impl Host {
         if self.files_out.fetches > MOST_REQUESTS {
             if self.files_out.fetches == MOST_REQUESTS + 1 {
                 self.notes.push(format!(
-                    "one command made more than {MOST_REQUESTS} fetches and asks; the rest are answered by the next command"
+                    "one command made more than {MOST_REQUESTS} fetches, asks and tool calls; the rest are answered by the next command"
                 ));
             }
             self.files_out.held.push(tag);
@@ -79,7 +79,7 @@ impl Host {
         }
         // a write the policy does not allow is told no before anything answers it, and uses up no answer
         if writes(&asked.request) && self.policy.as_ref().is_some_and(|p| !p.allows(&asked.request)) {
-            let text = fetch_text(&asked.request);
+            let text = request_text(&asked);
             self.notes.push(format!("the policy allows no {text}: it is declined"));
             return self.answer_request(tag, Outcome::Refused(Refusal::Declined));
         }
@@ -96,14 +96,11 @@ impl Host {
                 Some(Some(Answer::Done { status, headers, body })) => fetched(&asked, status, &headers, body),
                 Some(Some(Answer::Reply { text, truncated })) => answered(&asked, &text, truncated),
                 Some(Some(Answer::Answered(recorded))) => Outcome::Answered(recorded),
+                Some(Some(Answer::Invoked(result))) => Outcome::Invoked(result),
                 Some(Some(Answer::Refused(why))) => Outcome::Refused(why),
                 Some(Some(Answer::Failed(why))) => Outcome::Failed(why),
                 Some(None) => {
-                    let text = if asked.effect.request == "Ask" {
-                        ask_text(&asked.request)
-                    } else {
-                        fetch_text(&asked.request)
-                    };
+                    let text = request_text(&asked);
                     self.notes
                         .push(format!("no row of the response file answers {text}: it is refused"));
                     self.unmatched.push(text);

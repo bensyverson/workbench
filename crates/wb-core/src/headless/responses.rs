@@ -1,9 +1,12 @@
-//! The answers a headless run's fetches and asks get (bench/HOST.md `[host.responses]`): the rows of a response file,
+//! The answers a headless run's fetches, asks and tool calls get (bench/HOST.md `[host.responses]`): the rows of a response file,
 //! or the outcomes an earlier record holds. A request takes the first unused row of its kind that matches it.
 
 use crate::session_run::writes;
-use wb_base::{Value, parse};
+use wb_base::OrderedMap;
+use wb_base::{Value, canonical, parse};
+use wb_host::Destination;
 use wb_host::ask::{self, Tier};
+use wb_host::tool::ToolResult;
 use wb_run::{Refusal, RunRecord, WorkbenchRecord};
 
 /// What one row answers.
@@ -21,6 +24,8 @@ pub(crate) enum Answer {
     },
     /// The answer a record holds, as it was.
     Answered(ask::Answer),
+    /// A tool call's `done`, from a row or a record.
+    Invoked(ToolResult),
     Refused(Refusal),
     Failed(String),
 }
@@ -34,6 +39,14 @@ enum Match {
     Ask {
         tier: Option<Tier>,
         /// Words in `system` or in a message.
+        contains: Option<String>,
+        tag: Option<String>,
+    },
+    /// An invoke row, each part matching any value when left out.
+    Invoke {
+        server: Option<String>,
+        tool: Option<String>,
+        /// Words in `input`.
         contains: Option<String>,
         tag: Option<String>,
     },
@@ -98,7 +111,7 @@ impl Responses {
         Ok(Responses { rows })
     }
 
-    /// The answer to `request`, a `Fetch` or an `Ask` (`kind`) as the log writes it, from the first unused row that
+    /// The answer to `request`, a `Fetch`, an `Ask` or an `Invoke` (`kind`) as the log writes it, from the first unused row that
     /// matches.
     pub(crate) fn answer(&mut self, kind: &str, request: &Value) -> Option<Answer> {
         let row = self.rows.iter_mut().find(|r| {
@@ -109,6 +122,25 @@ impl Responses {
                     }
                     Match::Ask { tier, contains, tag } => {
                         kind == "Ask" && ask_matches(request, *tier, contains.as_deref(), tag.as_deref())
+                    }
+                    Match::Invoke {
+                        server,
+                        tool,
+                        contains,
+                        tag,
+                    } => {
+                        kind == "Invoke" && {
+                            let to = request.get("to").unwrap_or(&Value::Null);
+                            let is = |v: &Value, key: &str, want: &Option<String>| {
+                                want.as_deref()
+                                    .is_none_or(|w| v.get(key).and_then(Value::as_str) == Some(w))
+                            };
+                            let input = request.get("input").and_then(Value::as_str).unwrap_or("");
+                            is(to, "server", server)
+                                && is(to, "name", tool)
+                                && is(request, "tag", tag)
+                                && contains.as_deref().is_none_or(|words| input.contains(words))
+                        }
                     }
                     Match::Equal(recorded) => same(recorded, request),
                 }
@@ -137,8 +169,16 @@ fn same(recorded: &Value, request: &Value) -> bool {
     writes::key(&with_defaults(recorded)) == writes::key(&with_defaults(request))
 }
 
-/// `request` with each default field of a `Fetch`, or of an `Ask` and its `Model`, that it leaves out: a record may
-/// leave one out, as it replays without it.
+/// Which request `request` is, by where it goes. An `Ask`'s `Model` may leave out every field, so its messages say.
+fn kind_of(request: &Value) -> Option<Destination> {
+    if request.get("messages").is_some() {
+        return Some(Destination::Model);
+    }
+    request.get("to").and_then(Destination::of)
+}
+
+/// `request` with each default field that it and its destination leave out: a record may leave one out, as it replays
+/// without it.
 fn with_defaults(request: &Value) -> Value {
     let mut full = request.clone();
     let Value::Object(fields) = &mut full else {
@@ -146,23 +186,26 @@ fn with_defaults(request: &Value) -> Value {
     };
     let empty = || Value::Array(Vec::new());
     let text = |t: &str| Value::string(t);
-    let asks = fields.get("messages").is_some();
-    let defaults = if asks {
-        vec![("system", text("")), ("format", text("text")), ("tag", text(""))]
-    } else {
-        vec![
-            ("method", text("get")),
-            ("query", empty()),
-            ("headers", empty()),
-            ("body", text(&bench_rt::blob::put(Vec::new()).0)),
-            ("want", empty()),
-            ("tag", text("")),
-        ]
-    };
-    let to = if asks {
-        vec![("tier", text("balanced")), ("search", Value::Bool(false))]
-    } else {
-        vec![("auth", text("none"))]
+    let (defaults, to) = match kind_of(request) {
+        Some(Destination::Model) => (
+            vec![("system", text("")), ("format", text("text")), ("tag", text(""))],
+            vec![("tier", text("balanced")), ("search", Value::Bool(false))],
+        ),
+        Some(Destination::Tool) => (
+            vec![("input", text("{}")), ("tag", text(""))],
+            vec![("effect", text("writes"))],
+        ),
+        Some(Destination::Endpoint) | None => (
+            vec![
+                ("method", text("get")),
+                ("query", empty()),
+                ("headers", empty()),
+                ("body", text(&bench_rt::blob::put(Vec::new()).0)),
+                ("want", empty()),
+                ("tag", text("")),
+            ],
+            vec![("auth", text("none"))],
+        ),
     };
     let fill = |fields: &mut wb_base::Value, defaults: Vec<(&str, Value)>| {
         if let Value::Object(fields) = fields {
@@ -204,48 +247,66 @@ fn row(r: &Value, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Row, String>
         Some(Value::String(s)) => Ok(Some(s.as_str())),
         Some(_) => Err(format!("`{key}` is a string")),
     };
-    let asks = match text("request")? {
-        Some("fetch") => false,
-        Some("ask") => true,
-        _ => return Err("`request` is \"fetch\" or \"ask\"".to_string()),
+    let kind = match text("request")? {
+        Some("fetch") => Destination::Endpoint,
+        Some("ask") => Destination::Model,
+        Some("invoke") => Destination::Tool,
+        _ => return Err("`request` is \"fetch\", \"ask\" or \"invoke\"".to_string()),
     };
     let outcome = text("outcome")?.unwrap_or_default();
     let own: &[&str] = match outcome {
-        "done" if asks => &["text", "truncated"],
-        "done" => &["status", "headers", "body"],
+        "done" => match kind {
+            Destination::Model => &["text", "truncated"],
+            Destination::Endpoint => &["status", "headers", "body"],
+            Destination::Tool => &["result", "results", "body"],
+        },
         "refused" | "failed" => &["why"],
         _ => return Err("`outcome` is \"done\", \"refused\" or \"failed\"".to_string()),
     };
-    let matched: Vec<&str> = if asks {
-        vec!["tier", "contains", "tag"]
-    } else {
-        Field::ALL.iter().map(|f| f.key()).collect()
+    let matched: Vec<&str> = match kind {
+        Destination::Model => vec!["tier", "contains", "tag"],
+        Destination::Endpoint => Field::ALL.iter().map(|f| f.key()).collect(),
+        Destination::Tool => vec!["server", "tool", "contains", "tag"],
     };
     if let Some((key, _)) = o.iter().find(|(k, _)| {
         [&KEYS[..], own, &matched]
             .iter()
             .all(|keys| !keys.contains(&k.as_str()))
     }) {
-        let kind = if asks { "n ask's" } else { "" };
-        return Err(format!("a{kind} `{outcome}` row has no `{key}`"));
+        let of = match kind {
+            Destination::Model => "n ask's",
+            Destination::Endpoint => "",
+            Destination::Tool => "n invoke's",
+        };
+        return Err(format!("a{of} `{outcome}` row has no `{key}`"));
     }
-    let matches = if asks {
-        let tier = text("tier")?
-            .map(|w| Tier::parse(w).ok_or("`tier` is \"fast\", \"balanced\" or \"best\""))
-            .transpose()?;
-        Match::Ask {
-            tier,
-            contains: text("contains")?.map(str::to_string),
-            tag: text("tag")?.map(str::to_string),
-        }
-    } else {
-        let mut fields = Vec::new();
-        for f in Field::ALL {
-            if let Some(want) = text(f.key())? {
-                fields.push((f, want.to_string()));
+    let owned = |key: &str| text(key).map(|t| t.map(str::to_string));
+    let matches = match kind {
+        Destination::Model => {
+            let tier = text("tier")?
+                .map(|w| Tier::parse(w).ok_or("`tier` is \"fast\", \"balanced\" or \"best\""))
+                .transpose()?;
+            Match::Ask {
+                tier,
+                contains: owned("contains")?,
+                tag: owned("tag")?,
             }
         }
-        Match::Fields(fields)
+        Destination::Endpoint => {
+            let mut fields = Vec::new();
+            for f in Field::ALL {
+                if let Some(want) = text(f.key())? {
+                    fields.push((f, want.to_string()));
+                }
+            }
+            Match::Fields(fields)
+        }
+        Destination::Tool => Match::Invoke {
+            server: owned("server")?,
+            tool: owned("tool")?,
+            contains: owned("contains")?,
+            tag: owned("tag")?,
+        },
     };
     let why = || text("why")?.ok_or_else(|| format!("a `{outcome}` row needs `why`"));
     let answer = match outcome {
@@ -254,7 +315,8 @@ fn row(r: &Value, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Row, String>
                 .ok_or("`why` of a refusal is \"notOffered\", \"declined\", \"tooLarge\" or \"limited\"")?,
         ),
         "failed" => Answer::Failed(why()?.to_string()),
-        _ if asks => {
+        _ if kind == Destination::Tool => Answer::Invoked(tool_result(o, body)?),
+        _ if kind == Destination::Model => {
             let truncated = match o.get("truncated") {
                 None => false,
                 Some(Value::Bool(b)) => *b,
@@ -292,12 +354,36 @@ fn row(r: &Value, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Row, String>
     })
 }
 
+/// What an invoke row's `done` gives: one of `result` (one JSON value, one text), `results` (a text each) or `body` (a
+/// file's text).
+fn tool_result(o: &OrderedMap<String, Value>, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<ToolResult, String> {
+    let text = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        other => canonical(other),
+    };
+    let texts = match (o.get("result"), o.get("results"), o.get("body")) {
+        (Some(one), None, None) => vec![text(one)],
+        (None, Some(Value::Array(each)), None) => each.iter().map(text).collect(),
+        (None, Some(_), None) => return Err("`results` is an array".to_string()),
+        (None, None, Some(Value::String(name))) => {
+            let bytes = body(name).ok_or_else(|| format!("the body file `{name}` cannot be read"))?;
+            vec![String::from_utf8(bytes).map_err(|_| format!("the body file `{name}` is not UTF-8 text"))?]
+        }
+        _ => {
+            return Err(
+                "an invoke's `done` row needs one of `result`, `results` or `body` (a file's name)".to_string(),
+            );
+        }
+    };
+    Ok(ToolResult::new(texts, 0))
+}
+
 /// A status a response can have.
 pub(crate) fn status_of(n: f64) -> Option<u16> {
     (n.fract() == 0.0 && (100.0..=599.0).contains(&n)).then_some(n as u16)
 }
 
-/// A row for each fetch and ask outcome a record holds, in the order logged: a Program's record or a workbench's.
+/// A row for each fetch, ask and tool call outcome a record holds, in the order logged: a Program's record or a workbench's.
 fn recorded(j: &Value) -> Result<Vec<Row>, String> {
     let inputs = match (RunRecord::from_json(j), WorkbenchRecord::from_json(j)) {
         (Ok(r), _) => r.log.inputs,
@@ -312,18 +398,18 @@ fn recorded_row(value: &Value) -> Option<Row> {
         .iter()
         .find_map(|case| Some((*case, value.get(case)?)))?;
     let request = body.get("request")?;
-    // a fetch's request alone has a path to an origin, an ask's messages to a tier: another effect's outcome is no row
-    let to = request.get("to")?;
-    let asks = request.get("messages").is_some();
-    if !asks {
-        to.get("origin")?;
+    // another effect's outcome has no `to`, and is no row
+    request.get("to")?;
+    let kind = kind_of(request)?;
+    if kind == Destination::Endpoint {
         request.get("path")?;
     }
     let why = || body.get("why").and_then(Value::as_str);
     let answer = match case {
         "refused" => Answer::Refused(Refusal::parse(why()?)?),
         "failed" => Answer::Failed(why()?.to_string()),
-        _ if asks => Answer::Answered(ask::Answer::from_json(body.get("answer")?)?),
+        _ if kind == Destination::Model => Answer::Answered(ask::Answer::from_json(body.get("answer")?)?),
+        _ if kind == Destination::Tool => Answer::Invoked(ToolResult::from_json(body.get("result")?)?),
         _ => {
             let response = body.get("response")?;
             let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);

@@ -1,5 +1,8 @@
 //! What a page published as a Claude.ai artifact must declare to the host, computed from the page's capability set.
 
+use std::collections::{BTreeMap, BTreeSet};
+use wb_base::{Value, canonical};
+
 /// A host capability a page may use. The artifact host does nothing for one the page has not declared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Capability {
@@ -40,10 +43,16 @@ pub fn capabilities(set: &wb_host::CapabilitySet, searches: bool) -> Vec<Capabil
 /// The JSON object an agent hands to `declare_capabilities` for `set`: one key per capability, in the host's order
 /// (`downloads` before `sample`), each once however often `set` lists it.
 pub fn declaration(set: &[Capability]) -> String {
+    declaration_with_tools(set, &BTreeMap::new())
+}
+
+/// [`declaration`] for a page that calls `tools`, the names of each server's: an `mcp` key after the others, each server
+/// and tool once, sorted. A page that calls none has no such key.
+pub fn declaration_with_tools(set: &[Capability], tools: &BTreeMap<String, BTreeSet<String>>) -> String {
     let mut sorted = set.to_vec();
     sorted.sort();
     sorted.dedup();
-    let members: Vec<&str> = sorted
+    let mut members: Vec<String> = sorted
         .iter()
         .map(|c| match c {
             Capability::Downloads => "\"downloads\": true",
@@ -52,7 +61,19 @@ pub fn declaration(set: &[Capability]) -> String {
             Capability::Db => "\"db\": {}",
             Capability::User => "\"user\": {}",
         })
+        .map(str::to_string)
         .collect();
+    if !tools.is_empty() {
+        let text = |s: &String| canonical(&Value::string(s.clone()));
+        let servers: Vec<String> = tools
+            .iter()
+            .map(|(server, names)| {
+                let names: Vec<String> = names.iter().map(text).collect();
+                format!("{{\"server\": {}, \"tools\": [{}]}}", text(server), names.join(", "))
+            })
+            .collect();
+        members.push(format!("\"mcp\": {{\"servers\": [{}]}}", servers.join(", ")));
+    }
     format!("{{{}}}", members.join(", "))
 }
 

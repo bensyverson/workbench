@@ -9,6 +9,7 @@ use crate::session_run::EffectEvent;
 use std::collections::{BTreeMap, VecDeque};
 use wb_abi::schema::{picture_format, save_outcome};
 use wb_base::Value;
+use wb_host::tool::ToolResult;
 use wb_host::{Picture, PictureError, PictureFormat};
 use wb_run::{Asked, Outcome, Refusal};
 use wb_verbs::Command;
@@ -40,11 +41,12 @@ pub(crate) struct Files {
 }
 
 /// A request as Bench text, its bytes by their count.
-fn request_text(asked: &Asked) -> String {
+pub(super) fn request_text(asked: &Asked) -> String {
     let at = |name: &str| asked.request.get(name);
     match asked.effect.request {
         "Fetch" => return super::fetch::fetch_text(&asked.request),
         "Ask" => return super::ask::ask_text(&asked.request),
+        "Invoke" => return super::tool::invoke_text(&asked.request),
         _ => {}
     }
     let string = |name: &str| wb_base::canonical(&Value::string(at(name).and_then(Value::as_str).unwrap_or("")));
@@ -96,6 +98,10 @@ fn outcome_text(asked: &Asked, outcome: &Outcome) -> String {
             held(body)
         ),
         Outcome::Answered(answer) => format!(".done(request: {request}, answer: {})", super::ask::answer_text(answer)),
+        Outcome::Invoked(result) => format!(
+            ".done(request: {request}, result: {})",
+            super::tool::result_text(result)
+        ),
         Outcome::Refused(why) => format!(".refused(request: {request}, why: .{})", why.word()),
         Outcome::Failed(why) => format!(
             ".failed(request: {request}, why: {})",
@@ -248,8 +254,8 @@ impl Host {
     }
 }
 
-/// `respond to=<port> outcome=<case> [why=<why>]`, on a fetch's port `[status=<n>] [body=<file>]`, and on an ask's
-/// `text=<answer> [truncated=<bool>]`: the answer to the next request on the port.
+/// `respond to=<port> outcome=<case> [why=<why>]`, on a fetch's port `[status=<n>] [body=<file>]`, on an ask's
+/// `text=<answer> [truncated=<bool>]` and on a tool call's `text=<answer>`: the answer to the next request on the port.
 pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
     let port = cmd.get("to").unwrap_or_default().to_owned();
     let ports = match (host.run.live(), host.run.bench()) {
@@ -275,11 +281,18 @@ pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
             "leave them out",
         );
     }
-    if (cmd.has("text") || cmd.has("truncated")) && request != "Ask" {
+    if cmd.has("text") && !matches!(request, "Ask" | "Invoke") {
         return Status::error(
             UNRESOLVED,
-            format!("`to={port}` takes no `text=` or `truncated=`: they answer an `Ask`"),
-            "leave them out",
+            format!("`to={port}` takes no `text=`: it answers an `Ask` or an `Invoke`"),
+            "leave it out",
+        );
+    }
+    if cmd.has("truncated") && request != "Ask" {
+        return Status::error(
+            UNRESOLVED,
+            format!("`to={port}` takes no `truncated=`: it answers an `Ask`"),
+            "leave it out",
         );
     }
     let outcome = match cmd.get("outcome").unwrap_or_default() {
@@ -291,6 +304,16 @@ pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
         _ if request == "Ask" => match super::ask::queued(cmd.get("text"), cmd.get("truncated")) {
             Ok(outcome) => outcome,
             Err((problem, tip)) => return Status::error(UNRESOLVED, problem, tip),
+        },
+        _ if request == "Invoke" => match cmd.get("text") {
+            Some(text) => Outcome::Invoked(ToolResult::new(vec![text.to_owned()], 0)),
+            None => {
+                return Status::error(
+                    UNRESOLVED,
+                    "an `Invoke`'s `done` needs `text=`",
+                    "write text=\"<answer>\"",
+                );
+            }
         },
         _ if response => {
             let status = match cmd.get("status") {

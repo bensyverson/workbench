@@ -50,6 +50,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     }
     let reach = wb_host::scopes(&composed.destinations);
     let models = wb_host::ask::model_scopes(&composed.destinations);
+    let tools = wb_host::tool::tool_scopes(&composed.destinations);
     let reached = wb_host::scope_texts(&composed.destinations);
     let mut scopes: Vec<(String, Value)> = Vec::new();
     let mut diagnostics: Vec<Value> = Vec::new();
@@ -172,6 +173,10 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
                 let list = models.iter().map(model_json).collect();
                 own.push((wb_host::Capability::Model.id(), Value::Array(list)));
             }
+            if set.contains(wb_host::Capability::Tool) {
+                let list = tools.iter().map(tool_json).collect();
+                own.push((wb_host::Capability::Tool.id(), Value::Array(list)));
+            }
             if !own.is_empty() {
                 scopes.push((name.clone(), Value::object(own)));
             }
@@ -252,6 +257,19 @@ fn model_json(m: &wb_host::ask::ModelScope) -> Value {
     ];
     if !m.limit.is_none() {
         fields.push(("limit", m.limit.to_json()));
+    }
+    Value::object(fields)
+}
+
+/// A tool in `--json`'s `scopes`.
+fn tool_json(t: &wb_host::tool::ToolScope) -> Value {
+    let mut fields = vec![
+        ("server", Value::string(t.server.clone())),
+        ("tool", Value::string(t.name.clone())),
+        ("effect", Value::string(t.effect.word())),
+    ];
+    if !t.limit.is_none() {
+        fields.push(("limit", t.limit.to_json()));
     }
     Value::object(fields)
 }

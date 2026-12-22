@@ -14,12 +14,15 @@ impl Live {
         self.inner.run.lock_destinations(destinations);
     }
 
-    /// What a Program that calls out or asks a model uses, as `wb check` says it of a workbench.
+    /// What a Program that calls out, asks a model or calls a tool uses, as `wb check` says it of a workbench.
     pub fn uses_note(&self) -> Option<String> {
         // every Program of the file, since `program open` can change which one runs
         let set = wb_host::uses_of_entry(self.inner.run.checked());
         let scopes = wb_host::scope_texts(self.inner.run.destinations());
-        (set.contains(wb_host::Capability::NetCall) || set.contains(wb_host::Capability::Model))
+        use wb_host::Capability;
+        [Capability::NetCall, Capability::Model, Capability::Tool]
+            .into_iter()
+            .any(|c| set.contains(c))
             .then(|| set.uses_line_scoped(&scopes))
     }
 

@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use wb_base::{Value, canonical};
 use wb_host::ask::{Answer, Stop};
+use wb_host::tool::ToolResult;
 
 /// A request a step pushed, for the host to perform.
 #[derive(Clone, Debug)]
@@ -122,6 +123,8 @@ pub enum Outcome {
     },
     /// An `Ask`'s `.done`.
     Answered(Answer),
+    /// An `Invoke`'s `.done`.
+    Invoked(ToolResult),
     Refused(Refusal),
     Failed(String),
 }
@@ -192,6 +195,9 @@ impl Outcome {
             )]),
             Outcome::Answered(answer) => {
                 Value::object([("done", Value::object([request, ("answer", answer.to_json())]))])
+            }
+            Outcome::Invoked(result) => {
+                Value::object([("done", Value::object([request, ("result", result.to_json())]))])
             }
             Outcome::Refused(why) => {
                 Value::object([("refused", Value::object([request, ("why", Value::string(why.word()))]))])

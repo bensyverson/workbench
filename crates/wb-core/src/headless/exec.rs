@@ -158,7 +158,7 @@ pub(crate) fn finish(host: &mut Host) -> Option<Block> {
     } else {
         Status::error(
             UNRESOLVED,
-            format!("{left} fetches and asks were still unanswered when the script ended"),
+            format!("{left} fetches, asks and tool calls were still unanswered when the script ended"),
             "the Program asks again with every answer: end the script with a command that stops it, or make it stop",
         )
     };

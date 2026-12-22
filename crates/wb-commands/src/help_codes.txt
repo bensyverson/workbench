@@ -71,7 +71,7 @@ A066 | `.name(...)` of a name no field of the Program declares | use the nearest
 A067 | a `language` block whose hooks (`clock`, `init`, `step`, `text`, `check`, `describe`) are missing or have the wrong shape | write the hooks as the start page shows them; the message names the hook
 A068 | a bare name two kinds of name both have | write it with its kind or the full path
 A069 | a union-of-names case written inconsistently | write a bare name where the union is of names; write the case where it is not
-A070 | build-time code only: `reads` outside `check`, or an `Endpoint`, a `Secret` or a `Model` made while the Program plays | call `reads` from `check`; make destinations in a top-level `let`
+A070 | build-time code only: `reads` outside `check`, or an `Endpoint`, a `Secret`, a `Model` or a `Tool` made while the Program plays | call `reads` from `check`; make destinations in a top-level `let`
 A071 | `site(...)` given something that is not a path from a builder value | pass a path such as `p.items[0].x`
 A072 | a `step` parameter or `out` field that is not a legal port: an event input with no `max`, a function-typed port, the same name twice | give event inputs `[T max <n>]` or `last <n>`; use plain data and unique names
 A073 | writing a `Site`, `Rng` or param by hand | use `site(...)`, take `rng` as a `step` parameter, and `param(...)` for a param

@@ -1,11 +1,12 @@
-//! The destinations a built Program holds (bench/HOST.md `[host.destination]`): its endpoints and its models. They are
-//! made at build time alone, so the built constants are every destination a run may be asked to call: a `Fetch` or an
-//! `Ask` naming another is refused, and `wb check` prints them.
+//! The destinations a built Program holds (bench/HOST.md `[host.destination]`): its endpoints, its models and its tools.
+//! They are made at build time alone, so the built constants are every destination a run may be asked to call: a
+//! request naming another is refused, and `wb check` prints them.
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, TyId, TyKind};
 use bench_eval::Program;
 use bench_rt::Val;
 use wb_base::Value;
+use wb_host::Destination;
 
 /// The declaration `name` of the built-in `host` package, when the checked files use it.
 fn host_decl(ck: &Checked, name: &str) -> Option<DeclRef> {
@@ -30,11 +31,6 @@ fn to_ty(ck: &Checked, request: &str) -> Option<TyId> {
     }
 }
 
-/// The type of `host`'s `Endpoint`.
-fn endpoint_ty(ck: &Checked) -> Option<TyId> {
-    to_ty(ck, "Fetch")
-}
-
 /// Every record of the declaration `decl` that `v` holds.
 fn records<'v>(v: &'v Val, decl: DeclRef, out: &mut Vec<&'v Val>) {
     match v {
@@ -46,10 +42,10 @@ fn records<'v>(v: &'v Val, decl: DeclRef, out: &mut Vec<&'v Val>) {
     }
 }
 
-/// Each `Endpoint` and then each `Model` among the built constants, once, as a log writes one.
+/// Each `Endpoint`, then each `Model`, then each `Tool` among the built constants, once, as a log writes one.
 pub fn destinations(ck: &Checked, program: &Program) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
-    for ty in [endpoint_ty(ck), to_ty(ck, "Ask")].into_iter().flatten() {
+    for ty in ["Fetch", "Ask", "Invoke"].into_iter().filter_map(|r| to_ty(ck, r)) {
         let TyKind::Record(decl) = ck.types.kind(ty) else {
             continue;
         };
@@ -70,33 +66,42 @@ pub fn destinations(ck: &Checked, program: &Program) -> Vec<Value> {
 }
 
 /// Why one of the built constants stops the Program from running: an `Endpoint` no place would call, a `Model` with a
-/// limit below 1, or a `Secret` whose name is none (`[host.endpoint]`, `[host.secret]`). It names the first such `let` and its line, and repeats
-/// no value: one may be a pasted key.
+/// limit below 1, a `Tool` no Program may hold, or a `Secret` whose name is none (`[host.endpoint]`, `[host.tool]`,
+/// `[host.secret]`). It names the first such `let` and its line, and repeats no value: one may be a pasted key.
 pub fn refused_constant(ck: &Checked, program: &Program) -> Option<String> {
-    let record = |ty: Option<TyId>| match ck.types.kind(ty?) {
-        TyKind::Record(decl) => Some((ty?, *decl)),
-        _ => None,
-    };
-    let endpoint = record(endpoint_ty(ck));
-    let model = record(to_ty(ck, "Ask"));
+    let kinds: Vec<(Destination, TyId, DeclRef)> = [
+        (Destination::Endpoint, "Fetch"),
+        (Destination::Model, "Ask"),
+        (Destination::Tool, "Invoke"),
+    ]
+    .into_iter()
+    .filter_map(|(kind, request)| {
+        let ty = to_ty(ck, request)?;
+        match ck.types.kind(ty) {
+            TyKind::Record(decl) => Some((kind, ty, *decl)),
+            _ => None,
+        }
+    })
+    .collect();
     let secret = host_decl(ck, "Secret");
     let mut found: Vec<(DeclRef, bool, String)> = Vec::new();
     for (d, v) in program.constants() {
-        for (ty, decl) in [endpoint, model].into_iter().flatten() {
-            let asked = Some((ty, decl)) == model;
+        for &(kind, ty, decl) in &kinds {
             let mut held = Vec::new();
             records(v, decl, &mut held);
             for r in &held {
-                if let Ok(j) = bench_eval::json::val_to_json(ck, ty, r)
-                    && let Some(why) = match asked {
-                        true => wb_host::model_problem(&j),
-                        false => wb_host::endpoint_problem(&j),
-                    }
-                {
+                let Ok(j) = bench_eval::json::val_to_json(ck, ty, r) else {
+                    continue;
+                };
+                let (named, why) = match kind {
+                    Destination::Endpoint => ("an `Endpoint`", wb_host::endpoint_problem(&j)),
+                    Destination::Model => ("a `Model`", wb_host::model_problem(&j)),
+                    Destination::Tool => ("a `Tool`", wb_host::tool::tool_problem(&j)),
+                };
+                if let Some(why) = why {
                     // the `let` that makes it is told before one that only holds it
                     let holds = !matches!(v, Val::Record(x) if x.decl == decl);
-                    let kind = if asked { "a `Model`" } else { "an `Endpoint`" };
-                    found.push((d, holds, format!("{kind} is refused: {why}")));
+                    found.push((d, holds, format!("{named} is refused: {why}")));
                 }
             }
         }

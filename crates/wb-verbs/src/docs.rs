@@ -237,7 +237,7 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     arg(
         &[Verb::Respond],
         "text",
-        "with done on an `Ask` port, the model's answer (needed there; quote it)",
+        "with done on an `Ask` port, the model's answer; on an `Invoke` port, the one text the tool gave (needed on both; quote it)",
     ),
     arg(
         &[Verb::Respond],

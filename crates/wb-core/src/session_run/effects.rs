@@ -26,7 +26,7 @@ const FIRST_TAG: u32 = 1 << 24;
 /// The tags of the pictures a step asks for, apart from both.
 const FIRST_PICTURE_TAG: u32 = 2 << 24;
 
-/// The tags of the fetches, apart from all three.
+/// The tags of the fetches, the asks and the tool calls, apart from all three.
 const FIRST_FETCH_TAG: u32 = 3 << 24;
 
 /// A request or an answer, for a host that lists them (`wb run`'s `effect` and `input` rows).
@@ -248,9 +248,14 @@ fn header_pairs(json: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Whether a host remembers handing `asked` over, and so must be told when it did not.
+/// Whether a host remembers handing `asked` over, and so must be told when it did not. Every call of a tool is: a read
+/// may be put to a person, whose no must not be taken for the outcome of an equal call that did leave.
 fn may_have_left(asked: &Asked) -> bool {
-    asked.effect.request == "Fetch" && wb_host::writes(&asked.request)
+    may_have_left_of(asked.effect.request, &asked.request)
+}
+
+fn may_have_left_of(kind: &str, request: &Value) -> bool {
+    kind == "Invoke" || (kind == "Fetch" && wb_host::writes(request))
 }
 
 fn interrupted() -> Outcome {
@@ -316,10 +321,11 @@ impl SessionRun {
             "Save" => Capability::FileSave,
             "Fetch" => Capability::NetCall,
             "Ask" => Capability::Model,
+            "Invoke" => Capability::Tool,
             _ => Capability::Image,
         };
         // a worker before this one may have performed it: it is never performed again (`[host.outcome]`)
-        let outside = matches!(cap, Capability::NetCall | Capability::Model);
+        let outside = matches!(cap, Capability::NetCall | Capability::Model | Capability::Tool);
         if outside && self.effects.performed_to.is_some_and(|to| asked.t <= to) {
             let remembered = self.effects.recall(&asked, true) || self.effects.recall(&asked, false);
             return self.answer_lost(asked, remembered);
@@ -329,7 +335,7 @@ impl SessionRun {
         }
         // an earlier run of the file handed it over, and nobody asked for it again: with no person to ask, it is
         // held back here; a person is told so as it is shown (`approval.rs`)
-        if cap == Capability::NetCall
+        if matches!(cap, Capability::NetCall | Capability::Tool)
             && self.host.place() == Place::Headless
             && wb_host::writes(&asked.request)
             && self.effects.holds_back(&asked, &self.name, self.run_id)
@@ -342,6 +348,7 @@ impl SessionRun {
             "Encode" => self.encode(asked),
             "Fetch" => self.fetch(asked),
             "Ask" => self.ask(asked),
+            "Invoke" => self.invoke(asked),
             other => {
                 let why = format!("this place performs no `{other}`");
                 self.effects.answer(asked, Outcome::Failed(why));
@@ -378,6 +385,27 @@ impl SessionRun {
         if self.host.place() != Place::Headless && !performed {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
+        self.once_stored(asked);
+    }
+
+    /// An `Invoke` the run judged (`Asked::problem`). The headless host answers it; no page calls a tool yet. A call
+    /// that writes goes as a write does.
+    fn invoke(&mut self, asked: Asked) {
+        if let Some(why) = asked.problem() {
+            let why = why.to_owned();
+            return self.effects.answer(asked, Outcome::Failed(why));
+        }
+        if asked.too_large() {
+            return self.effects.answer(asked, Outcome::Refused(Refusal::TooLarge));
+        }
+        if self.host.place() != Place::Headless {
+            return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+        }
+        self.once_stored(asked);
+    }
+
+    /// Passes on a request a place may perform: a write only once the store holds the values it may depend on.
+    fn once_stored(&mut self, asked: Asked) {
         if !wb_host::writes(&asked.request) {
             let t = asked.t;
             return self.pass_on(asked, t);
@@ -495,6 +523,7 @@ impl SessionRun {
                 Err(why) => self.effects.never_sent(asked, unstored(why)),
                 Ok(()) if seq.is_some() => self.pass_on(asked, self.run_t()),
                 // the store is read now: what is to be written for it is asked afresh
+                Ok(()) if asked.effect.request == "Invoke" => self.invoke(asked),
                 Ok(()) => self.fetch(asked),
             }
         }
@@ -817,6 +846,19 @@ impl SessionRun {
 mod tests {
     use super::*;
     use wb_abi::RunJob;
+
+    #[test]
+    fn every_call_of_a_tool_may_have_left_and_a_fetch_only_where_it_writes() {
+        let request = |to: &str, rest: &str| parse(&format!(r#"{{"to": {to}{rest}}}"#)).expect("JSON");
+        for effect in ["reads", "writes"] {
+            let tool = format!(r#"{{"server": "s", "name": "n", "effect": "{effect}"}}"#);
+            assert!(may_have_left_of("Invoke", &request(&tool, "")), "{effect}");
+        }
+        let api = r#"{"origin": "https://a.example"}"#;
+        assert!(may_have_left_of("Fetch", &request(api, r#", "method": "post""#)));
+        assert!(!may_have_left_of("Fetch", &request(api, r#", "method": "get""#)));
+        assert!(!may_have_left_of("Ask", &request(r#"{"tier": "fast"}"#, "")));
+    }
 
     /// `effects_frame` only collects the views' requests; it must not finish a seek it finds owed, which would
     /// replay the whole rest in that one call (as `tests/it/sliced_seek.rs` holds for the page's public calls).

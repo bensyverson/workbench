@@ -8,7 +8,7 @@ use crate::live::{HOST_HELD, OPEN_FAILED};
 use wb_abi::schema::{job_kind, severity};
 use wb_abi::{RunDiag, RunJob, RunReport};
 use wb_base::{Value, canonical};
-use wb_host::{Capability, Offers, Place};
+use wb_host::{Capability, Destination, Offers, Place};
 
 /// What the gate decided for a text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,7 +176,8 @@ impl HostGate {
         }
         // headless there is nobody to ask: the list stays as it is, and a request outside it is refused
         let calls = uses.contains(Capability::NetCall);
-        let asks = self.place != Place::Headless && (calls || uses.contains(Capability::Model));
+        let asks = self.place != Place::Headless
+            && (calls || uses.contains(Capability::Model) || uses.contains(Capability::Tool));
         let added = allowed
             .filter(|_| asks)
             .and_then(|allowed| added_destinations(&ck, allowed));
@@ -284,7 +285,11 @@ fn added_destinations(ck: &bench_check::Checked, allowed: &[Value]) -> Option<(V
     let new: Vec<Value> = all
         .iter()
         .filter(|e| !wb_host::holds_destination(allowed, e))
-        .filter(|e| wb_host::ask::is_model(e) || wb_host::endpoint_problem(e).is_none())
+        .filter(|e| match Destination::of(e) {
+            Some(Destination::Model) => true,
+            Some(Destination::Endpoint) | None => wb_host::endpoint_problem(e).is_none(),
+            Some(Destination::Tool) => wb_host::tool::tool_problem(e).is_none(),
+        })
         .cloned()
         .collect();
     (!new.is_empty()).then_some((all, new))

@@ -79,6 +79,7 @@ mod run_pictures;
 mod run_policy;
 mod run_save;
 mod run_store;
+mod run_tool;
 mod sequencer_studio;
 mod stages;
 mod target_profiles;

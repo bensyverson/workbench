@@ -22,6 +22,8 @@ pub enum Capability {
     NetCall,
     /// An event output of `Ask`: asking the Program's models.
     Model,
+    /// An event output of `Invoke`: calling the Program's tools.
+    Tool,
 }
 
 /// The four kinds of what the host does (`[host.kinds]`).
@@ -130,7 +132,7 @@ pub struct Def {
 }
 
 /// The table. A capability leaf replaces its row's `find` (and adds the places it is not offered in).
-pub const DEFS: [Def; 7] = [
+pub const DEFS: [Def; 8] = [
     Def {
         cap: Capability::FilePick,
         kind: Kind::Input,
@@ -204,10 +206,24 @@ pub const DEFS: [Def; 7] = [
         headless_default: "refused `.notOffered` unless `respond` or `--responses` answers",
         find: crate::find::model,
     },
+    Def {
+        cap: Capability::Tool,
+        kind: Kind::Effect,
+        // no page calls one yet: the headless simulator answers
+        offered: Offered {
+            page: false,
+            artifact: false,
+            headless: true,
+        },
+        artifact: &[],
+        without: "a tool call is refused `.notOffered`",
+        headless_default: "refused `.notOffered` unless `respond` or `--responses` answers",
+        find: crate::find::tool,
+    },
 ];
 
 impl Capability {
-    pub const ALL: [Capability; 7] = [
+    pub const ALL: [Capability; 8] = [
         Capability::FilePick,
         Capability::Date,
         Capability::Store,
@@ -215,6 +231,7 @@ impl Capability {
         Capability::Image,
         Capability::NetCall,
         Capability::Model,
+        Capability::Tool,
     ];
 
     /// The name a Program's set is printed with and `--deny` takes.
@@ -227,6 +244,7 @@ impl Capability {
             Capability::Image => "host.image",
             Capability::NetCall => "host.net.call",
             Capability::Model => "host.model",
+            Capability::Tool => "host.tool",
         }
     }
 
@@ -317,9 +335,11 @@ impl CapabilitySet {
 pub fn scope_texts(destinations: &[wb_base::Value]) -> Vec<(Capability, String)> {
     let origins = crate::net::scopes(destinations).into_iter();
     let models = crate::ask::model_scopes(destinations).into_iter();
+    let tools = crate::tool::tool_scopes(destinations).into_iter();
     origins
         .map(|s| (Capability::NetCall, s.to_string()))
         .chain(models.map(|s| (Capability::Model, s.to_string())))
+        .chain(tools.map(|s| (Capability::Tool, s.to_string())))
         .collect()
 }
 

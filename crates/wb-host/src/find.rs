@@ -102,6 +102,11 @@ pub(crate) fn model(ck: &Checked, lang: &LanguageInfo) -> bool {
     sends(ck, lang, &["Ask"])
 }
 
+/// `host.tool`: a `step` list of the `host` package's `Invoke` (`[host.invoke]`).
+pub(crate) fn tool(ck: &Checked, lang: &LanguageInfo) -> bool {
+    sends(ck, lang, &["Invoke"])
+}
+
 /// Whether `step` has a list of one of the request records `names`.
 fn sends(ck: &Checked, lang: &LanguageInfo, names: &[&str]) -> bool {
     let Some(step) = lang.hooks.iter().find(|h| h.name == "step") else {

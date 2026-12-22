@@ -3,7 +3,9 @@
 //! nothing to one this refuses. No message repeats a value of the request: a Program computed it, and a bad secret
 //! name may be a pasted key.
 
+use crate::Destination;
 use crate::limit::{Limit, without_limit};
+use crate::tool::ToolEffect;
 use wb_base::{Value, canonical};
 
 /// The most response headers an outcome carries (the request's own cap is the same).
@@ -294,11 +296,18 @@ pub fn request_problem(request: &Value, destinations: &[Value], body_len: usize)
     None
 }
 
-/// Whether performing `request` changes something: any method but GET and HEAD, and no `Ask` of a model, which is a
-/// read (`[host.ask]`). A request of a kind not known here changes something.
+/// Whether performing `request` changes something: any method but GET and HEAD, any call of a tool that does not say
+/// it `reads`, and no `Ask` of a model, which is a read (`[host.ask]`). A request of a kind not known here changes
+/// something.
 pub fn writes(request: &Value) -> bool {
-    !request.get("to").is_some_and(crate::ask::is_model)
-        && !matches!(request.get("method").and_then(Value::as_str), Some("get" | "head"))
+    let to = request.get("to").unwrap_or(&Value::Null);
+    match Destination::of(to) {
+        Some(Destination::Model) => false,
+        Some(Destination::Tool) => ToolEffect::of(to) != ToolEffect::Reads,
+        Some(Destination::Endpoint) | None => {
+            !matches!(request.get("method").and_then(Value::as_str), Some("get" | "head"))
+        }
+    }
 }
 
 /// The headers of a response an outcome carries: the usual ones and those `want` names, names lowercased, in order,

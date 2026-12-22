@@ -13,7 +13,7 @@ pub mod sha256;
 pub mod span;
 
 pub use diag::{Applicability, Code, Diagnostic, Edit, Registry, RegistryError, Severity};
-pub use json::{ParseError, Value, canonical, parse};
+pub use json::{ParseError, Value, canonical, number_text, parse};
 pub use literal::Literal;
 pub use omap::OrderedMap;
 pub use rng::Rng;

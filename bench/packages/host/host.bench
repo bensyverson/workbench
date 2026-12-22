@@ -203,6 +203,28 @@ export union Answered {
   failed(request: Ask, why: String),
 }
 
+// ---- calling a tool ([host.tool], [host.invoke]): Effect, Tool, Invoke, ToolResult, Invoked ----
+
+/// Whether a tool changes something. `.reads` is the Program's word, which a place may ask to have confirmed.
+export enum Effect { reads, writes }
+
+/// One tool of one server a Program may call ([host.tool]). `server` is the name the place knows the tool's server by,
+/// `name` the tool's own. One that does not say writes. Made only at build time (A070).
+export record Tool { server: String, name: String, effect: Effect = .writes, limit: Limit = Limit() }
+
+/// One call of a tool ([host.invoke]). `input` is one JSON object.
+export record Invoke { to: Tool, input: String = "\{\}", tag: String = "" }
+
+/// What a tool answered: its texts in order, and `left`, how many things are not among them. Outside text.
+export record ToolResult { texts: [String max 64], left: int = 0 }
+
+/// What became of an `Invoke`.
+export union Invoked {
+  done(request: Invoke, result: ToolResult),
+  refused(request: Invoke, why: Refusal),
+  failed(request: Invoke, why: String),
+}
+
 // ---- the run's start ([host.started]): Started ----
 
 /// Taken as `<s>: [Started max 1]`: one record at the run's first instant.

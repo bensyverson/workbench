@@ -2,17 +2,22 @@
 //! file, the responses stand for the person too.
 
 use wb_base::{Value, parse};
-use wb_host::origin_problem;
+use wb_host::{Destination, origin_problem};
 
 /// The methods a `Fetch` has (bench/packages/host, `Method`).
 const METHODS: [&str; 6] = ["get", "head", "post", "put", "patch", "delete"];
 
-/// One write that may be performed: an origin, and a method and a path where the row names them.
+/// One write that may be performed.
 #[derive(Clone, Debug)]
-struct Allow {
-    to: String,
-    method: Option<String>,
-    path: Option<String>,
+enum Allow {
+    /// An origin, and a method and a path where the row names them.
+    Fetch {
+        to: String,
+        method: Option<String>,
+        path: Option<String>,
+    },
+    /// A tool of a server. Its input is not matched.
+    Invoke { server: String, tool: String },
 }
 
 #[derive(Clone, Debug)]
@@ -43,15 +48,33 @@ impl Policy {
         Ok(Policy { allow })
     }
 
-    /// Whether a row allows the `Fetch` `request`, as the log writes it. The query, the headers and the body are not
-    /// matched.
+    /// Whether a row allows the write `request`, a `Fetch` or an `Invoke` as the log writes it. The query, the
+    /// headers, the body and the input are not matched.
     pub(crate) fn allows(&self, request: &Value) -> bool {
         let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or("").to_string();
-        let to = text(request.get("to").and_then(|t| t.get("origin")));
-        let (method, path) = (text(request.get("method")), text(request.get("path")));
-        self.allow.iter().any(|a| {
-            a.to == to && a.method.as_ref().is_none_or(|m| *m == method) && a.path.as_ref().is_none_or(|p| *p == path)
-        })
+        let to = request.get("to").unwrap_or(&Value::Null);
+        match Destination::of(to) {
+            Some(Destination::Endpoint) => {
+                let origin = text(to.get("origin"));
+                let (method, path) = (text(request.get("method")), text(request.get("path")));
+                self.allow.iter().any(|a| match a {
+                    Allow::Fetch { to, method: m, path: p } => {
+                        *to == origin
+                            && m.as_ref().is_none_or(|m| *m == method)
+                            && p.as_ref().is_none_or(|p| *p == path)
+                    }
+                    Allow::Invoke { .. } => false,
+                })
+            }
+            Some(Destination::Tool) => {
+                let (server, name) = (text(to.get("server")), text(to.get("name")));
+                self.allow
+                    .iter()
+                    .any(|a| matches!(a, Allow::Invoke { server: s, tool: t } if *s == server && *t == name))
+            }
+            // no write goes to a model, and nothing else is known
+            Some(Destination::Model) | None => false,
+        }
     }
 }
 
@@ -59,10 +82,17 @@ fn row(r: &Value) -> Result<Allow, String> {
     let Value::Object(o) = r else {
         return Err("a row is an object".to_string());
     };
-    if let Some((key, _)) = o
-        .iter()
-        .find(|(k, _)| !["request", "to", "method", "path"].contains(&k.as_str()))
-    {
+    let invoke = match o.get("request").and_then(Value::as_str) {
+        Some("fetch") => false,
+        Some("invoke") => true,
+        _ => return Err("`request` is \"fetch\" or \"invoke\"".to_string()),
+    };
+    let keys: &[&str] = if invoke {
+        &["request", "server", "tool"]
+    } else {
+        &["request", "to", "method", "path"]
+    };
+    if let Some((key, _)) = o.iter().find(|(k, _)| !keys.contains(&k.as_str())) {
         return Err(format!("a row has no `{key}`"));
     }
     let text = |key: &str| match o.get(key) {
@@ -70,8 +100,11 @@ fn row(r: &Value) -> Result<Allow, String> {
         Some(Value::String(s)) => Ok(Some(s.to_string())),
         Some(_) => Err(format!("`{key}` is a string")),
     };
-    if text("request")?.as_deref() != Some("fetch") {
-        return Err("`request` is \"fetch\"".to_string());
+    if invoke {
+        let both = "an invoke row needs `server` and `tool`";
+        let server = text("server")?.ok_or(both)?;
+        let tool = text("tool")?.ok_or(both)?;
+        return Ok(Allow::Invoke { server, tool });
     }
     let to = text("to")?.ok_or("a row needs `to`, an origin")?;
     if let Some(why) = origin_problem(&to) {
@@ -85,5 +118,5 @@ fn row(r: &Value) -> Result<Allow, String> {
     if path.as_deref().is_some_and(|p| !p.starts_with('/')) {
         return Err("`path` starts with `/`".to_string());
     }
-    Ok(Allow { to, method, path })
+    Ok(Allow::Fetch { to, method, path })
 }
