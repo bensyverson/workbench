@@ -6,6 +6,8 @@ mod decide;
 mod find;
 mod headless;
 mod limit;
+pub mod mcp;
+pub mod mcp_artifact;
 mod net;
 mod picture;
 pub mod sample;

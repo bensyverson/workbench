@@ -2,6 +2,8 @@
 
 Leaf `R58u7u`. It applies [the stage 8 design](2026-12-18-network-and-agent-workflows-design.md) (sections 4 and 5) and [the paper dogfood's changes](2026-12-21-stage-8a-paper-dogfood-findings.md) to what the artifact's `mcp` really offers, read from its type definitions (`describe_capabilities mcp types=true`, runtime contract 0.2.111, 2026-12-22), and to the code at `27658bb7`. Decided by the main thread, session 116; the last section says when Ben would pick otherwise. Readers it must serve: a triage assistant (reads mail, sends one), a tracker that files an issue from a survey's answer (no mail, no model), a dashboard that only reads, and later a command line with its own MCP client, which has no viewer and no shell to prompt.
 
+> **Changed 2026-12-22, after Ben: "this is all too tied to Claude.ai at the moment".** The types, the rules every place follows and the headless half describe any MCP host. What is only true of a Claude artifact (its error codes, `kind: "artifact"`, the refusal of `artifacts_data`, the declaration) belongs to its adapter, one of several. So rule 2 no longer refuses `artifacts_data` in the constant: the adapter does, before anything is shown. `server` is the name the place knows the server by. The wiring reaches the adapter through a seam that names no provider (leaf `r6A3zO`), and live requests outside Claude (`NOtoh0`, `r6A3zO`) now come before slice 5's legs. A client for `wb` is leaf `MoXT4z`.
+
 ## The types, in `host`
 
 ```

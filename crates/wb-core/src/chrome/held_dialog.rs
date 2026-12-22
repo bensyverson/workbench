@@ -183,6 +183,9 @@ fn dialog(card: &Card) -> DomNode {
         ));
     }
     let what = &card.what;
+    if let Some(warning) = what.warning {
+        kids.push(said("p", "wb-held-warning", warning));
+    }
     // outside the box that scrolls, so that it is always in sight; the page shows the second part while there is more
     kids.push(element(
         "p",
@@ -230,4 +233,37 @@ fn dialog(card: &Card) -> DomNode {
         .with_attr(held_mark::SHOWN, &card.serial.to_string())
         // no key a Program or the dock takes is heard from inside it
         .with_attr(key_mark::ATTR, key_mark::OWN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_warning_is_drawn_ahead_of_the_box_that_scrolls() {
+        let card = |warning| Card {
+            serial: 1,
+            waiting: 1,
+            again: false,
+            program: "p".to_owned(),
+            port: "out".to_owned(),
+            what: Written {
+                warning,
+                destination: "d".to_owned(),
+                size: "s".to_owned(),
+                fields: Vec::new(),
+                bodies: Vec::new(),
+                after: Vec::new(),
+            },
+        };
+        let drawn = |warning| {
+            let mut dialog_ = HeldDialog::default();
+            dialog_.draw(Some((1, 1, false)), || Some(card(warning)));
+            dialog_.markup()
+        };
+        let markup = drawn(Some("nobody says so"));
+        let at = markup.find("nobody says so").expect("drawn");
+        assert!(at < markup.find("wb-held-request").expect("the box"), "{markup}");
+        assert!(!drawn(None).contains("wb-held-warning"));
+    }
 }

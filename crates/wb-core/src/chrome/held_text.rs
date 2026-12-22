@@ -5,9 +5,20 @@
 use std::sync::Arc;
 use wb_base::{Value, canonical, sha256_hex};
 
+/// Why a request is put to the person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldFor {
+    /// It may change something.
+    Write,
+    /// The Program says it only reads, and nothing else does.
+    UnvouchedRead,
+}
+
 /// One write, in the words the dialog shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Written {
+    /// What the person is to know before all else.
+    pub warning: Option<&'static str>,
     /// Where it goes, short enough for a button.
     pub destination: String,
     /// What the request holds in all, said where it is always in sight.
@@ -34,18 +45,119 @@ pub struct Body {
 /// The fields of a `Fetch` record. A request with any other is one this dialog does not know, and is shown as JSON.
 const FETCH_FIELDS: [&str; 8] = ["to", "method", "path", "query", "headers", "body", "want", "tag"];
 
+/// The fields of an `Invoke` record, known the same way.
+const INVOKE_FIELDS: [&str; 3] = ["to", "input", "tag"];
+
+/// Said of a tool call the Program calls a read where nothing else does.
+const UNVOUCHED: &str = "The Program says this tool only reads. The tool\u{2019}s server does not say so.";
+
+/// The most levels an input is indented: deeper ones keep this, so that a small input cannot make a huge text.
+const MOST_INDENT: usize = 16;
+
+/// Where a request of this kind is not to be told.
+const NOWHERE: &str = "this destination";
+
+fn has_only(request: &Value, known: &[&str]) -> bool {
+    matches!(request, Value::Object(o) if o.iter().all(|(k, _)| known.contains(&k.as_str())))
+}
+
 /// The words for `request`, a request of kind `kind` as the log writes it, `held` the bytes a hash in it names.
-pub fn written(kind: &str, request: &Value, held: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>) -> Written {
+pub fn written(kind: &str, request: &Value, why: HeldFor, held: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>) -> Written {
+    let words = match kind {
+        "Invoke" => tool_call(request, held),
+        _ => fetch(kind, request, held),
+    };
+    Written {
+        warning: (why == HeldFor::UnvouchedRead).then_some(UNVOUCHED),
+        ..words
+    }
+}
+
+/// A tool call: the server, the tool and the input as it is sent, over lines.
+fn tool_call(request: &Value, held: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>) -> Written {
+    let name = |key: &str| request.get("to").and_then(|t| t.get(key)).and_then(Value::as_str);
+    let (server, tool) = (name("server"), name("name"));
+    let destination = match (server, tool) {
+        (Some(s), Some(t)) => format!("{}: {}", line(s), line(t)),
+        _ => NOWHERE.to_owned(),
+    };
+    let input = wb_host::mcp::input(request).filter(|_| has_only(request, &INVOKE_FIELDS));
+    let (Some(server), Some(tool), Some(input)) = (server, tool, input) else {
+        return unknown("Invoke", request, destination, held);
+    };
+    let sent = canonical(&input);
+    let shown = over_lines(&sent);
+    let lines = counted(shown.split('\n').count(), "line");
+    Written {
+        warning: None,
+        destination,
+        size: format!("An input of {}", counted(sent.len(), "byte")),
+        fields: vec![("Server", line(server)), ("Tool", line(tool))],
+        bodies: vec![Body {
+            note: format!("Input, over {lines}:"),
+            text: Some(visible(&shown)),
+            reorders: sent.chars().any(runs_right_to_left),
+        }],
+        after: Vec::new(),
+    }
+}
+
+/// Canonical JSON over indented lines. Only line breaks and spaces are added, none inside a string.
+fn over_lines(json: &str) -> String {
+    let mut out = String::with_capacity(json.len() * 2);
+    let (mut depth, mut in_string, mut escaped) = (0_usize, false, false);
+    let new_line = |out: &mut String, depth: usize| {
+        out.push('\n');
+        out.extend(std::iter::repeat_n("  ", depth.min(MOST_INDENT)));
+    };
+    let mut chars = json.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_string {
+            out.push(c);
+            in_string = escaped || c != '"';
+            escaped = !escaped && c == '\\';
+            continue;
+        }
+        match c {
+            '{' | '[' => {
+                out.push(c);
+                // an empty one stays on its line
+                if let Some(end) = chars.next_if(|n| matches!(n, '}' | ']')) {
+                    out.push(end);
+                } else {
+                    depth += 1;
+                    new_line(&mut out, depth);
+                }
+            }
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                new_line(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                new_line(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            _ => {
+                in_string = c == '"';
+                out.push(c);
+            }
+        }
+    }
+    out
+}
+
+fn fetch(kind: &str, request: &Value, held: &dyn Fn(&str) -> Option<Arc<Vec<u8>>>) -> Written {
     let to = request.get("to");
     let origin = to.and_then(|t| t.get("origin")).and_then(Value::as_str);
     let secret = to.and_then(|t| t.get("auth")).and_then(secret);
     let destination = match (origin, &secret) {
         (Some(o), Some((name, _))) => format!("{} with the secret {}", line(o), line(name)),
         (Some(o), None) => line(o),
-        (None, _) => "this destination".to_owned(),
+        (None, _) => NOWHERE.to_owned(),
     };
-    let known = matches!(request, Value::Object(o) if o.iter().all(|(k, _)| FETCH_FIELDS.contains(&k.as_str())));
-    let (Some(origin), true, "Fetch") = (origin, known, kind) else {
+    let (Some(origin), true, "Fetch") = (origin, has_only(request, &FETCH_FIELDS), kind) else {
         return unknown(kind, request, destination, held);
     };
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
@@ -89,6 +201,7 @@ pub fn written(kind: &str, request: &Value, held: &dyn Fn(&str) -> Option<Arc<Ve
         ));
     }
     Written {
+        warning: None,
         destination,
         size,
         fields,
@@ -116,6 +229,7 @@ fn unknown(kind: &str, request: &Value, destination: String, held: &dyn Fn(&str)
         counted(data, "byte")
     );
     Written {
+        warning: None,
         destination,
         size,
         fields: vec![("Kind", line(kind)), ("Request", visible(&json))],
@@ -325,7 +439,7 @@ mod tests {
     fn a_kind_the_dialog_does_not_know_is_shown_whole_as_its_json() {
         let call = request(r#"{"to": {"origin": "https://t.example"}, "name": "send\u202e", "arguments": "{}"}"#);
         for kind in ["Call", "Fetch"] {
-            let w = written(kind, &call, &|_| None);
+            let w = written(kind, &call, HeldFor::Write, &|_| None);
             let all = w.fields.iter().map(|(_, v)| v.as_str()).collect::<String>();
             assert!(
                 all.contains("\"arguments\":\"{}\"") && all.contains("\"name\""),
@@ -334,7 +448,7 @@ mod tests {
             assert!(all.contains("U+202E") && !all.contains('\u{202e}'), "{all}");
             assert_eq!(w.destination, "https://t.example");
         }
-        let bare = written("Call", &request(r#"{"tool": "x"}"#), &|_| None);
+        let bare = written("Call", &request(r#"{"tool": "x"}"#), HeldFor::Write, &|_| None);
         assert_eq!(bare.destination, "this destination");
     }
 
@@ -342,7 +456,7 @@ mod tests {
     fn a_body_whose_bytes_are_gone_is_never_said_to_be_none() {
         let to = |hash: &str| {
             let to = format!(r#"{{"to": {{"origin": "https://a.example"}}, "method": "post", "body": "{hash}"}}"#);
-            written("Fetch", &request(&to), &|_| None)
+            written("Fetch", &request(&to), HeldFor::Write, &|_| None)
         };
         let gone = to(&sha256_hex(b"pay"));
         assert_eq!(gone.size, "no headers and a body that cannot be shown");
@@ -364,7 +478,7 @@ mod tests {
             r#"{"to": {"origin": "https://k.example", "auth": {"header": {"name": "X-Key", "key": {"name": "k"}}}},
                 "method": "delete", "path": "/a ", "query": [], "headers": [], "body": "", "want": [], "tag": ""}"#,
         );
-        let w = written("Fetch", &r, &|_| None);
+        let w = written("Fetch", &r, HeldFor::Write, &|_| None);
         assert_eq!(w.destination, "https://k.example with the secret k");
         assert!(
             w.after.iter().any(|(l, v)| *l == "Secret" && v.contains("X-Key")),
@@ -383,7 +497,7 @@ mod tests {
     fn the_bytes_of_a_kind_the_dialog_does_not_know_are_shown_as_a_body_is() {
         let r =
             request(r#"{"to": {"origin": "https://t.example", "limit": {"perHour": 3}}, "parts": [{"data": "h1"}]}"#);
-        let w = written("Upload", &r, &|h| {
+        let w = written("Upload", &r, HeldFor::Write, &|h| {
             (h == "h1").then(|| Arc::new(b"secret\xe2\x80\xae".to_vec()))
         });
         assert_eq!(w.bodies.len(), 1);
@@ -394,5 +508,113 @@ mod tests {
         );
         let json = &w.fields[1].1;
         assert!(!json.contains("limit"), "{json}");
+    }
+
+    fn invoke(input: &str) -> Value {
+        let to = r#"{"server": "Desk", "name": "file-it", "effect": "writes", "limit": {"perHour": 3}}"#;
+        Value::object([
+            ("to", request(to)),
+            ("input", Value::string(input)),
+            ("tag", Value::string("t")),
+        ])
+    }
+
+    fn tool_call(input: &str) -> Written {
+        written("Invoke", &invoke(input), HeldFor::Write, &|_| None)
+    }
+
+    fn shown(w: &Written) -> &str {
+        w.bodies[0].text.as_deref().expect("the input's text")
+    }
+
+    #[test]
+    fn a_tool_call_is_its_server_its_tool_and_its_input_over_lines() {
+        let w = tool_call(r#"{"b": [1, {}, []], "a": "x, {y}: \"z\\"}"#);
+        assert_eq!(w.destination, "Desk: file-it");
+        assert_eq!(
+            w.fields,
+            [("Server", "Desk".to_owned()), ("Tool", "file-it".to_owned())]
+        );
+        assert_eq!(w.size, "An input of 35 bytes");
+        assert_eq!(w.bodies.len(), 1);
+        assert_eq!(w.bodies[0].note, "Input, over 8 lines:");
+        assert_eq!(
+            shown(&w),
+            "{\n  \"a\": \"x, {y}: \\\"z\\\\\",\n  \"b\": [\n    1,\n    {},\n    []\n  ]\n}"
+        );
+        assert!(w.after.is_empty() && w.warning.is_none());
+        assert_eq!(tool_call("{}").bodies[0].note, "Input, over 1 line:");
+    }
+
+    #[test]
+    fn what_is_shown_of_an_input_is_what_the_call_sends() {
+        for input in [
+            r#"{"n": 1.50, "big": 1e300, "s": "a\nb\tc d  e ", "": {"__proto__": [true, false, null]}}"#,
+            r#"{"z": -0, "a": [[[]], {"k": ",:{}[]\"\\"}], "é": "中"}"#,
+        ] {
+            let call = wb_host::mcp_artifact::call(&invoke(input)).expect("a call");
+            let call = request(&call);
+            let sent = call.get("input").and_then(Value::as_str).expect("input");
+            let w = tool_call(input);
+            assert_eq!(canonical(&request(shown(&w))), sent);
+            // every byte sent is on the screen: only space outside strings is added
+            let mut rest = shown(&w).chars();
+            assert!(sent.chars().all(|c| rest.any(|s| s == c)), "{sent}");
+        }
+    }
+
+    #[test]
+    fn an_input_is_written_out_by_the_rules_of_a_body() {
+        let w = tool_call("{\"a\u{202e}\": \"x\u{200b}\u{a0}\u{27e8}\u{2028}\u{5d0}\"}");
+        let text = shown(&w);
+        for code in ["U+202E", "U+200B", "U+00A0", "U+27E8", "U+2028"] {
+            assert!(text.contains(code), "{code}: {text}");
+        }
+        assert!(!text.contains(['\u{202e}', '\u{200b}', '\u{a0}', '\u{2028}']));
+        assert!(w.bodies[0].reorders);
+        assert!(!tool_call("{}").bodies[0].reorders);
+    }
+
+    #[test]
+    fn a_deeply_nested_input_is_not_indented_without_end() {
+        let input = format!(
+            "{{\"a\": {}{}{}}}",
+            "[".repeat(200),
+            "1,".repeat(499) + "1",
+            "]".repeat(200)
+        );
+        let w = tool_call(&input);
+        let widest = shown(&w).lines().map(|l| l.len() - l.trim_start().len()).max();
+        assert_eq!(widest, Some(32));
+        assert_eq!(request(shown(&w)), request(&input));
+    }
+
+    #[test]
+    fn a_tool_call_with_anything_the_dialog_does_not_know_is_an_unknown_kind() {
+        let mut more = invoke("{}");
+        if let Value::Object(fields) = &mut more {
+            fields.insert("files".to_owned(), Value::string("f"));
+        }
+        for odd in [more, invoke("[]"), invoke("nonsense")] {
+            let w = written("Invoke", &odd, HeldFor::Write, &|_| None);
+            assert_eq!(w.fields[0], ("Kind", "Invoke".to_owned()), "{w:?}");
+            assert_eq!(w.destination, "Desk: file-it");
+            assert!(w.fields[1].1.contains("\"input\""), "{w:?}");
+        }
+        let bare = written("Invoke", &request(r#"{"input": "{}"}"#), HeldFor::Write, &|_| None);
+        assert_eq!(
+            (bare.fields[0].0, bare.destination.as_str()),
+            ("Kind", "this destination")
+        );
+    }
+
+    #[test]
+    fn a_read_nobody_vouches_for_says_so() {
+        let said = "The Program says this tool only reads. The tool\u{2019}s server does not say so.";
+        for r in [invoke("{}"), invoke("[]")] {
+            let w = written("Invoke", &r, HeldFor::UnvouchedRead, &|_| None);
+            assert_eq!(w.warning, Some(said));
+            assert_eq!(written("Invoke", &r, HeldFor::Write, &|_| None).warning, None);
+        }
     }
 }

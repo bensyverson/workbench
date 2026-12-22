@@ -2,7 +2,8 @@
 // `[host.ask]`). It decides nothing: the core reads the reply. No model is called.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createModel, USE_MS } from "../model.js";
+import { createModel } from "../model.js";
+import { USE_MS } from "../claude-use.js";
 
 const input = [{ role: "user", content: "hi" }];
 const options = { modelTier: "quick", cache: { gcTime: 3600000, refresh: true } };

@@ -175,7 +175,8 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-held-dialog:focus { outline: none; }
 .wb-held-title { margin: 0; font-size: 17px; }
 .wb-held-who { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.wb-held-again { margin: 0; padding: 8px 10px; border: 2px solid var(--err); border-radius: 4px; font-weight: 600; }
+.wb-held-again,
+.wb-held-warning { margin: 0; padding: 8px 10px; border: 2px solid var(--err); border-radius: 4px; font-weight: 600; }
 .wb-held-request { flex: 1 1 auto; min-height: 60px; overflow-x: auto; overflow-y: scroll; border: 1px solid var(--line); border-radius: 4px; padding: 10px; background: var(--panel); }
 .wb-held-request:focus-visible { outline: 2px solid var(--accent); }
 /* The bar is always drawn: a system that hides scrollbars until a scroll would not say that there is one. Styling the

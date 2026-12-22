@@ -5,7 +5,7 @@
 
 use super::SessionRun;
 use crate::chrome::held_dialog::{Card, HeldAct, HeldDialog};
-use crate::chrome::held_text::{line, written};
+use crate::chrome::held_text::{HeldFor, line, written};
 use std::collections::{BTreeMap, VecDeque};
 use wb_abi::schema::event;
 use wb_abi::{Event, Patch};
@@ -211,7 +211,12 @@ impl SessionRun {
                 again: held.again,
                 program: line(&program),
                 port: line(&held.asked.port),
-                what: written(held.asked.effect.request, &held.asked.request, &bench_rt::blob::get),
+                what: written(
+                    held.asked.effect.request,
+                    &held.asked.request,
+                    HeldFor::Write,
+                    &bench_rt::blob::get,
+                ),
             })
         })
     }
