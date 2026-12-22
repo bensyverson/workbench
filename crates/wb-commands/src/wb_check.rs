@@ -49,7 +49,8 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         errors += 1;
     }
     let reach = wb_host::scopes(&composed.endpoints);
-    let reached: Vec<String> = reach.iter().map(ToString::to_string).collect();
+    let models = wb_host::ask::model_scopes(&composed.endpoints);
+    let reached = wb_host::scope_texts(&composed.endpoints);
     let mut scopes: Vec<(String, Value)> = Vec::new();
     let mut diagnostics: Vec<Value> = Vec::new();
     let mut lines = String::new();
@@ -109,7 +110,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             }
             lines.push_str(&format!("checked {file}: workbench {name}: {}\n", summary(r)));
             let set = wb_host::uses_of_parts(c, r.parts.iter().map(|p| p.name.as_str()));
-            lines.push_str(&set.uses_line_with(&reached));
+            lines.push_str(&set.uses_line_scoped(&reached));
             lines.push('\n');
             // The profile check over what the parts run: findings once each, then the `needs:` line.
             let part_names: Vec<&str> = r.parts.iter().map(|p| p.name.as_str()).collect();
@@ -162,10 +163,17 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
                 Err(_) => Value::Null,
             };
             needs.push((name.clone(), needs_value));
+            let mut own = Vec::new();
             if set.contains(wb_host::Capability::NetCall) {
                 let list = reach.iter().map(scope_json).collect();
-                let scope = Value::object([(wb_host::Capability::NetCall.id(), Value::Array(list))]);
-                scopes.push((name.clone(), scope));
+                own.push((wb_host::Capability::NetCall.id(), Value::Array(list)));
+            }
+            if set.contains(wb_host::Capability::Model) {
+                let list = models.iter().map(model_json).collect();
+                own.push((wb_host::Capability::Model.id(), Value::Array(list)));
+            }
+            if !own.is_empty() {
+                scopes.push((name.clone(), Value::object(own)));
             }
             uses.push((
                 name.clone(),
@@ -234,6 +242,14 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         stderr,
         exit,
     }
+}
+
+/// A model in `--json`'s `scopes`.
+fn model_json(m: &wb_host::ask::ModelScope) -> Value {
+    Value::object([
+        ("tier", Value::string(m.tier.word())),
+        ("search", Value::Bool(m.search)),
+    ])
 }
 
 /// A scope in `--json`: the origin alone, or with the secret it is sent.

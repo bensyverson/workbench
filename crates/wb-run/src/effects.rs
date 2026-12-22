@@ -13,6 +13,7 @@ use bench_rt::{Rec, Val, blob};
 use std::rc::Rc;
 use std::sync::Arc;
 use wb_base::{Value, canonical};
+use wb_host::ask::{Answer, Stop};
 
 /// A request a step pushed, for the host to perform.
 #[derive(Clone, Debug)]
@@ -27,14 +28,23 @@ pub struct Asked {
     pub effect: &'static Effect,
     /// The request record, each `Bytes` in it written as the hash of a held blob.
     pub request: Value,
-    /// Why no place may perform it: a place answers `.failed` with these words and performs nothing.
-    problem: Option<String>,
+    /// Why no place may perform it: a place answers with this and performs nothing.
+    problem: Option<Stop>,
 }
 
 impl Asked {
-    /// Why no place may perform the request (`[host.fetch-request]`); `None` when one may.
+    /// The words of the `.failed` a request no place may perform gets (`[host.fetch-request]`, `[host.ask]`);
+    /// `None` when one may, or when it is refused instead (`too_large`).
     pub fn problem(&self) -> Option<&str> {
-        self.problem.as_deref()
+        match &self.problem {
+            Some(Stop::Failed(why)) => Some(why),
+            _ => None,
+        }
+    }
+
+    /// Whether no place may perform it for its size: `.refused(why: .tooLarge)`.
+    pub fn too_large(&self) -> bool {
+        self.problem == Some(Stop::TooLarge)
     }
 
     /// The held bytes whose hash the request has at `path`, field by field (a `Save`'s `bytes`, an `Encode`'s
@@ -96,6 +106,8 @@ pub enum Outcome {
         headers: Vec<(String, String)>,
         body: String,
     },
+    /// An `Ask`'s `.done`.
+    Answered(Answer),
     Refused(Refusal),
     Failed(String),
 }
@@ -164,6 +176,9 @@ impl Outcome {
                 "done",
                 Value::object([request, ("bytes", Value::string(bytes.clone()))]),
             )]),
+            Outcome::Answered(answer) => {
+                Value::object([("done", Value::object([request, ("answer", answer.to_json())]))])
+            }
             Outcome::Refused(why) => {
                 Value::object([("refused", Value::object([request, ("why", Value::string(why.word()))]))])
             }
@@ -216,7 +231,7 @@ impl Effects {
         answers: String,
         effect: &'static Effect,
         request: Value,
-        problem: Option<String>,
+        problem: Option<Stop>,
     ) -> Asked {
         self.next_id += 1;
         self.open.push((self.next_id, t));

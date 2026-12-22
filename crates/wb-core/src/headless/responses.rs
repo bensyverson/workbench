@@ -1,7 +1,8 @@
-//! The answers a headless run's fetches get (bench/HOST.md `[host.responses]`): the rows of a response file, or the
-//! outcomes an earlier record holds. A request takes the first unused row that matches it.
+//! The answers a headless run's fetches and asks get (bench/HOST.md `[host.responses]`): the rows of a response file,
+//! or the outcomes an earlier record holds. A request takes the first unused row of its kind that matches it.
 
 use wb_base::{Value, canonical, parse};
+use wb_host::ask::{self, Tier};
 use wb_run::{Refusal, RunRecord, WorkbenchRecord};
 
 /// What one row answers.
@@ -12,6 +13,13 @@ pub(crate) enum Answer {
         headers: Vec<(String, String)>,
         body: Vec<u8>,
     },
+    /// An ask row's `done`: what the model said, before the request's `format` is applied.
+    Reply {
+        text: String,
+        truncated: bool,
+    },
+    /// The answer a record holds, as it was.
+    Answered(ask::Answer),
     Refused(Refusal),
     Failed(String),
 }
@@ -19,8 +27,15 @@ pub(crate) enum Answer {
 /// What a row asks of a request.
 #[derive(Clone, Debug)]
 enum Match {
-    /// The fields a row names; one left out matches any value.
+    /// A fetch row: the fields it names; one left out matches any value.
     Fields(Vec<(Field, String)>),
+    /// An ask row, each part matching any value when left out.
+    Ask {
+        tier: Option<Tier>,
+        /// Words in `system` or in a message.
+        contains: Option<String>,
+        tag: Option<String>,
+    },
     /// The request a record's outcome carries, whole.
     Equal(Value),
 }
@@ -82,18 +97,79 @@ impl Responses {
         Ok(Responses { rows })
     }
 
-    /// The answer to `request`, a `Fetch` as the log writes it, from the first unused row that matches.
-    pub(crate) fn answer(&mut self, request: &Value) -> Option<Answer> {
+    /// The answer to `request`, a `Fetch` or an `Ask` (`kind`) as the log writes it, from the first unused row that
+    /// matches.
+    pub(crate) fn answer(&mut self, kind: &str, request: &Value) -> Option<Answer> {
         let row = self.rows.iter_mut().find(|r| {
             !r.used
                 && match &r.matches {
-                    Match::Fields(fields) => fields.iter().all(|(f, want)| f.of(request) == Some(want.as_str())),
-                    Match::Equal(recorded) => canonical(recorded) == canonical(request),
+                    Match::Fields(fields) => {
+                        kind == "Fetch" && fields.iter().all(|(f, want)| f.of(request) == Some(want.as_str()))
+                    }
+                    Match::Ask { tier, contains, tag } => {
+                        kind == "Ask" && ask_matches(request, *tier, contains.as_deref(), tag.as_deref())
+                    }
+                    Match::Equal(recorded) => canonical(&with_defaults(recorded)) == canonical(&with_defaults(request)),
                 }
         })?;
         row.used = true;
         Some(row.answer.clone())
     }
+}
+
+/// `request` with each default field of a `Fetch`, or of an `Ask` and its `Model`, that it leaves out: a record may
+/// leave one out, as it replays without it.
+fn with_defaults(request: &Value) -> Value {
+    let mut full = request.clone();
+    let Value::Object(fields) = &mut full else {
+        return full;
+    };
+    let empty = || Value::Array(Vec::new());
+    let text = |t: &str| Value::string(t);
+    let asks = fields.get("messages").is_some();
+    let defaults = if asks {
+        vec![("system", text("")), ("format", text("text")), ("tag", text(""))]
+    } else {
+        vec![
+            ("method", text("get")),
+            ("query", empty()),
+            ("headers", empty()),
+            ("body", text(&bench_rt::blob::put(Vec::new()).0)),
+            ("want", empty()),
+            ("tag", text("")),
+        ]
+    };
+    let to = if asks {
+        vec![("tier", text("balanced")), ("search", Value::Bool(false))]
+    } else {
+        vec![("auth", text("none"))]
+    };
+    let fill = |fields: &mut wb_base::Value, defaults: Vec<(&str, Value)>| {
+        if let Value::Object(fields) = fields {
+            for (key, value) in defaults {
+                if fields.get(key).is_none() {
+                    fields.insert(key.to_string(), value);
+                }
+            }
+        }
+    };
+    if let Some(mut inner) = fields.get("to").cloned() {
+        fill(&mut inner, to);
+        fields.insert("to".to_string(), inner);
+    }
+    fill(&mut full, defaults);
+    full
+}
+
+fn ask_matches(request: &Value, tier: Option<Tier>, contains: Option<&str>, tag: Option<&str>) -> bool {
+    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let asked = request.get("to").map(|to| text(to, "tier"));
+    let messages = request.get("messages").and_then(Value::as_array).unwrap_or_default();
+    tier.is_none_or(|t| asked.as_deref() == Some(t.word()))
+        && tag.is_none_or(|t| text(request, "tag") == t)
+        && contains.is_none_or(|words| {
+            text(request, "system").contains(words) || messages.iter().any(|m| text(m, "text").contains(words))
+        })
 }
 
 /// The keys every row may have; each outcome adds its own.
@@ -108,32 +184,64 @@ fn row(r: &Value, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Row, String>
         Some(Value::String(s)) => Ok(Some(s.as_str())),
         Some(_) => Err(format!("`{key}` is a string")),
     };
-    if text("request")? != Some("fetch") {
-        return Err("`request` is \"fetch\"".to_string());
-    }
+    let asks = match text("request")? {
+        Some("fetch") => false,
+        Some("ask") => true,
+        _ => return Err("`request` is \"fetch\" or \"ask\"".to_string()),
+    };
     let outcome = text("outcome")?.unwrap_or_default();
     let own: &[&str] = match outcome {
+        "done" if asks => &["text", "truncated"],
         "done" => &["status", "headers", "body"],
         "refused" | "failed" => &["why"],
         _ => return Err("`outcome` is \"done\", \"refused\" or \"failed\"".to_string()),
     };
+    let matched: Vec<&str> = if asks {
+        vec!["tier", "contains", "tag"]
+    } else {
+        Field::ALL.iter().map(|f| f.key()).collect()
+    };
     if let Some((key, _)) = o.iter().find(|(k, _)| {
-        !KEYS.contains(&k.as_str()) && !own.contains(&k.as_str()) && Field::ALL.iter().all(|f| f.key() != *k)
+        [&KEYS[..], own, &matched]
+            .iter()
+            .all(|keys| !keys.contains(&k.as_str()))
     }) {
-        return Err(format!("a `{outcome}` row has no `{key}`"));
+        let kind = if asks { "n ask's" } else { "" };
+        return Err(format!("a{kind} `{outcome}` row has no `{key}`"));
     }
-    let mut fields = Vec::new();
-    for f in Field::ALL {
-        if let Some(want) = text(f.key())? {
-            fields.push((f, want.to_string()));
+    let matches = if asks {
+        let tier = text("tier")?
+            .map(|w| Tier::parse(w).ok_or("`tier` is \"fast\", \"balanced\" or \"best\""))
+            .transpose()?;
+        Match::Ask {
+            tier,
+            contains: text("contains")?.map(str::to_string),
+            tag: text("tag")?.map(str::to_string),
         }
-    }
+    } else {
+        let mut fields = Vec::new();
+        for f in Field::ALL {
+            if let Some(want) = text(f.key())? {
+                fields.push((f, want.to_string()));
+            }
+        }
+        Match::Fields(fields)
+    };
     let why = || text("why")?.ok_or_else(|| format!("a `{outcome}` row needs `why`"));
     let answer = match outcome {
         "refused" => Answer::Refused(
             Refusal::parse(why()?).ok_or("`why` of a refusal is \"notOffered\", \"declined\" or \"tooLarge\"")?,
         ),
         "failed" => Answer::Failed(why()?.to_string()),
+        _ if asks => {
+            let truncated = match o.get("truncated") {
+                None => false,
+                Some(Value::Bool(b)) => *b,
+                Some(_) => return Err("`truncated` is true or false".to_string()),
+            };
+            let text = text("text")?.ok_or("an ask's `done` row needs `text`")?.to_string();
+            Answer::Reply { text, truncated }
+        }
         _ => {
             let status = o
                 .get("status")
@@ -157,7 +265,7 @@ fn row(r: &Value, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Row, String>
         }
     };
     Ok(Row {
-        matches: Match::Fields(fields),
+        matches,
         answer,
         used: false,
     })
@@ -168,7 +276,7 @@ pub(crate) fn status_of(n: f64) -> Option<u16> {
     (n.fract() == 0.0 && (100.0..=599.0).contains(&n)).then_some(n as u16)
 }
 
-/// A row for each fetch outcome a record holds, in the order logged: a Program's record or a workbench's.
+/// A row for each fetch and ask outcome a record holds, in the order logged: a Program's record or a workbench's.
 fn recorded(j: &Value) -> Result<Vec<Row>, String> {
     let inputs = match (RunRecord::from_json(j), WorkbenchRecord::from_json(j)) {
         (Ok(r), _) => r.log.inputs,
@@ -183,13 +291,18 @@ fn recorded_row(value: &Value) -> Option<Row> {
         .iter()
         .find_map(|case| Some((*case, value.get(case)?)))?;
     let request = body.get("request")?;
-    // a fetch's request alone has these: another effect's outcome is no row
-    request.get("to")?.get("origin")?;
-    request.get("path")?;
+    // a fetch's request alone has a path to an origin, an ask's messages to a tier: another effect's outcome is no row
+    let to = request.get("to")?;
+    let asks = request.get("messages").is_some();
+    if !asks {
+        to.get("origin")?;
+        request.get("path")?;
+    }
     let why = || body.get("why").and_then(Value::as_str);
     let answer = match case {
         "refused" => Answer::Refused(Refusal::parse(why()?)?),
         "failed" => Answer::Failed(why()?.to_string()),
+        _ if asks => Answer::Answered(ask::Answer::from_json(body.get("answer")?)?),
         _ => {
             let response = body.get("response")?;
             let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);

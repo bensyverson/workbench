@@ -178,6 +178,7 @@ impl SessionRun {
         let cap = match asked.effect.request {
             "Save" => Capability::FileSave,
             "Fetch" => Capability::NetCall,
+            "Ask" => Capability::Model,
             _ => Capability::Image,
         };
         // a worker before this one may have performed it: it is never performed again (`[host.outcome]`)
@@ -193,6 +194,7 @@ impl SessionRun {
             "Decode" => self.decode(asked),
             "Encode" => self.encode(asked),
             "Fetch" => self.fetch(asked),
+            "Ask" => self.ask(asked),
             other => {
                 let why = format!("this place performs no `{other}`");
                 self.effects.answer(asked, Outcome::Failed(why));
@@ -237,6 +239,21 @@ impl SessionRun {
             Stored::After(save) => self.effects.waiting.push((save, asked)),
             Stored::Never(why) => self.effects.answer(asked, unstored(&why)),
         }
+    }
+
+    /// An `Ask` the run judged. It is a read, so it waits for no store; only a headless host answers one yet.
+    fn ask(&mut self, asked: Asked) {
+        if let Some(why) = asked.problem() {
+            let why = why.to_owned();
+            return self.effects.answer(asked, Outcome::Failed(why));
+        }
+        if asked.too_large() {
+            return self.effects.answer(asked, Outcome::Refused(Refusal::TooLarge));
+        }
+        if self.host.place() != Place::Headless {
+            return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+        }
+        self.hand(asked)
     }
 
     /// Gives the request to whoever performs it: a headless host by tag, or the page's performer, which has the editor

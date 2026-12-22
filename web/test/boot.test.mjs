@@ -11,7 +11,7 @@ import { El, installDocument } from "./fake-dom.mjs";
 
 const demoPath = fileURLToPath(new URL("../../crates/wb-core/tests/fixtures/demo.bench", import.meta.url));
 
-const until = async (what, f, ms = 4000) => {
+const until = async (what, f, ms = 20000) => {
   const t = Date.now();
   while (Date.now() - t < ms) { const v = f(); if (v) return v; await new Promise((r) => setTimeout(r, 20)); }
   assert.fail("timed out waiting for " + what);

@@ -32,6 +32,7 @@ mod function_holders;
 mod fuzz;
 mod gpu_ranges;
 mod gpu_type;
+mod host_ask;
 mod host_blob;
 mod host_date;
 mod host_effect;

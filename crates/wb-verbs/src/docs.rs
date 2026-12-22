@@ -235,6 +235,16 @@ pub const ARG_DOCS: &[ArgDoc] = &[
         "with done on a `Fetch` port, the file that holds the response's body (empty when left out)",
     ),
     arg(
+        &[Verb::Respond],
+        "text",
+        "with done on an `Ask` port, the model's answer (needed there; quote it)",
+    ),
+    arg(
+        &[Verb::Respond],
+        "truncated",
+        "with done on an `Ask` port, `true` when the answer was cut short (`false` when left out)",
+    ),
+    arg(
         &[Verb::Expect],
         "path",
         "the number a bound input would show at a literal, named as `set path=` names it: `<let>.<key path>`",
@@ -390,7 +400,7 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     ),
     (
         Verb::Respond,
-        "Answers queue up per port: two `respond` lines answer the next two requests there; a request with none queued is `done`, its file written into `wb run --out <dir>` when given. A `Fetch` with none queued takes a row of `wb run --responses`, else is `refused notOffered`. A place told `--deny` for the port's capability answers `refused notOffered` whatever is queued.",
+        "Answers queue up per port: two `respond` lines answer the next two requests there; a request with none queued is `done`, its file written into `wb run --out <dir>` when given. A `Fetch` or an `Ask` with none queued takes a row of `wb run --responses`, else is `refused notOffered`. A place told `--deny` for the port's capability answers `refused notOffered` whatever is queued.",
     ),
 ];
 

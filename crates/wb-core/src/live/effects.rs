@@ -14,14 +14,13 @@ impl Live {
         self.inner.run.lock_endpoints(endpoints);
     }
 
-    /// What a Program that calls out uses, as `wb check` says it of a workbench.
+    /// What a Program that calls out or asks a model uses, as `wb check` says it of a workbench.
     pub fn uses_note(&self) -> Option<String> {
         // every Program of the file, since `program open` can change which one runs
         let set = wb_host::uses_of_entry(self.inner.run.checked());
-        let scopes = wb_host::scopes(self.inner.run.endpoints());
-        let scopes: Vec<String> = scopes.iter().map(ToString::to_string).collect();
-        set.contains(wb_host::Capability::NetCall)
-            .then(|| set.uses_line_with(&scopes))
+        let scopes = wb_host::scope_texts(self.inner.run.endpoints());
+        (set.contains(wb_host::Capability::NetCall) || set.contains(wb_host::Capability::Model))
+            .then(|| set.uses_line_scoped(&scopes))
     }
 
     /// `Run::take_branch`, `Run::awaits` and `Run::adopt`.

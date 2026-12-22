@@ -51,20 +51,22 @@ A terminal: each line runs when typed and a failure does not end the session.
                  It does not end the run, which goes on reading commands from stdin: redirect `< /dev/null` when only the book is to play
 --package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
                  without it `packages/<name>/` is found beside the file or above it
---deny <capability>  the simulated host does not offer it (`host.file.pick`, `host.date`, `host.store`, `host.file.save`, `host.image`, `host.net.call`; repeat for each):
+--deny <capability>  the simulated host does not offer it (`host.file.pick`, `host.date`, `host.store`, `host.file.save`, `host.image`, `host.net.call`, `host.model`; repeat for each):
                     a Program that uses it runs without it, and a call the place lacks would refuse the run (N026). `wb check` prints what a file uses
 --now <instant>  the wall clock a `WallTime` reads at the start, `<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss>` and a zone (`Z`, `+<hh>:<mm>`, `-<hh>:<mm>`);
                  it moves with the run's T. Without it, 2026-01-01T12:00:00Z; the `now` verb moves it later
 --store <file>   what a Program's `persist` fields keep between runs: a JSON object by field, read at the start (a missing
                  file is empty; one that is not an object is refused) and written when a command changes one (a `store` row
                  says which). `expect store=<field>` reads it. Without it nothing is kept
---responses <file>  answers to `Fetch` requests (simulated: nothing reaches the network): a JSON array of rows
+--responses <file>  answers to `Fetch` and `Ask` requests (simulated: nothing reaches the network or a model): a JSON array of rows
                  {\"request\": \"fetch\", \"to\": \"<origin>\", \"method\": \"<method>\", \"path\": \"<path>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
-                 \"status\": <n>, \"headers\": {..}, \"body\": \"<file beside it>\"}, or `\"outcome\": \"refused\"` or `\"failed\"` with `\"why\"`;
-                 `to`, `method`, `path` (the query is not matched) and `tag` are optional. Or a run record. A request takes the
-                 first unused row that matches; one that none matches is refused `notOffered`, listed, and exits 1. A file
-                 that does not read exits 4. `respond` comes first. With no answer a fetch is refused `notOffered`. A run calls only the
-                 endpoints of the file as it was opened, and answers what still waits when the script ends
+                 \"status\": <n>, \"headers\": {..}, \"body\": \"<file beside it>\"}, or
+                 {\"request\": \"ask\", \"tier\": \"<tier>\", \"contains\": \"<words in system or a message>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
+                 \"text\": \"<answer>\", \"truncated\": <bool>}; for either, \"outcome\": \"refused\" or \"failed\" with \"why\".
+                 `to`, `method`, `path` (the query is not matched), `tier`, `contains` and `tag` are optional. Or a run record. A request takes the
+                 first unused row of its kind that matches; one that none matches is refused `notOffered`, listed, and exits 1. A file
+                 that does not read exits 4. `respond` comes first. With no answer a fetch or an ask is refused `notOffered`. A run calls only the
+                 endpoints and asks only the models of the file as it was opened, and answers what still waits when the script ends
 --out <dir>      where a `Save` writes its files (the folder is made; the first save of a name replaces a file of that name from before the run, and a second save of one name within the run is numbered —
                  `report-2.csv`, then `report-3.csv`, skipping a number the run has used — so a run's own output is never lost), and where the files a command makes (`record file=`, `shot file=`) land. Without it a save
                  is listed (an `effect` row) and answered `done`, and nothing is written. `respond` answers otherwise;

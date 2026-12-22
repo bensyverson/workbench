@@ -152,6 +152,52 @@ export union Fetched {
   failed(request: Fetch, why: String),
 }
 
+// ---- asking a model ([host.model], [host.ask]): Tier, Model, Message, Ask, Answer, Answered ----
+
+export enum Tier { fast, balanced, best }
+
+/// A model a Program may ask ([host.model]): how strong, and whether it may search. Made only at build time (A070).
+export record Model { tier: Tier = .balanced, search: bool = false }
+
+/// Who said a `Message`.
+export enum Speaker { user, assistant }
+
+export record Message { from: Speaker, text: String }
+
+/// What an `Ask` wants back ([host.ask]): `.json` asks for one JSON value, and `answer.text` is its text.
+export enum Format { text, json }
+
+/// One request to a model ([host.ask]). The last of `messages` is from `.user`. `system` says how to answer.
+export record Ask {
+  to: Model,
+  system: String = "",
+  messages: [Message max 32],
+  format: Format = .text,
+  tag: String = "",
+}
+
+/// A page a searching model read. Outside text.
+export record Source { title: String, url: String }
+
+/// What a model answered. `tier` is the tier that answered, which a place may lower; `model` is its name where the
+/// place says it, else empty; the token counts are there where the place gives them. `truncated`: cut short.
+export record Answer {
+  text: String,
+  truncated: bool,
+  tier: Tier,
+  model: String = "",
+  tokensIn: int? = none,
+  tokensOut: int? = none,
+  sources: [Source max 16] = [],
+}
+
+/// What became of an `Ask`.
+export union Answered {
+  done(request: Ask, answer: Answer),
+  refused(request: Ask, why: Refusal),
+  failed(request: Ask, why: String),
+}
+
 // ---- the run's start ([host.started]): Started ----
 
 /// Taken as `<s>: [Started max 1]`: one record at the run's first instant.

@@ -73,10 +73,10 @@ fn what_a_place_offers_runs_clear() {
 
 #[test]
 fn the_real_table_offers_every_stage_two_capability_everywhere() {
-    // `host.net.call` is stage 8's, offered headless alone (`tests/it/net.rs`)
+    // `host.net.call` and `host.model` are stage 8's, offered headless alone (`tests/it/net.rs`, `ask.rs`)
     let all: CapabilitySet = Capability::ALL
         .into_iter()
-        .filter(|c| *c != Capability::NetCall)
+        .filter(|c| !matches!(c, Capability::NetCall | Capability::Model))
         .collect();
     for p in Place::ALL {
         assert!(Offers::new(p).decide(&all).is_clear(), "{p:?}");

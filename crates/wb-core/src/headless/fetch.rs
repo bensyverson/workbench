@@ -1,6 +1,7 @@
-//! The headless host's fetches (bench/HOST.md `[host.headless]`, `[host.responses]`): there is no network, so each is
-//! answered by what `respond` queued for its port, else by a row of the response file, else refused `.notOffered`.
+//! The headless host's fetches and asks (bench/HOST.md `[host.headless]`, `[host.responses]`): there is no network
+//! and no model, so each is answered by what `respond` queued for its port, else by a row of the response file, else refused `.notOffered`.
 
+use super::ask::{answered, ask_text};
 use super::effects::MOST_REQUESTS;
 use super::host::Host;
 use super::responses::Answer;
@@ -58,7 +59,7 @@ fn done(asked: &Asked, status: u16, headers: &[(String, String)], body: Vec<u8>)
 }
 
 impl Host {
-    /// Answers the fetch under `tag`. Past the most one command answers, it waits for the next command: every request
+    /// Answers the fetch or the ask under `tag`. Past the most one command answers, it waits for the next command: every request
     /// gets an outcome.
     pub(super) fn answer_fetch(&mut self, tag: u32) {
         let Some(asked) = self.run.effect_of(tag).cloned() else {
@@ -70,14 +71,15 @@ impl Host {
             return;
         }
         // what was kept before this write was performed is said before its answer
-        if writes(&asked.request) {
+        let asks = asked.effect.request == "Ask";
+        if !asks && writes(&asked.request) {
             self.files_out.rows.append(&mut self.kept_rows);
         }
         self.files_out.fetches += 1;
         if self.files_out.fetches > MOST_REQUESTS {
             if self.files_out.fetches == MOST_REQUESTS + 1 {
                 self.notes.push(format!(
-                    "one command made more than {MOST_REQUESTS} fetches; the rest are answered by the next command"
+                    "one command made more than {MOST_REQUESTS} fetches and asks; the rest are answered by the next command"
                 ));
             }
             self.files_out.held.push(tag);
@@ -86,13 +88,24 @@ impl Host {
         let queued = self.files_out.queued.get_mut(&asked.port).and_then(|q| q.pop_front());
         let outcome = match queued {
             Some(Outcome::Done) => done(&asked, 200, &[], Vec::new()),
+            Some(Outcome::Answered(reply)) => answered(&asked, &reply.text, reply.truncated),
             Some(outcome) => outcome,
-            None => match self.responses.as_mut().map(|r| r.answer(&asked.request)) {
+            None => match self
+                .responses
+                .as_mut()
+                .map(|r| r.answer(asked.effect.request, &asked.request))
+            {
                 Some(Some(Answer::Done { status, headers, body })) => done(&asked, status, &headers, body),
+                Some(Some(Answer::Reply { text, truncated })) => answered(&asked, &text, truncated),
+                Some(Some(Answer::Answered(recorded))) => Outcome::Answered(recorded),
                 Some(Some(Answer::Refused(why))) => Outcome::Refused(why),
                 Some(Some(Answer::Failed(why))) => Outcome::Failed(why),
                 Some(None) => {
-                    let text = fetch_text(&asked.request);
+                    let text = if asks {
+                        ask_text(&asked.request)
+                    } else {
+                        fetch_text(&asked.request)
+                    };
                     self.notes
                         .push(format!("no row of the response file answers {text}: it is refused"));
                     self.unmatched.push(text);

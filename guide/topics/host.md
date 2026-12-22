@@ -13,6 +13,7 @@ The `host` package is built in. `use host`, `csv`, `json`, `png`, `date` and `wa
     kept between visits       `persist` on a state field; `keep`: through edits
     save a file               a `Save` output of `step`, or a view `action`
     call an origin            a `Fetch` output of `step`; simulated only, below
+    ask a model               an `Ask` output, below
 
 ## A person's file, and saving one
 
@@ -167,6 +168,19 @@ let <api>: Endpoint = Endpoint(origin: "https://<origin>", auth: .bearer(key: Se
 ```
 
 Answer it with `respond to=<asks> outcome=done status=<n> body=<file>`, or `--responses <file>` (rows: `wb run --help`).
+
+## Ask a model
+
+```bench-shape
+// use host { Model, Tier, Ask, Answered, Message }
+let <ai>: Model = Model(tier: .<fast|balanced|best>)  // top level (A070); search: true
+// step(..., <asks>: inout [Ask max <n>], <got>: [Answered max <m>])
+<asks>.push(Ask(to: <ai>, system: "<how>", messages: <turns>, format: .<text or json>, tag: "<which>"))
+// .done(request, answer): .text, .truncated
+```
+
+- `<turns>`: `.(from: .user or .assistant, text: <t>)`, last `.user`. A 33rd `push` traps: `if <turns>.count == 32 { <turns>.removeFirst() }` first.
+- `.json`: `answer.text` is the reply's JSON value. Simulated: `respond … text="<answer>"`.
 
 ## Test it headless
 

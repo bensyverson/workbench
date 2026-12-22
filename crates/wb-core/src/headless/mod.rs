@@ -10,6 +10,7 @@
 
 mod addressing;
 mod affine;
+mod ask;
 mod audio;
 pub(crate) mod book_verbs;
 pub(crate) mod book_world;

@@ -20,6 +20,8 @@ pub enum Capability {
     Image,
     /// An event output of `Fetch`: calling the origins of the Program's endpoints.
     NetCall,
+    /// An event output of `Ask`: asking the Program's models.
+    Model,
 }
 
 /// The four kinds of what the host does (`[host.kinds]`).
@@ -128,7 +130,7 @@ pub struct Def {
 }
 
 /// The table. A capability leaf replaces its row's `find` (and adds the places it is not offered in).
-pub const DEFS: [Def; 6] = [
+pub const DEFS: [Def; 7] = [
     Def {
         cap: Capability::FilePick,
         kind: Kind::Input,
@@ -188,16 +190,31 @@ pub const DEFS: [Def; 6] = [
         headless_default: "refused `.notOffered` unless `respond` or `--responses` answers",
         find: crate::find::net_call,
     },
+    Def {
+        cap: Capability::Model,
+        kind: Kind::Effect,
+        // no place asks a model yet: the headless simulator answers
+        offered: Offered {
+            page: false,
+            artifact: false,
+            headless: true,
+        },
+        artifact: &[],
+        without: "an ask is refused `.notOffered`",
+        headless_default: "refused `.notOffered` unless `respond` or `--responses` answers",
+        find: crate::find::model,
+    },
 ];
 
 impl Capability {
-    pub const ALL: [Capability; 6] = [
+    pub const ALL: [Capability; 7] = [
         Capability::FilePick,
         Capability::Date,
         Capability::Store,
         Capability::FileSave,
         Capability::Image,
         Capability::NetCall,
+        Capability::Model,
     ];
 
     /// The name a Program's set is printed with and `--deny` takes.
@@ -209,6 +226,7 @@ impl Capability {
             Capability::FileSave => "host.file.save",
             Capability::Image => "host.image",
             Capability::NetCall => "host.net.call",
+            Capability::Model => "host.model",
         }
     }
 
@@ -256,20 +274,27 @@ impl CapabilitySet {
         self.uses_line_with(&[])
     }
 
-    /// The line `wb check` prints: `host.net.call` once for each of `scopes` (`crate::scopes`, as text), sorted.
-    pub fn uses_line_with(&self, scopes: &[String]) -> String {
+    /// The line `wb check` prints for a Program that calls out: `host.net.call` once for each of `origins`, sorted.
+    pub fn uses_line_with(&self, origins: &[String]) -> String {
+        let scopes: Vec<(Capability, String)> = origins.iter().map(|o| (Capability::NetCall, o.clone())).collect();
+        self.uses_line_scoped(&scopes)
+    }
+
+    /// The line `wb check` prints: a capability once for each of its `scopes` ([`scope_texts`]), sorted, and by its
+    /// name alone where it has none.
+    pub fn uses_line_scoped(&self, scopes: &[(Capability, String)]) -> String {
         if self.0.is_empty() {
             return "uses: none".to_string();
         }
-        let mut scopes: Vec<&String> = scopes.iter().collect();
-        scopes.sort();
-        scopes.dedup();
         let mut ids = Vec::new();
         for cap in self.iter() {
-            if cap == Capability::NetCall && !scopes.is_empty() {
-                ids.extend(scopes.iter().map(|o| format!("{} {o}", cap.id())));
-            } else {
+            let mut own: Vec<&String> = scopes.iter().filter(|(c, _)| *c == cap).map(|(_, s)| s).collect();
+            own.sort();
+            own.dedup();
+            if own.is_empty() {
                 ids.push(cap.id().to_string());
+            } else {
+                ids.extend(own.iter().map(|s| format!("{} {s}", cap.id())));
             }
         }
         format!("uses: {}", ids.join(", "))
@@ -286,6 +311,16 @@ impl CapabilitySet {
         needs.dedup();
         needs
     }
+}
+
+/// Each destination among `destinations` as its capability and the words a card names it by.
+pub fn scope_texts(destinations: &[wb_base::Value]) -> Vec<(Capability, String)> {
+    let origins = crate::net::scopes(destinations).into_iter();
+    let models = crate::ask::model_scopes(destinations).into_iter();
+    origins
+        .map(|s| (Capability::NetCall, s.to_string()))
+        .chain(models.map(|s| (Capability::Model, s.to_string())))
+        .collect()
 }
 
 impl FromIterator<Capability> for CapabilitySet {

@@ -7,7 +7,7 @@ Leaf `RlpcJ2`. It applies [the stage 8 design](2026-12-18-network-and-agent-work
 ```
 export enum Tier { fast, balanced, best }
 export record Model { tier: Tier = .balanced, search: bool = false }      // build time only (A070)
-export enum Speaker { user, model }
+export enum Speaker { user, assistant }
 export record Message { from: Speaker, text: String }
 export enum Format { text, json }
 export record Ask { to: Model, system: String = "", messages: [Message max 32], format: Format = .text, tag: String = "" }
@@ -22,6 +22,8 @@ export union Answered { done(request: Ask, answer: Answer), refused(request: Ask
 - `tier` in an `Answer` is the tier that answered, which a place may lower. `model` is the model's name where the place says it, else empty. An artifact reports a tier alone, and no tokens.
 - There is no `ask(…)` helper (no leg used it) and no `limit:` (slice 3).
 - `format: .json`: the core tells the model to reply with one JSON value, and `answer.text` is that value's text when the reply holds one (whole, or in one code fence, or from the first `{` or `[` to the last `}` or `]`). Otherwise it is the reply as it came, so the Program's own parse fails as a value.
+
+> **Corrected 2026-12-21, after review:** the order is the whole reply, then the outer `{`…`}` or `[`…`]` span, then the one code fence (first only when it encloses that span). A fence tried first could be one inside a string of the object. HOST.md `[host.ask]` states the rule as built.
 - `sources` is what a searching model read, for the Program to show. It is outside text.
 
 ## Rules
@@ -31,7 +33,7 @@ export union Answered { done(request: Ask, answer: Answer), refused(request: Ask
 3. **After a lost worker an unanswered ask is `.failed(why: "interrupted")`**, not asked again (`OnLoss::Interrupted`).
 4. **A model never calls a tool.** The page passes `sample` no `tools`.
 5. **An ask no place may perform is `.failed` with words:** no messages, a last message not from `.user`, an empty message, or a `to` that is not on the run's list. More than 256 KiB of text in all is `.refused(why: .tooLarge)`.
-6. **The core decides and the page's JavaScript carries.** The core makes the turns (`system` and the JSON instruction as leading user turns, as `sample` has no system role), the tier, the search flag and the cache option, and reads the result or the error's code. JavaScript calls `sample` and hands back what it said.
+6. **The core decides and the page's JavaScript carries.** The core makes the turns (`system` and the JSON instruction as leading user turns, as `sample` has no system role), the tier, the search flag and the cache option, and reads the result or the error's code. JavaScript calls `sample` and hands back what it said. `sample` refuses turns that do not start from the user, and a chat that drops its oldest message can start from the assistant: where no `system` or JSON instruction leads, the core leads such a list with a user turn saying that earlier messages were left out.
 7. **Error codes to outcomes, in the core:** `not_granted` is `.refused(why: .declined)`; `sampling_disabled`, `not_declared`, `capability_disabled`, `capability_removed` or a `use("sample")` that gives `null` is `.refused(why: .notOffered)`; `prompt_too_large` is `.refused(why: .tooLarge)`; `rate_limited` is `.failed` with that word until slice 3 adds `.limited`; anything else is `.failed` with its code. Partial text is not kept (slice 8). The host never retries.
 8. **An edit does not spend the viewer's usage twice.** `sample` can store an answer per viewer. A new ask is sent with `{gcTime: 3600000, refresh: true}` (it always asks, and stores). An ask equal to one an earlier run of the file made this session, in a run an edit restarted, is sent with `{gcTime: 3600000}`, so the stored answer comes back. A person pressing *Regenerate* in one run always gets a new answer.
 9. **A search must be possible:** where `limits()` offers no `webSearch`, a `search: true` ask is `.refused(why: .notOffered)`. `sample` would otherwise ignore the option and answer from memory, and the Program would take that for searched.

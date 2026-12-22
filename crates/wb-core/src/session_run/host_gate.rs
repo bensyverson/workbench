@@ -174,13 +174,15 @@ impl HostGate {
             return Verdict::Refused;
         }
         // headless there is nobody to ask: the list stays as it is, and a request outside it is refused
-        let asks = self.place != Place::Headless && uses.contains(Capability::NetCall);
+        let calls = uses.contains(Capability::NetCall);
+        let asks = self.place != Place::Headless && (calls || uses.contains(Capability::Model));
         let added = allowed
             .filter(|_| asks)
             .and_then(|allowed| added_endpoints(&ck, allowed));
         // a run that was lost and not recovered may have asked things already: a new one waits for the person
         let lost = job.kind == job_kind::TEXT_AFTER_LOSS
             && asks
+            && calls
             && self.granted.contains(&Capability::NetCall)
             && !self.denied.contains(&Capability::NetCall);
         if decision.anyway.is_empty() && added.is_none() && !lost {
@@ -192,9 +194,9 @@ impl HostGate {
         let mut notes = decision.anyway_notes;
         let endpoints = added.map(|(endpoints, new)| {
             notes.extend(
-                wb_host::scopes(&new)
+                wb_host::scope_texts(&new)
                     .iter()
-                    .map(|s| format!("the edit adds a destination this run may not call: {s}")),
+                    .map(|(cap, s)| destination_note(*cap, s)),
             );
             endpoints
         });
@@ -246,6 +248,15 @@ impl HostGate {
     }
 }
 
+/// The card's line for a destination an edit adds: an origin by itself, a model by its capability too.
+fn destination_note(cap: Capability, scope: &str) -> String {
+    let named = match cap {
+        Capability::NetCall => scope.to_string(),
+        _ => format!("{} {scope}", cap.id()),
+    };
+    format!("the edit adds a destination this run may not call: {named}")
+}
+
 /// The endpoints of the build of `ck`, and those among them a place would call that `allowed` lacks; `None` when it
 /// lacks none. A text that does not build adds none: its run does not open either.
 fn added_endpoints(ck: &bench_check::Checked, allowed: &[Value]) -> Option<(Vec<Value>, Vec<Value>)> {
@@ -253,7 +264,8 @@ fn added_endpoints(ck: &bench_check::Checked, allowed: &[Value]) -> Option<(Vec<
     let all = wb_run::endpoints(ck, &program);
     let new: Vec<Value> = all
         .iter()
-        .filter(|e| !wb_host::holds_endpoint(allowed, e) && wb_host::endpoint_problem(e).is_none())
+        .filter(|e| !wb_host::holds_endpoint(allowed, e))
+        .filter(|e| wb_host::ask::is_model(e) || wb_host::endpoint_problem(e).is_none())
         .cloned()
         .collect();
     (!new.is_empty()).then_some((all, new))

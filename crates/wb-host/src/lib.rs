@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+pub mod ask;
 mod capability;
 mod decide;
 mod find;
@@ -7,7 +8,7 @@ mod headless;
 mod net;
 mod picture;
 
-pub use capability::{ArtifactNeed, Capability, CapabilitySet, DEFS, Def, Finder, Kind, Offered, Place};
+pub use capability::{ArtifactNeed, Capability, CapabilitySet, DEFS, Def, Finder, Kind, Offered, Place, scope_texts};
 pub use decide::{Decision, Offers};
 pub use find::{
     language_of, let_named, uses_of_entry, uses_of_language, uses_of_parts, uses_of_parts_with, uses_of_program,

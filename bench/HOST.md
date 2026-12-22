@@ -8,7 +8,7 @@ Rule ids are `[host.<name>]`, unique across all the spec files (README.md, "Code
 
 ## A Program declares nothing
 
-**[host.by-use]** A Program never says "I use the host". It uses a type of `host` in `step`'s parameters, a `.file` Control, a `persist` field or a request on an event output, and the kit derives the set from that, as it finds `t: Time` by its type. `wb check` prints the set (`uses: <capability>, …`). A workbench's set is the union of its parts'. Each place compares the set with what it offers before the run starts ([host.refuse-up-front]). A workbench file's `wb check` prints one `uses:` line per workbench (`uses: none` for a set with nothing), and `--json` carries them as `uses`. A capability with a scope is printed with it: `host.net.call <origin>`, once for each origin ([host.destination]). A Program file's check prints none: `wb check` refuses a file with no workbench in it, and `wb bench check` answers only `ok <file>`, so before running such a file a person sees no origins. `wb run` of one that calls out says its `uses:` line, as a `note:` on stderr, as it starts, before any fetch is answered; `wb bundle` prints what the set of its files means to an artifact host as its `artifact declaration:` line. The set is found from the checked tree, per `language` block, by the finders of `crates/wb-host` (its README); a part found by its `let`'s name.
+**[host.by-use]** A Program never says "I use the host". It uses a type of `host` in `step`'s parameters, a `.file` Control, a `persist` field or a request on an event output, and the kit derives the set from that, as it finds `t: Time` by its type. `wb check` prints the set (`uses: <capability>, …`). A workbench's set is the union of its parts'. Each place compares the set with what it offers before the run starts ([host.refuse-up-front]). A workbench file's `wb check` prints one `uses:` line per workbench (`uses: none` for a set with nothing), and `--json` carries them as `uses`. A capability with a scope is printed with it: `host.net.call <origin>`, once for each origin, and `host.model <tier>` (then ` with search` where the model searches), once for each model ([host.destination]). A Program file's check prints none: `wb check` refuses a file with no workbench in it, and `wb bench check` answers only `ok <file>`, so before running such a file a person sees no origins. `wb run` of one that calls out says its `uses:` line, as a `note:` on stderr, as it starts, before any fetch is answered; `wb bundle` prints what the set of its files means to an artifact host as its `artifact declaration:` line. The set is found from the checked tree, per `language` block, by the finders of `crates/wb-host` (its README); a part found by its `let`'s name.
 
 | Capability | A Program uses it by | Kind |
 |---|---|---|
@@ -18,6 +18,7 @@ Rule ids are `[host.<name>]`, unique across all the spec files (README.md, "Code
 | `host.file.save` | an event output of `Save` | effect |
 | `host.image` | an event output of `Decode` or `Encode` | effect |
 | `host.net.call` | an event output of `Fetch` | effect |
+| `host.model` | an event output of `Ask` | effect |
 
 `use host { <name>, … }` imports the names, as `use view { … }` does; `host` is built in and needs no folder. The text calls (`host.text`) are not in this table: see "Where the draft's parts went".
 
@@ -157,11 +158,48 @@ export union Fetched {
   failed(request: Fetch, why: String),
 }
 
+export enum Tier { fast, balanced, best }
+
+/// A model a Program may ask ([host.model]). Made by build-time code alone (A070).
+export record Model { tier: Tier = .balanced, search: bool = false }
+
+export enum Speaker { user, assistant }
+
+export record Message { from: Speaker, text: String }
+
+export enum Format { text, json }
+
+export record Ask {
+  to: Model,
+  system: String = "",
+  messages: [Message max 32],
+  format: Format = .text,
+  tag: String = "",
+}
+
+export record Source { title: String, url: String }
+
+export record Answer {
+  text: String,
+  truncated: bool,
+  tier: Tier,
+  model: String = "",
+  tokensIn: int? = none,
+  tokensOut: int? = none,
+  sources: [Source max 16] = [],
+}
+
+export union Answered {
+  done(request: Ask, answer: Answer),
+  refused(request: Ask, why: Refusal),
+  failed(request: Ask, why: String),
+}
+
 /// The run's first instant ([host.started]).
 export record Started {}
 ```
 
-A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. **Built** (`bench/packages/host/host.bench`, built in as `view` is): `Blob`, `File`, `asBytes`, `window` and `asText` (leaf `ksOMyy`), and `WallTime`, `localMs` and `localDay` (the wall clock's), `Refusal`, `Save` and `Saved` (leaf `w84dDN`), and `Picture`, `Decode`, `Decoded`, `PictureFormat`, `Encode` and `Encoded` (leaf `qT2QV1`), each leaf's names in a block of its own, and the fetch names and `Started` (leaf `wKkFqm`).
+A name the Program calls is imported, as any package function is (`[call.ufcs]`): without `use host { <name> }` a method call such as `<blob>.asBytes()` is A010. **Built** (`bench/packages/host/host.bench`, built in as `view` is): `Blob`, `File`, `asBytes`, `window` and `asText` (leaf `ksOMyy`), and `WallTime`, `localMs` and `localDay` (the wall clock's), `Refusal`, `Save` and `Saved` (leaf `w84dDN`), and `Picture`, `Decode`, `Decoded`, `PictureFormat`, `Encode` and `Encoded` (leaf `qT2QV1`), each leaf's names in a block of its own, the fetch names and `Started` (leaf `wKkFqm`), and the ask names (leaf `RlpcJ2`).
 
 ## A file a person gives the Program
 
@@ -289,6 +327,7 @@ fn step(st: inout <State>, p: <B>, <asks>: inout [<Request> max <n>], <answers>:
 | `Decode { blob, fit }` | `Decoded` | the request and `picture: Picture` | `host.image` |
 | `Encode { picture, format, quality }` | `Encoded` | the request and `bytes: Bytes` | `host.image` |
 | `Fetch { to, method, path, query, headers, body, want, tag }` | `Fetched` | the request and `response: Response` | `host.net.call <origin>` |
+| `Ask { to, system, messages, format, tag }` | `Answered` | the request and `answer: Answer` | `host.model <tier>` |
 
 A second request type is a row here (and in `bench_check::EFFECTS`, with its arm where the host performs it), not a second path: the effect kind is built once.
 
@@ -296,7 +335,7 @@ A second request type is a row here (and in `bench_check::EFFECTS`, with its arm
 - **[host.outcome]** Each request gets exactly one outcome, on a later instant than its request (at least a millisecond later), and **the outcome carries the request**: compare `request` with what you sent to tell answers apart. The outcome is a logged input like any other, addressed by its port's name; the `Bytes` of the request and of what came back (a picture's `rgba`, a file's `bytes`) are logged by their hash, and the record stores them once (`blobs`). An answer that comes while the run is scrubbed back waits until the run is at its live end. A branch from before the request drops its answer; a branch from between the request and its outcome logs the outcome again in the new branch (the file was saved). A `Save`, `Decode` or `Encode` still unanswered when a worker is lost is never answered. A `Fetch` still unanswered then gets `.failed(why: "interrupted")` in the recovered run, after the replay of the log, and is not performed again: it may or may not have landed. That holds for one whose step the log never heard of (a tick's push after the last logged input, a `Started` push whose log tail was lost): **the side that performs remembers each request, outside the run's worker, before it performs it.** The recovered run goes on to the last instant remembered, nothing it pushes up to there is performed, and a remembered request it does not push again is answered all the same. A new run a person started, and a branch from an earlier moment, forget what was remembered of what they leave. **A worker is recovered however it was lost** (a trap, a stopped worker, one that hung): the next text replays the kept log. Where the recovery is lost too, the page has given up on it, it opens no run, or the editor core itself was restarted (its memory gone with it), no new run of a Program that fetches starts by itself: it is held on the card until the person runs it. **This holds for a single Program only:** a workbench's run is not recovered, so its unanswered requests are never answered.
 - **[host.outcome-port]** **An outcome is routed by the port its request left on.** The outcome goes to the one event input whose union is the outcome type of that port's request type (`Saved` for a port of `Save`), and the host feeds it, never a wire: `[port.union]`'s one input per case does not apply there, and two outcome unions may share `.done`. The cases of an outcome union are no inputs of their own, so they clash with no other input's names (A072 does not apply), and nothing but the host sends one. **A step has at most one event output of each request type and one event input of its outcome union** (A098), so the pairing is never ambiguous. **Two requests on one port that are equal records** have equal outcomes you cannot tell apart by `request`: make the requests differ by a field the Program owns (a counter in the state, a purpose tag) when it must know which was answered; there are no ids to count.
 - **[host.outcome-needed]** A Program that pushes a request takes its outcome union as an input (A098): a failure outside the Program is a value it handles. A request type is never an input, and an outcome never an output (A099).
-- **[host.refused]** `.refused(why: <Refusal>)` is the host declining: `.notOffered` (this place has no such capability, or the run was told `--deny`), `.declined` (the person said no), `.tooLarge` (past a limit of this place). `.failed(why: <String>)` is the attempt going wrong (a full disk, a name the place cannot write). Neither is a trap.
+- **[host.refused]** `.refused(why: <Refusal>)` is the host declining: `.notOffered` (this place has no such capability, or the run was told `--deny`), `.declined` (the person said no), `.tooLarge` (past a limit of this place). `.failed(why: <String>)` is the attempt going wrong (a full disk, a name the place cannot write, an answer from the place that the Program's input cannot hold). Neither is a trap.
 - **[host.save]** `Save` gives a file to the person. `name` has its extension and no `/`, `\` or control character; a name that breaks that is `.failed`, and nothing is offered. Places: the browser's downloads on a plain page; in a Claude artifact, the `downloads` capability, which asks the person each time (the probe measured 2 to 3 s with the click), so `.declined` is common there; headless, the `--out <dir>` folder (without it, a save is listed and not written, and is `.done`). In the page, `media` picks the download's class (HTML, text, ZIP or bytes), the extension is what the system opens it by, and an extension the artifact refuses is offered again zipped. The place's refusal `declined` is `.declined`, `too_large` is `.tooLarge`, and any other word is `.failed` with that word.
 
 ## Pictures: `Decode` and `Encode`
@@ -339,7 +378,7 @@ fn step(st: inout <State>, p: <B>, <asks>: inout [Fetch max <n>], <answers>: [Fe
 - `path`, `query`, `headers`, `body` and `tag` may be computed while the Program plays. `tag` is the Program's own, to tell outcomes apart.
 - **No place calls out yet.** Headless `wb run` answers from `respond` or a response file ([host.responses]); a page and an artifact refuse `.notOffered`.
 
-**[host.destination]** Where a request may go is a constant. An `Endpoint` and a `Secret` are made by build-time code alone (A070): a top-level `let`, `check`, `describe` and the functions only they call, never `step`, a view or anything they call. A builder field's default is such code too, so put the `Endpoint` in a top-level `let` and use its name as the default. `step` reads the `let`. So what a Program can reach is read from its build: `wb check` prints, on each workbench that fetches, `host.net.call <origin>` for every `Endpoint` among the built constants, used or not, followed by `secret <name>` when it is sent one and `in header <header>` when that is not `Authorization: Bearer` (`--json`: `scopes`, by workbench; an endpoint with no auth is its origin's text, another is `{origin, secret, header?}`).
+**[host.destination]** Where a request may go is a constant. An `Endpoint`, a `Secret` and a `Model` ([host.model]) are made by build-time code alone (A070): a top-level `let`, `check`, `describe` and the functions only they call, never `step`, a view or anything they call. A builder field's default is such code too, so put the `Endpoint` in a top-level `let` and use its name as the default. `step` reads the `let`. So what a Program can reach is read from its build: `wb check` prints, on each workbench that fetches, `host.net.call <origin>` for every `Endpoint` among the built constants, used or not, followed by `secret <name>` when it is sent one and `in header <header>` when that is not `Authorization: Bearer` (`--json`: `scopes`, by workbench; an endpoint with no auth is its origin's text, another is `{origin, secret, header?}`).
 
 **A run is locked to the endpoints of the Program as it was opened**, each whole (origin, auth kind, header, secret name): that list. An `Endpoint` may be computed from a `param` or chosen at build time, and nothing that rebuilds the constants while the run plays (a slider, a param wire, an edit of the text) adds to the list or alters it. An edit that starts a new run of the same file in the same session is held to the first run's list as well. **The list lives with the run's log** (its start entry), so a recovered run has it too; a log that names no list recovers to none. **A person widens it:** in the page, an edit that names a destination the run may not call is held on the card ([host.refuse-up-front]), which lists it, while the run keeps its last text; *Run anyway* makes the new text's list the run's. Each file's list is kept outside the worker, an empty one too. Headless there is nobody to ask: run the file again. A request whose `to` equals none of them in every field is `.failed` and not performed: that holds too for one a function kept in a builder's field makes while the Program plays, or one a changed store file holds. An endpoint no build of the Program made shows neither its origin nor its secret's name: its `to` is written, in the outcome's `request`, the rows and the record, as `Endpoint(origin: "", auth: .none)`.
 
@@ -354,6 +393,35 @@ fn step(st: inout <State>, p: <B>, <asks>: inout [Fetch max <n>], <answers>: [Fe
 - A `.get` or a `.head` has no body.
 
 **[host.response-headers]** `response.headers` holds, lowercased and in order, at most 32 of: `cache-control`, `content-length`, `content-type`, `date`, `etag`, `last-modified`, `location`, `retry-after`, and the names the request's `want` asks for. Never a credential (`authorization`, `cookie`, `proxy-authorization`, `proxy-authenticate`, `set-cookie`, `set-cookie2`), nor the header the endpoint's `auth` fills.
+
+## Asking a model: `Ask`
+
+**[host.model]** A `Model` says which model an ask goes to: a `tier` (`.fast`, `.balanced` or `.best`) and whether it may `search`. It is a destination, as an `Endpoint` is ([host.destination]): made at build time, listed by `wb check` as `host.model <tier>` with ` with search` after it when it searches (`--json`: `scopes`, `{tier, search}`), and the run is locked to the models it opened with. An edit that names another, a higher tier or `search: true` included, is held on the card (WB009).
+
+**[host.ask]** An `Ask` is a request like any other (`[host.effect]`): a step pushes it on an event output, and its `Answered` outcome arrives later as a logged input.
+
+```
+let <ai>: Model = Model(tier: .<tier>, search: <bool>)
+
+fn step(st: inout <State>, p: <B>, <asks>: inout [Ask max <n>], <answers>: [Answered max <m>]) {
+  <asks>.push(Ask(to: <ai>, system: "<how to answer>", messages: [.(from: .user, text: <words>)], format: .<text or json>, tag: "<purpose>"))
+  for <a> in <answers> {
+    match <a> {
+      .done(request, answer) => …        // answer.text, answer.truncated, answer.tier
+      .refused(request, why) => …
+      .failed(request, why) => …
+    }
+  }
+}
+```
+
+- **The turns** are `messages`, oldest first, the last from `.user`: a Program that holds a conversation keeps them in its state and sends them all. `system` says how to answer. A `push` past 32 traps: before each one, `if <turns>.count == 32 { <turns>.removeFirst() }`, so the last pushed, from `.user`, stays last.
+- **The answer**: `text`; `truncated`, the model was cut short; `tier`, the one that answered, which a place may lower; `model`, its name where the place says it, else empty; `tokensIn` and `tokensOut` where the place gives them; `sources`, at most 16 pages a searching model read, which are outside text. What a place says past these (a seventeenth source, a token count past `int`) is left out.
+- **`format: .json`** asks for one JSON value, and `answer.text` is that value's text when the reply holds one: the whole reply; else from its first `{` or `[` to its last `}` or `]`, unless its one code fence holds a value those are inside; else what that fence holds. Otherwise it is the reply as it came, so the Program's own parse fails as a value.
+- **An ask is a read.** It waits for no store (`[host.effect-when]`) and asks for no approval, and it goes again when an edit restarts the run. One still unanswered when a worker is lost is `.failed(why: "interrupted")` in the recovered run and is not asked again.
+- **An ask no place may perform** is `.failed` with words: a `to` that is not on the run's list, no messages, a last message not from `.user`, or a message that is empty or only white space. More than 256 KiB of text in `system` and `messages` together is `.refused(why: .tooLarge)`.
+- **A model never calls a tool.** The Program is the loop, and an answer is data it reads.
+- **No place asks a model yet.** Headless `wb run` answers from `respond` or a response file ([host.responses]); a page and an artifact refuse `.notOffered`.
 
 ## The run's first step: `Started`
 
@@ -373,24 +441,28 @@ fn step(st: inout <State>, p: <B>, <asks>: inout [Fetch max <n>], <answers>: [Fe
 | `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `--deny` vary it. `--out` writes each save under its name: the first replaces a file of that name from before the run; a second save of one name within the run is numbered (`report-2.csv`, then `report-3.csv`), skipping any number the run has used, so a run's own output is never lost; the run's output then says where the numbered file landed (`wrote files/report-2.csv for "report.csv"`) |
 | `host.image` | `.done`, the work done by `wb`'s own codecs; `respond` and `--deny` vary it |
 | `host.net.call` | `.refused(why: .notOffered)`; `respond` or `--responses` answers ([host.responses]), `--deny` refuses whatever they say |
+| `host.model` | as `host.net.call` |
 
-The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock, `--now` and the `now` verb, and `--deny`; each other capability's leaf adds its simulator. The headless clock starts at `2026-01-01T12:00:00Z` (or `--now`), in a zone, and reads that plus T from then on, so a run is the same however the clock is chunked. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it. Fetches made as `wb run` opens a run (on `Started`) are answered at the first command that is neither `respond` nor `names`, so both can answer them. One command answers at most 64 saves and picture requests, and apart from them 64 fetches; the fetches past those are answered by the next. When the script ends, what still waits is answered then (an `end of script` block), before the exit code is chosen; a Program that asks again with every answer is left after a few rounds, and the run fails saying how many were unanswered. `wb play` and `wb bench play` perform no request, and say so in a `note:` when a run pushed one.
+The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock, `--now` and the `now` verb, and `--deny`; each other capability's leaf adds its simulator. The headless clock starts at `2026-01-01T12:00:00Z` (or `--now`), in a zone, and reads that plus T from then on, so a run is the same however the clock is chunked. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it. Fetches made as `wb run` opens a run (on `Started`) are answered at the first command that is neither `respond` nor `names`, so both can answer them. One command answers at most 64 saves and picture requests, and apart from them 64 fetches and asks; those past them are answered by the next. When the script ends, all that still waits is answered then, however long the queue (an `end of script` block), before the exit code is chosen. A round that brings new requests is followed by another, so a Program that asks again with every answer is left after a few rounds (or 20,000 new requests), and the run fails saying how many were unanswered. `wb play` and `wb bench play` perform no request, and say so in a `note:` when a run pushed one.
 
-**[host.responses]** `wb run <file> --responses <responses.json>` answers fetches from a JSON array of rows:
+**[host.responses]** `wb run <file> --responses <responses.json>` answers fetches and asks from a JSON array of rows:
 
 ```
 [
   {"request": "fetch", "to": "<origin>", "method": "<method>", "path": "<path>", "tag": "<purpose>",
    "outcome": "done", "status": <n>, "headers": {"<name>": "<value>"}, "body": "<file>"},
   {"request": "fetch", "outcome": "refused", "why": "<notOffered, declined or tooLarge>"},
-  {"request": "fetch", "outcome": "failed", "why": "<words>"}
+  {"request": "fetch", "outcome": "failed", "why": "<words>"},
+  {"request": "ask", "tier": "<fast, balanced or best>", "contains": "<words>", "tag": "<purpose>",
+   "outcome": "done", "text": "<answer>", "truncated": <bool>}
 ]
 ```
 
-- A request takes the first unused row that matches it, and uses it up. `to`, `method`, `path` and `tag` are what a row matches, each optional; the query is not matched.
+- A request takes the first unused row of its kind that matches it, and uses it up. `to`, `method`, `path` and `tag` are what a fetch row matches, each optional; the query is not matched. An ask row matches `tier`, `contains` (words in `system` or in any message) and `tag`, each optional.
+- An ask row with `done` needs `text`; `truncated` is `false` when left out. The tier that answers is the one asked for, and `format: .json` reads the value out of `text` ([host.ask]). Refused and failed rows are as a fetch's.
 - `status` (100 to 599) goes with `done` and is needed there; `body` is a file beside the response file, or a path from its folder, and is empty when left out. `headers` pass [host.response-headers].
 - A request no row matches is `.refused(why: .notOffered)`, listed at the end, and the run exits 1. A file that does not read (a key a row does not have, a body file that is not there) exits 4 before anything runs.
-- A run record is a response file too: each fetch gets the outcome the record holds for an equal request, once.
+- A run record is a response file too: each fetch and ask gets the outcome the record holds for an equal request, once. A field of a request that has a default may be left out of the record: it equals its default.
 - A `respond` queued for the port is used before a row.
 
 ### The places
@@ -405,6 +477,7 @@ What each place does with each capability, from [the artifact probe](../project/
 | `host.file.save` | a download | the `downloads` capability | `--out` |
 | `host.image` | the browser's codecs | the same; nothing artifact-specific | `wb`'s codecs |
 | `host.net.call` | not offered yet | not offered yet | `respond`, `--responses` |
+| `host.model` | not offered yet | not offered yet | `respond`, `--responses` |
 
 ## `wb run`'s host verbs
 
@@ -415,12 +488,12 @@ What each place does with each capability, from [the artifact probe](../project/
 | `pick` (built) | `input=<control>` `path=<file>` (several: `path=<file>,<file>`; a comma in a name is written `\,`); `media=<type>` | plays the `.file` Control as if the person picked the file(s): one `File` record each, `name` the file's name, `media` from `media=` (what a place would report) or else the extension, `blob` its bytes. Held to the Control's `accept` and `multiple`: a file they refuse is an error, and nothing is played. | `ksOMyy` |
 | `drop` (built) | an element (`el=<view>/<key>`, `label=…` or `view=<view> at=<x>,<y>`, as `press` takes); `path=<file>` (as `pick` takes, `\,` for a comma in a name); `media=<type>` | drops the file(s) on the element; it, or an element around it, must carry `drop: drop(<control>)` (the generated form's file row does), and the Control's rules hold as for `pick`. `names` lists the elements that take a drop | `ksOMyy` |
 | `now` | `at=<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>` (`Z` or `±<hh>:<mm>`) | sets the wall clock: from this instant, `WallTime` is `at` plus the T that has passed since, in `at`'s zone. It changes no state by itself; the next step reads it. The run logs the move (a drift past a second, or a new zone), so a record replays it; it prints `wall <instant>`. **Built**; a place that denies `host.date` ignores it and says so in a note | `KgLeO2` |
-| `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge`; with `failed`, `why="<text>"`; with `done` on a `Fetch` port, `status=<n>` (200 when left out), `body=<file>` | (**built**) sets how the host answers the **next** request on `<port>` (`<part>.<port>` in a workbench file). Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |
+| `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge`; with `failed`, `why="<text>"`; with `done` on a `Fetch` port, `status=<n>` (200 when left out), `body=<file>`; with `done` on an `Ask` port, `text="<answer>"`, `truncated=true` | (**built**) sets how the host answers the **next** request on `<port>` (`<part>.<port>` in a workbench file). Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |
 
 | Flag | Does | Leaf |
 |---|---|---|
 | `--store <file>` | the kept `persist` values ([host.store-places]). Run twice with the same file to reopen the Program the next day. **Built** (`wb run --help`) | `4xbe9f` |
-| `--responses <file>` | the answers to fetches ([host.responses]). **Built** (`wb run --help`) | `wKkFqm` |
+| `--responses <file>` | the answers to fetches and asks ([host.responses]). **Built** (`wb run --help`) | `wKkFqm` |
 | `--out <dir>` | where `Save` writes its files. Without it, a save is listed and not written. **Built** (`wb run --help`) | `w84dDN` |
 | `--now <iso>` | the wall clock at the start, as `now at=`. **Built** (`wb run --help`) | `KgLeO2` |
 | `--deny <capability>` | the place does not offer the capability, for the whole run: `pick` and `drop` are refused, requests get `.refused(why: .notOffered)`, `persist` keeps nothing, the wall clock stays at its default; repeatable. **Built** (`wb run --help`) | `vjP0RS` |
@@ -470,9 +543,10 @@ A script's shape: `now at=<date>T<time>Z`, then `pick input=<control> path=<fixt
 | [host.persist-rewind] | a scrub writes nothing; a branch keeps its own values | | run | `4xbe9f` |
 | [host.persist-read] | only a field the log says was read is written | | run | `zPxHfW` |
 | [host.refused] | a refusal is a value, never a trap | | run | `w84dDN` |
-| [host.destination] | an `Endpoint` or a `Secret` is made by build-time code alone | (new) | A070 | `wKkFqm` |
+| [host.destination], [host.model] | an `Endpoint`, a `Secret` or a `Model` is made by build-time code alone | (new) | A070 | `wKkFqm` |
 | [host.started] | `Started` is taken at most once, as an event input, and no Control or wire gives it | (new) | A072, A086, S112 | `wKkFqm` |
 | [host.endpoint], [host.fetch-request] | what a place may perform; anything else is `.failed` | (new) | run | `wKkFqm` |
+| [host.ask] | what a place may perform; a model not on the run's list is never asked | (new) | run | `RlpcJ2` |
 | [host.fetch], [host.secret], [host.response-headers], [host.responses] | a fetch and its simulator; a secret is a name | (new) | run | `wKkFqm` |
 | [host.picture], [host.decode] | pictures are decoded and encoded by the place, as requests; the outcome is logged | (new) | run | `qT2QV1` |
 

@@ -33,7 +33,7 @@ pub(crate) struct Files {
     pub(crate) rows: Vec<Row>,
     /// Saves and picture requests answered since the cores last settled.
     pub(crate) count: usize,
-    /// Fetches answered since then, counted apart so that they never leave a save unanswered.
+    /// Fetches and asks answered since then, counted apart so that they never leave a save unanswered.
     pub(crate) fetches: usize,
     /// The fetches past the most of one command, by tag.
     pub(crate) held: Vec<u32>,
@@ -42,8 +42,10 @@ pub(crate) struct Files {
 /// A request as Bench text, its bytes by their count.
 fn request_text(asked: &Asked) -> String {
     let at = |name: &str| asked.request.get(name);
-    if asked.effect.request == "Fetch" {
-        return super::fetch::fetch_text(&asked.request);
+    match asked.effect.request {
+        "Fetch" => return super::fetch::fetch_text(&asked.request),
+        "Ask" => return super::ask::ask_text(&asked.request),
+        _ => {}
     }
     let string = |name: &str| wb_base::canonical(&Value::string(at(name).and_then(Value::as_str).unwrap_or("")));
     let number = |v: Option<&Value>| v.and_then(Value::as_f64).unwrap_or(0.0);
@@ -93,6 +95,7 @@ fn outcome_text(asked: &Asked, outcome: &Outcome) -> String {
             headers.len(),
             held(body)
         ),
+        Outcome::Answered(answer) => format!(".done(request: {request}, answer: {})", super::ask::answer_text(answer)),
         Outcome::Refused(why) => format!(".refused(request: {request}, why: .{})", why.word()),
         Outcome::Failed(why) => format!(
             ".failed(request: {request}, why: {})",
@@ -245,8 +248,8 @@ impl Host {
     }
 }
 
-/// `respond to=<port> outcome=<case> [why=<why>]`, and on a fetch's port `[status=<n>] [body=<file>]`: the answer to
-/// the next request on the port.
+/// `respond to=<port> outcome=<case> [why=<why>]`, on a fetch's port `[status=<n>] [body=<file>]`, and on an ask's
+/// `text=<answer> [truncated=<bool>]`: the answer to the next request on the port.
 pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
     let port = cmd.get("to").unwrap_or_default().to_owned();
     let ports = match (host.run.live(), host.run.bench()) {
@@ -272,12 +275,23 @@ pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
             "leave them out",
         );
     }
+    if (cmd.has("text") || cmd.has("truncated")) && request != "Ask" {
+        return Status::error(
+            UNRESOLVED,
+            format!("`to={port}` takes no `text=` or `truncated=`: they answer an `Ask`"),
+            "leave them out",
+        );
+    }
     let outcome = match cmd.get("outcome").unwrap_or_default() {
         "refused" => match Refusal::parse(why) {
             Some(r) => Outcome::Refused(r),
             None => return Status::error(UNRESOLVED, format!("`why={why}` is no refusal"), "write why=declined"),
         },
         "failed" => Outcome::Failed(why.to_owned()),
+        _ if request == "Ask" => match super::ask::queued(cmd.get("text"), cmd.get("truncated")) {
+            Ok(outcome) => outcome,
+            Err((problem, tip)) => return Status::error(UNRESOLVED, problem, tip),
+        },
         _ if response => {
             let status = match cmd.get("status") {
                 None => 200,

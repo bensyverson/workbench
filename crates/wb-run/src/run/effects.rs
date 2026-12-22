@@ -6,6 +6,7 @@ use crate::effects::{Answered, Asked, Effects, Outcome, request_json, unanswered
 use crate::ports::PortEffect;
 use bench_check::Effect;
 use wb_base::Value;
+use wb_host::ask::Stop;
 
 /// A request among the emitted records, not yet handed out.
 pub(crate) struct Pushed {
@@ -14,7 +15,7 @@ pub(crate) struct Pushed {
     pub answers: String,
     pub effect: &'static Effect,
     pub request: Value,
-    pub problem: Option<String>,
+    pub problem: Option<Stop>,
 }
 
 impl<'a> Run<'a> {
@@ -34,11 +35,15 @@ impl<'a> Run<'a> {
                 // the checker gives each request output its one outcome input (A098)
                 let answers = ports.iter().find(|p| p.effect == Some(PortEffect::Outcome(effect)))?;
                 let mut request = request_json(&self.cur.ck, port.item, &e.record).ok()?;
-                let problem = (effect.request == "Fetch").then(|| {
-                    let body = request.get("body").and_then(Value::as_str);
-                    let body = body.and_then(bench_rt::blob::get).map_or(0, |b| b.len());
-                    wb_host::request_problem(&request, &self.endpoints, body)
-                });
+                let problem = match effect.request {
+                    "Fetch" => {
+                        let body = request.get("body").and_then(Value::as_str);
+                        let body = body.and_then(bench_rt::blob::get).map_or(0, |b| b.len());
+                        wb_host::request_problem(&request, &self.endpoints, body).map(Stop::Failed)
+                    }
+                    "Ask" => wb_host::ask::problem(&request, &self.endpoints),
+                    _ => None,
+                };
                 if effect.request == "Fetch" {
                     self.hide_made(&mut request);
                 }
@@ -48,7 +53,7 @@ impl<'a> Run<'a> {
                     answers: answers.name.clone(),
                     effect,
                     request,
-                    problem: problem.flatten(),
+                    problem,
                 })
             })
             .collect();
@@ -174,9 +179,19 @@ impl<'a> Run<'a> {
             return Answered::Later;
         }
         let at = self.outcome_stamp(asked.t);
-        let input = Effects::input(asked, outcome, at);
-        if self.input(input.clone()).is_err() {
-            return Answered::Gone;
+        let mut input = Effects::input(asked, outcome, at);
+        if let Err(refused) = self.input(input.clone()) {
+            // whatever a place gives, the request gets its one outcome. The code alone is said: the message may repeat
+            // what the place gave
+            let why = format!(
+                "the place's answer could not be taken as the Program's input ({})",
+                refused.code
+            );
+            input = Effects::input(asked, &Outcome::Failed(why), at);
+            if self.input(input.clone()).is_err() {
+                // the Program no longer takes this request's outcome at all
+                return Answered::Gone;
+            }
         }
         self.effects.logged(asked, input);
         Answered::Logged(at)

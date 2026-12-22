@@ -214,10 +214,11 @@ pub(crate) fn unperformed_note(file: &str, pushed: &[(String, &'static str)]) ->
             format!("`{kind}` on {}", ports.join(", "))
         })
         .collect();
-    let simulated = if kinds.contains(&"Fetch") {
-        " (a `Fetch` is simulated there)"
-    } else {
-        ""
+    let simulated = match (kinds.contains(&"Fetch"), kinds.contains(&"Ask")) {
+        (true, true) => " (a `Fetch` and an `Ask` are simulated there)",
+        (true, false) => " (a `Fetch` is simulated there)",
+        (false, true) => " (an `Ask` is simulated there)",
+        (false, false) => "",
     };
     format!(
         "note: not performed here: {}. `wb run {file}` performs requests{simulated}.\n",

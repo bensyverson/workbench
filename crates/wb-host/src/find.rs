@@ -97,6 +97,11 @@ pub(crate) fn net_call(ck: &Checked, lang: &LanguageInfo) -> bool {
     sends(ck, lang, &["Fetch"])
 }
 
+/// `host.model`: a `step` list of the `host` package's `Ask` (`[host.model]`).
+pub(crate) fn model(ck: &Checked, lang: &LanguageInfo) -> bool {
+    sends(ck, lang, &["Ask"])
+}
+
 /// Whether `step` has a list of one of the request records `names`.
 fn sends(ck: &Checked, lang: &LanguageInfo, names: &[&str]) -> bool {
     let Some(step) = lang.hooks.iter().find(|h| h.name == "step") else {

@@ -124,9 +124,13 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
     }
 }
 
-/// A number of seconds an argument names, or the refusal that says so.
-/// The most rounds of answers a script's end gives a Program that asks again with each.
+/// The most rounds of answers a script's end gives a Program that asks again with each: a round answers all that waits,
+/// however much that is, and another follows only where those answers brought new requests.
 const LAST_ROUNDS: usize = 8;
+
+/// The most new requests answered then: a Program that asks several times with each answer grows past any number of
+/// rounds' worth.
+const MOST_LAST_NEW: u32 = 20_000;
 
 /// The end of a script: what was asked and not answered yet is answered now, so that every request gets its outcome
 /// (`[host.headless]`). `None` when nothing waited.
@@ -135,12 +139,7 @@ pub(crate) fn finish(host: &mut Host) -> Option<Block> {
         return None;
     }
     host.opening = false;
-    for _ in 0..LAST_ROUNDS {
-        host.settle();
-        if host.files_out.held.is_empty() {
-            break;
-        }
-    }
+    answer_rounds(host);
     host.flush_kept();
     let left = host.files_out.held.len();
     let status = if left == 0 {
@@ -148,7 +147,7 @@ pub(crate) fn finish(host: &mut Host) -> Option<Block> {
     } else {
         Status::error(
             UNRESOLVED,
-            format!("{left} fetches were still unanswered when the script ended"),
+            format!("{left} fetches and asks were still unanswered when the script ended"),
             "the Program asks again with every answer: end the script with a command that stops it, or make it stop",
         )
     };
@@ -163,6 +162,31 @@ pub(crate) fn finish(host: &mut Host) -> Option<Block> {
     })
 }
 
+/// Answers what is held, round by round. Requests are tagged in the order made, so a round is over once no held tag is
+/// as old as the newest one it began with.
+fn answer_rounds(host: &mut Host) {
+    let newest = |host: &Host| host.files_out.held.iter().copied().max();
+    let Some(first) = newest(host) else {
+        return;
+    };
+    let mut mark = first;
+    for _ in 0..LAST_ROUNDS {
+        while host.files_out.held.iter().any(|&tag| tag <= mark) {
+            let before = host.files_out.held.clone();
+            host.settle();
+            // nothing answered: waiting longer would not help
+            if host.files_out.held == before {
+                return;
+            }
+        }
+        match newest(host) {
+            Some(next) if next - first <= MOST_LAST_NEW => mark = next,
+            _ => return,
+        }
+    }
+}
+
+/// A number of seconds an argument names, or the refusal that says so.
 pub(crate) fn seconds(cmd: &Command, arg: &str) -> Result<f64, Status> {
     let text = cmd.get(arg).unwrap_or("");
     let parsed = match text.split_once('/') {

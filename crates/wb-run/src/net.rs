@@ -1,6 +1,6 @@
-//! The endpoints a built Program holds (bench/HOST.md `[host.destination]`). They are made at build time alone, so the
-//! built constants are every destination a run may be asked to call: a `Fetch` naming another is refused, and `wb
-//! check` prints their origins.
+//! The destinations a built Program holds (bench/HOST.md `[host.destination]`): its endpoints and its models. They are
+//! made at build time alone, so the built constants are every destination a run may be asked to call: a `Fetch` or an
+//! `Ask` naming another is refused, and `wb check` prints them.
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, TyId, TyKind};
 use bench_eval::Program;
@@ -22,12 +22,17 @@ fn host_decl(ck: &Checked, name: &str) -> Option<DeclRef> {
         .find(|&d| ck.decl_name(d) == Some(name))
 }
 
-/// The type of `host`'s `Endpoint` (that of `Fetch.to`), when the checked files use it.
-fn endpoint_ty(ck: &Checked) -> Option<TyId> {
-    match ck.decl(host_decl(ck, "Fetch")?) {
+/// The type of the field `to` of `host`'s record `request`, when the checked files use `host`.
+fn to_ty(ck: &Checked, request: &str) -> Option<TyId> {
+    match ck.decl(host_decl(ck, request)?) {
         Some(DeclInfo::Record { fields }) => fields.iter().find(|f| f.name == "to").map(|f| f.ty),
         _ => None,
     }
+}
+
+/// The type of `host`'s `Endpoint`.
+fn endpoint_ty(ck: &Checked) -> Option<TyId> {
+    to_ty(ck, "Fetch")
 }
 
 /// Every record of the declaration `decl` that `v` holds.
@@ -41,25 +46,24 @@ fn records<'v>(v: &'v Val, decl: DeclRef, out: &mut Vec<&'v Val>) {
     }
 }
 
-/// Each `Endpoint` among the built constants, once, as a log writes one.
+/// Each `Endpoint` and then each `Model` among the built constants, once, as a log writes one.
 pub fn endpoints(ck: &Checked, program: &Program) -> Vec<Value> {
-    let Some(ty) = endpoint_ty(ck) else {
-        return Vec::new();
-    };
-    let TyKind::Record(decl) = ck.types.kind(ty) else {
-        return Vec::new();
-    };
-    let mut held = Vec::new();
-    for v in program.constant_values() {
-        records(v, *decl, &mut held);
-    }
     let mut out: Vec<Value> = Vec::new();
-    for v in held {
-        // an endpoint that does not write is one no request can equal
-        if let Ok(j) = bench_eval::json::val_to_json(ck, ty, v)
-            && !out.contains(&j)
-        {
-            out.push(j);
+    for ty in [endpoint_ty(ck), to_ty(ck, "Ask")].into_iter().flatten() {
+        let TyKind::Record(decl) = ck.types.kind(ty) else {
+            continue;
+        };
+        let mut held = Vec::new();
+        for v in program.constant_values() {
+            records(v, *decl, &mut held);
+        }
+        for v in held {
+            // a destination that does not write is one no request can equal
+            if let Ok(j) = bench_eval::json::val_to_json(ck, ty, v)
+                && !out.contains(&j)
+            {
+                out.push(j);
+            }
         }
     }
     out

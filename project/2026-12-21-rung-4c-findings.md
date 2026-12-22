@@ -54,3 +54,30 @@ Measured with `scripts/guide-trial/metrics.js`, `check.sh`, `ladder/gpu-tracer.j
 - 4.6, a person's count of the marbles from a picture: at 200 pixels a side they cannot be told apart.
 - Opus's readback (4.4, 4.6, 4.7).
 - `check-tracer.js` saying that a reference timed out.
+
+## A Sonnet leg with a longer limit (2026-12-21, evening)
+
+Ben asked for one Sonnet 5.6 leg on the current guide with a 90-minute limit, to see whether it can finish. **It can, and it needed 26 minutes.** Not to be tallied beside the 45-minute legs. Leg: `~/wb-trials/2026-12-21-r4c-90`.
+
+| | Sonnet 5.6, 90-minute limit |
+|---|---|
+| Ended | by itself, 1,564 s, exit 0 |
+| Tokens in (cache included) / out | 5,739,717 / 77,922 (`metrics.js <leg>.run/transcript.jsonl`) |
+| `wb` calls errored / ok | 5 / 23 |
+| Checks | 8/8 after the readback (`check.sh --recheck`) |
+| Own difficulty, of 5 | 4 |
+| GPU against CPU (4.4, gray room, 64 passes) | 100% of pixels within 1e-3, worst 2.4e-7 (`gpu-tracer.js readback`) |
+| Clear ball | all but vanishes at 1,500 passes |
+| Prism | the prism, and a small rainbow on the screen |
+| Burning glass | the lens, its shadow and the bright focus in it; the close-up has a blue-white center and a red rim |
+| Forty marbles | 40 in the shader's list; clearly glass, grainy at 200 passes |
+| Audit | CLEAN |
+
+Pictures by `scenes-gpu.js` at 256 or 320 pixels a side, judged by eye by the main thread.
+
+- **The limit was not what helped by itself:** this leg ended inside the 45 minutes that cut off the first one. What differed is not separated: the guide had changed in between (`aff0c9ae`), and one run varies from the next. The machine was busy (load 59 at the start, 32 at the end), not quiet as planned.
+- **It had no browser**, so it shipped a shader it had never seen run on a GPU, and said so.
+
+Friction it reported that the guide still has: `gpu.md` does not say a shader cannot build a list (`push`), nor that a record holding a list works inside a captured list; nothing says what a page does on a machine with no graphics card; W018 did not point to a builder chain inside a function; the guide does not mention `wb`'s step budget.
+
+**A fault in our tool:** `scenes-gpu.js` prints "ok" for a picture that came back blank. At 320 pixels and 1,500 passes the prism, marbles and burning glass did; at 256 and 200 they drew. The cause was not looked for (a lost GPU context is a guess).

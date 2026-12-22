@@ -485,7 +485,7 @@ pub const VERBS: &[VerbSpec] = &[
         "set how the host answers the next request on a port",
         &["to", "outcome"],
         &[],
-        &["why", "status", "body"],
+        &["why", "status", "body", "text", "truncated"],
         HEADLESS_ONLY,
         Some(respond_rule),
     ),

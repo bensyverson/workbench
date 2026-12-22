@@ -25,7 +25,7 @@ pub enum OnLoss {
 }
 
 /// Every request type.
-pub const EFFECTS: [Effect; 4] = [
+pub const EFFECTS: [Effect; 5] = [
     Effect {
         request: "Save",
         outcome: "Saved",
@@ -44,6 +44,11 @@ pub const EFFECTS: [Effect; 4] = [
     Effect {
         request: "Fetch",
         outcome: "Fetched",
+        on_loss: OnLoss::Interrupted,
+    },
+    Effect {
+        request: "Ask",
+        outcome: "Answered",
         on_loss: OnLoss::Interrupted,
     },
 ];

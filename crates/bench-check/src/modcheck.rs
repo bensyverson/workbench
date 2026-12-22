@@ -132,8 +132,8 @@ impl Cx<'_> {
         }
     }
 
-    /// A use of the `host` declaration `d` that makes a destination (`[host.destination]`): an `Endpoint` or a `Secret`
-    /// record made or written. The package's own code is judged at its callers.
+    /// A use of the `host` declaration `d` that makes a destination (`[host.destination]`): an `Endpoint`, a `Secret`
+    /// or a `Model` record made or written. The package's own code is judged at its callers.
     pub(crate) fn note_destination(&mut self, d: DeclRef, span: Span) {
         let host = |f: FileId| self.src.files[f.0 as usize].pkg.as_deref() == Some("host");
         if !host(d.file) || host(self.file) {
@@ -142,6 +142,7 @@ impl Cx<'_> {
         let what = match crate::sema::decl_name(self.src, d) {
             "Endpoint" => BuildOnly::Endpoint,
             "Secret" => BuildOnly::Secret,
+            "Model" => BuildOnly::Model,
             _ => return,
         };
         self.note_build_only(span, what);
@@ -215,6 +216,7 @@ pub(crate) enum BuildOnly {
     Site,
     Endpoint,
     Secret,
+    Model,
 }
 
 impl BuildOnly {
@@ -224,13 +226,14 @@ impl BuildOnly {
             BuildOnly::Site => "site",
             BuildOnly::Endpoint => "Endpoint",
             BuildOnly::Secret => "Secret",
+            BuildOnly::Model => "Model",
         }
     }
 
     fn tip(self) -> &'static str {
         match self {
             BuildOnly::Reads | BuildOnly::Site => "Call it from `check` or `describe`, or from a function they call.",
-            BuildOnly::Endpoint | BuildOnly::Secret => {
+            BuildOnly::Endpoint | BuildOnly::Secret | BuildOnly::Model => {
                 "Make it in a top-level `let` and use that name (a builder field's default too)."
             }
         }
@@ -274,7 +277,7 @@ pub(crate) fn check_build_only(src: &crate::source::Sources, sema: &mut Sema) {
         let is_const = matches!(decl_of(src, d), Decl::Const { .. });
         let at_run_time = match what {
             BuildOnly::Reads | BuildOnly::Site => run.contains(&d),
-            BuildOnly::Endpoint | BuildOnly::Secret => !is_const && run_reading_lets.contains(&d),
+            BuildOnly::Endpoint | BuildOnly::Secret | BuildOnly::Model => !is_const && run_reading_lets.contains(&d),
         };
         if at_run_time {
             sema.err(
@@ -284,7 +287,7 @@ pub(crate) fn check_build_only(src: &crate::source::Sources, sema: &mut Sema) {
                 format!("`{name}` is for build-time code, and this function is also called while the Program plays."),
                 match what {
                     BuildOnly::Reads | BuildOnly::Site => "Keep it in functions only `check` and `describe` call.",
-                    BuildOnly::Endpoint | BuildOnly::Secret => tip,
+                    BuildOnly::Endpoint | BuildOnly::Secret | BuildOnly::Model => tip,
                 },
             );
         } else if !is_const && !build.contains(&d) {

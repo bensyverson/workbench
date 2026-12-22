@@ -36,6 +36,7 @@ mod engines;
 mod first_state;
 mod hash_every;
 mod held_texts;
+mod host_ask;
 mod host_file;
 mod host_keep;
 mod host_offers;
