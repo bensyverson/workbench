@@ -353,7 +353,14 @@ impl Host {
                     tag,
                 } => self.encode_picture(tag, wb_host::Picture { width, height, rgba }, format, quality),
                 Request::Frames { on } => self.frames_on = on,
-                Request::KeptSave { bytes, .. } => self.keep(&bytes),
+                Request::KeptSave { bytes, seq, .. } => {
+                    self.keep(&bytes);
+                    if seq != 0 {
+                        // the store here is what this holds: stored as it is taken
+                        let f = self.run.kept_saved_frame(seq, Ok(()));
+                        self.carry_run_later(f);
+                    }
+                }
                 Request::KeptRefused { message } => self.notes.push(message),
                 Request::Locked { on } => {
                     self.locked = on;

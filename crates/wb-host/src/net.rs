@@ -3,7 +3,7 @@
 //! nothing to one this refuses. No message repeats a value of the request: a Program computed it, and a bad secret
 //! name may be a pasted key.
 
-use wb_base::Value;
+use wb_base::{Value, canonical};
 
 /// The most response headers an outcome carries (the request's own cap is the same).
 const MOST_HEADERS: usize = 32;
@@ -235,15 +235,22 @@ pub fn scopes(endpoints: &[Value]) -> Vec<Scope> {
     out
 }
 
+/// Whether `endpoint` is one of `list`, by what it says: a list read back from a log has its fields in another order.
+pub fn holds_endpoint(list: &[Value], endpoint: &Value) -> bool {
+    let text = canonical(endpoint);
+    list.iter().any(|e| canonical(e) == text)
+}
+
 /// Why no place may perform `request` (a `Fetch` as the log writes it, its body `body_len` bytes), when `endpoints`
 /// are the endpoints of the build the run opened with. `None`: it may be performed.
 pub fn request_problem(request: &Value, endpoints: &[Value], body_len: usize) -> Option<String> {
     let to = request.get("to").unwrap_or(&Value::Null);
     // the whole endpoint, so a constant's secret is sent to that constant's origin and nowhere else
-    if !endpoints.contains(to) {
+    if !holds_endpoint(endpoints, to) {
         return Some(
-            "`to` is none of the endpoints the run opened with: the endpoint changed after the run opened, or was not \
-             made in a top-level `let`. `wb check` lists them; open the run again to call another"
+            "`to` is none of the endpoints this run may call: the endpoint changed after the run opened, or was not \
+             made in a top-level `let`. `wb check` lists them. To call another: in the page, edit the text and press Run \
+             anyway on the card; headless, run it again"
                 .to_string(),
         );
     }

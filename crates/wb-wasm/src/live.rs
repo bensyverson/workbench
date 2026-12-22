@@ -109,6 +109,15 @@ pub extern "C" fn live_kept(status: u32, found: *const u8, len: usize) -> i32 {
     say_if_any(session(|s| s.kept_frame_after(read)))
 }
 
+/// The page's answer to a `KEPT_SAVE` that asked for one: stored (`why` empty), or why it was not. The frame carries
+/// what waited on it. 0 when it says nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_kept_saved(seq: u32, why: *const u8, len: usize) -> i32 {
+    let why = String::from_utf8_lossy(bytes(why, len));
+    let outcome = if why.is_empty() { Ok(()) } else { Err(why.as_ref()) };
+    say_if_any(session(|s| s.kept_saved_frame(seq, outcome)))
+}
+
 /// What the run has to keep, asked at once as the page is hidden: a playing run is otherwise asked only so often. 0 when
 /// it says nothing.
 #[unsafe(no_mangle)]

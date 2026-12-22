@@ -343,15 +343,18 @@ impl Session {
             Ok(l) => l,
             Err(why) => return self.book_refused(&format!("M007 `{path}` is not a run log: {why}"), now),
         };
-        let Some((name, start)) = self.run_log.first().and_then(start_of) else {
+        let first = self.run_log.first().cloned();
+        let Some((first, start)) = first.and_then(|e| start_of(&e).map(|s| (e, s.text))) else {
             return self.book_refused(
                 "there is no single Program's run to play the log on (a workbench's record is played by `wb bench play`)",
                 now,
             );
         };
         let mut last = start.clone();
-        let mut entries = vec![crate::session_run::log::start_entry(&name, &start)];
+        let mut entries = vec![first];
         entries.extend(log.inputs.iter().map(|i| entry_of(i, &mut last)));
+        // the story is played from its start: what the run before it handed over is not this one's
+        self.handed.clear();
         self.log_tail(LogTail { cut_to: 0, entries });
         // the Editor takes the story's last text, so a later edit is made against what the run stands on
         let entry = self.texts.entry().map(|e| (e.path.clone(), e.model.text.clone()));

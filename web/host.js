@@ -204,6 +204,12 @@ export function makeCore(x) {
       const [p, n] = putBytes(found);
       try { return x.live_kept(status, p, n); } finally { free(p, n); }
     },
+    // whether a write a request waits on was stored (`why` empty), or why not
+    livekeptsaved: (/** @type {number} */ seq, /** @type {string} */ why) => {
+      if (typeof x.live_kept_saved !== "function") return 0; // a core older than the page's modules asks for none
+      const [p, n] = putBytes(new TextEncoder().encode(why));
+      try { return x.live_kept_saved(seq, p, n); } finally { free(p, n); }
+    },
     // what the run has yet to say it keeps, asked at once: the page is being hidden
     livekeep: () => (typeof x.live_keep === "function" ? x.live_keep() : 0),
     // the editor core's side of the page core's words: a storage answer, a download's outcome, and what the run worker said
@@ -241,6 +247,8 @@ export function makeCore(x) {
       try { return x.chrome_event(p, n, t); } finally { free(p, n); }
     },
     runlost: () => x.run_lost(),
+    runreplaced: () => x.run_replaced(),
+    rungaveup: () => x.run_gave_up(),
     // a live frame's commits, as the bytes the run worker wrote (`wb_abi::encode_commits`): the page never reads them
     commit: (/** @type {Uint8Array} */ bytes, /** @type {number} */ moves, /** @type {number} */ t) => {
       const [p, n] = putBytes(bytes);

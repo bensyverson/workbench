@@ -186,6 +186,8 @@ table! {
         KEPT_SAVE = 41,
         /// The kept values are not read or written, and why (additive): `a`/`b` the message, for the person.
         KEPT_REFUSED = 42,
+        /// A `Fetch` for the side that performs it (additive, no `VERSION` bump): `a`/`b` an encoded `LogTail` of one entry, what is handed over, `f` the run's tag for it. A page that performs (none does yet) has the editor core's `handed` remember the bytes BEFORE it performs, and performs only what that call accepted; the answer names the tag.
+        PERFORM = 43,
     }
 }
 
@@ -315,6 +317,8 @@ table! {
         RECOVER = 2,
         /// A text settled while a recovery was out: the log to replay, and the text the run takes in place when the replay ends (or, on a run already recovered, a text like any other).
         RECOVER_THEN_TEXT = 3,
+        /// A text whose run was lost and is not recovered, the recovery having failed or the editor core restarted: a worker with no run holds a Program that fetches for the person before it starts one; in every other way it is a `TEXT`.
+        TEXT_AFTER_LOSS = 4,
     }
 }
 

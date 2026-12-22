@@ -342,12 +342,13 @@ function forgetRun() {
 }
 
 /**
- * The run worker was replaced. A job it had reported as deferred (waiting for the store or a replay) died with it, and no
+ * The run worker was replaced, which the editor core hears of first: what it keeps of the run is for the next one. A job it had reported as deferred (waiting for the store or a replay) died with it, and no
  * run is pending to say so: the editor core is told it failed, or it would read "checking..." until the next edit. The core
  * ignores a job that is not the one it has out.
  */
 function runReplaced() {
   forgetRun();
+  void send("runreplaced", []);
   const job = host.runner.takeHeld();
   if (job !== null) void send("runfailed", [job, "the run worker was replaced"]);
 }
@@ -378,6 +379,7 @@ async function runLost() {
   gpu.reset();
   if (!losses.admit(now())) {
     say("The run stopped answering again and was not recovered.");
+    await send("rungaveup", []);
     return;
   }
   say("The run stopped answering; it is being recovered.");

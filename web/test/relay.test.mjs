@@ -361,3 +361,24 @@ test("a run's picture requests go to the codecs, and each answer goes back under
     [13, PICTURE_OUTCOME.FAILED, 0, 0, "malformed"],
   ]);
 });
+
+test("a save the run waits on is answered to the run once it is stored, and not to a worker that replaced it", async () => {
+  let worker = {};
+  const answers = [];
+  const to = {
+    ...sinks(),
+    worker: () => worker,
+    live: (op, args) => answers.push([op, ...args]),
+    kept: { load: async () => ({}), save: async (_p, _b, confirm) => (confirm ? "quota" : undefined) },
+  };
+  const save = () => request(REQUEST.KEPT_SAVE, { a: "day", c: enc.encode('{"n":1}'), e: 7 });
+  const one = save();
+  relayFromRun(one.f, one.r, to);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(answers, [["livekeptsaved", 7, "quota"]]);
+  const two = save();
+  relayFromRun(two.f, two.r, to);
+  worker = {};
+  await new Promise((r) => setImmediate(r));
+  assert.equal(answers.length, 1);
+});

@@ -343,8 +343,7 @@ fn a_run_resumed_from_an_earlier_moment_adds_no_origin() {
 }
 
 #[test]
-#[ignore = "red probe for UK2Wfo: a fresh worker's recovery of a restarted run locks to the edited text's endpoints"]
-fn red_probe_a_recovery_of_a_restarted_run_widens_the_endpoints() {
+fn a_fresh_worker_recovering_a_restarted_run_adds_no_origin() {
     let mut log = Vec::new();
     let (mut s, _) = run(Place::Headless, poll(1, "a.example", false), &mut log);
     // an edit that starts a new run: the same worker holds it to a.example

@@ -5,6 +5,8 @@
 // each document, writes them, and never takes a store it could not read for an empty one.
 import { STORE_STATUS } from "./abi.js";
 
+/** How long a save the run waits on is given to be stored before it is told it was not. */
+const KEEP_SAVE_MS = 10_000;
 /** How long an artifact is given to hand over its store before the visit goes on without it. */
 const KEEP_LOAD_MS = 10_000;
 /** A document is written to an artifact's `db` at most this often (a round trip is about 300 ms). */
@@ -46,6 +48,11 @@ export function createKeeper(host = globalThis, options = {}) {
    * @type {Map<string, { text: string | null, out: number, sent: number, at: number, timer: any, failures: number, stalled: boolean }>}
    */
   const writes = new Map();
+  /**
+   * The saves a run waits on, by Program: each is stored by the first write numbered `from` or later that succeeds.
+   * @type {Map<string, { from: number, settle: (why: string) => void }[]>}
+   */
+  const waiting = new Map();
   /** The Programs whose last lost write was said: that Program's next successful write clears it, and another's never speaks for it. @type {Set<string>} */
   const said = new Set();
   /** Whether values are kept in the browser's own storage: a plain page from the start, or an artifact with no store for the person. */
@@ -128,9 +135,21 @@ export function createKeeper(host = globalThis, options = {}) {
   function failed(program, e) {
     if (said.has(program)) return;
     said.add(program);
-    const why = String((e && /** @type {any} */ (e).code) || (e && /** @type {Error} */ (e).message) || "unavailable");
-    say(`Your values could not be kept (${why}).`);
+    say(`Your values could not be kept (${whyOf(e)}).`);
   }
+
+  /** Answers the saves of `program` that write `number` covers: stored (`why` empty), or why not. @param {string} program @param {number} number @param {string} why */
+  function answer(program, number, why) {
+    const rest = [];
+    for (const one of waiting.get(program) ?? []) {
+      if (one.from <= number) one.settle(why);
+      else rest.push(one);
+    }
+    waiting.set(program, rest);
+  }
+
+  /** @param {unknown} e */
+  const whyOf = (e) => String((e && /** @type {any} */ (e).code) || (e && /** @type {Error} */ (e).message) || "unavailable");
 
   /** Writes what waits for `program`, when nothing is out for it and it was not just written. @param {string} program */
   function write(program) {
@@ -157,13 +176,14 @@ export function createKeeper(host = globalThis, options = {}) {
     w.at = now();
     void Promise.resolve()
       .then(() => collection.doc(keptDocId(program)).set({ p: program, v: text }))
-      .then(() => { w.failures = 0; said.delete(program); }, (e) => {
+      .then(() => { w.failures = 0; said.delete(program); answer(program, number, ""); }, (e) => {
         // `unavailable` passes: one more try. Anything else, or twice, is said and waits to be asked for
         const again = e?.code === "unavailable" && ++w.failures < 2;
         if (!again) {
           // the next value gets its own two tries
           w.failures = 0;
           failed(program, e);
+          answer(program, number, whyOf(e));
         }
         if (w.text === null && number === w.sent) {
           w.text = text;
@@ -181,8 +201,13 @@ export function createKeeper(host = globalThis, options = {}) {
     }
   }
 
-  /** Keeps `bytes`, the JSON of `program`'s document. @param {string} program @param {Uint8Array} bytes */
-  function save(program, bytes) {
+  /**
+   * Keeps `bytes`, the JSON of `program`'s document. With `confirm`, the promise says what came of it: empty once it is
+   * stored, else why it was not (a store that does not answer is one reason, so nobody waits for ever).
+   * @param {string} program @param {Uint8Array} bytes @param {boolean=} confirm
+   * @returns {Promise<string> | void}
+   */
+  function save(program, bytes, confirm) {
     const text = new TextDecoder().decode(bytes);
     latest.set(program, text);
     if (local) {
@@ -190,15 +215,32 @@ export function createKeeper(host = globalThis, options = {}) {
         host.localStorage.setItem(pathPrefix() + program, text);
         said.delete(program);
         tellLocal();
-      } catch (e) { failed(program, e); }
-      return;
+      } catch (e) {
+        failed(program, e);
+        return confirm ? Promise.resolve(whyOf(e)) : undefined;
+      }
+      return confirm ? Promise.resolve("") : undefined;
     }
-    if (!collection) return;
+    if (!collection) return confirm ? Promise.resolve("the store could not be read") : undefined;
     let w = writes.get(program);
     if (!w) writes.set(program, (w = { text: null, out: 0, sent: 0, at: -KEEP_WRITE_MS, timer: null, failures: 0, stalled: false }));
     w.text = text;
     w.stalled = false;
+    const stored = confirm ? expect(program, w.sent + 1) : undefined;
     write(program);
+    return stored;
+  }
+
+  /** What the first write of `program` numbered `from` or later comes to. @param {string} program @param {number} from @returns {Promise<string>} */
+  function expect(program, from) {
+    return new Promise((res) => {
+      const settle = (/** @type {string} */ why) => { clearTimer(late); res(why); };
+      const late = setTimer(() => {
+        waiting.set(program, (waiting.get(program) ?? []).filter((one) => one.settle !== settle));
+        res("the store did not answer");
+      }, KEEP_SAVE_MS);
+      waiting.set(program, [...(waiting.get(program) ?? []), { from, settle }]);
+    });
   }
 
   return { load, save, flush };

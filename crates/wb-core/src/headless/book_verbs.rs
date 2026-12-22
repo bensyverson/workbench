@@ -467,12 +467,12 @@ fn play(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
     }
     // the page's own recovery, on the log: the editor core's copy of the log is the story, and a fresh run worker replays it
     // from its start (`START`, the text the run opened on, then each input)
-    let (name, start) = match (host.editor.texts().entry(), host.run.live()) {
-        (Some(e), Some(l)) => (e.path.clone(), l.opened_text().to_owned()),
+    let (name, start, endpoints) = match (host.editor.texts().entry(), host.run.live()) {
+        (Some(e), Some(l)) => (e.path.clone(), l.opened_text().to_owned(), l.endpoints()),
         _ => return Status::error(NO_RUN, "there is no run to play the log on", "run `diagnostics`"),
     };
     let mut text = start.clone();
-    let mut entries = vec![start_entry(&name, &start)];
+    let mut entries = vec![start_entry(&name, &start, &endpoints, 0, "")];
     entries.extend(log.inputs.iter().map(|i| entry_of(i, &mut text)));
     host.editor.log_tail(wb_abi::LogTail { cut_to: 0, entries });
     host.recover();

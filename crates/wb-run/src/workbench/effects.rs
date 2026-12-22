@@ -73,6 +73,11 @@ impl<'a> WorkbenchRun<'a> {
         grid.or_else(|| now.plus(Seconds::MILLI)).unwrap_or(now)
     }
 
+    /// `Run::awaits`.
+    pub fn awaits(&self, asked: &Asked) -> bool {
+        self.effects.is_open(asked)
+    }
+
     /// `Run::answer`.
     pub fn answer(&mut self, asked: &Asked, outcome: &Outcome) -> Answered {
         if !self.effects.is_open(asked) {

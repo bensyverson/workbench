@@ -33,12 +33,15 @@ impl<'a> Run<'a> {
                 };
                 // the checker gives each request output its one outcome input (A098)
                 let answers = ports.iter().find(|p| p.effect == Some(PortEffect::Outcome(effect)))?;
-                let request = request_json(&self.cur.ck, port.item, &e.record).ok()?;
+                let mut request = request_json(&self.cur.ck, port.item, &e.record).ok()?;
                 let problem = (effect.request == "Fetch").then(|| {
                     let body = request.get("body").and_then(Value::as_str);
                     let body = body.and_then(bench_rt::blob::get).map_or(0, |b| b.len());
                     wb_host::request_problem(&request, &self.endpoints, body)
                 });
+                if effect.request == "Fetch" {
+                    self.hide_made(&mut request);
+                }
                 Some(Pushed {
                     t: e.t,
                     port: e.port.clone(),
@@ -51,6 +54,49 @@ impl<'a> Run<'a> {
             .collect();
         out.reverse();
         out
+    }
+
+    /// Takes the endpoint out of a request whose `to` no build made: one made while the Program plays may hold
+    /// anything in its origin and its secret's name, and a row and a record show neither (`[host.destination]`).
+    fn hide_made(&self, request: &mut Value) {
+        let Value::Object(fields) = request else {
+            return;
+        };
+        let Some(to) = fields.get("to") else {
+            return;
+        };
+        // every build's, not only the one in force: a replay reads what was pushed after it has rebuilt past it
+        if !wb_host::holds_endpoint(&self.endpoints, to) && !wb_host::holds_endpoint(&self.built, to) {
+            let hidden = Value::object([("origin", Value::string("")), ("auth", Value::string("none"))]);
+            fields.insert("to".to_string(), hidden);
+        }
+    }
+
+    /// Adds the build in force's endpoints to those the run has had.
+    pub(super) fn note_built(&mut self) {
+        let now = self.cur.program.with(|p| crate::net::endpoints(&self.cur.ck, p));
+        for e in now {
+            if !self.built.contains(&e) {
+                self.built.push(e);
+            }
+        }
+    }
+
+    /// The earliest instant a branch left from since the last call: what was asked after it is another history's.
+    pub fn take_branch(&mut self) -> Option<Option<Seconds>> {
+        self.effects.take_branch()
+    }
+
+    /// Whether `asked` still waits for its outcome: a branch from before it, or an answer, ends that.
+    pub fn awaits(&self, asked: &Asked) -> bool {
+        self.effects.is_open(asked)
+    }
+
+    /// A `Fetch` an earlier worker of this run handed over and this run has not asked again: it takes an outcome
+    /// as any other.
+    pub fn adopt(&mut self, t: Seconds, port: String, answers: String, request: Value) -> Option<Asked> {
+        let fetch = bench_check::EFFECTS.iter().find(|e| e.request == "Fetch")?;
+        Some(self.effects.hand_out(t, port, answers, fetch, request, None))
     }
 
     /// The endpoints this run may call: those of the build it opened with.

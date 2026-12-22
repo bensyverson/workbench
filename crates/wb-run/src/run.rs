@@ -348,6 +348,8 @@ pub struct Run<'a> {
     /// The endpoints of the build the run opened with: the only ones it may call, whatever it is rebuilt into
     /// (`[host.destination]`).
     endpoints: Vec<wb_base::Value>,
+    /// The endpoints of every build the run has had: one among them was made at build time, so a row may show it.
+    built: Vec<wb_base::Value>,
 }
 
 /// A trap's span as a place in the source: the file's path and the span's line and column (1-based).
@@ -495,6 +497,7 @@ impl<'a> Run<'a> {
             later: History::default(),
             keeping: Keeping::default(),
             effects: Default::default(),
+            built: endpoints.clone(),
             endpoints,
         };
         let first = run.snapshot(None);

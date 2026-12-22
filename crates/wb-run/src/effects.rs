@@ -194,6 +194,8 @@ pub(crate) struct Effects {
     open: Vec<(u64, Seconds)>,
     /// The logged outcomes with their requests' instants, for a branch that discards an outcome and keeps its request.
     answered: Vec<(Seconds, Input)>,
+    /// The earliest instant a branch left from since the host last asked (`None` inside: from before the first).
+    branched: Option<Option<Seconds>>,
 }
 
 impl Effects {
@@ -248,6 +250,7 @@ impl Effects {
     /// stay, whose entry went with what is left.
     pub(crate) fn branch(&mut self, at: Option<Seconds>) -> Vec<Input> {
         let stays = |t: Seconds| at.is_some_and(|at| t <= at);
+        self.branched = Some(self.branched.map_or(at, |was| was.min(at)));
         self.through = self.through.min(at);
         self.open.retain(|(_, t)| stays(*t));
         self.answered.retain(|(t, _)| stays(*t));
@@ -256,6 +259,10 @@ impl Effects {
             .filter(|(_, input)| !stays(input.t))
             .map(|(_, input)| input.clone())
             .collect()
+    }
+
+    pub(crate) fn take_branch(&mut self) -> Option<Option<Seconds>> {
+        self.branched.take()
     }
 
     /// `input` was logged again at its new stamp.
@@ -291,13 +298,33 @@ pub(crate) fn unanswered<'i>(
             continue;
         };
         let answered = pushed.iter().position(|p| {
-            input.kind == InputKind::Event && p.answers == input.name && canonical(&p.request) == canonical(request)
+            input.kind == InputKind::Event && p.answers == input.name && same_request(&p.request, request)
         });
         if let Some(at) = answered {
             pushed.remove(at);
         }
     }
     pushed
+}
+
+/// Whether two requests are one. An endpoint made while the Program played is written without what it held
+/// (`[host.destination]`), and a later build may hold it: where either side's `to` is so written, `to` is not compared.
+pub(crate) fn same_request(a: &Value, b: &Value) -> bool {
+    let hidden = |v: &Value| {
+        let origin = v.get("to").and_then(|t| t.get("origin"));
+        origin.and_then(Value::as_str) == Some("")
+    };
+    if !hidden(a) && !hidden(b) {
+        return canonical(a) == canonical(b);
+    }
+    let without = |v: &Value| {
+        let mut v = v.clone();
+        if let Value::Object(fields) = &mut v {
+            fields.insert("to".to_string(), Value::Null);
+        }
+        canonical(&v)
+    };
+    without(a) == without(b)
 }
 
 /// The types of the fields of the record `ty`, with their names.

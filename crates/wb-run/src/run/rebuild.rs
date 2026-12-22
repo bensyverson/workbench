@@ -709,6 +709,7 @@ impl<'a> Run<'a> {
         };
         let old = std::mem::replace(&mut self.cur, epoch);
         self.parked.push(old);
+        self.note_built();
         // A build no checkpoint stands on cannot be rewound to: a forward run of build-time param
         // moves would otherwise keep one Program per move.
         self.prune_parked();

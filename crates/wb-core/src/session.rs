@@ -6,6 +6,7 @@ mod agent_kind;
 mod agent_view;
 mod agent_world;
 mod book;
+mod lost;
 
 use crate::chrome::dock::Dock;
 use crate::chrome::panes::{BarState, FileRow, Panes, RunState};
@@ -21,6 +22,7 @@ use crate::run::{from_wire, run_job};
 use crate::texts::{DEFAULT_NAME, Open, Texts, open_single};
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use wb_abi::schema::{event, flags, mime};
 use wb_abi::{EditStep, Frame, Request, RunDecodeError, RunJob, RunReport, Span16, Window};
 use wb_base::Severity;
@@ -98,8 +100,8 @@ pub struct Session {
     running: Option<u32>,
     /// The job whose report was last taken: the run may send it a second one, when it started later (*Run anyway*).
     accepted: Option<u32>,
-    /// The recovery job sent and not yet answered, failed or dropped as stale: the next settled text goes with the kept log.
-    recovering: Option<u32>,
+    /// What a run worker thrown away left to make good (`session/lost.rs`).
+    loss: lost::Loss,
     /// The history step of the last settled text sent: the next job is made on it.
     sent_step: u32,
     /// How many timeline moves the run worker told of (`at_step`): a job carries it, and one made before a move is stale.
@@ -111,6 +113,12 @@ pub struct Session {
     download_line: String,
     /// The run worker's log, as its `LOG` tails gave it: what a recovery replays (the log, not the record).
     run_log: Vec<wb_abi::LogEntry>,
+    /// What the run worker handed to a performer, kept beside its log (`session_run::handed`).
+    handed: Vec<wb_abi::LogEntry>,
+    /// By file, the endpoints its run may call, as the last start entry of its log said.
+    allowed: BTreeMap<String, Vec<wb_base::Value>>,
+    /// The tag of the last request remembered for the worker in force (`handed`).
+    last_tag: u32,
     /// The source range the Debugger's current step names, while the text it is against is the one shown.
     mark: Option<crate::mark::Mark>,
     /// Which text the page's box holds and how long it is, as the last frame left it; `None` until the page has loaded one
@@ -164,13 +172,16 @@ impl Session {
             job: 0,
             running: None,
             accepted: None,
-            recovering: None,
+            loss: lost::Loss::default(),
             sent_step: 0,
             moves: 0,
             dropped: Vec::new(),
             downloads: Downloads::default(),
             download_line: String::new(),
             run_log: Vec::new(),
+            handed: Vec::new(),
+            allowed: BTreeMap::new(),
+            last_tag: 0,
             mark: None,
             boxed: None,
             agent: agent::Agent::default(),
@@ -819,6 +830,8 @@ impl Session {
 
     /// The previous core panicked; show the message (the page keeps the text and restarts the core).
     pub fn panic_notice(&mut self, message: &str) -> Frame {
+        // the core that kept the run's log is gone, and with it what the run had handed over
+        self.loss = lost::Loss::Held;
         self.notice = Some(message.to_string());
         self.nodes.text(
             page::NOTICE,
@@ -893,15 +906,8 @@ impl Session {
             program: self.program.clone(),
             ..RunJob::default()
         };
-        // A recovery asked for and not yet answered may have been replaced at the runner by this very job, which would open
-        // a new run and cut the kept log. So the text goes with the log: a worker with no run recovers it and takes the
-        // text after the replay; one that has the run takes the text as any other.
-        if self.recovering.is_some() && self.remote {
-            job.kind = wb_abi::schema::job_kind::RECOVER_THEN_TEXT;
-            job.log = wb_abi::LogTail {
-                cut_to: 0,
-                entries: self.run_log.clone(),
-            };
+        if self.remote {
+            self.send_loss(&mut job);
         }
         self.sent_step = step;
         self.dropped.clear();
@@ -993,17 +999,6 @@ impl Session {
         );
     }
 
-    /// A tail of the run worker's log (`LOG`, forwarded by the page): the kept log is cut to `cut_to`, then the entries
-    /// follow. A cut past the log's end is refused, with nothing moved.
-    pub fn log_tail(&mut self, tail: wb_abi::LogTail) {
-        let cut = tail.cut_to as usize;
-        if cut > self.run_log.len() {
-            return;
-        }
-        self.run_log.truncate(cut);
-        self.run_log.extend(tail.entries);
-    }
-
     /// The run worker was lost (the page's watchdog replaced it): a recovery job for the fresh one, holding the text in
     /// force and the log kept, under a new tag so the lost job's answer is never heard. `None` with no Program open.
     pub fn run_lost(&mut self, now: f64) -> Option<Frame> {
@@ -1019,15 +1014,12 @@ impl Session {
             kind: wb_abi::schema::job_kind::RECOVER,
             program: self.program.clone(),
             files: self.texts.run_files(),
-            log: wb_abi::LogTail {
-                cut_to: 0,
-                entries: self.run_log.clone(),
-            },
+            log: self.kept_log(),
         };
         self.job += 1;
         job.job = self.job;
         self.running = Some(self.job);
-        self.recovering = Some(job.job);
+        self.recovery_sent(job.job);
         self.requests.push(Request::Run {
             job: job.job,
             bytes: job.encode(),
@@ -1077,8 +1069,8 @@ impl Session {
         let again = self.running.is_none() && self.accepted == Some(report.job);
         if self.running != Some(report.job) && !again {
             // the recovery's own report, dropped as stale: the run did recover, whatever the editor did since
-            if self.recovering == Some(report.job) && report.refusal != wb_abi::schema::refusal::DEFERRED {
-                self.recovering = None;
+            if report.refusal != wb_abi::schema::refusal::DEFERRED {
+                self.recovery_answered(report.job);
             }
             return Ok(None);
         }
@@ -1089,7 +1081,7 @@ impl Session {
         }
         self.running = None;
         self.accepted = Some(report.job);
-        self.recovering = None;
+        self.recovery_answered(report.job);
         if report.refusal == wb_abi::schema::refusal::STALE_TIMELINE {
             // the run refused the job as made before a move of the timeline: nothing of it is in force
             self.drop_note("the run had moved to another moment before the text reached it");
@@ -1108,9 +1100,7 @@ impl Session {
 
     /// The run worker died before it answered job `job`: shown as a stop, if that job is current.
     pub fn run_failed(&mut self, job: u32, message: &str) -> Option<Frame> {
-        if self.recovering == Some(job) {
-            self.recovering = None;
-        }
+        self.recovery_answered(job);
         if self.running != Some(job) {
             return None;
         }

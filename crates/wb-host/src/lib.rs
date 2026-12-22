@@ -18,7 +18,7 @@ pub use headless::{
     parse_instant,
 };
 pub use net::{
-    Scope, auth_header, endpoint_problem, origin_problem, request_problem, response_headers, scopes,
+    Scope, auth_header, endpoint_problem, holds_endpoint, origin_problem, request_problem, response_headers, scopes,
     secret_name_problem, writes,
 };
 pub use picture::{MOST_PIXELS, Picture, PictureCodecs, PictureError, PictureFormat, fitted, header_size};

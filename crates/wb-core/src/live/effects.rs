@@ -2,7 +2,7 @@
 
 use super::Live;
 use wb_abi::Patch;
-use wb_run::{Answered, Asked, Clock, Outcome};
+use wb_run::{Answered, Asked, Clock, Outcome, Seconds};
 
 impl Live {
     /// The endpoints the run may call (`Run::endpoints`).
@@ -22,6 +22,35 @@ impl Live {
         let scopes: Vec<String> = scopes.iter().map(ToString::to_string).collect();
         set.contains(wb_host::Capability::NetCall)
             .then(|| set.uses_line_with(&scopes))
+    }
+
+    /// `Run::take_branch`, `Run::awaits` and `Run::adopt`.
+    pub fn take_branch(&mut self) -> Option<Option<Seconds>> {
+        self.inner.run.take_branch()
+    }
+
+    pub fn awaits(&self, asked: &Asked) -> bool {
+        self.inner.run.awaits(asked)
+    }
+
+    pub fn adopt(&mut self, t: Seconds, port: String, answers: String, request: wb_base::Value) -> Option<Asked> {
+        self.inner.run.adopt(t, port, answers, request)
+    }
+
+    /// Runs on to just past `t`, so that what follows is stamped after it, and draws the views again.
+    pub fn run_past(&mut self, t: Seconds) -> Vec<Patch> {
+        let i = &mut *self.inner;
+        let Some(to) = t.plus(Seconds::MILLI).filter(|to| *to > i.run.t()) else {
+            return Vec::new();
+        };
+        // a trap is the run's stop, which the view says
+        let _ = i.run.run_until(to);
+        i.run.take_audio();
+        i.driver.resume(&i.run);
+        let keep = i.chosen;
+        let mut patches = i.render_all(keep);
+        patches.extend(i.mark_held());
+        patches
     }
 
     /// The event outputs that take requests.

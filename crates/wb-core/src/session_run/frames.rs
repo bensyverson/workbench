@@ -45,6 +45,12 @@ impl SessionRun {
         f
     }
 
+    /// `kept_saved`, and the frame that carries what it released.
+    pub fn kept_saved_frame(&mut self, seq: u32, outcome: Result<(), &str>) -> Frame {
+        self.kept_saved(seq, outcome);
+        self.effects_frame()
+    }
+
     /// What the run has to keep, what its steps asked and its slots, taken at once (`headless`'s end of a command, which
     /// may have stepped the run through no frame).
     pub fn kept_frame(&mut self) -> Frame {
@@ -69,10 +75,11 @@ impl SessionRun {
         self.collect_kept(false);
         self.collect_effects();
         let mut out = self.keeper.take_requests();
-        out.append(&mut self.effects.out);
+        // the tail goes first: what it says to forget is what was handed over before this frame's
         if let Some(tail) = self.take_log_tail() {
             out.push(Request::Log { bytes: tail.encode() });
         }
+        out.append(&mut self.effects.out);
         if let Some(report) = self.take_report() {
             out.push(Request::Report { bytes: report.encode() });
         }

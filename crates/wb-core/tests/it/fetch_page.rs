@@ -1,0 +1,373 @@
+//! The page that the fetch seam's tests drive: the editor core (the real one), the run worker in force and a
+//! performer that keeps a list of what it was given.
+
+use wb_abi::schema::job_kind;
+use wb_abi::{Frame, LogTail, Request, RunJob};
+use wb_core::chrome::run_pane::PaneAct;
+use wb_core::session::Session;
+use wb_core::session_run::{SessionRun, Taken};
+use wb_host::{Capability, Place};
+use wb_run::{Asked, Outcome};
+
+/// A Program that reads its endpoint at every second, or posts to it once.
+pub(crate) const APP: &str = "bench 1
+use host { Endpoint, Fetch, Fetched, Method, Started, get }
+use view { Node, View, el, text }
+
+let api: Endpoint = Endpoint(origin: \"https://a.example\")
+
+record State {
+  persist sent: int = 0,
+  n: int = 0,
+  said: String = \"\",
+}
+pub builder App { x: int = 0 }
+pub language App {
+  fn clock(p: App) -> Clock { return .tick(seconds: 1.0) }
+  fn init(p: App) -> State { return State() }
+  fn step(st: inout State, p: App, asks: inout [Fetch max 4], got: [Fetched max 4]) {
+    ASK
+    for a in got {
+      match a {
+        .done(request, response) => st.said = st.said + \"|done {request.tag}\"
+        .refused(request, why) => st.said = st.said + \"|refused {why}\"
+        .failed(request, why) => st.said = st.said + \"|failed {request.tag} \" + why
+      }
+    }
+  }
+}
+pub let app = App()
+
+pub ui App {
+  /// Board
+  fn board(st: State, p: App, v: View) -> Node { return el(.div, .(), [text(\"{st.n} {st.said}\")]) }
+}
+";
+
+/// One POST, at the first tick.
+pub(crate) const POST: &str = "if st.n == 0 {
+      st.n = 1
+      st.sent = st.sent + 1
+      asks.push(Fetch(to: api, method: .post, path: \"/pay\", tag: \"pay\"))
+    }";
+
+/// One GET beside one POST.
+pub(crate) const BOTH: &str = "if st.n == 0 {
+      st.n = 1
+      st.sent = st.sent + 1
+      asks.push(Fetch(to: api, method: .post, path: \"/pay\", tag: \"pay\"))
+      asks.push(api.get(\"/rate\", \"rate\"))
+    }";
+
+/// A POST at every tick, told apart by the tick.
+pub(crate) const EVERY: &str = "st.n = st.n + 1
+    asks.push(Fetch(to: api, method: .post, path: \"/pay\", tag: \"{st.n}\"))";
+
+pub(crate) fn app(ask: &str) -> String {
+    APP.replace("ASK", ask)
+}
+
+/// `ask` with no `persist` field kept.
+pub(crate) fn unkept(ask: &str) -> String {
+    app(ask).replace("persist sent: int = 0", "sent: int = 0")
+}
+
+pub(crate) fn job(n: u32, text: &str) -> RunJob {
+    RunJob {
+        job: n,
+        name: "app.bench".into(),
+        text: text.into(),
+        step: n,
+        base_step: n.saturating_sub(1),
+        kind: job_kind::TEXT,
+        ..RunJob::default()
+    }
+}
+
+/// The page: the editor core, the run worker in force, and the performer.
+pub(crate) struct Page {
+    pub(crate) core: Session,
+    pub(crate) run: SessionRun,
+    /// What the performer was given, across workers, with the tag each worker gave it.
+    pub(crate) performed: Vec<(u32, Asked)>,
+    /// The saves that asked to be confirmed.
+    pub(crate) confirms: Vec<u32>,
+    pub(crate) denied: Vec<Capability>,
+    pub(crate) wall: u32,
+    /// Whether the frames' log tails reach the editor core.
+    pub(crate) log_arrives: bool,
+}
+
+pub(crate) fn worker(denied: &[Capability]) -> SessionRun {
+    SessionRun::new()
+        .with_host(Place::Page, denied.to_vec())
+        .with_performer()
+}
+
+impl Page {
+    pub(crate) fn new() -> Page {
+        Page::denying(&[])
+    }
+
+    pub(crate) fn denying(denied: &[Capability]) -> Page {
+        let mut core = Session::new().with_remote_runs();
+        core.init();
+        let units: Vec<u16> = "bench 1\n".encode_utf16().collect();
+        core.load("app.bench", &units, 0.0);
+        Page {
+            core,
+            run: worker(denied),
+            performed: Vec::new(),
+            confirms: Vec::new(),
+            denied: denied.to_vec(),
+            wall: 0,
+            log_arrives: true,
+        }
+    }
+
+    pub(crate) fn carry(&mut self, f: &Frame) {
+        // what a tail says to forget is older than what the same frame hands over
+        let last_tail = f.requests.iter().rposition(|r| matches!(r, Request::Log { .. }));
+        let first_perform = f.requests.iter().position(|r| matches!(r, Request::Perform { .. }));
+        if let (Some(tail), Some(perform)) = (last_tail, first_perform) {
+            assert!(tail < perform, "a tail after a request handed over");
+        }
+        for r in &f.requests {
+            match r {
+                Request::Log { bytes } if self.log_arrives => {
+                    self.core.log_tail(LogTail::decode(bytes).expect("a tail"));
+                }
+                Request::Perform { tag, bytes } => {
+                    if self.core.handed(bytes) {
+                        let asked = self.run.effect_of(*tag).expect("a request under the tag").clone();
+                        self.performed.push((*tag, asked));
+                    }
+                }
+                Request::KeptSave { seq, .. } if *seq != 0 => self.confirms.push(*seq),
+                _ => {}
+            }
+        }
+    }
+
+    pub(crate) fn frames(&mut self, seconds: f64) {
+        let until = self.wall + (seconds * 1000.0) as u32;
+        while self.wall < until {
+            self.wall += 100;
+            let f = self.run.display_frame(f64::from(self.wall));
+            self.carry(&f);
+            self.drain();
+        }
+    }
+
+    pub(crate) fn drain(&mut self) {
+        while self.run.has_more() {
+            let f = self.run.continue_frame();
+            self.carry(&f);
+        }
+    }
+
+    pub(crate) fn take(&mut self, job: &RunJob) -> Taken {
+        let answer = self.run.take(job, None);
+        let taken = answer.taken;
+        let f = self.run.show_frame(0);
+        self.carry(&f);
+        taken
+    }
+
+    /// The store answers the read: it holds `documents` (`None`: it could not be read).
+    pub(crate) fn loaded(&mut self, documents: Option<&str>) {
+        let f = self.run.kept_frame_after(documents.map(str::as_bytes));
+        self.carry(&f);
+        let f = self.run.show_frame(0);
+        self.carry(&f);
+    }
+
+    /// Takes the text in a new worker, reads an empty store when it asks, and shows it.
+    pub(crate) fn open(&mut self, text: &str) {
+        let a = self.run.take(&job(1, text), None);
+        assert!(a.report.diags.iter().all(|d| d.severity != 0), "{:?}", a.report.diags);
+        let f = self.run.show_frame(0);
+        self.carry(&f);
+        self.loaded(Some("{}"));
+    }
+
+    pub(crate) fn confirm(&mut self, outcome: Result<(), &str>) {
+        for seq in std::mem::take(&mut self.confirms) {
+            let f = self.run.kept_saved_frame(seq, outcome);
+            self.carry(&f);
+        }
+        self.drain();
+    }
+
+    pub(crate) fn answer(&mut self, at: usize, outcome: Outcome) {
+        let tag = self.performed[at].0;
+        let f = self.run.effect_answered(tag, outcome);
+        self.carry(&f);
+        self.drain();
+    }
+
+    /// Presses *Run anyway* on the card.
+    pub(crate) fn approve(&mut self) {
+        let node = self.run.pane_node(PaneAct::RunAnyway).expect("the card");
+        let f = self
+            .run
+            .event_frame(&super::session_run_host::click(node))
+            .expect("the pane");
+        self.carry(&f);
+        let f = self.run.show_frame(0);
+        self.carry(&f);
+        self.drain();
+    }
+
+    /// The watchdog: a new worker takes the editor core's recovery job, its text `text` if the editor's differs.
+    pub(crate) fn lose(&mut self, text: &str) {
+        self.recover_with(text, None);
+    }
+
+    /// `lose`, with the Program the person chose.
+    pub(crate) fn lose_chosen(&mut self, text: &str, program: &str) {
+        self.recover_with(text, Some(program.to_owned()));
+    }
+
+    fn recover_with(&mut self, text: &str, program: Option<String>) {
+        let f = self.core.run_lost(0.0).expect("a recovery");
+        let bytes = f
+            .requests
+            .iter()
+            .find_map(|r| match r {
+                Request::Run { bytes, .. } => Some(bytes.clone()),
+                _ => None,
+            })
+            .expect("a job");
+        let mut recovery = RunJob::decode(&bytes).expect("a job");
+        recovery.name = "app.bench".into();
+        recovery.text = text.into();
+        recovery.step = 9;
+        recovery.base_step = 9;
+        recovery.program = program.or(recovery.program);
+        self.run = worker(&self.denied);
+        self.confirms.clear();
+        let taken = self.take(&recovery);
+        assert_eq!(taken, Taken::Recovered);
+        self.drain();
+    }
+
+    pub(crate) fn said(&self) -> String {
+        let state = self.run.live().expect("a run").state_json();
+        state.get("said").and_then(|v| v.as_str()).expect("said").to_owned()
+    }
+
+    pub(crate) fn tags(&self) -> Vec<String> {
+        self.performed.iter().map(|(_, a)| field(a, "tag")).collect()
+    }
+
+    pub(crate) fn origins(&self) -> Vec<String> {
+        self.performed
+            .iter()
+            .map(|(_, a)| {
+                let origin = a.request.get("to").and_then(|t| t.get("origin"));
+                origin.and_then(|o| o.as_str()).unwrap_or("").to_owned()
+            })
+            .collect()
+    }
+}
+
+pub(crate) fn field(a: &Asked, name: &str) -> String {
+    a.request.get(name).and_then(|v| v.as_str()).unwrap_or("").to_owned()
+}
+
+pub(crate) fn done() -> Outcome {
+    Outcome::fetched(200, Vec::new(), Vec::new())
+}
+
+pub(crate) fn count(text: &str, part: &str) -> usize {
+    text.matches(part).count()
+}
+
+/// A POST at the run's start, on a demand clock.
+pub(crate) const STARTED: &str = "bench 1
+use host { Endpoint, Fetch, Fetched, Started }
+use view { Node, View, el, text }
+
+let api: Endpoint = Endpoint(origin: \"https://a.example\")
+
+record State { said: String = \"\" }
+pub builder App { x: int = 0 }
+pub language App {
+  fn init(p: App) -> State { return State() }
+  fn step(st: inout State, p: App, s: [Started max 1], asks: inout [Fetch max 4], got: [Fetched max 4]) {
+    for x in s {
+      asks.push(Fetch(to: api, method: .post, path: \"/pay\", tag: \"start\"))
+    }
+    for a in got {
+      match a {
+        .done(request, response) => st.said = st.said + \"|done\"
+        .refused(request, why) => st.said = st.said + \"|refused {why}\"
+        .failed(request, why) => st.said = st.said + \"|failed \" + why
+      }
+    }
+  }
+}
+pub let app = App()
+
+pub ui App {
+  /// Board
+  fn board(st: State, p: App, v: View) -> Node { return el(.div, .(), [text(st.said)]) }
+}
+";
+
+/// Every tag was performed once, and the state holds one outcome for each of those lost.
+#[track_caller]
+pub(crate) fn once_each(p: &Page) {
+    let mut tags = p.tags();
+    let n = tags.len();
+    tags.sort();
+    tags.dedup();
+    assert_eq!(tags.len(), n, "performed twice: {:?}", p.tags());
+}
+
+/// The job the editor core sends once `text` (`None`: what it holds) settles, at `now`.
+pub(crate) fn settled(core: &mut Session, text: Option<&str>, now: f64) -> RunJob {
+    if let Some(text) = text {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        core.replace_text(&units, 0, now);
+    }
+    for step in 1..50 {
+        if let Some(f) = core.tick(now + f64::from(step) * 100.0) {
+            for r in &f.requests {
+                if let Request::Run { bytes, .. } = r {
+                    return RunJob::decode(bytes).expect("a job");
+                }
+            }
+        }
+    }
+    panic!("no job");
+}
+
+/// A page whose editor core made the job for `first`, run.
+pub(crate) fn opened(first: &str) -> Page {
+    let mut p = Page::new();
+    let units: Vec<u16> = first.encode_utf16().collect();
+    p.core.load("app.bench", &units, 0.0);
+    let j = settled(&mut p.core, None, 1000.0);
+    p.take(&j);
+    p.loaded(Some("{}"));
+    p
+}
+
+impl Page {
+    /// The run worker trapped or stopped: thrown away, the editor core told (web/boot.js `runReplaced`).
+    pub(crate) fn trap(&mut self) {
+        self.core.run_replaced();
+        self.run = worker(&self.denied);
+        self.confirms.clear();
+    }
+
+    /// The editor's text becomes `text`, settles and is run.
+    pub(crate) fn edit(&mut self, text: &str, now: f64) -> Taken {
+        let j = settled(&mut self.core, Some(text), now);
+        let taken = self.take(&j);
+        self.drain();
+        taken
+    }
+}

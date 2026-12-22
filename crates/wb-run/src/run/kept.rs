@@ -468,6 +468,12 @@ impl<'a> Run<'a> {
         self.keeping.dirty = false;
     }
 
+    /// Offers every field the store was read for at the next asking, changed or not.
+    pub fn offer_kept(&mut self) {
+        self.keeping.held = None;
+        self.stepped_kept();
+    }
+
     /// What the host is to keep, an object by field name: the `persist` fields the store was read for, as they stand,
     /// when a step has changed them since the read or the last asking. `None` while a later history is held (a scrub
     /// looks, it does not write), and when nothing changed. The cap on the document is the writer's to hold.

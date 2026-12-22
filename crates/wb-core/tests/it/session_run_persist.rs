@@ -68,7 +68,7 @@ fn saves(requests: &[Request]) -> Vec<(String, String)> {
     requests
         .iter()
         .filter_map(|r| match r {
-            Request::KeptSave { program, bytes } => {
+            Request::KeptSave { program, bytes, .. } => {
                 Some((program.clone(), String::from_utf8_lossy(bytes).into_owned()))
             }
             _ => None,

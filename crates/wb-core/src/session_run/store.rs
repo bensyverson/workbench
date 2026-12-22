@@ -36,6 +36,14 @@ enum State {
     Unreadable,
 }
 
+/// Whether the store holds what a run keeps, for a request that changes something.
+pub(super) enum Stored {
+    Yes,
+    /// Once save `seq` is confirmed, or for `None` once the store is read.
+    After(Option<u32>),
+    Never(String),
+}
+
 #[derive(Default)]
 pub(super) struct Keeper {
     state: State,
@@ -50,6 +58,18 @@ pub(super) struct Keeper {
     /// The fields of a document that would have been past the cap, to go with its next write: a part that has stopped
     /// changing does not offer them again.
     unwritten: BTreeMap<String, BTreeMap<String, Value>>,
+    /// By document key: how many writes were asked of the store, and the last one it confirmed. A key never
+    /// written has nothing to confirm.
+    written: BTreeMap<String, Written>,
+    last_save: u32,
+    /// The saves a confirmation was asked for and not heard: the save's number, its document and the write it covers.
+    asked_saves: Vec<(u32, String, u64)>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Written {
+    writes: u64,
+    confirmed: u64,
 }
 
 /// An object of objects, as the page hands its store over.
@@ -108,6 +128,56 @@ impl Keeper {
             self.state = State::Asked;
             self.out.push(Request::KeptLoad);
         }
+    }
+
+    fn key_of<'k>(&self, program: &'k str) -> &'k str {
+        if self.flat { FLAT } else { program }
+    }
+
+    /// The save to wait on before `program`'s document is known to be stored; `None` when it is. A write asked and
+    /// not confirmed (lost, failed, or still out) is asked again, this time for an answer.
+    fn confirm(&mut self, program: &str) -> Option<u32> {
+        let key = self.key_of(program).to_string();
+        let w = self.written.get(&key).copied().unwrap_or_default();
+        if w.writes == w.confirmed {
+            return None;
+        }
+        if let Some((seq, ..)) = self.asked_saves.iter().find(|(_, k, n)| *k == key && *n == w.writes) {
+            return Some(*seq);
+        }
+        self.last_save += 1;
+        let next = self.last_save;
+        self.asked_saves.push((next, key.clone(), w.writes));
+        let queued = self.out.iter_mut().rev().find_map(|r| match r {
+            Request::KeptSave { program: p, seq, .. } if p == program => Some(seq),
+            _ => None,
+        });
+        match queued {
+            Some(seq) => *seq = next,
+            None => {
+                if let State::Ready(docs) = &self.state
+                    && let Some(doc) = docs.get(&key)
+                {
+                    self.out.push(Request::KeptSave {
+                        program: program.to_string(),
+                        bytes: canonical(doc).into_bytes(),
+                        seq: next,
+                    });
+                }
+            }
+        }
+        Some(next)
+    }
+
+    fn saved(&mut self, seq: u32, stored: bool) {
+        let Some((_, key, writes)) = self.asked_saves.iter().find(|(s, ..)| *s == seq).cloned() else {
+            return;
+        };
+        if stored {
+            let w = self.written.entry(key.clone()).or_default();
+            w.confirmed = w.confirmed.max(writes);
+        }
+        self.asked_saves.retain(|(s, k, _)| *k != key || *s > seq);
     }
 
     /// A text that does not check waits for nothing.
@@ -173,9 +243,11 @@ impl Keeper {
             }
             return;
         }
+        self.written.entry(key.to_string()).or_default().writes += 1;
         self.out.push(Request::KeptSave {
             program: program.to_string(),
             bytes: text.into_bytes(),
+            seq: 0,
         });
         docs.insert(key.to_string(), Value::Object(doc));
     }
@@ -193,7 +265,16 @@ impl SessionRun {
     /// The held job is taken now, and its report goes to the editor core as a waiting job's does.
     pub fn kept_loaded(&mut self, documents_json: Option<&[u8]>) {
         match documents_json.and_then(documents) {
-            Some(docs) => self.keeper.state = State::Ready(docs),
+            Some(docs) => {
+                // the page hands back what it was last given to keep, stored or not (web/keep.js `load`): a write
+                // that may depend on a document waits until the store has taken it once
+                for (key, doc) in &docs {
+                    if matches!(doc, Value::Object(o) if o.iter().next().is_some()) {
+                        self.keeper.written.entry(key.clone()).or_default().writes += 1;
+                    }
+                }
+                self.keeper.state = State::Ready(docs);
+            }
             None => {
                 self.keeper.state = State::Unreadable;
                 self.keeper.out.push(Request::KeptRefused {
@@ -205,11 +286,62 @@ impl SessionRun {
             self.restore_live(&mut wb_abi::RunReport::default());
             self.run_start();
         }
+        self.release_writes(None, Ok(()));
+        self.answer_remembered();
         if let Some(mut job) = self.keeper.held.take() {
             // the held text is the one the editor holds (a text with errors drops it), so it is in force
             job.base_step = self.editor_step;
             let answer = self.take(&job, None);
             self.report_out = Some(answer.report);
+        }
+    }
+
+    /// The page's answer to a `KEPT_SAVE` that asked for one: the write is stored, or why it is not.
+    pub fn kept_saved(&mut self, seq: u32, outcome: Result<(), &str>) {
+        self.keeper.saved(seq, outcome.is_ok());
+        self.release_writes(Some(seq), outcome);
+    }
+
+    /// Whether the store holds the values the run keeps up to now; asks for it to be written and confirmed if not.
+    pub(super) fn stored(&mut self) -> Stored {
+        let (program, keeps) = match (&self.live, &self.bench) {
+            (Some(l), _) => (l.program().to_owned(), l.keeps_values()),
+            (None, Some(b)) => (self.name.clone(), !b.kept_fields().is_empty()),
+            (None, None) => return Stored::Yes,
+        };
+        if !keeps {
+            return Stored::Yes;
+        }
+        if self.host.denies(Capability::Store) {
+            return Stored::Never("the store is denied here".to_string());
+        }
+        // a headless run with no `--store` has no store to wait for
+        if self.host.place() == Place::Headless && !self.keeper.flat {
+            return Stored::Yes;
+        }
+        match self.keeper.state {
+            State::Unasked | State::Asked => {
+                self.keeper.ask();
+                Stored::After(None)
+            }
+            State::Unreadable => Stored::Never("the store could not be read".to_string()),
+            State::Ready(_) => {
+                // a recovered run has not said what it holds: what its replay stepped was offered to nobody
+                if !self.replaying()
+                    && std::mem::take(&mut self.offer_all)
+                    && let Some(live) = self.live.as_mut()
+                {
+                    live.offer_kept();
+                }
+                self.collect_kept(true);
+                let key = if self.keeper.flat { FLAT } else { &program };
+                if self.keeper.unwritten.contains_key(key) {
+                    return Stored::Never(format!("they are past the cap of {PERSIST_CAP} bytes"));
+                }
+                self.keeper
+                    .confirm(&program)
+                    .map_or(Stored::Yes, |seq| Stored::After(Some(seq)))
+            }
         }
     }
 

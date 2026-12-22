@@ -22,7 +22,7 @@ import { INSTANCE } from "./dom.js";
  * @property {{ ask: (id: number, prompt: string, tool: string) => void, abort: (id: number) => void }} agent the in-page agent: `sample` is called, or aborted, for a request of the core's
  * @property {{ program: (id: number, glsl: string, table: Uint8Array) => void, draw: (id: number, node: number, w: number, h: number, words: Uint8Array) => void, read: (node: number, tag: number) => void }} gpu
  * @property {{ format: (rate: number, channels: number, block: number) => void, blocks: (channels: number, block: number, samples: Float32Array) => void }} audio what the run plays, and the blocks it made for the device
- * @property {{ load: () => Promise<{ status: number, bytes: Uint8Array }>, save: (program: string, bytes: Uint8Array) => void }} kept where the page keeps `persist` values (web/keep.js)
+ * @property {{ load: () => Promise<{ status: number, bytes: Uint8Array }>, save: (program: string, bytes: Uint8Array, confirm?: boolean) => (Promise<string> | void) }} kept where the page keeps `persist` values (web/keep.js)
  */
 
 /**
@@ -178,7 +178,13 @@ export function relayFromRun(f, r, to) {
     });
     // a store that could not be read is an answer too: the run goes on and keeps nothing
     case REQUEST.KEPT_LOAD: void to.kept.load().then((found) => to.live("livekept", [found.status, found.bytes])); return true;
-    case REQUEST.KEPT_SAVE: return carry(f, r.c, r.d, (b) => to.kept.save(f.str(r.a, r.b), b));
+    // `e` is nonzero when a request waits on this write: the run hears whether it was stored
+    case REQUEST.KEPT_SAVE: return carry(f, r.c, r.d, (b) => {
+      const program = f.str(r.a, r.b);
+      if (!r.e) return void to.kept.save(program, b);
+      const current = stampFrom(to);
+      void Promise.resolve(to.kept.save(program, b, true)).then((why) => { if (current()) to.live("livekeptsaved", [r.e, why]); });
+    });
     case REQUEST.KEPT_REFUSED: to.say(f.str(r.a, r.b)); return true;
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code]), true); return true;
     case REQUEST.DECODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.decode(b, r.c), to);

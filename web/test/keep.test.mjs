@@ -450,3 +450,53 @@ test("a run that cannot be asked leaves the flush standing", async () => {
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(calls, ["flush"]);
 });
+
+/** What a confirmed save resolved to so far; `null` while it has not. @param {Promise<string> | void} saving */
+function heard(saving) {
+  const got = { why: /** @type {string | null} */ (null) };
+  void Promise.resolve(saving).then((why) => { got.why = why; });
+  return got;
+}
+
+test("a save that asks to be confirmed answers only once the artifact's store has it", async () => {
+  const w = artifact();
+  const c = clock();
+  const k = createKeeper(w.host, c);
+  await k.load();
+  const got = heard(k.save("habits", enc('{"n":1}'), true));
+  await c.tick(0);
+  assert.equal(got.why, null, "the write is out");
+  await w.release();
+  await c.tick(0);
+  assert.equal(got.why, "");
+});
+
+test("a confirmed save is told why the store did not take it, and never waits for ever", async () => {
+  const failing = artifact({ failSet: "quota_exceeded" });
+  const c = clock();
+  const k = createKeeper(failing.host, c);
+  await k.load();
+  const got = heard(k.save("habits", enc('{"n":1}'), true));
+  await c.tick(0);
+  await failing.release();
+  await c.tick(0);
+  assert.equal(got.why, "quota_exceeded");
+  const silent = artifact();
+  const d = clock();
+  const j = createKeeper(silent.host, d);
+  await j.load();
+  const late = heard(j.save("habits", enc('{"n":1}'), true));
+  await d.tick(60_000);
+  assert.equal(late.why, "the store did not answer");
+});
+
+test("a confirmed save in the browser's storage is answered at once, and a store never read refuses", async () => {
+  const c = clock();
+  assert.equal(await createKeeper(page(), c).save("habits", enc("{}"), true), "");
+  const a = area();
+  a.setItem = () => { throw new Error("quota"); };
+  assert.equal(await createKeeper(page(a), c).save("habits", enc("{}"), true), "quota");
+  const unread = createKeeper(artifact({ reject: true }).host, c);
+  await unread.load();
+  assert.equal(await unread.save("habits", enc("{}"), true), "the store could not be read");
+});

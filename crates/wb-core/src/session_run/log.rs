@@ -20,6 +20,12 @@ pub mod log_kind {
     pub const FRAME: u32 = 5;
     /// Read back from a record only: the page rebuilds where an app logs a target.
     pub const TARGET: u32 = 6;
+    /// A request handed to a performer (`handed.rs`), kept beside the log and never replayed.
+    pub const HANDED: u32 = 7;
+    /// In a tail: a branch left the history after an instant, and what was handed over after it is forgotten.
+    pub const FORGET: u32 = 8;
+    /// The endpoints a file's run may call, kept beside the log for a worker that has no run of that file.
+    pub const ALLOWED: u32 = 9;
 }
 
 fn kind_of(k: InputKind) -> u32 {
@@ -33,23 +39,84 @@ fn kind_of(k: InputKind) -> u32 {
     }
 }
 
-/// The entry that opens a run's log.
-pub fn start_entry(name: &str, text: &str) -> LogEntry {
+/// What the entry that opens a run's log says.
+#[derive(Debug)]
+pub struct Start {
+    pub name: String,
+    pub text: String,
+    /// The endpoints the run may call (`[host.destination]`): none where the entry names none, as one written before it
+    /// carried them.
+    pub endpoints: Vec<Value>,
+    /// Tells the run from the ones before it in the editor core's memory of what was handed to a performer.
+    pub run: u32,
+    /// The Program of the file the run plays, where the entry names one.
+    pub program: Option<String>,
+}
+
+/// The entry that opens a run's log. Its value is the text alone for a run with no endpoints, and else an object, so
+/// that the list lives as long as the log does.
+pub fn start_entry(name: &str, text: &str, endpoints: &[Value], run: u32, program: &str) -> LogEntry {
+    let value = if endpoints.is_empty() {
+        Value::string(text)
+    } else {
+        Value::object([
+            ("text", Value::string(text)),
+            ("endpoints", Value::Array(endpoints.to_vec())),
+            ("run", Value::Number(f64::from(run))),
+            ("program", Value::string(program)),
+        ])
+    };
     LogEntry {
         stamp: 0,
         kind: log_kind::START,
         name: name.to_owned(),
-        value: canonical(&Value::string(text)),
+        value: canonical(&value),
     }
 }
 
-/// The file and text a `START` entry names.
-pub fn start_of(e: &LogEntry) -> Option<(String, String)> {
+/// The entry that says which endpoints the run of file `name` may call (none is a list too).
+pub fn allowed_entry(name: &str, endpoints: &[Value]) -> LogEntry {
+    LogEntry {
+        stamp: 0,
+        kind: log_kind::ALLOWED,
+        name: name.to_owned(),
+        value: canonical(&Value::Array(endpoints.to_vec())),
+    }
+}
+
+/// The list an `ALLOWED` entry holds.
+pub fn allowed_of(e: &LogEntry) -> Option<Vec<Value>> {
+    if e.kind != log_kind::ALLOWED {
+        return None;
+    }
+    Some(parse(&e.value).ok()?.as_array()?.to_vec())
+}
+
+/// What a `START` entry says.
+pub fn start_of(e: &LogEntry) -> Option<Start> {
     if e.kind != log_kind::START {
         return None;
     }
-    let text = parse(&e.value).ok()?.as_str()?.to_owned();
-    Some((e.name.clone(), text))
+    let value = parse(&e.value).ok()?;
+    let (text, endpoints, run) = match value.as_str() {
+        Some(text) => (text.to_owned(), Vec::new(), 0),
+        None => (
+            value.get("text")?.as_str()?.to_owned(),
+            value.get("endpoints")?.as_array()?.to_vec(),
+            value.get("run").and_then(Value::as_f64).unwrap_or(0.0) as u32,
+        ),
+    };
+    Some(Start {
+        name: e.name.clone(),
+        text,
+        endpoints,
+        run,
+        program: value
+            .get("program")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned),
+    })
 }
 
 /// An entry's JSON fields: a commit writes no `phase`.

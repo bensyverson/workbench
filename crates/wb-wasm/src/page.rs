@@ -4,7 +4,7 @@
 //! boundary.
 //!
 //! The editor core takes `stored`, `saved`, `mark`, `at_step`, `log_tail`, `run_slots`,
-//! `open_file`, `chrome_event` and `run_lost`; the run worker takes `live_frame`, `live_continue`
+//! `open_file`, `chrome_event`, `run_lost`, `run_replaced` and `run_gave_up`; the run worker takes `live_frame`, `live_continue`
 //! and, for a download it asked, `saved`. One wasm holds both, so `saved` is one export.
 
 /// A storage read's answer: `tag` is the request's, `status` a `schema::store_status`, the bytes what was found. The dock
@@ -94,6 +94,20 @@ pub extern "C" fn chrome_event(bytes: *const u8, len: usize, now: f64) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn run_lost() -> i32 {
     crate::with(|s| s.session.run_lost(0.0).map_or(0, |f| crate::answer(s, f)))
+}
+
+/// The run worker was thrown away, for whatever reason (a trap, `onerror`, the watchdog).
+#[unsafe(no_mangle)]
+pub extern "C" fn run_replaced() -> i32 {
+    crate::with(|s| s.session.run_replaced());
+    0
+}
+
+/// The page stopped recovering lost runs (its loss cap).
+#[unsafe(no_mangle)]
+pub extern "C" fn run_gave_up() -> i32 {
+    crate::with(|s| s.session.run_gave_up());
+    0
 }
 
 /// The run worker's frame loop ticked; `wall_ms` is the page's clock.

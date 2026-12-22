@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 pub struct Offers<'a> {
     pub place: Place,
     denied: BTreeSet<Capability>,
+    /// What this session offers beyond its place's row: a performer it was given.
+    granted: BTreeSet<Capability>,
     defs: &'a [Def],
 }
 
@@ -23,6 +25,7 @@ impl<'a> Offers<'a> {
         Offers {
             place,
             denied: BTreeSet::new(),
+            granted: BTreeSet::new(),
             defs,
         }
     }
@@ -30,6 +33,11 @@ impl<'a> Offers<'a> {
     /// The table this place decides by: a Program's set is found by it, so a place and its finders cannot disagree.
     pub fn defs(&self) -> &'a [Def] {
         self.defs
+    }
+
+    /// The session has something that performs `cap`, though its place's row does not.
+    pub fn grant(&mut self, cap: Capability) {
+        self.granted.insert(cap);
     }
 
     pub fn deny(&mut self, cap: Capability) {
@@ -41,7 +49,8 @@ impl<'a> Offers<'a> {
     }
 
     pub fn offers(&self, cap: Capability) -> bool {
-        !self.denied.contains(&cap) && self.defs.iter().any(|d| d.cap == cap && d.offered.at(self.place))
+        let offered = || self.defs.iter().any(|d| d.cap == cap && d.offered.at(self.place));
+        !self.denied.contains(&cap) && (self.granted.contains(&cap) || offered())
     }
 
     /// The places that offer `cap` by the matrix (a denial is not a place).

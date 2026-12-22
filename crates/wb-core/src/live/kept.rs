@@ -31,4 +31,9 @@ impl Live {
     pub fn forget_stepped(&mut self) {
         self.inner.run.forget_stepped();
     }
+
+    /// `Run::offer_kept`.
+    pub fn offer_kept(&mut self) {
+        self.inner.run.offer_kept();
+    }
 }

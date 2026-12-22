@@ -523,3 +523,54 @@ pub(crate) fn package(d: &Dir, name: &str, module: &str) {
         ),
     );
 }
+
+/// A part that keeps a count and posts once, at its start.
+const PAYS: &str = r#"bench 1
+use host { Endpoint, Fetch, Fetched, Started }
+use view { Node, View, el, text }
+
+let api: Endpoint = Endpoint(origin: "https://pay.example")
+
+record State { persist sent: int = 0, said: String = "none" }
+pub builder Pays { x: int = 0 }
+pub language Pays {
+  fn init(p: Pays) -> State { return State() }
+  fn step(st: inout State, p: Pays, s: [Started max 1], asks: inout [Fetch max 4], got: [Fetched max 4]) {
+    for x in s {
+      st.sent += 1
+      asks.push(Fetch(to: api, method: .post, path: "/pay", tag: "pay"))
+    }
+    for a in got {
+      match a {
+        .done(request, response) => st.said = "paid"
+        .refused(request, why) => st.said = "refused"
+        .failed(request, why) => st.said = why
+      }
+    }
+  }
+  fn text(st: State, p: Pays) -> String { return st.said }
+}
+pub let pays = Pays()
+
+pub ui Pays {
+  /// Board
+  fn board(st: State, p: Pays, v: View) -> Node { return el(.div, .(), [text(st.said)]) }
+}
+"#;
+
+#[test]
+fn a_workbench_part_s_write_is_performed_once_its_store_holds_the_values() {
+    let d = Dir::new("pays");
+    d.put("pays.bench", PAYS);
+    workbench(&d, "pays", PAYS, "Pays");
+    d.put(
+        "any.json",
+        r#"[{"request": "fetch", "outcome": "done", "status": 200}]"#,
+    );
+    let o = d.ok(
+        &["run", "bench.bench", "--responses", "any.json", "--store", "s.json"],
+        "expect text=one has=paid\n",
+    );
+    assert!(o.contains("1 ok"), "{o}");
+    assert!(d.read("s.json").contains("sent"), "{}", d.read("s.json"));
+}

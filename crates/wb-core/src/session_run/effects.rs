@@ -5,13 +5,15 @@
 
 use super::SessionRun;
 use super::frames::patches_frame;
+use super::handed::{self, Handed};
+use super::store::Stored;
 use crate::downloads::Downloads;
 use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
-use wb_abi::{Frame, Patch, Request};
-use wb_base::Value;
+use wb_abi::{Frame, LogEntry, LogTail, Patch, Request};
+use wb_base::{Value, canonical};
 use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, header_size};
-use wb_run::{Answered, Asked, Outcome, Refusal};
+use wb_run::{Answered, Asked, Outcome, Refusal, Seconds};
 
 /// The tags of the files a step saves start here, apart from the tags of an action's files.
 const FIRST_TAG: u32 = 1 << 24;
@@ -35,8 +37,19 @@ pub(super) struct Effects {
     pending: Vec<(u32, Asked)>,
     last_picture: u32,
     last_fetch: u32,
-    /// The fetches a headless host has yet to answer, by tag: no other place performs one yet.
+    /// The fetches a headless host has yet to answer, by tag.
     fetches: Vec<u32>,
+    /// Writes the store has not confirmed the values for yet, in push order, each with the save it waits on (`None`:
+    /// the store is not read yet).
+    waiting: Vec<(Option<u32>, Asked)>,
+    /// What workers before this one handed to the performer and no outcome is logged for.
+    remembered: Vec<Handed>,
+    /// Nothing pushed up to here is performed: a worker before this one may have.
+    performed_to: Option<Seconds>,
+    /// A performer may hold requests of this run: a branch is told to the editor core.
+    any_handed: bool,
+    /// The earliest branch the editor core has yet to hear of (`Some(None)`: from before the first instant).
+    forget: Option<Option<Seconds>>,
     /// Answers the run has not taken yet, oldest first.
     due: VecDeque<(Asked, Outcome)>,
     /// What the next frame asks of the page.
@@ -52,6 +65,11 @@ impl Default for Effects {
             last_picture: FIRST_PICTURE_TAG,
             last_fetch: FIRST_FETCH_TAG,
             fetches: Vec::new(),
+            waiting: Vec::new(),
+            remembered: Vec::new(),
+            performed_to: None,
+            any_handed: false,
+            forget: None,
             due: VecDeque::new(),
             out: Vec::new(),
             journal: Vec::new(),
@@ -66,11 +84,49 @@ impl Effects {
         self.due.clear();
         self.out.clear();
         self.fetches.clear();
+        self.waiting.clear();
+        self.remembered.clear();
+        self.performed_to = None;
+        self.any_handed = false;
+        self.forget = None;
+    }
+
+    pub(super) fn take_forget(&mut self) -> Option<LogEntry> {
+        self.forget.take().map(handed::forget_entry)
+    }
+
+    /// A recovery: `remembered` was handed over by the workers before, and `log` holds what came of some of it.
+    pub(super) fn remember(&mut self, remembered: Vec<Handed>, log: &VecDeque<LogEntry>) {
+        self.performed_to = remembered.iter().map(|h| h.t).max();
+        self.any_handed = !remembered.is_empty();
+        self.remembered = handed::unanswered(remembered, log.iter());
+    }
+
+    /// The remembered request equal to `asked`, which the run has made again, is this one.
+    fn recall(&mut self, asked: &Asked) {
+        let request = canonical(&asked.request);
+        let at = self
+            .remembered
+            .iter()
+            .position(|h| h.port == asked.port && canonical(&h.request) == request);
+        if let Some(at) = at {
+            self.remembered.remove(at);
+        }
     }
 
     fn answer(&mut self, asked: Asked, outcome: Outcome) {
         self.due.push_back((asked, outcome));
     }
+}
+
+fn interrupted() -> Outcome {
+    Outcome::Failed("interrupted".to_string())
+}
+
+fn unstored(why: &str) -> Outcome {
+    Outcome::Failed(format!(
+        "not performed: the values it may depend on were not stored ({why})"
+    ))
 }
 
 fn not_held() -> Outcome {
@@ -105,6 +161,7 @@ impl SessionRun {
         if self.replaying() {
             return;
         }
+        self.note_branch();
         let asked = match (self.live.as_mut(), self.bench.as_mut()) {
             (Some(l), _) => l.take_requests(),
             (None, Some(b)) => b.take_requests(),
@@ -123,6 +180,11 @@ impl SessionRun {
             "Fetch" => Capability::NetCall,
             _ => Capability::Image,
         };
+        // a worker before this one may have performed it: it is never performed again (`[host.outcome]`)
+        if cap == Capability::NetCall && self.effects.performed_to.is_some_and(|to| asked.t <= to) {
+            self.effects.recall(&asked);
+            return self.effects.answer(asked, interrupted());
+        }
         if self.host.denies(cap) {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
@@ -155,23 +217,119 @@ impl SessionRun {
         self.effects.out.push(ask);
     }
 
-    /// A `Fetch` the run judged (`Asked::problem`). The headless host answers it; no other place calls out yet.
+    /// A `Fetch` the run judged (`Asked::problem`). The headless host answers it, or a performer outside the worker
+    /// takes it; a write goes only once the store holds the values it may depend on (`[host.effect-when]`).
     fn fetch(&mut self, asked: Asked) {
         if let Some(why) = asked.problem() {
             let why = why.to_owned();
             return self.effects.answer(asked, Outcome::Failed(why));
         }
-        if self.host.place() != Place::Headless {
+        // a workbench's run is not recovered, so no performer is given its requests
+        let performed = self.performer && self.live.is_some();
+        if self.host.place() != Place::Headless && !performed {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
-        // the kept values are written before a request that changes something is performed (`[host.persist]`)
-        if wb_host::writes(&asked.request) {
-            self.collect_kept(true);
+        if !wb_host::writes(&asked.request) {
+            return self.hand(asked);
         }
+        match self.stored() {
+            Stored::Yes => self.hand(asked),
+            Stored::After(save) => self.effects.waiting.push((save, asked)),
+            Stored::Never(why) => self.effects.answer(asked, unstored(&why)),
+        }
+    }
+
+    /// Gives the request to whoever performs it: a headless host by tag, or the page's performer, which has the editor
+    /// core remember it first.
+    fn hand(&mut self, asked: Asked) {
+        // what a branch forgets is older than this: it travels ahead of it
+        self.note_branch();
         self.effects.last_fetch += 1;
         let tag = self.effects.last_fetch;
+        if self.host.place() == Place::Headless {
+            self.effects.fetches.push(tag);
+        } else if let Some(live) = &self.live {
+            let entry = Handed::of(&asked, self.run_id, &self.name, tag, live.endpoints()).entry();
+            let tail = LogTail {
+                cut_to: 0,
+                entries: self.effects.take_forget().into_iter().chain([entry]).collect(),
+            };
+            self.effects.any_handed = true;
+            self.effects.out.push(Request::Perform {
+                tag,
+                bytes: tail.encode(),
+            });
+        }
         self.effects.pending.push((tag, asked));
-        self.effects.fetches.push(tag);
+    }
+
+    /// The writes that waited for save `seq` (and, when it is `None`, for the store to be read).
+    pub(super) fn release_writes(&mut self, seq: Option<u32>, outcome: Result<(), &str>) {
+        let (ready, waiting): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.effects.waiting)
+                .into_iter()
+                .partition(|(save, _)| match seq {
+                    Some(seq) => save.is_some_and(|s| s <= seq),
+                    None => save.is_none(),
+                });
+        self.effects.waiting = waiting;
+        for (_, asked) in ready {
+            // a branch from before the request left it behind: nobody waits for it, so it is not performed
+            let awaited = match (&self.live, &self.bench) {
+                (Some(l), _) => l.awaits(&asked),
+                (None, Some(b)) => b.awaits(&asked),
+                (None, None) => false,
+            };
+            if !awaited {
+                continue;
+            }
+            match outcome {
+                Err(why) => self.effects.answer(asked, unstored(why)),
+                Ok(()) if seq.is_some() => self.hand(asked),
+                // the store is read now: what is to be written for it is asked afresh
+                Ok(()) => self.fetch(asked),
+            }
+        }
+    }
+
+    /// A branch leaves what was asked after it behind, here and in the editor core's memory of what was handed over.
+    fn note_branch(&mut self) {
+        let Some(at) = self.live.as_mut().and_then(crate::live::Live::take_branch) else {
+            return;
+        };
+        if !self.effects.any_handed {
+            return;
+        }
+        self.effects.performed_to = self.effects.performed_to.min(at);
+        self.effects.remembered.retain(|h| at.is_some_and(|at| h.t <= at));
+        self.effects.forget = Some(self.effects.forget.map_or(at, |was| was.min(at)));
+    }
+
+    /// After a recovery: the run goes on to the last instant a request was handed over at, so that every push a worker
+    /// before may have made is made now, and answered interrupted; what it does not make again is answered from the
+    /// memory of it.
+    pub(super) fn answer_remembered(&mut self) {
+        let Some(to) = self.effects.performed_to else {
+            return;
+        };
+        // the store's read may come between a recovery's slices: it is answered when the replay ends
+        if self.start_owed || self.replaying() {
+            return;
+        }
+        if let Some(live) = self.live.as_mut() {
+            let patches = live.run_past(to);
+            self.pending.extend(patches);
+        }
+        self.collect_effects();
+        for h in std::mem::take(&mut self.effects.remembered) {
+            let asked = self
+                .live
+                .as_mut()
+                .and_then(|l| l.adopt(h.t, h.port, h.answers, h.request));
+            if let Some(asked) = asked {
+                self.effects.answer(asked, interrupted());
+            }
+        }
     }
 
     /// The fetches asked since the last call, by tag (`effect_of`, `effect_answered`).
@@ -182,7 +340,8 @@ impl SessionRun {
     /// Answers a recovered run's lost requests: interrupted (`[host.outcome]`).
     pub(super) fn answer_interrupted(&mut self, lost: Vec<Asked>) {
         for asked in lost {
-            self.effects.answer(asked, Outcome::Failed("interrupted".to_string()));
+            self.effects.recall(&asked);
+            self.effects.answer(asked, interrupted());
         }
     }
 

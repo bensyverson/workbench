@@ -153,6 +153,8 @@ pub enum Request {
     KeptSave {
         program: String,
         bytes: Vec<u8>,
+        /// 0 when nobody waits on the write; else the page answers `live_kept_saved(seq, ...)` once it is stored or lost.
+        seq: u32,
     },
     /// A note about kept values, for the person: values that are not kept and why, or the fields a document no longer
     /// keeps that were dropped from it to make a write fit (`[host.persist-size]`).
@@ -236,6 +238,12 @@ pub enum Request {
     Step {
         step: u32,
         moves: u32,
+    },
+    /// A request for its performer: `bytes` an encoded [`crate::LogTail`] of the one entry to remember first, `tag`
+    /// names the answer (`schema::request::PERFORM`).
+    Perform {
+        tag: u32,
+        bytes: Vec<u8>,
     },
     /// An encoded [`crate::LogTail`].
     Log {
@@ -475,10 +483,10 @@ impl Frame {
                 }
                 Request::Frames { on } => [s::request::FRAMES, u32::from(*on), 0, 0, 0, 0, 0],
                 Request::KeptLoad => [s::request::KEPT_LOAD, 0, 0, 0, 0, 0, 0],
-                Request::KeptSave { program, bytes } => {
+                Request::KeptSave { program, bytes, seq } => {
                     let (a, b) = blob.put(program.as_bytes());
                     let (c, d) = blob.put(bytes);
-                    [s::request::KEPT_SAVE, a, b, c, d, 0, 0]
+                    [s::request::KEPT_SAVE, a, b, c, d, *seq, 0]
                 }
                 Request::KeptRefused { message } => {
                     let (a, b) = blob.put(message.as_bytes());
@@ -486,6 +494,10 @@ impl Frame {
                 }
                 Request::Locked { on } => [s::request::LOCKED, u32::from(*on), 0, 0, 0, 0, 0],
                 Request::Step { step, moves } => [s::request::STEP, *step, *moves, 0, 0, 0, 0],
+                Request::Perform { tag, bytes } => {
+                    let (a, b) = blob.put(bytes);
+                    [s::request::PERFORM, a, b, 0, 0, 0, *tag]
+                }
                 Request::Log { bytes } => {
                     let (a, b) = blob.put(bytes);
                     [s::request::LOG, a, b, 0, 0, 0, 0]
@@ -778,6 +790,7 @@ impl Frame {
                 s::request::KEPT_SAVE => Request::KeptSave {
                     program: text(c[1], c[2])?,
                     bytes: ranged(c[3], c[4])?.to_vec(),
+                    seq: c[5],
                 },
                 s::request::KEPT_REFUSED => Request::KeptRefused {
                     message: text(c[1], c[2])?,
@@ -786,6 +799,10 @@ impl Frame {
                 s::request::STEP => Request::Step {
                     step: c[1],
                     moves: c[2],
+                },
+                s::request::PERFORM => Request::Perform {
+                    bytes: ranged(c[1], c[2])?.to_vec(),
+                    tag: c[6],
                 },
                 s::request::LOG => Request::Log {
                     bytes: ranged(c[1], c[2])?.to_vec(),

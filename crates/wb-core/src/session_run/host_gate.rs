@@ -5,8 +5,9 @@
 
 use super::note;
 use crate::live::{HOST_HELD, OPEN_FAILED};
-use wb_abi::schema::severity;
+use wb_abi::schema::{job_kind, severity};
 use wb_abi::{RunDiag, RunJob, RunReport};
+use wb_base::Value;
 use wb_host::{Capability, Offers, Place};
 
 /// What the gate decided for a text.
@@ -26,6 +27,8 @@ struct Hold {
     job: RunJob,
     caps: Vec<Capability>,
     notes: Vec<String>,
+    /// The text's endpoints, when it names one the run may not call: approving makes them the run's list.
+    endpoints: Option<Vec<Value>>,
 }
 
 /// Where the session runs and what it was told to deny, and the hold a missing input or effect puts on a text.
@@ -33,6 +36,7 @@ struct Hold {
 pub struct HostGate {
     place: Place,
     denied: Vec<Capability>,
+    granted: Vec<Capability>,
     /// The words the host gave that name no place or capability: every text is refused until it gives good ones.
     setup_error: Option<String>,
     /// The person said *Run anyway* for these capabilities of the file named so; a text that uses another one is held.
@@ -49,6 +53,7 @@ impl Default for HostGate {
         HostGate {
             place: Place::Headless,
             denied: Vec::new(),
+            granted: Vec::new(),
             setup_error: None,
             accepted: None,
             noted: Vec::new(),
@@ -63,6 +68,11 @@ impl HostGate {
         self.place = place;
         self.denied = denied;
         self.setup_error = None;
+    }
+
+    /// The session has a performer for `cap`.
+    pub fn grant(&mut self, cap: Capability) {
+        self.granted.push(cap);
     }
 
     /// The host's words: a place (`page`, `artifact`) and a comma-separated `?deny=` list. A word that names nothing
@@ -116,15 +126,21 @@ impl HostGate {
         self.noted = noted;
     }
 
-    /// *Run anyway*: the held job, to take again with the hold lifted for what it waits on.
-    pub fn accept(&mut self) -> Option<RunJob> {
-        let h = self.held.take()?;
+    /// *Run anyway*: the held job, to take again with the hold lifted for what it waits on, and the endpoints it
+    /// makes the run's list, if the person was asked about one.
+    pub fn accept(&mut self) -> Option<(RunJob, Option<Vec<Value>>)> {
+        let mut h = self.held.take()?;
+        // the person has said so: the run it starts is theirs
+        if h.job.kind == job_kind::TEXT_AFTER_LOSS {
+            h.job.kind = job_kind::TEXT;
+        }
         self.accepted = Some((h.job.name.clone(), h.caps));
-        Some(h.job)
+        Some((h.job, h.endpoints))
     }
 
-    /// The decision for the file `job` holds. A text that does not check is not this gate's to judge (the run reports it).
-    pub fn judge(&mut self, job: &RunJob, report: &mut RunReport) -> Verdict {
+    /// The decision for the file `job` holds, whose run may call `allowed` (`None`: there was none, and the text's own
+    /// endpoints are the first list). A text that does not check is not this gate's to judge (the run reports it).
+    pub fn judge(&mut self, job: &RunJob, allowed: Option<&[Value]>, report: &mut RunReport) -> Verdict {
         self.keeps = false;
         if let Some(why) = &self.setup_error {
             self.held = None;
@@ -143,6 +159,9 @@ impl HostGate {
         for c in &self.denied {
             offers.deny(*c);
         }
+        for c in &self.granted {
+            offers.grant(*c);
+        }
         let uses = wb_host::uses_of_entry(&ck);
         self.keeps = uses.contains(Capability::Store) && !self.denied.contains(&Capability::Store);
         let decision = offers.decide(&uses);
@@ -154,22 +173,54 @@ impl HostGate {
             });
             return Verdict::Refused;
         }
-        if decision.anyway.is_empty() {
+        // headless there is nobody to ask: the list stays as it is, and a request outside it is refused
+        let asks = self.place != Place::Headless && uses.contains(Capability::NetCall);
+        let added = allowed
+            .filter(|_| asks)
+            .and_then(|allowed| added_endpoints(&ck, allowed));
+        // a run that was lost and not recovered may have asked things already: a new one waits for the person
+        let lost = job.kind == job_kind::TEXT_AFTER_LOSS
+            && asks
+            && self.granted.contains(&Capability::NetCall)
+            && !self.denied.contains(&Capability::NetCall);
+        if decision.anyway.is_empty() && added.is_none() && !lost {
             self.held = None;
             self.accepted = None;
             self.noted.clear();
             return Verdict::Go;
         }
-        let said = format!(
-            "this place does not offer everything the Program uses: {}",
-            decision.anyway_notes.join("; ")
-        );
+        let mut notes = decision.anyway_notes;
+        let endpoints = added.map(|(endpoints, new)| {
+            notes.extend(
+                wb_host::scopes(&new)
+                    .iter()
+                    .map(|s| format!("the edit adds a destination this run may not call: {s}")),
+            );
+            endpoints
+        });
+        if lost {
+            let all = added_endpoints(&ck, &[]).map(|(_, new)| wb_host::scopes(&new));
+            let all: Vec<String> = all.into_iter().flatten().map(|s| s.to_string()).collect();
+            notes.push(format!(
+                "the run was lost and is not recovered, and a new one may repeat what it had asked of {}",
+                all.join(", ")
+            ));
+        }
+        let said = format!("this place asks before it runs this: {}", notes.join("; "));
+        let said = match endpoints {
+            None if lost => said,
+            None => format!(
+                "this place does not offer everything the Program uses: {}",
+                notes.join("; ")
+            ),
+            Some(_) => said,
+        };
         let accepted = self
             .accepted
             .as_ref()
             .is_some_and(|(name, caps)| *name == job.name && decision.anyway.iter().all(|c| caps.contains(c)));
         // headless there is nobody to ask: it follows `--deny` and runs without (`[host.headless]`)
-        if self.place == Place::Headless || accepted {
+        if endpoints.is_none() && !lost && (self.place == Place::Headless || accepted) {
             self.held = None;
             if decision.anyway.iter().any(|c| !self.noted.contains(c)) {
                 report.diags.push(note(HOST_HELD, said));
@@ -178,11 +229,32 @@ impl HostGate {
             return Verdict::Go;
         }
         report.diags.push(note(HOST_HELD, said));
+        // what was approved before stays approved beside what is asked now
+        let mut caps = decision.anyway;
+        if let Some((name, before)) = &self.accepted
+            && *name == job.name
+        {
+            caps.extend(before.iter().filter(|c| !caps.contains(c)).copied().collect::<Vec<_>>());
+        }
         self.held = Some(Hold {
             job: job.clone(),
-            caps: decision.anyway,
-            notes: decision.anyway_notes,
+            caps,
+            notes,
+            endpoints,
         });
         Verdict::Held
     }
+}
+
+/// The endpoints of the build of `ck`, and those among them a place would call that `allowed` lacks; `None` when it
+/// lacks none. A text that does not build adds none: its run does not open either.
+fn added_endpoints(ck: &bench_check::Checked, allowed: &[Value]) -> Option<(Vec<Value>, Vec<Value>)> {
+    let program = bench_eval::Program::build(ck, Default::default()).ok()?.program;
+    let all = wb_run::endpoints(ck, &program);
+    let new: Vec<Value> = all
+        .iter()
+        .filter(|e| !wb_host::holds_endpoint(allowed, e) && wb_host::endpoint_problem(e).is_none())
+        .cloned()
+        .collect();
+    (!new.is_empty()).then_some((all, new))
 }

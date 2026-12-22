@@ -861,6 +861,11 @@ impl LiveBench {
         self.inner.run.take_requests()
     }
 
+    /// `WorkbenchRun::awaits`.
+    pub fn awaits(&self, asked: &wb_run::Asked) -> bool {
+        self.inner.run.awaits(asked)
+    }
+
     /// Whether a later history is held: the run was moved back and has not been edited, or played to its end, since.
     pub fn holds_later(&self) -> bool {
         self.inner.run.later().is_some()

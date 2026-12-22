@@ -176,7 +176,7 @@ impl RunJob {
         let function = r.str()?;
         let text = r.str()?;
         let (step, base_step, moves, kind) = (r.word()?, r.word()?, r.word()?, r.word()?);
-        if kind > job_kind::RECOVER_THEN_TEXT {
+        if kind > job_kind::TEXT_AFTER_LOSS {
             return Err(RunDecodeError::Corrupt("job kind"));
         }
         let n = r.count(12)?;
