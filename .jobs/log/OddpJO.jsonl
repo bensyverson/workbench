@@ -12227,3 +12227,4 @@
 {"v":1,"rep":"OddpJO","seq":12227,"ts":1797974584621,"actor":"claude","type":"criterion_state","task":"r6A3zO","data":{"label":"A Program that prefers an unreachable model is answered by the place's own, and the answer says so","state":"passed","prior":"pending","short_id":"zLv"}}
 {"v":1,"rep":"OddpJO","seq":12228,"ts":1797974584644,"actor":"claude","type":"criterion_state","task":"r6A3zO","data":{"label":"wb check names the places that refuse part of what a Program uses","state":"passed","prior":"pending","short_id":"omX"}}
 {"v":1,"rep":"OddpJO","seq":12229,"ts":1797974584667,"actor":"claude","type":"released","task":"r6A3zO","data":{"was_claimed_by":"claude","was_expires_at":1797987236}}
+{"v":1,"rep":"OddpJO","seq":12230,"ts":1797976396790,"actor":"claude","type":"claimed","task":"r6A3zO","data":{"duration":"4h","expires_at":1797990796}}
