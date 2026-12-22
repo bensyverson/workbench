@@ -15,8 +15,8 @@ use std::time::Duration;
 use turns::Turns;
 use wb_base::{Value, canonical, parse};
 
-pub(crate) use row::rows_of;
 pub use row::{Api, Models, Row};
+pub(crate) use row::{base_of, rows_of};
 
 /// How long an answer may take.
 pub const ASK_TIME: Duration = Duration::from_secs(600);

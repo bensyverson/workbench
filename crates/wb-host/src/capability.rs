@@ -224,7 +224,7 @@ pub const DEFS: [Def; 8] = [
             artifact: true,
             headless: true,
         },
-        live: false,
+        live: true,
         artifact: &[],
         without: "a tool call is refused `.notOffered`",
         headless_default: "refused `.notOffered` unless `respond` or `--responses` answers",

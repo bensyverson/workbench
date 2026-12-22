@@ -25,7 +25,6 @@ fn each_place_names_what_it_cannot_perform() {
         [
             "refused on a plain page: host.net.call, host.model, host.tool",
             "refused in a Claude artifact: host.net.call",
-            "refused by `wb run --live`: host.tool",
         ]
     );
 }

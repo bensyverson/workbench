@@ -1,27 +1,13 @@
-//! What the run is given of a server, whatever carries the messages.
+//! What every server is held to, whatever carries the messages.
 
 use super::listing::Tools;
 use super::outcome::nothing_sent;
 use crate::Stopped;
 use crate::ask::Stop;
-use crate::caller::{Listing, Reply};
-use crate::tool::{ToolEffect, input};
+use crate::caller::Reply;
+use crate::tool::input;
 use std::time::Duration;
 use wb_base::Value;
-
-/// One server, local or remote, started or reached and its tools listed.
-pub trait Server {
-    /// What the listing says of `tool`; `None` where the server does not list it.
-    fn listing(&self, tool: &str) -> Option<Listing>;
-
-    /// The names it lists that a `Tool` may hold, sorted.
-    fn names(&self) -> Vec<&str>;
-
-    /// Calls the tool of `request`, a judged `Invoke` as the log writes it, once, with the arguments
-    /// [`crate::tool::input`] reads. `effect` is what the call was judged: for `Writes`, what is not known is said to
-    /// have maybe been done.
-    fn call(&mut self, request: &Value, effect: ToolEffect) -> Reply;
-}
 
 /// The tool and arguments of `request`, where it may go to the server `server`; `Err` with its outcome where not.
 pub(crate) fn asked<'r>(request: &'r Value, server: &str, tools: &Tools) -> Result<(&'r str, Value), Reply> {

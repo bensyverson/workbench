@@ -14,7 +14,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>|models]... [--live-most <n>] [--settings <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>|models|server:<name>]... [--live-most <n>] [--settings <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -40,6 +40,8 @@ struct Args<'a> {
     live: Vec<&'a str>,
     /// `--live models`.
     live_models: bool,
+    /// `--live server:<name>`'s names, each once.
+    live_servers: Vec<&'a str>,
     /// `--live-most`'s number.
     live_most: Option<u32>,
     /// `--settings`' file.
@@ -64,6 +66,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         policy: None,
         live: Vec::new(),
         live_models: false,
+        live_servers: Vec::new(),
         live_most: None,
         settings: None,
     };
@@ -101,11 +104,28 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             },
             "--live" => match it.next() {
                 Some("models") => a.live_models = true,
+                Some(word) if word.starts_with("server:") => {
+                    let name = &word["server:".len()..];
+                    if let Some(why) = wb_host::tool::server_name_problem(name) {
+                        return Err(format!("`--live server:<name>`: {why}. {USAGE}"));
+                    }
+                    if !a.live_servers.contains(&name) {
+                        a.live_servers.push(name);
+                    }
+                }
                 Some(origin) => match wb_host::origin_problem(origin) {
                     None => a.live.push(origin),
-                    Some(why) => return Err(format!("`--live` takes an origin or `models`: {why}. {USAGE}")),
+                    Some(why) => {
+                        return Err(format!(
+                            "`--live` takes an origin, `models` or `server:<name>`: {why}. {USAGE}"
+                        ));
+                    }
                 },
-                None => return Err(format!("`--live` needs an origin or `models`. {USAGE}")),
+                None => {
+                    return Err(format!(
+                        "`--live` needs an origin, `models` or `server:<name>`. {USAGE}"
+                    ));
+                }
             },
             "--live-most" => match it.next().and_then(|n| n.parse().ok()).filter(|n| *n > 0) {
                 Some(n) => a.live_most = Some(n),
@@ -141,7 +161,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
     if !a.sizes.is_empty() && !a.layouts {
         return Err(format!("`--size` goes with `--layouts`. {USAGE}"));
     }
-    let live = a.live_models || !a.live.is_empty();
+    let live = a.is_live();
     if a.settings.is_some() && !live {
         return Err(format!("`--settings` goes with `--live`. {USAGE}"));
     }
@@ -155,6 +175,13 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         a.host.now_offset_minutes = 0;
     }
     Ok(a)
+}
+
+impl Args<'_> {
+    /// Whether `--live` names anything.
+    fn is_live(&self) -> bool {
+        self.live_models || !self.live.is_empty() || !self.live_servers.is_empty()
+    }
 }
 
 fn is_size(s: &str) -> bool {
@@ -597,12 +624,14 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
     }
     let store: Shared = store.map(|s| std::rc::Rc::new(std::cell::RefCell::new(s)));
     // looked for before anything runs: what `--live` needs and lacks
-    if a.live_models || !a.live.is_empty() {
+    if a.is_live() {
         let writer = keeper(store.clone(), std::fs::File::sync_all);
         let asked = crate::live::Asked {
             origins: &a.live,
             models: a.live_models,
             models_denied: a.host.denied().any(|c| c == wb_host::Capability::Model),
+            servers: &a.live_servers,
+            tools_denied: a.host.denied().any(|c| c == wb_host::Capability::Tool),
             settings: a.settings,
             most: a.live_most.unwrap_or(MOST_LIVE_REQUESTS),
         };

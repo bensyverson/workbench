@@ -1,6 +1,6 @@
 # wb-live: what a live run needs of this machine
 
-What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`, `[host.live-models]`) reads and runs: the person's settings file, the system's `curl` as a child process, and a local MCP server as another. The rules (the request a `Fetch` makes, the binding of a secret to an origin, the echo search, the outcomes) are pure and in [wb-host](../wb-host/README.md); this crate holds the I/O. Native only in use, with no dependency outside the workspace.
+What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`, `[host.live-models]`, `[host.live-tools]`) reads and runs: the person's settings file, the system's `curl` as a child process, and a local MCP server as another. The rules (the request a `Fetch` makes, the binding of a secret to an origin, the echo search, the outcomes) are pure and in [wb-host](../wb-host/README.md); this crate holds the I/O. Native only in use, with no dependency outside the workspace.
 
 ## API
 
@@ -8,7 +8,7 @@ What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`, `[host
 |---|---|
 | `Curl::new(vars, withheld, limits, scratch)` | the transport (`wb_host::live::Transport`): `vars` is this process's environment, filtered here; `withheld` names variables never passed (those that hold secrets); `limits` is the connect time (the time of the whole exchange is each request's `time`); `scratch` is where a request's body is written, in a new `0700` folder removed after it |
 | `Curl::present()` | whether there is a `curl` and `curl --version` runs |
-| `load(named, env)`, `settings_path(env)` | the settings, `secrets` and `models`: the file named, which must be there, else the default one, which may be missing |
+| `load(named, env)`, `settings_path(env)` | the settings, `secrets`, `models` and `servers`: the file named, which must be there, else the default one, which may be missing |
 | `Local::open(Spawn)` | a local MCP server (`wb_host::mcp::Server`): started and its tools listed. `Spawn` is the row's name, command and variables with their values, this process's environment, the variables withheld, the run's secrets and `mcp::Limits` |
 
 ## Invariants
@@ -28,7 +28,7 @@ A local server:
 - Dropping it closes its stdin, waits `limits.end`, then kills it. `process::exit` drops nothing: drop it first.
 - A process the server started itself is not killed.
 
-The tests' MCP server is `tests/it/mcp_server.rs`: the test binary run again, filtered to `serve`; `command(modes)` and `http(modes)`. `wb-cli` takes it by `#[path]`, beside `server.rs`.
+The tests' MCP server is `tests/it/mcp_server.rs`: the test binary run again, filtered to `serve`; `command(modes)` and `http(modes)`. `wb-cli` takes it by `#[path]`, beside `server.rs`, at the root of its test crate.
 
 A `wb` that is killed (Ctrl-C included) removes nothing: a request's body stays, in its `0700` folder of the temporary folder.
 

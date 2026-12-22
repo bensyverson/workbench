@@ -14,7 +14,9 @@ const MARK: &str = "mcp:";
 
 /// The command that runs this binary as the server, in the ways `modes` name: `legacy` (else modern), `deaf-probe`,
 /// `late-discover`, `ends-at-probe`, `banner`, `pages`, `loops`, `endless`, `late`, `twice`, `asks`, `never-reads`,
-/// `never-answers`, `closes`, `backwards`, `endless-line`, `stubborn`, `escapes`, `pid=<file>`, `log=<file>`.
+/// `never-answers`, `closes`, `backwards`, `endless-line`, `stubborn`, `escapes`, `unicode` (each `+` as `\u002b`),
+/// `echo=<variable>` (a call answers with its value), `as-error` (that answer is the tool's own error), `peek=<file>`
+/// (a call answers with what the file holds as it arrives), `pid=<file>`, `log=<file>`.
 pub fn command(modes: &[&str]) -> Vec<String> {
     let exe = std::env::current_exe().expect("this binary");
     let module = module_path!();
@@ -90,8 +92,28 @@ fn error(id: &Value, code: i32, message: &str) -> String {
 }
 
 fn answer(id: &Value, said: &str) -> String {
+    answered(id, said, false)
+}
+
+fn answered(id: &Value, said: &str, failed: bool) -> String {
     let block = object([("type", text("text")), ("text", text(said))]);
-    result(id, object([("content", Value::Array(vec![block]))]))
+    let mut entries = vec![("content", Value::Array(vec![block]))];
+    if failed {
+        entries.push(("isError", Value::Bool(true)));
+    }
+    result(id, Value::object(entries))
+}
+
+/// `line` in the JSON spellings `modes` name.
+fn spelled(modes: &Modes, line: &str) -> String {
+    let mut line = line.to_string();
+    if modes.has("escapes") {
+        line = line.replace('/', "\\/");
+    }
+    if modes.has("unicode") {
+        line = line.replace('+', "\\u002b");
+    }
+    line
 }
 
 fn listed(modes: &Modes, id: &Value, message: &Value) -> String {
@@ -131,6 +153,13 @@ fn respond(modes: &Modes, message: &Value) -> Option<String> {
         "initialize" if !legacy => error(id, -32601, "no such method"),
         "initialize" => result(id, object([("protocolVersion", text("2025-11-25"))])),
         "tools/list" => listed(modes, id, message),
+        "tools/call" if modes.value("echo").is_some() => {
+            let value = std::env::var(modes.value("echo")?).unwrap_or_default();
+            answered(id, &format!("you sent {value}"), modes.has("as-error"))
+        }
+        "tools/call" if modes.value("peek").is_some() => {
+            answer(id, &std::fs::read_to_string(modes.value("peek")?).unwrap_or_default())
+        }
         "tools/call" => {
             let params = message.get("params")?;
             let said = match params.get("name")?.as_str()? {
@@ -162,10 +191,7 @@ struct Stdio {
 
 impl Stdio {
     fn say(&mut self, line: &str) {
-        let line = match self.modes.has("escapes") {
-            true => line.replace('/', "\\/"),
-            false => line.to_string(),
-        };
+        let line = spelled(&self.modes, line);
         let _ = writeln!(self.out, "{line}");
         let _ = self.out.flush();
     }
@@ -276,7 +302,8 @@ fn status(status: &str, headers: &str, body: &str) -> String {
     )
 }
 
-/// The same server over HTTP: `legacy` (else modern), `pages`, `events` (each reply as an event stream).
+/// The same server over HTTP: `legacy` (else modern), `pages`, `events` (each reply as an event stream), `as-error`,
+/// `escapes`, `unicode`, and `echo=bearer`, where a call answers with the key it was sent.
 pub fn http(modes: &[&str]) -> Loopback {
     let modes = Modes(modes.iter().map(|m| m.to_string()).collect());
     let sessions = AtomicUsize::new(0);
@@ -293,7 +320,17 @@ pub fn http(modes: &[&str]) -> Loopback {
         } else if message.get("id").is_none() {
             status("202 Accepted", "", "")
         } else {
-            let reply = respond(&modes, &message).unwrap_or_default();
+            let bearer = request
+                .lines()
+                .find_map(|l| l.strip_prefix("Authorization: Bearer "))
+                .unwrap_or("");
+            let reply = match message.get("id") {
+                Some(id) if method == "tools/call" && modes.value("echo") == Some("bearer") => {
+                    answered(id, &format!("you sent {bearer}"), modes.has("as-error"))
+                }
+                _ => respond(&modes, &message).unwrap_or_default(),
+            };
+            let reply = spelled(&modes, &reply);
             let session = match method {
                 "initialize" => format!("Mcp-Session-Id: s-{}\r\n", sessions.fetch_add(1, Ordering::Relaxed)),
                 _ => String::new(),

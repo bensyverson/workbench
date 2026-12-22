@@ -14,7 +14,7 @@ use wb_run::{Asked, Outcome, Refusal};
 /// What a request is held for. It is judged once and travels with the request: whether a read is vouched for is
 /// learned as the run goes, so nothing further on can tell from the request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Judged {
+pub(crate) enum Judged {
     /// It only reads, and whoever had to vouch for that has.
     Passes,
     /// It may change something.
@@ -25,7 +25,7 @@ pub(super) enum Judged {
 
 impl Judged {
     /// By what the request says of itself, which is all there is where nothing can be asked.
-    pub(super) fn of(request: &Value) -> Judged {
+    pub(crate) fn of(request: &Value) -> Judged {
         if wb_host::writes(request) {
             Judged::Write
         } else {
@@ -43,7 +43,7 @@ impl Judged {
     }
 
     /// What the reply is read as: what is not vouched for may have changed something.
-    pub(super) fn effect(self) -> ToolEffect {
+    pub(crate) fn effect(self) -> ToolEffect {
         match self {
             Judged::Passes => ToolEffect::Reads,
             Judged::Write | Judged::UnvouchedRead => ToolEffect::Writes,

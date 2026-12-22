@@ -47,8 +47,8 @@ const TIERS: [Tier; 3] = [Tier::Fast, Tier::Balanced, Tier::Best];
 /// The members of a row.
 const MEMBERS: [&str; 4] = ["api", "url", "model", "secret"];
 
-/// `url` as a base and its origin, if a path can be added to it.
-fn base_of(url: &str) -> Result<(&str, &str), &'static str> {
+/// `url` as written and its origin, if it is one that may be asked and a path can be added to it.
+pub(crate) fn base_of(url: &str) -> Result<(&str, &str), &'static str> {
     let authority = url.find("://").map_or(url.len(), |at| at + 3);
     let path = url[authority..].find('/').map_or(url.len(), |at| authority + at);
     let (origin, rest) = url.split_at(path);
@@ -58,7 +58,7 @@ fn base_of(url: &str) -> Result<(&str, &str), &'static str> {
     if !rest.bytes().all(|b| b.is_ascii_graphic() && !b"?#\\".contains(&b)) {
         return Err("its path is visible ASCII, with no `?`, `#` or `\\`");
     }
-    Ok((url.trim_end_matches('/'), origin))
+    Ok((url, origin))
 }
 
 fn row_of(key: &str, entry: &Value) -> Result<Row, String> {
@@ -99,7 +99,7 @@ fn row_of(key: &str, entry: &Value) -> Result<Row, String> {
     Ok(Row {
         key: key.to_string(),
         api,
-        url: url.to_string(),
+        url: url.trim_end_matches('/').to_string(),
         origin: origin.to_string(),
         model: model.to_string(),
         secret: secret.map(str::to_string),

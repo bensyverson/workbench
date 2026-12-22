@@ -46,6 +46,21 @@ pub trait ToolCaller: Sync {
     fn read(&self, request: &Value, effect: ToolEffect, reply: &str) -> Reply;
 }
 
+/// A server of tools that a live run calls, started or reached and its tools listed. Unlike a [`ToolCaller`] it holds
+/// what carries the call, and dropping it ends that.
+pub trait ToolServer {
+    /// What the listing says of `tool`; `None` where the server does not list it.
+    fn listing(&self, tool: &str) -> Option<Listing>;
+
+    /// The names it lists that a `Tool` may hold, sorted.
+    fn names(&self) -> Vec<&str>;
+
+    /// Calls the tool of `request`, a judged `Invoke` as the log writes it, once, with the arguments
+    /// [`crate::tool::input`] reads. `effect` is what the call was judged: for `Writes`, what is not known is said to
+    /// have maybe been done.
+    fn call(&mut self, request: &Value, effect: ToolEffect) -> Reply;
+}
+
 /// Whether the caller of `place` refuses the tool `name` of `server` whatever a listing says, so that a page there
 /// has no call of it to declare.
 pub fn refuses(place: Place, server: &str, name: &str) -> bool {

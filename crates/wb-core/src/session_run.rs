@@ -30,6 +30,7 @@ pub use effects::EffectEvent;
 pub(crate) use effects::fetched;
 pub use frames::MOST_BLOCKS_A_PULL;
 pub use log::log_kind;
+pub(crate) use tools::Judged;
 pub use wall::WallSource;
 
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};

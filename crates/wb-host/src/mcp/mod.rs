@@ -14,15 +14,19 @@ mod outcome;
 mod params;
 mod probe;
 mod result;
+mod row;
 mod rpc;
 mod server;
 
+pub use crate::caller::ToolServer as Server;
 pub use echo::Echoes;
 pub use http::{Remote, RemoteRow};
 pub use lines::{Call, Came, Opened, Opening, Step, Talk};
 pub use listing::{MOST_LIST_BYTES, MOST_PAGES};
 pub use result::{Hint, MOST_TEXT_BYTES, MOST_WHY, ToolSaid, hint, result, tool_failed};
-pub use server::{Limits, OpenError, Server};
+pub(crate) use row::servers_of;
+pub use row::{ServerRow, Servers};
+pub use server::{Limits, OpenError};
 
 /// The most bytes of one line, or of one reply, that are taken.
 pub const MOST_REPLY: usize = 4 * 1024 * 1024;

@@ -18,5 +18,6 @@ mod net;
 mod places;
 mod rev_c_ask_probes;
 mod sample;
+mod server_rows;
 mod spec;
 mod tool;

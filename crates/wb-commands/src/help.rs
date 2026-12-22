@@ -24,7 +24,7 @@ Start here
 ";
 
 pub(crate) const WB_RUN_HELP: &str = "\
-wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>|models]... [--live-most <n>] [--settings <file>] [--out <dir>] [--engine tree|c]
+wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>|models|server:<name>]... [--live-most <n>] [--settings <file>] [--out <dir>] [--engine tree|c]
 
 Opens a Program or workbench as the page opens it, with no browser, on a clock that moves only when a command says
 so, and drives it with commands read from stdin, one a line. It prints the `names` of everything addressable first, then
@@ -58,7 +58,7 @@ A terminal: each line runs when typed and a failure does not end the session.
 --store <file>   what a Program's `persist` fields keep between runs: a JSON object by field, read at the start (a missing
                  file is empty; one that is not an object is refused) and written when a command changes one (a `store` row
                  says which). `expect store=<field>` reads it. Without it nothing is kept
---responses <file>  answers to `Fetch`, `Ask` and `Invoke` requests (simulated: a tool is never reached, and the network and a model only by `--live`): a JSON array of rows
+--responses <file>  answers to `Fetch`, `Ask` and `Invoke` requests (simulated: a tool, the network and a model are reached only by `--live`): a JSON array of rows
                  {\"request\": \"fetch\", \"to\": \"<origin>\", \"method\": \"<method>\", \"path\": \"<path>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
                  \"status\": <n>, \"headers\": {..}, \"body\": \"<file beside it>\"}, or
                  {\"request\": \"ask\", \"tier\": \"<tier>\", \"contains\": \"<words in system or a message>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
@@ -86,11 +86,19 @@ A terminal: each line runs when typed and a failure does not end the session.
 --live models    the Program's asks go for real to the models the settings name: the row its `prefer` names, else its tier's
                  (also after nothing was sent or a 404, with a note; never for `fallback: .refuse`). No `--responses` row
                  answers an ask. A `Model` with no usable row, or one that searches, exits 4. No policy is needed
+--live server:<name>  the Program's calls to the tools of the server `<name>` are made for real, by the program or the
+                 URL the settings name for it; repeatable. A server the Program has no `Tool` of, one with no row and a
+                 tool it does not list exit 4; one that does not start or answer exits 5. A `.reads` the server does not
+                 say only reads is a write, and needs a `--policy` row. `--deny host.tool` starts no server
 --live-most <n>  the most requests one run sends for real, reads and writes, 1 or more; 100 without it. Past it a
-                 request is `.refused(why: .limited)` and a note says so once. A model's request counts too. Goes with `--live`
---settings <file>  where each secret may be sent and where its value is, and where models are served, for `--live`:
+                 request is `.refused(why: .limited)` and a note says so once. A model's request and a tool call count
+                 too. Goes with `--live`
+--settings <file>  where each secret may be sent and where its value is, where models are served and where servers of
+                 tools are, for `--live`. It names programs that `wb` runs, so use only one you wrote or have read:
                  `{\"secrets\": {\"<name>\": {\"origin\": \"<origin>\", \"env\": \"<VARIABLE>\"}},
-                  \"models\": {\"<tier or preferred name>\": {\"api\": \"<chat or messages>\", \"url\": \"<base>\", \"model\": \"<name>\", \"secret\": \"<name>\"}}}`. Without it, `$XDG_CONFIG_HOME/wb/settings.json`, else `~/.config/wb/settings.json`. A
+                  \"models\": {\"<tier or preferred name>\": {\"api\": \"<chat or messages>\", \"url\": \"<base>\", \"model\": \"<name>\", \"secret\": \"<name>\"}},
+                  \"servers\": {\"<name>\": {\"command\": [\"<program>\", \"<argument>\"], \"env\": [\"<VARIABLE>\"]},
+                               \"<other>\": {\"url\": \"<url>\", \"secret\": \"<name>\"}}}`. Without it, `$XDG_CONFIG_HOME/wb/settings.json`, else `~/.config/wb/settings.json`. A
                  secret with no entry for its origin, or a variable not set to 8 to 8192 visible ASCII characters, exits 4
 --out <dir>      where a `Save` writes its files (the folder is made; the first save of a name replaces a file of that name from before the run, and a second save of one name within the run is numbered —
                  `report-2.csv`, then `report-3.csv`, skipping a number the run has used — so a run's own output is never lost), and where the files a command makes (`record file=`, `shot file=`) land. Without it a save

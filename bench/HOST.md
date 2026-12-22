@@ -462,7 +462,7 @@ let <ai>: Model = Model(limit: .(perHour: <n>))
 - **The opening.** What the Program asked for as the run opened waits for the script's first line, or for its end where it has none, `--diagnostics` or `--layouts` before it or not: a `respond` there answers it.
 - **At most 100 requests** are handed to `curl` in one run, reads and writes, over the opening, every command and the script's end; `--live-most <n>` (1 or more, with `--live`) changes it. Past it a request is `.refused(why: .limited)`, nothing leaves, and one note says so. A request that was never handed to `curl` (declined, a store that failed, a `respond`) does not count. That refusal is one of the run's own ([host.outcome]), so a Program that asks again with it comes to rest; at the script's end what waits is left, and the run fails saying how many.
 - **The clock** starts at the real time (offset 0), unless `--now` says otherwise. A request takes no T.
-- **Secrets.** The settings are `$XDG_CONFIG_HOME/wb/settings.json`, else `~/.config/wb/settings.json`, or the file `--settings <file>` names: `{"secrets": {"<name>": {"origin": "https://<origin>", "env": "<VARIABLE>"}}, "models": {…}}` (`models`: [host.live-models]). The file holds no value, and a key it does not know refuses it. A value is 8 to 8,192 visible ASCII characters.
+- **Secrets.** The settings are `$XDG_CONFIG_HOME/wb/settings.json`, else `~/.config/wb/settings.json`, or the file `--settings <file>` names: `{"secrets": {"<name>": {"origin": "https://<origin>", "env": "<VARIABLE>"}}, "models": {…}, "servers": {…}}` (`models`: [host.live-models]; `servers`: [host.live-tools]). The file holds no value, and a key it does not know refuses it. A value is 8 to 8,192 visible ASCII characters.
 - **A script line that fails** (one that does not parse, a `respond` to a port that is none, any command that acts and fails; not an `expect`) ends what is sent: from there on a live request is `.refused(why: .notOffered)`, and a note says so. At a terminal each line stands alone.
 - **Refused before anything runs**, by exit code: an origin that is none, or `--settings` without `--live` (2); an origin the Program has no endpoint for; settings that do not read; for a live origin's secret, no entry, an entry for another origin, or a variable that holds no value (4); no `curl` (5). `curl` is looked for in the absolute folders of `PATH` alone, never the folder `wb` runs in by an empty or relative entry, and run by its whole path. A message names the secret, the origin and the variable, never a value.
 - **The request** is the judged one: the origin, the path and query percent-encoded, the Program's headers, the endpoint's `auth`, `user-agent: wb/<version>` unless the Program sets one, `accept: */*` where the Program sets no `accept`, and `accept-encoding: identity` where the endpoint has an `auth`. The system's `curl` sends it as a child process (`curl -q -K -`, its config on stdin): no file of the person's configures it, no value is in its command line, and of the environment it gets `PATH`, `HOME`, the `https`, `all` and `no` proxy variables and the certificate ones. An `http` origin goes to no proxy. Certificates are always checked.
@@ -489,6 +489,44 @@ The words are the kit's own: what `curl` or a server says is never in them. **Th
 - **The request** is a POST with `Authorization: Bearer` where the row has a secret, and `anthropic-version: 2026-10-21` for `messages`. `system`, and for `.json` the instruction to reply with one JSON value, go as a `system` turn (`chat`) or the `system` member (`messages`). Neighboring turns of one speaker are joined by a blank line, and a list from `.assistant` is led as in [host.ask]. `messages` asks for at most 16,000 output tokens; `chat` sends no limit. No sampling, reasoning, format or streaming setting is sent. An ask that searches is `.refused(why: .notOffered)`.
 - **The answer** is the reply's text parts, never its reasoning: a leading `<think>` block is left out. Where the server does not give the reasoning apart (a field or a block of its own), so is all up to the first line that is `</think>` alone, where no block opens before it, and a leading block that never closes. A server whose prompt opens the block, and that gives nothing apart, sends reasoning cut short with no tag at all: turn its reasoning parser on, or it is the answer (`truncated: true`). 600 s for an answer, 4 MiB of reply. Ollama drops the oldest turns past its context window without saying so, and its `/v1` cannot set the window.
 - **Outcomes:** a model that would not is `.failed(why: "the model declined to answer")`; 413, and 400 with a context-exceeded code, `.refused(why: .tooLarge)`; 429 `.refused(why: .limited)`; 401 and 403 `.failed`, naming the row; 404, once no fallback is left, `.failed`, no such model. Any other status, or an error inside a 200, is `.failed` with the status and the provider's code where it is a short word. A secret anywhere in the reply fails it, as for a fetch. The provider's own sentence is never repeated.
+
+**[host.live-tools]** `wb run <file> --live server:<name>` calls the tools of the server `<name>` for real, beside any origin and `models`. The flag repeats, and there is no word for all servers. `<name>` is what a `Tool`'s `server:` says. The person's settings ([host.live]) say under `servers` where each one is:
+
+```
+"servers": {
+  "<name>": {"command": ["<program>", "<argument>"], "env": ["<VARIABLE>"]},
+  "<other>": {"url": "https://<host>/<path>", "secret": "<name>"}
+}
+```
+
+**A settings file names programs that `wb` runs: use only one you wrote or have read.** A row has `command` or `url`, never both, and a key it does not know refuses the file.
+
+- **`command`** runs with no shell, in the person's home folder, never the workbench's. The program is an absolute path, or a name looked up in the absolute folders of `PATH`.
+- **`env`** names the person's variables that the server is given. Each is a secret: 8 to 8,192 visible ASCII characters, searched for in every reply of the run. Beside them it gets `PATH` (absolute folders), `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LC_ALL`, `TMPDIR` and the proxy and certificate variables; never a variable that holds a secret of the settings, or one another row names, unless its own row names it.
+- **`url`** follows a model row's ([host.live-models]): `http` is for this machine alone. `secret` is sent as `Authorization: Bearer`, to its own origin alone, by the rules of [host.secret]. No other header carries a key, and no one is signed in (no OAuth).
+- **Order.** A call is answered by a queued `respond`; else, for a live server, by the server; else by a row of `--responses`; else `.notOffered`. `--deny host.tool` wins, and then no server is started or reached.
+- **Before the run opens** each named server is started or reached and its tools are listed. This stops the run (exit 4): a server the Program has no `Tool` of, or with no row; a variable or a secret that does not bind; a tool of the Program's that the server does not list. A server that does not start, answer or read exits 5.
+- **A `.reads` goes unasked only where that listing has `readOnlyHint: true`** for the tool. Else it is a write from the first look: it needs a `--policy` row, the note saying that the Program calls it a read and the server does not; the store goes first; and its reply is read as a write's. A queued `respond` still answers it, as nobody is then called.
+- **As for a fetch** ([host.live]): a write needs a `--policy` row and the kept values in the store; the opening waits for the script's first line; nothing is sent after a script line fails; each call counts toward `--live-most` (starting and listing do not); a replay starts and calls nobody; a run's record is a response file.
+- **Limits:** 60 s to start and list, 120 s for a call, 4 MiB for one line or reply, 1 MiB of text in a result.
+- **A local server** is one child for the run. It is ended by closing its input, waiting 2 s and killing it. Only the child itself is ended: a process that a package runner or a shell started for it, and that ignores its closed input, survives. Its stderr is dropped, so where it does not start, run its command by hand. One that ends during the run is not started again.
+- **A remote server** that keeps its event stream open ends at the time limit, and one that closes it before the answer is not asked to resume. Its session, where it gave one, is ended with the run.
+- **Which MCP:** 2026-07-28, else one with `initialize` (2025-11-25, 2025-06-18, 2025-03-26).
+
+| What happened | Outcome |
+|---|---|
+| a result | `.done` |
+| the tool's own error | `.failed(why: "the tool failed: …")` |
+| a result that asks for more input | `.failed` |
+| a JSON-RPC error | `.failed` with its code; for a write, `; it may have been done` |
+| over 1 MiB of text, or a reply past 4 MiB | a read: `.refused(why: .tooLarge)`; a write: `.failed`, may have been done |
+| 401, 403 | `.failed`, naming the server |
+| 429 | `.refused(why: .limited)` |
+| nothing was sent (no connection, a server that had ended) | `.failed`, saying so |
+| any other status, a time limit, a broken or unreadable reply | `.failed`; for a write, may have been done |
+| a secret's value in the reply, raw or in a text of it once decoded | `.failed(why: "the response held the secret")`, for a write with `; it was sent` |
+
+A server's words are never repeated, but for a tool's own error. A *write* is a tool that says `.writes`, or a `.reads` the server does not vouch for.
 
 ## Asking a model: `Ask`
 
@@ -528,7 +566,7 @@ fn step(st: inout <State>, p: <B>, <asks>: inout [Ask max <n>], <answers>: [Answ
 
 ## Calling a tool: `Invoke`
 
-A tool is something a server offers by name: it takes a JSON object and answers with texts. What the server is, and how a place reaches it, is the place's business. **Built:** the types, the checks, the run, headless `wb run`, `wb check` and the call from a Claude artifact. A plain page calls no tool.
+A tool is something a server offers by name: it takes a JSON object and answers with texts. What the server is, and how a place reaches it, is the place's business. **Built:** the types, the checks, the run, headless `wb run` (simulated, or for real: [host.live-tools]), `wb check` and the call from a Claude artifact. A plain page calls no tool.
 
 **[host.tool]** A `Tool` names one tool of one server. `server` is the name the place knows the tool's server by. `name` is the tool's own. `effect` says whether the call changes something: `.reads` or `.writes`. A `Tool` that gives no `effect` is one that writes. It is a destination, as an `Endpoint` and a `Model` are ([host.destination]): made at build time, on the run's list, and counted against its `limit` ([host.limit]).
 
@@ -559,7 +597,7 @@ fn step(st: inout <State>, p: <B>, <calls>: inout [Invoke max <n>], <answers>: [
 - **`input` is one JSON object.** What a place sends, and shows a person, is the value the core read, written again by the core. So a text that writing again would change the meaning of is `.failed` and not sent: one that is no object, that has a key twice in one object, or that has a number which would not come back the same (a long id written as a number; give it as a string). More than 256 KiB is `.refused(why: .tooLarge)`. Where a brace stands in a Bench string, write `\{` and `\}`.
 - **`result.texts`** is what the tool answered, in order. A tool may answer in several texts, one for each item, so loop over them. There are at most 64, and `result.left` counts what is not there. All of it is outside text.
 - **A tool that writes goes the way of a write** ([host.effect-when], [host.approval], [host.outcome]). `.failed` can mean that it was done: do not take it for a no.
-- **`.reads` is the Program's word, and the tool's server must agree.** A page asks what the server lists before anything is shown. A `.reads` call goes unasked only where the server itself says the tool only reads (`readOnlyHint: true`); otherwise it is held for the person like a write ([host.approval]), and its reply is read as a write's. That hint is the server's own claim and nobody checks it. A listing that proves a read is kept until the run ends; any other is asked for again. Calls to one server wait for one listing and go on in the order pushed. Headless `wb run` has no server to ask and takes the Program's word, so a page may ask where `wb run` did not.
+- **`.reads` is the Program's word, and the tool's server must agree.** A page asks what the server lists before anything is shown. A `.reads` call goes unasked only where the server itself says the tool only reads (`readOnlyHint: true`); otherwise it is held for the person like a write ([host.approval]), and its reply is read as a write's. That hint is the server's own claim and nobody checks it. A listing that proves a read is kept until the run ends; any other is asked for again. Calls to one server wait for one listing and go on in the order pushed. Headless `wb run --live server:<name>` asks the listing too ([host.live-tools]). Without it there is no server to ask, and `wb run` takes the Program's word, so a page may ask where `wb run` did not.
 - **A place with no tools** is `.refused(why: .notOffered)`, with no dialog.
 - **A call no place may perform** is `.failed` with words: a `to` that is not on the run's list, or a bad `input`.
 - **A workbench file may call a tool.** A workbench's run is not recovered ([host.outcome]).
@@ -598,7 +636,7 @@ A *write* here is a tool that says `.writes`, or a `.reads` the connector does n
 | `host.image` | `.done`, the work done by `wb`'s own codecs; `respond` and `--deny` vary it |
 | `host.net.call` | `.refused(why: .notOffered)`; `respond` or `--responses` answers ([host.responses]), for the network and the person both; `--live` calls the origins it names ([host.live]); `--policy` declines the writes it does not allow ([host.policy]); `--deny` refuses whatever they say |
 | `host.model` | `.refused(why: .notOffered)`; `respond` or `--responses` answers, a canned answer being by the `Model`'s `prefer` where it has one ([host.responses]); `--live models` asks the person's models ([host.live-models]); `--deny` refuses whatever they say |
-| `host.tool` | as `host.net.call` |
+| `host.tool` | `.refused(why: .notOffered)`; `respond` or `--responses` answers ([host.responses]); `--live server:<name>` calls that server's tools ([host.live-tools]); `--policy` declines the writes it does not allow ([host.policy]); `--deny` refuses whatever they say |
 
 The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock, `--now` and the `now` verb, and `--deny`; each other capability's leaf adds its simulator. The headless clock starts at `2026-01-01T12:00:00Z` (or `--now`), in a zone, and reads that plus T from then on, so a run is the same however the clock is chunked. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it. Fetches made as `wb run` opens a run (on `Started`) are answered at the first command that is neither `respond` nor `names`, so both can answer them. One command answers at most 64 saves and picture requests, and apart from them 64 fetches, asks and tool calls; those past them are answered by the next. When the script ends, all that still waits is answered then, however long the queue (an `end of script` block), before the exit code is chosen. A round that brings new requests is followed by another, so a Program that asks again with every answer is left after a few rounds (or 20,000 new requests), and the run fails saying how many were unanswered. `wb play` and `wb bench play` perform no request, and say so in a `note:` when a run pushed one.
 
@@ -617,7 +655,7 @@ The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share
 ]
 ```
 
-- A fetch to an origin `--live` names takes no row, nor does any ask under `--live models`: they are performed ([host.live], [host.live-models]).
+- A fetch to an origin `--live` names takes no row, nor does any ask under `--live models` or a call to a server `--live` names: they are performed ([host.live], [host.live-models], [host.live-tools]).
 - A request takes the first unused row of its kind that matches it, and uses it up. `to`, `method`, `path` and `tag` are what a fetch row matches, each optional; the query is not matched. An ask row matches `tier`, `contains` (words in `system` or in any message) and `tag`, each optional.
 - An ask row with `done` needs `text`; `truncated` is `false` when left out. The tier that answers is the one asked for, and `format: .json` reads the value out of `text` ([host.ask]). `by` left out is `preferred` for a `Model` with a `prefer` and `tier` for any other; `model` left out is the `prefer` name where `preferred` answers, else empty. A `respond` on an ask's port takes the same two. An effect line shows a `Model`'s `prefer` and `fallback`, and an answer's `by`, where they are not the default. Refused and failed rows are as a fetch's.
 - An invoke row matches `server`, `tool`, `contains` (words in `input`, as the Program wrote it) and `tag`, each optional. A `done` row needs exactly one of `result` (one JSON value, which is one text: a string as it is, anything else as JSON), `results` (an array, a text each) or `body` (a file's text, found as a fetch row's `body`). A tool's own error is a `failed` row. A long id is safe in a row as a string; a `result` with a number that would be rounded is refused (give it as a string).
@@ -638,10 +676,10 @@ The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share
 ]}
 ```
 
-- A write no row allows is `.refused(why: .declined)`, even where a row of `--responses` or a queued `respond` would answer it (neither is used up), and a `note` lists it; the exit code is not changed by it. A write a row allows is answered as without the flag. A read is not judged.
+- A write no row allows is `.refused(why: .declined)`, even where a row of `--responses` or a queued `respond` would answer it (neither is used up), and a `note` lists it; the exit code is not changed by it. A write a row allows is answered as without the flag. A read is not judged. Where a server is live, a `.reads` it does not vouch for is a write here, except that a queued `respond` answers it ([host.live-tools]).
 - A fetch row needs `to`; `method` (`get`, `head`, `post`, `put`, `patch`, `delete`) and `path` narrow it and match whole. An invoke row needs both `server` and `tool`. **The query, the headers, the body, the endpoint's secret and a call's `input` are not matched.**
 - An unknown key, a `to` that is no origin, or a file that does not read exits 4 before anything runs.
-- Without `--policy`, the responses answer every write, but a write to a live origin is declined ([host.live]).
+- Without `--policy`, the responses answer every write, but a write to a live origin or a live server is declined ([host.live], [host.live-tools]).
 
 ### The places
 
@@ -656,7 +694,7 @@ What each place does with each capability, from [the artifact probe](../project/
 | `host.image` | the browser's codecs | the same; nothing artifact-specific | `wb`'s codecs |
 | `host.net.call` | not offered yet | not offered yet | `respond`, `--responses`, `--live` |
 | `host.model` | not offered: `.notOffered` | the `sample` capability, on the viewer's account | `respond`, `--responses` |
-| `host.tool` | not offered: `.notOffered` | the viewer's connectors (`mcp`) | `respond`, `--responses` |
+| `host.tool` | not offered: `.notOffered` | the viewer's connectors (`mcp`) | `respond`, `--responses`, `--live` |
 
 ## `wb run`'s host verbs
 
@@ -674,9 +712,9 @@ What each place does with each capability, from [the artifact probe](../project/
 | `--store <file>` | the kept `persist` values ([host.store-places]). Run twice with the same file to reopen the Program the next day. **Built** (`wb run --help`) | `4xbe9f` |
 | `--responses <file>` | the answers to fetches, asks and tool calls ([host.responses]). **Built** (`wb run --help`) | `wKkFqm` |
 | `--policy <file>` | the writes a place with nobody to ask allows ([host.policy]). **Built** (`wb run --help`) | `ShfozL` |
-| `--live <origin>`, `--live models` | fetches to `<origin>` are performed ([host.live]), or the models are asked ([host.live-models]); repeatable. **Built** (`wb run --help`) | `NOtoh0` |
+| `--live <origin>`, `--live models`, `--live server:<name>` | fetches to `<origin>` are performed ([host.live]), the models are asked ([host.live-models]) or the server's tools are called ([host.live-tools]); repeatable. **Built** (`wb run --help`) | `NOtoh0` |
 | `--live-most <n>` | the most requests one run sends for real, 100 without it ([host.live]). **Built** (`wb run --help`) | `NOtoh0` |
-| `--settings <file>` | the settings `--live` reads secrets' places and models from ([host.live]). **Built** (`wb run --help`) | `NOtoh0` |
+| `--settings <file>` | the settings `--live` reads secrets' places, models and servers from ([host.live]). **Built** (`wb run --help`) | `NOtoh0` |
 | `--out <dir>` | where `Save` writes its files. Without it, a save is listed and not written. **Built** (`wb run --help`) | `w84dDN` |
 | `--now <iso>` | the wall clock at the start, as `now at=`. **Built** (`wb run --help`) | `KgLeO2` |
 | `--deny <capability>` | the place does not offer the capability, for the whole run: `pick` and `drop` are refused, requests get `.refused(why: .notOffered)`, `persist` keeps nothing, the wall clock stays at its default; repeatable. **Built** (`wb run --help`) | `vjP0RS` |

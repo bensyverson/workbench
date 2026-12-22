@@ -54,12 +54,19 @@ pub(crate) fn is_tool_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= LONGEST_NAME && name.bytes().all(plain)
 }
 
-/// Why a `Tool` constant cannot be called by any place.
-pub fn tool_problem(to: &Value) -> Option<&'static str> {
-    let server = text_of(to, "server");
+/// Why no `Tool` may name the server `server`.
+pub fn server_name_problem(server: &str) -> Option<&'static str> {
     let spaced = server.trim() != server;
     if server.is_empty() || server.chars().count() > LONGEST_SERVER || server.chars().any(char::is_control) || spaced {
         return Some("a `server` is 1 to 100 characters, with no control character and no space at an end");
+    }
+    None
+}
+
+/// Why a `Tool` constant cannot be called by any place.
+pub fn tool_problem(to: &Value) -> Option<&'static str> {
+    if let Some(why) = server_name_problem(text_of(to, "server")) {
+        return Some(why);
     }
     if !is_tool_name(text_of(to, "name")) {
         return Some("a tool's `name` is 1 to 128 letters, digits, `_`, `.` or `-`");

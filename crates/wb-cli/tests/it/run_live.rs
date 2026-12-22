@@ -1,10 +1,7 @@
 //! `wb run --live` (bench/HOST.md `[host.live]`), the binary against loopback servers of the test's own: never the real
 //! network.
 
-#[path = "../../../wb-live/tests/it/server.rs"]
-mod server;
-
-pub(crate) use server::Server;
+pub(crate) use crate::server::Server;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

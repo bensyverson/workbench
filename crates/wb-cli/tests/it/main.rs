@@ -45,6 +45,8 @@ mod limits;
 mod lowering_all;
 mod macos_robustness;
 mod mail_desk;
+#[path = "../../../wb-live/tests/it/mcp_server.rs"]
+mod mcp_server;
 mod metronome;
 mod package_add;
 mod package_hash;
@@ -81,12 +83,15 @@ mod run_layouts;
 mod run_live;
 mod run_live_hostile;
 mod run_live_models;
+mod run_live_tools;
 mod run_pictures;
 mod run_policy;
 mod run_save;
 mod run_store;
 mod run_tool;
 mod sequencer_studio;
+#[path = "../../../wb-live/tests/it/server.rs"]
+mod server;
 mod stages;
 mod target_profiles;
 mod text_package;

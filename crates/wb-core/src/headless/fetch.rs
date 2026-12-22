@@ -1,6 +1,6 @@
 //! The headless host's fetches, asks and tool calls (bench/HOST.md `[host.headless]`, `[host.responses]`): there is
-//! no server of tools, and no network or model but what `wb run --live` names, so each is answered by what `respond`
-//! queued for its port, else where it is live by who performs it, else by a row of the response file, else refused
+//! no server of tools, network or model but what `wb run --live` names, so each is answered by what `respond` queued
+//! for its port, else where it is live by who performs it, else by a row of the response file, else refused
 //! `.notOffered`.
 
 use super::ask::answered;
@@ -8,9 +8,8 @@ use super::effects::{MOST_REQUESTS, Queued, request_text};
 use super::host::Host;
 use super::live::policy_row;
 use super::responses::Answer;
-use crate::session_run::fetched;
+use crate::session_run::{Judged, fetched};
 use wb_base::{Value, canonical};
-use wb_host::writes;
 use wb_run::{Outcome, Refusal};
 
 /// A `Fetch` as Bench text: its endpoint's origin, its body by its size, and last the name of the secret it sends.
@@ -66,8 +65,11 @@ impl Host {
             self.files_out.held.push(tag);
             return;
         }
+        // taken once: everything below that treats a write apart goes by it
+        let judged = self.judged(&asked);
+        let write = judged != Judged::Passes;
         // what was kept before this write was performed is said before its answer
-        if writes(&asked.request) {
+        if write {
             self.files_out.rows.append(&mut self.kept_rows);
         }
         self.files_out.fetches += 1;
@@ -84,14 +86,20 @@ impl Host {
         // would be performed needs a row: there is nobody else to ask
         let live = self.is_live(&asked);
         let allowed = self.policy.as_ref().map_or(!live, |p| p.allows(&asked.request));
-        if writes(&asked.request) && !allowed {
+        // but a read only the Program calls one is answered by a queued `respond`, as nobody is then called
+        let waiting = self.files_out.queued.get(&asked.port).is_some_and(|q| !q.is_empty());
+        if write && !allowed && !(judged == Judged::UnvouchedRead && waiting) {
             let text = request_text(&asked);
+            let why = match judged {
+                Judged::UnvouchedRead => "; the Program calls it a read and the server does not",
+                Judged::Passes | Judged::Write => "",
+            };
             let row = match live {
                 true => format!("; a `--policy` row that allows it: {}", policy_row(&asked.request)),
                 false => String::new(),
             };
             self.notes
-                .push(format!("the policy allows no {text}: it is declined{row}"));
+                .push(format!("the policy allows no {text}: it is declined{why}{row}"));
             return self.answer_request(tag, Outcome::Refused(Refusal::Declined));
         }
         let queued = self.files_out.queued.get_mut(&asked.port).and_then(|q| q.pop_front());
@@ -99,7 +107,7 @@ impl Host {
             Some(Queued::Reply(reply)) => answered(&asked, &reply),
             Some(Queued::Outcome(Outcome::Done)) => fetched(&asked, 200, &[], Vec::new()),
             Some(Queued::Outcome(outcome)) => outcome,
-            None if live => match self.perform_live(&asked) {
+            None if live => match self.perform_live(&asked, judged) {
                 Ok(outcome) => outcome,
                 // the run's own no: a Program that asks again with it is held, as for any (`[host.outcome]`)
                 Err(why) => {

@@ -1,16 +1,18 @@
-//! `wb run --live` (bench/HOST.md `[host.live]`, `[host.live-models]`): a fetch to an origin the person named, and an
-//! ask where they said `models`, is performed by the transport the caller gives. The core opens no connection and reads
-//! no file of its own.
+//! `wb run --live` (bench/HOST.md `[host.live]`, `[host.live-models]`, `[host.live-tools]`): a fetch to an origin the
+//! person named, an ask where they said `models` and a call to a server they named are performed by the transport and
+//! the servers the caller gives. The core opens no connection, starts nothing and reads no file of its own.
 
 use super::Page;
 use super::host::Host;
-use crate::session_run::fetched;
+use crate::session_run::{Judged, fetched};
+use std::collections::BTreeMap;
 use wb_base::{Value, canonical};
-use wb_host::Stopped;
 use wb_host::ask::{AnsweredBy, Fallback, preferred};
+use wb_host::caller::{Listing, Reply as Called, ToolServer};
 use wb_host::live::{Reply, Transport, perform};
 use wb_host::model::{self, Absent, Models, Row};
 use wb_host::secrets::Secrets;
+use wb_host::{Destination, Stopped};
 use wb_run::{Asked, Outcome, Refusal, blobs::MAX_BLOB_BYTES};
 
 /// Writes the kept values' text where they are stored; the message when it cannot.
@@ -26,8 +28,11 @@ pub struct Live {
     pub origins: Vec<String>,
     /// The settings' rows for asks, when models are asked for real.
     pub models: Option<Models>,
-    /// The secrets of the endpoints and of the rows, each bound to its origin: every reply is searched for all of them.
+    /// The secrets of the endpoints and of the rows, each bound to its origin, and the servers' variables: every reply
+    /// is searched for all of them.
     pub secrets: Secrets,
+    /// The servers of tools whose calls are made for real, by the name a `Tool` says, each with its tools listed.
+    pub servers: BTreeMap<String, Box<dyn ToolServer>>,
     pub transport: Box<dyn Transport>,
     /// Called with the store's text before a write leaves.
     pub keep: KeptWriter,
@@ -43,9 +48,21 @@ fn origin(request: &Value) -> &str {
     text(request.get("to").unwrap_or(&Value::Null), "origin")
 }
 
-/// The `--policy` row that allows just the write `request`.
+fn to(request: &Value) -> &Value {
+    request.get("to").unwrap_or(&Value::Null)
+}
+
+/// The `--policy` row that allows just the write `request`, a `Fetch` or an `Invoke`.
 pub(super) fn policy_row(request: &Value) -> String {
     let quoted = |s: &str| canonical(&Value::string(s));
+    let to = to(request);
+    if Destination::of(to) == Some(Destination::Tool) {
+        return format!(
+            "{{\"request\": \"invoke\", \"server\": {}, \"tool\": {}}}",
+            quoted(text(to, "server")),
+            quoted(text(to, "name"))
+        );
+    }
     format!(
         "{{\"request\": \"fetch\", \"to\": {}, \"method\": {}, \"path\": {}}}",
         quoted(origin(request)),
@@ -72,6 +89,24 @@ impl Page {
     }
 }
 
+fn refusal(why: Stopped) -> Refusal {
+    match why {
+        Stopped::NotOffered => Refusal::NotOffered,
+        Stopped::Declined => Refusal::Declined,
+        Stopped::TooLarge => Refusal::TooLarge,
+        Stopped::Limited => Refusal::Limited,
+    }
+}
+
+/// What the run makes of a tool call's reply.
+fn said(reply: Called) -> Outcome {
+    match reply {
+        Called::Answered(result) => Outcome::Invoked(result),
+        Called::Refused(why) => Outcome::Refused(refusal(why)),
+        Called::Failed(why) => Outcome::Failed(why),
+    }
+}
+
 /// What the run makes of a model's outcome, where `by` answered.
 fn ran(outcome: model::Outcome, by: AnsweredBy) -> Outcome {
     match outcome {
@@ -79,12 +114,7 @@ fn ran(outcome: model::Outcome, by: AnsweredBy) -> Outcome {
             answer.by = by;
             Outcome::Answered(answer)
         }
-        model::Outcome::Refused(why) => Outcome::Refused(match why {
-            Stopped::NotOffered => Refusal::NotOffered,
-            Stopped::Declined => Refusal::Declined,
-            Stopped::TooLarge => Refusal::TooLarge,
-            Stopped::Limited => Refusal::Limited,
-        }),
+        model::Outcome::Refused(why) => Outcome::Refused(refusal(why)),
         model::Outcome::Failed(why) => Outcome::Failed(why),
         model::Outcome::Absent(absent) => Outcome::Failed(absent.why().to_string()),
     }
@@ -100,7 +130,8 @@ fn fell_back(absent: &Absent, from: &str, to: &str) -> String {
 }
 
 impl Host {
-    /// Whether `asked` is performed: a fetch to an origin that is, or an ask where models are.
+    /// Whether `asked` is performed: a fetch to an origin that is, an ask where models are, or a call to a server that
+    /// is.
     pub(super) fn is_live(&self, asked: &Asked) -> bool {
         let Some(live) = &self.live else {
             return false;
@@ -108,13 +139,31 @@ impl Host {
         match asked.effect.request {
             "Fetch" => live.origins.iter().any(|o| o == origin(&asked.request)),
             "Ask" => live.models.is_some(),
+            "Invoke" => live.servers.contains_key(text(to(&asked.request), "server")),
             _ => false,
         }
     }
 
-    /// Performs the fetch `asked`, a write only once the store's file holds the kept values. `Err` when nothing is
-    /// stored or sent, which a note says: an act of the script failed, or the run has sent its most.
-    pub(super) fn perform_live(&mut self, asked: &Asked) -> Result<Outcome, Refusal> {
+    /// Whether `asked` may change something. A live tool call that says `.reads` passes only where its server's listing
+    /// says the tool only reads. Taken once for an answer: the order, the store, the policy, the note and the reading of
+    /// the reply go by it.
+    pub(super) fn judged(&self, asked: &Asked) -> Judged {
+        let to = to(&asked.request);
+        let server = match &self.live {
+            Some(live) if asked.effect.request == "Invoke" => live.servers.get(text(to, "server")),
+            _ => None,
+        };
+        match (Judged::of(&asked.request), server) {
+            (Judged::Passes, Some(server)) if server.listing(text(to, "name")) != Some(Listing::ReadsOnly) => {
+                Judged::UnvouchedRead
+            }
+            (judged, _) => judged,
+        }
+    }
+
+    /// Performs `asked`, judged `judged`, what may change something only once the store's file holds the kept values.
+    /// `Err` when nothing is stored or sent, which a note says: an act of the script failed, or the run has sent its most.
+    pub(super) fn perform_live(&mut self, asked: &Asked, judged: Judged) -> Result<Outcome, Refusal> {
         if self.script_failed {
             const SAID: &str = "a line of the script failed, so nothing is sent from there on: this request and those \
                                 after it are `.refused(why: .notOffered)`";
@@ -131,12 +180,20 @@ impl Host {
         let Some(live) = self.live.as_mut() else {
             return Ok(Outcome::Refused(Refusal::NotOffered));
         };
-        if wb_host::writes(&asked.request)
+        if judged != Judged::Passes
             && let Some(Err(why)) = kept.map(|text| (live.keep)(&text))
         {
             return Ok(Outcome::Failed(format!(
                 "not performed: the values it may depend on were not stored ({why})"
             )));
+        }
+        if asked.effect.request == "Invoke" {
+            let server = live.servers.get_mut(text(to(&asked.request), "server"));
+            let Some(server) = server else {
+                return Ok(Outcome::Refused(Refusal::NotOffered));
+            };
+            self.live_sent += 1;
+            return Ok(said(server.call(&asked.request, judged.effect())));
         }
         let body = match asked.bytes(&["body"]) {
             Some(bytes) => bytes.to_vec(),
@@ -180,7 +237,7 @@ impl Host {
     /// Asks the `Model`'s preferred row and, only where that one is known not to have answered and the model falls
     /// back, its tier's.
     fn ask_live(&mut self, asked: &Asked) -> Result<Outcome, Refusal> {
-        let to = asked.request.get("to").unwrap_or(&Value::Null);
+        let to = to(&asked.request);
         let tier = text(to, "tier");
         let prefer = preferred(to);
         let models = self.live.as_ref().and_then(|l| l.models.as_ref());

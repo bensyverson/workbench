@@ -1,6 +1,5 @@
-//! The headless host's tool calls (bench/HOST.md `[host.headless]`, `[host.responses]`): no tool is called, so each is
-//! answered by what `respond` or the response file gives (`fetch.rs`, which answers it), and this says one in Bench
-//! text.
+//! A headless tool call in Bench text (bench/HOST.md `[host.headless]`, `[host.responses]`). `fetch.rs` answers it: by
+//! `respond`, by a server `wb run --live` names, or by the response file.
 
 use wb_base::{Value, canonical};
 use wb_host::tool::{ToolEffect, ToolResult};
