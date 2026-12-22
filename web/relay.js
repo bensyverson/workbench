@@ -17,7 +17,9 @@ import { INSTANCE } from "./dom.js";
  * @property {(name: string, bytes: Uint8Array, type: string) => Promise<{ outcome: number, code: string, message: string }>} offer
  * @property {{ decode: (bytes: Uint8Array, fit: number) => Promise<import("./pictures.js").PictureAnswer>, encode: (rgba: Uint8Array, width: number, height: number, format: number, quality: number) => Promise<import("./pictures.js").PictureAnswer> }} pictures the browser's codecs (web/pictures.js)
  * @property {(text: string) => void} say a short message over the page
- * @property {(tag: number, bytes: Uint8Array) => Promise<FetchAnswer>} [perform] performs a fetch; the page gives none yet
+ * @property {(call: string) => Promise<import("./fetch.js").Fetched>} [perform] sends a Program's fetch (web/fetch.js): the core's call in, what happened out
+ * @property {(ask: import("./secrets.js").KeyAsk) => Promise<boolean>} [key] whether a key is held, the person asked where none is (web/secrets.js)
+ * @property {(file: string) => void} [forgetKeys] a person opened a file of this name: keys typed for an earlier one are not its
  * @property {(call: string) => Promise<string>} [ask] makes a Program's ask of `sample` (web/model.js): the core's call in, what came of it out
  * @property {(call: string) => Promise<string>} [tool] makes a Program's tool call (web/tools.js), the same way
  * @property {(server: string) => Promise<string>} [list] what a server lists (web/tools.js): always answers
@@ -41,11 +43,6 @@ export function tellConsole(severity, line, to = console) {
   else if (severity === SEVERITY.WARNING) to.warn(line);
   else to.info(line);
 }
-
-/**
- * What a performer says of a fetch: the response, or why there is none.
- * @typedef {{ status?: number, headers?: [string, string][], body?: Uint8Array, why?: string }} FetchAnswer
- */
 
 /** @typedef {{ kind: number, a: number, b: number, c: number, d: number, e: number, f: number }} Req */
 
@@ -154,24 +151,43 @@ function carryPicture(tag, bytes, work, to) {
 const NOT_REMEMBERED = "not_remembered";
 
 /**
- * A fetch for the page's performer, if it has one, and its answer sent back to the run worker that asked. A performer
- * that fails answers with why, as every request gets an outcome.
+ * A fetch for the page's performer, if it has one, and what happened sent back to the run worker that asked. The editor
+ * core remembers it before anything sends it, and nothing is sent for a worker that went meanwhile: its recovery says it
+ * was interrupted.
  * @param {number} tag
- * @param {Uint8Array} bytes what the editor core remembers and the performer reads
+ * @param {Uint8Array} bytes what the editor core remembers
+ * @param {string} call what the performer is given, as the core made it
  * @param {Sinks} to
  */
-function carryFetch(tag, bytes, to) {
+function carryFetch(tag, bytes, call, to) {
   const perform = to.perform;
   if (!perform) return;
   const current = stampFrom(to);
-  const back = (/** @type {FetchAnswer} */ a) => {
-    if (current()) to.live("livefetched", [tag, a.status ?? 0, JSON.stringify(a.headers ?? []), a.body ?? new Uint8Array(0), a.why ?? ""]);
+  const back = (/** @type {object | null} */ reply, /** @type {Uint8Array} */ body = new Uint8Array(0)) => {
+    if (current()) to.live("livefetched", [tag, JSON.stringify(reply), body]);
   };
   const unkept = () => back({ why: NOT_REMEMBERED });
   void Promise.resolve(to.core("handed", [bytes])).then((took) => {
     if (/** @type {any} */ (took)?.code !== 0) return unkept();
-    void perform(tag, bytes).then(back, (err) => back({ why: String((err && err.message) || err) }));
+    // a performer that breaks may have sent it: the answer says nothing the core takes for a fact
+    if (current()) void perform(call).then((a) => back(a.reply, a.body), () => back(null));
   }, unkept);
+}
+
+/**
+ * A question for a key, ahead of a fetch: the page says whether it holds one, never what it is. Always answered, as the
+ * request waits on it.
+ * @param {number} tag
+ * @param {import("./secrets.js").KeyAsk} ask
+ * @param {Sinks} to
+ */
+function carryKey(tag, ask, to) {
+  const current = stampFrom(to);
+  const back = (/** @type {boolean} */ held) => {
+    if (current()) to.live("livekeyed", [tag, held ? 1 : 0]);
+  };
+  if (!to.key) return back(false);
+  void to.key(ask).then(back, () => back(false));
 }
 
 /**
@@ -222,7 +238,7 @@ function carryList(tag, server, to) {
  * @param {Sinks} to
  */
 function carryPerform(performer, tag, bytes, call, to) {
-  if (performer === PERFORMER.FETCH) return carryFetch(tag, bytes, to);
+  if (performer === PERFORMER.FETCH) return carryFetch(tag, bytes, call, to);
   const make = performer === PERFORMER.TOOL ? to.tool : to.ask;
   if (make) carryCall(tag, bytes, call, make, to);
 }
@@ -252,7 +268,12 @@ export function relayFromRun(f, r, to) {
     // a book link the run worker could not do: the editor core's Book pane says why
     case REQUEST.BOOK_REFUSED: void to.core("bookrefused", [f.str(r.a, r.b)]); return true;
     case REQUEST.SAY: to.say(f.str(r.a, r.b)); return true;
-    case REQUEST.OPEN: void to.core("openfile", [f.str(r.a, r.b), f.str(r.c, r.d), r.e]); return true;
+    case REQUEST.OPEN: {
+      const path = f.str(r.c, r.d);
+      to.forgetKeys?.(path);
+      void to.core("openfile", [f.str(r.a, r.b), path, r.e]);
+      return true;
+    }
     case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.RUN, b));
     case REQUEST.GPU_PROGRAM: return carry(f, r.c, r.d, (b) => to.gpu.program(r.e, f.str(r.a, r.b), b));
     case REQUEST.GPU_DRAW: return carry(f, r.e, r.f, (b) => to.gpu.draw(r.a, r.b, r.c, r.d, b));
@@ -274,9 +295,14 @@ export function relayFromRun(f, r, to) {
     case REQUEST.KEPT_REFUSED: to.say(f.str(r.a, r.b)); return true;
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code]), true); return true;
     // a request handed over: the editor core remembers it before it is performed, so a run worker lost from here on
-    // does not send it twice. `handed` says yes with 0. The page performs no fetch yet.
+    // does not send it twice. `handed` says yes with 0.
     case REQUEST.PERFORM: return carry(f, r.a, r.b, (b) => carryPerform(r.e, r.f, b, f.str(r.c, r.d), to));
     case REQUEST.LIST_TOOLS: carryList(r.f, f.str(r.a, r.b), to); return true;
+    case REQUEST.ASK_KEY: {
+      const [origin, secret] = f.str(r.c, r.d).split(" ");
+      carryKey(r.f, { file: f.str(r.a, r.b), origin, secret }, to);
+      return true;
+    }
     case REQUEST.DECODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.decode(b, r.c), to);
     case REQUEST.ENCODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.encode(b, r.c, r.d, r.e & 0xff, r.e >>> 8), to);
     default: return false;

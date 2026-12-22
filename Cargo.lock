@@ -583,6 +583,7 @@ name = "wb-host"
 version = "0.2.0"
 dependencies = [
  "bench-check",
+ "wb-abi",
  "wb-base",
 ]
 

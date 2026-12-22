@@ -14,6 +14,7 @@ pub mod mcp;
 mod mcp_artifact;
 pub mod model;
 mod net;
+pub mod page_fetch;
 mod picture;
 mod places;
 mod sample;

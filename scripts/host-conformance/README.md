@@ -236,3 +236,11 @@ Not measured, and not claimed: Chrome on another machine, Safari on iOS, a coars
 - **A Chromium test leaves `Brave Browser` processes behind** → it was killed from outside (`SIGKILL` of node, a `with-timeout.pl` expiry mid-run); the driver kills its own child in `finally`, so look for stray `host-conformance-` profile folders in the temp directory and for browsers launched with them (`pgrep -fl host-conformance-`), and kill those by pid. (confirmed 2026-12-12)
 - **Error `text` in WebKit has no message** → `pageHtml` already prefixes `Name: message` to the stack; a page's own `catch` that logs `err.stack` alone loses it in sleepy. (confirmed 2026-12-12)
 - **The hit test reads `null` or a dock element where the svg should be** → the window is too narrow, the dock clips the pane; `hit/` runs both browsers at 2400x1000 and fails with the svg's place and the window when it is not inside. (confirmed 2026-12-12)
+
+## fetch/: does a plain page send what was judged, and keep a key to itself?
+
+`fetch/` bundles a Program with this tree's `wb` (`cargo run -p wb-cli`, the `wasm-dev` core `npm test` needs), serves it from one loopback server and its API from another, in Chromium alone. `driver.js` types a random key into the dialog, sends each held write, and searches every message to and from the workers, the console, the document, the storage, the event log and trace, and a page saved from the page, by a search first shown to find a word planted in each ([`[host.page-fetch]`](../../bench/HOST.md)).
+
+```
+node --test scripts/host-conformance/fetch/prerelease/fetch.prerelease.js   # sandbox off; about 10 s
+```

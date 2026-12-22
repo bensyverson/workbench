@@ -36,7 +36,6 @@ struct Hold {
 pub struct HostGate {
     place: Place,
     denied: Vec<Capability>,
-    granted: Vec<Capability>,
     /// The words the host gave that name no place or capability: every text is refused until it gives good ones.
     setup_error: Option<String>,
     /// The person said *Run anyway* for these capabilities of the file named so; a text that uses another one is held.
@@ -53,7 +52,6 @@ impl Default for HostGate {
         HostGate {
             place: Place::Headless,
             denied: Vec::new(),
-            granted: Vec::new(),
             setup_error: None,
             accepted: None,
             noted: Vec::new(),
@@ -68,11 +66,6 @@ impl HostGate {
         self.place = place;
         self.denied = denied;
         self.setup_error = None;
-    }
-
-    /// The session has a performer for `cap`.
-    pub fn grant(&mut self, cap: Capability) {
-        self.granted.push(cap);
     }
 
     /// The host's words: a place (`page`, `artifact`) and a comma-separated `?deny=` list. A word that names nothing
@@ -160,9 +153,6 @@ impl HostGate {
         for c in &self.denied {
             offers.deny(*c);
         }
-        for c in &self.granted {
-            offers.grant(*c);
-        }
         let uses = wb_host::uses_of_entry(&ck);
         self.keeps = uses.contains(Capability::Store) && !self.denied.contains(&Capability::Store);
         let decision = offers.decide(&uses);
@@ -182,8 +172,7 @@ impl HostGate {
             .filter(|_| asks)
             .and_then(|allowed| added_destinations(&ck, allowed));
         // a run that was lost and not recovered may have asked things already: a new one waits for the person
-        let fetches =
-            calls && self.granted.contains(&Capability::NetCall) && !self.denied.contains(&Capability::NetCall);
+        let fetches = calls && offers.offers(Capability::NetCall);
         let tools = uses.contains(Capability::Tool) && offers.offers(Capability::Tool);
         let lost = job.kind == job_kind::TEXT_AFTER_LOSS && asks && (fetches || tools);
         if decision.anyway.is_empty() && added.is_none() && !lost {

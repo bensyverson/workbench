@@ -23,7 +23,7 @@ fn each_place_names_what_it_cannot_perform() {
     assert_eq!(
         found.lines(),
         [
-            "refused on a plain page: host.net.call, host.model, host.tool",
+            "refused on a plain page: host.model, host.tool",
             "refused in a Claude artifact: host.net.call",
         ]
     );

@@ -256,3 +256,22 @@ fn a_perform_says_its_performer_and_a_listing_round_trips() {
     frame.encode(&mut bytes);
     assert_eq!(Frame::decode(&bytes).expect("a frame").requests, requests);
 }
+
+/// A question for a key names the file, the origin and the secret, and never a value.
+#[test]
+fn a_question_for_a_key_round_trips() {
+    let requests = vec![Request::AskKey {
+        tag: 11,
+        file: "my app \u{e9}.bench".into(),
+        origin: "https://a.example:8443".into(),
+        secret: "a_key-2".into(),
+    }];
+    let frame = Frame {
+        requests: requests.clone(),
+        ..Frame::default()
+    };
+    let mut bytes = Vec::new();
+    frame.encode(&mut bytes);
+    assert_eq!(Frame::decode(&bytes).expect("a frame").requests, requests);
+    assert!(abi_js().contains("export const KEY_VALUE = Object.freeze({ MIN: 8, MAX: 8192 });"));
+}

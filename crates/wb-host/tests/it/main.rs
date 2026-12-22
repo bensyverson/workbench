@@ -15,6 +15,7 @@ mod model_chat;
 mod model_messages;
 mod model_rows;
 mod net;
+mod page_fetch;
 mod places;
 mod rev_c_ask_probes;
 mod sample;

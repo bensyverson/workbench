@@ -120,7 +120,9 @@ export function fitRect(w, h, aspect) {
 
 /**
  * @param {HTMLElement} root the element node id 0 names
- * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array, node?: number, kind?: number, replaces?: boolean) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
+ * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array, node?: number, kind?: number, replaces?: boolean) => void, key?: (instance: number, event: Uint8Array) => void, sealed?: (ev: any) => boolean, raised?: () => void }} hooks
+ *   `raised`: a dialog of the page's was just opened, over whatever was.
+ *   `sealed`: whether an event is a key's dialog's (web/secrets.js), so that nothing here acts on it.
  *   `key`: a key the page routes to an instance (`INSTANCE`) as an encoded `KEY_DOWN`, `KEY_UP` or `BLUR` event; see `setKeys`.
  *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is the page's viewport (`encodeSeen`), which the core judges a release off the page by; the third is the node the event came from, which says whose it is (the editor core's chrome or a live view's).
  */
@@ -375,7 +377,7 @@ export function createDom(root, hooks) {
       }
     };
     doc.addEventListener("keydown", (/** @type {any} */ key) => {
-      if (key.key === "Escape") letGoOfHeld(key);
+      if (key.key === "Escape" && !hooks.sealed?.(key)) letGoOfHeld(key);
     });
     (doc.defaultView ?? /** @type {any} */ (globalThis).window)?.addEventListener?.("blur", (/** @type {any} */ why) => letGoOfHeld(why ?? {}));
     doc.addEventListener("visibilitychange", () => {
@@ -483,8 +485,11 @@ export function createDom(root, hooks) {
         if (el.isConnected && !el.open) el.showModal?.();
       });
     }
-    if (!el.open) el.showModal?.();
+    const opened = !el.open;
+    if (opened) el.showModal?.();
     el.focus?.();
+    // a key's dialog stays over everything
+    if (opened) hooks.raised?.();
     watchHeld(el);
     const id = ids.get(el);
     const serial = el.getAttribute(HELD_MARK.SHOWN);
@@ -521,6 +526,7 @@ export function createDom(root, hooks) {
       });
     } else if (kind === EVENT.ACTIVATE) {
       el.addEventListener("click", (ev) => {
+        if (hooks.sealed?.(ev)) return;
         // a press the core judges by when it was made
         const value = el.hasAttribute?.(HELD_MARK.TIMED) ? String(ev.timeStamp) : undefined;
         forward(el, id, kind, ev, { point: true, value });
@@ -644,7 +650,9 @@ export function createDom(root, hooks) {
    * @param {any} ev
    */
   const onKeyDown = (ev) => {
-    if (!ev || typeof ev.code !== "string" || onSeparatorKey(ev) || onSubmitKey(ev) || keyIsOwn(ev.target, ev)) return;
+    // what a key's dialog holds is left alone: this listener hears a key before the dialog does
+    if (!ev || typeof ev.code !== "string" || hooks.sealed?.(ev)) return;
+    if (onSeparatorKey(ev) || onSubmitKey(ev) || keyIsOwn(ev.target, ev)) return;
     const mods = modsOf(ev);
     for (const instance of [INSTANCE.CORE, INSTANCE.RUN]) {
       const entry = tables[instance].findIndex((e) => keyMatches(e, ev, mods));
@@ -658,7 +666,7 @@ export function createDom(root, hooks) {
   const doc = /** @type {any} */ (root.ownerDocument ?? globalThis.document);
   doc?.addEventListener?.("keydown", onKeyDown, true);
   doc?.addEventListener?.("keyup", (/** @type {any} */ ev) => {
-    if (ev && typeof ev.code === "string") sendKey(INSTANCE.RUN, EVENT.KEY_UP, ev);
+    if (ev && typeof ev.code === "string" && !hooks.sealed?.(ev)) sendKey(INSTANCE.RUN, EVENT.KEY_UP, ev);
   }, true);
   (doc?.defaultView ?? /** @type {any} */ (globalThis).window)?.addEventListener?.("blur", () => {
     hooks.key?.(INSTANCE.RUN, encodeEvent({ node: ROOT_NODE, target: ROOT_NODE, kind: EVENT.BLUR }));

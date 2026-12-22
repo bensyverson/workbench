@@ -45,7 +45,7 @@ const INDEX: &str = include_str!("../../../web/index.html");
 const CSS: &str = include_str!("../../../web/host.css");
 
 /// The thin layer's modules in dependency order: each may import only from the ones before it.
-const MODULES: [(&str, &str); 26] = [
+const MODULES: [(&str, &str); 28] = [
     ("abi.js", include_str!("../../../web/abi.js")),
     ("measure.js", include_str!("../../../web/measure.js")),
     ("dom.js", include_str!("../../../web/dom.js")),
@@ -70,6 +70,8 @@ const MODULES: [(&str, &str); 26] = [
     ("claude-use.js", include_str!("../../../web/claude-use.js")),
     ("model.js", include_str!("../../../web/model.js")),
     ("tools.js", include_str!("../../../web/tools.js")),
+    ("secrets.js", include_str!("../../../web/secrets.js")),
+    ("fetch.js", include_str!("../../../web/fetch.js")),
     ("docs.js", include_str!("../../../web/docs.js")),
     ("boot.js", include_str!("../../../web/boot.js")),
 ];

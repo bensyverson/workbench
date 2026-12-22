@@ -215,6 +215,7 @@ mod session_run_host;
 mod session_run_limit;
 mod session_run_lost;
 mod session_run_model;
+mod session_run_page_fetch;
 mod session_run_persist;
 mod session_run_restart;
 mod session_run_save;

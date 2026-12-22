@@ -18,6 +18,7 @@ mod frames;
 mod halts;
 pub(crate) mod handed;
 mod host_gate;
+mod keys;
 pub(crate) mod log;
 mod package;
 mod store;
@@ -332,8 +333,13 @@ impl SessionRun {
     /// A session in a place where a performer outside the run worker performs a `Fetch` (`Request::Perform`).
     pub fn with_performer(mut self) -> SessionRun {
         self.performer = true;
-        self.host.grant(wb_host::Capability::NetCall);
         self
+    }
+
+    /// Whether something outside this worker performs this session's fetches: a performer it was given, on a plain
+    /// page. An artifact calls nothing, whatever it was given.
+    fn performs_fetches(&self) -> bool {
+        self.performer && self.host.place() == wb_host::Place::Page
     }
 
     /// Takes a settled text (the retired JS core module's commit point): everything that can fail comes first, then the run takes the text

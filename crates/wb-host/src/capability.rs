@@ -188,9 +188,9 @@ pub const DEFS: [Def; 8] = [
     Def {
         cap: Capability::NetCall,
         kind: Kind::Effect,
-        // no place calls out yet: the headless simulator answers
+        // a plain page's browser performs it (`page_fetch`); an artifact calls nothing
         offered: Offered {
-            page: false,
+            page: true,
             artifact: false,
             headless: true,
         },

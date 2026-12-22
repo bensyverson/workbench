@@ -122,7 +122,11 @@ fn a_second_answer_and_a_tag_that_is_no_ask_say_nothing() {
     p.frames(1.5);
     let tag = p.performed[0].0;
     assert!(p.run.performed_frame(tag + 1, YES).is_none());
-    assert!(p.run.fetched_frame(tag, 200, "[]", Vec::new(), "").is_none());
+    assert!(
+        p.run
+            .fetched_frame(tag, r#"{"status": 200, "headers": []}"#, Vec::new())
+            .is_none()
+    );
     answer(&mut p, 0, YES);
     assert!(p.run.performed_frame(tag, YES).is_none());
     assert_eq!(p.said(), "|done one yo");

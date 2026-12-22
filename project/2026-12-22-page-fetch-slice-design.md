@@ -54,6 +54,13 @@ The page, in a module of its own:
 5. Searches the headers and the body for the value of every key the page holds, before anything leaves the module. A body reaches the page decoded, so the rule against an encoded one is not needed here.
 6. Answers with a fact, not a sentence: the response, or `unsent` with the header or `url`, `unread` (the `TypeError`), `redirect`, `time`, `tooLarge`, `echo`, `noKey`, `broken` (the body stopped). The words are `wb-host`'s.
 
+> **Corrected in the build (2026-12-22).** The call's `auth` names the file too, as a key is held for one. *Not now* is
+> forgotten wherever `Tools` is, so an edit that restarts the run and a lost worker ask again too. The browser's top
+> layer is in the order dialogs are shown, so the page puts the key's dialog back on top when another opens, and takes no
+> click for half a second after it closes: the second of a double click would press *Send* beneath it. An outcome that
+> says nothing was sent is still counted as handed over, so after an edit restarts the run an equal write says that it
+> was already sent.
+
 ## Outcomes
 
 | What happened | Outcome |

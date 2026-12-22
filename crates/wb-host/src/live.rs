@@ -35,7 +35,7 @@ impl Method {
         matches!(self, Method::Get | Method::Head)
     }
 
-    fn of(case: &str) -> Option<Method> {
+    pub(crate) fn of(case: &str) -> Option<Method> {
         Some(match case {
             "get" => Method::Get,
             "head" => Method::Head,
@@ -122,7 +122,7 @@ fn encode(text: &str, keep: &[u8], out: &mut String) {
     }
 }
 
-fn text<'v>(value: &'v Value, key: &str) -> &'v str {
+pub(crate) fn text<'v>(value: &'v Value, key: &str) -> &'v str {
     value.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
@@ -133,7 +133,7 @@ fn pairs<'v>(fetch: &'v Value, key: &str) -> impl Iterator<Item = (&'v str, &'v 
 
 /// The URL: the endpoint's origin, the path and the query. A `%` of the path was judged to start two hex digits and is
 /// kept; `/` and the characters a path may hold as they are stay, everything else is encoded.
-fn url_of(fetch: &Value) -> String {
+pub(crate) fn url_of(fetch: &Value) -> String {
     let mut url = text(fetch.get("to").unwrap_or(&Value::Null), "origin").to_string();
     encode(text(fetch, "path"), b"/%!$&'()*+,;=:@", &mut url);
     for (i, (name, value)) in pairs(fetch, "query").enumerate() {
@@ -145,24 +145,45 @@ fn url_of(fetch: &Value) -> String {
     url
 }
 
+/// The Program's headers of a judged `Fetch`, in order.
+pub(crate) fn headers_of(fetch: &Value) -> Vec<(String, String)> {
+    pairs(fetch, "headers")
+        .map(|(n, v)| (n.to_string(), v.to_string()))
+        .collect()
+}
+
+/// What an endpoint's auth fills a request with, the secret's value apart.
+pub(crate) struct Fill<'v> {
+    pub secret: &'v str,
+    pub header: &'v str,
+    /// What goes before the value in the header.
+    pub before: &'static str,
+}
+
+/// `None` where the endpoint of `fetch` is sent no secret.
+pub(crate) fn fill_of(fetch: &Value) -> Option<Fill<'_>> {
+    let auth = fetch.get("to").and_then(|to| to.get("auth")).unwrap_or(&Value::Null);
+    let (secret, header) = auth_of(auth);
+    Some(Fill {
+        secret: secret?,
+        header: header.unwrap_or("Authorization"),
+        before: if header.is_some() { "" } else { "Bearer " },
+    })
+}
+
 /// The request of a `Fetch` the run judged, its endpoint's secret attached: `Err` with why nothing may be sent.
 pub fn request_of(fetch: &Value, body: Vec<u8>, secrets: &Secrets, most: u64) -> Result<Request, &'static str> {
     let method = Method::of(text(fetch, "method")).ok_or("the method is none; nothing was sent")?;
     let to = fetch.get("to").unwrap_or(&Value::Null);
-    let mut headers: Vec<(String, String)> = pairs(fetch, "headers")
-        .map(|(n, v)| (n.to_string(), v.to_string()))
-        .collect();
-    let (secret, header) = auth_of(to.get("auth").unwrap_or(&Value::Null));
-    if let Some(name) = secret {
+    let mut headers = headers_of(fetch);
+    let fill = fill_of(fetch);
+    if let Some(fill) = &fill {
         let value = secrets
-            .value_for(name, text(to, "origin"))
+            .value_for(fill.secret, text(to, "origin"))
             .ok_or("no secret is bound to this origin; nothing was sent")?;
-        headers.push(match header {
-            Some(header) => (header.to_string(), value.to_string()),
-            None => ("Authorization".to_string(), format!("Bearer {value}")),
-        });
+        headers.push((fill.header.to_string(), format!("{}{value}", fill.before)));
     }
-    own_headers(&mut headers, secret.is_some());
+    own_headers(&mut headers, fill.is_some());
     Ok(Request {
         method,
         url: url_of(fetch),

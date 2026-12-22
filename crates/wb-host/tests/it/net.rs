@@ -267,10 +267,10 @@ fn the_kept_response_headers_are_the_usual_ones_and_those_wanted_never_a_cookie(
 }
 
 #[test]
-fn a_fetch_is_offered_headless_alone_and_its_line_names_each_origin() {
+fn a_fetch_is_offered_outside_an_artifact_and_its_line_names_each_origin() {
     assert_eq!(Capability::parse("host.net.call"), Some(Capability::NetCall));
     assert!(Offers::new(Place::Headless).offers(Capability::NetCall));
-    assert!(!Offers::new(Place::Page).offers(Capability::NetCall));
+    assert!(Offers::new(Place::Page).offers(Capability::NetCall));
     assert!(!Offers::new(Place::Artifact).offers(Capability::NetCall));
     let set: CapabilitySet = [Capability::Date, Capability::NetCall].into_iter().collect();
     let origins = ["https://b.example".to_string(), "https://a.example".to_string()];

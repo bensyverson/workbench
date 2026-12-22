@@ -76,6 +76,7 @@ export class El_ extends Node_ {
   querySelectorAll() { return []; }
   /** What `input.type` reads: the attribute, as a browser reflects it. */
   get type() { return this.attrs.get("type") ?? ""; }
+  set type(v) { this.attrs.set("type", String(v)); }
 }
 
 // `value` and `checked` are properties that record each write, so a test can see what was written

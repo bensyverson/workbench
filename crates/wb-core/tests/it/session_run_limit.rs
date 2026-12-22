@@ -597,9 +597,7 @@ fn any_answer_the_run_makes_itself_is_held_to_the_same_run_of_them() {
     assert!(codes.iter().any(|c| c == "WB011"), "{codes:?}");
 
     // a page with nobody to perform: `.notOffered`
-    let (p, _) = started_in(|d| SessionRun::new().with_host(Place::Page, d.to_vec()), &retrying(""));
-    let mut p = p;
-    p.approve();
+    let (mut p, _) = started_in(|d| SessionRun::new().with_host(Place::Page, d.to_vec()), &retrying(""));
     slices(&mut p);
     assert_eq!(number(&p, "refusals"), MOST_OWN_ANSWERS);
 }

@@ -434,27 +434,26 @@ pub ui App {
     assert!(!record.contains("hidden"), "{record}");
 }
 
+const ANSWERED: &str = r#"{"status": 200, "headers": []}"#;
+
 /// The answer the page's performer gives goes in under the fetch's tag.
 #[test]
 fn a_performers_response_is_the_requests_outcome_without_its_credentials() {
     let mut p = opened(STARTED);
     let tag = p.performed[0].0;
     assert!(
-        p.run.fetched_frame(tag + 1, 200, "[]", Vec::new(), "").is_none(),
+        p.run.fetched_frame(tag + 1, ANSWERED, Vec::new()).is_none(),
         "no such fetch"
     );
-    let headers = r#"[["Content-Type","text/plain"],["Set-Cookie","k=1"]]"#;
-    let f = p
-        .run
-        .fetched_frame(tag, 201, headers, b"ok".to_vec(), "")
-        .expect("the fetch");
+    let reply = r#"{"status": 201, "headers": [["Content-Type","text/plain"],["Set-Cookie","k=1"]]}"#;
+    let f = p.run.fetched_frame(tag, reply, b"ok".to_vec()).expect("the fetch");
     p.carry(&f);
     p.drain();
     assert!(p.said().contains("|done"), "{}", p.said());
     let log = format!("{:?}", p.run.live().expect("a run").record());
     assert!(log.contains("content-type") && !log.contains("k=1"), "{log}");
     assert!(
-        p.run.fetched_frame(tag, 200, "[]", Vec::new(), "").is_none(),
+        p.run.fetched_frame(tag, ANSWERED, Vec::new()).is_none(),
         "answered already"
     );
 }
@@ -465,9 +464,13 @@ fn a_performers_reason_is_the_requests_failure() {
     let tag = p.performed[0].0;
     let f = p
         .run
-        .fetched_frame(tag, 0, "[]", Vec::new(), "offline")
+        .fetched_frame(tag, r#"{"why": "unread"}"#, Vec::new())
         .expect("the fetch");
     p.carry(&f);
     p.drain();
-    assert!(p.said().contains("|failed offline"), "{}", p.said());
+    assert!(
+        p.said().contains("|failed the server could not be reached"),
+        "{}",
+        p.said()
+    );
 }

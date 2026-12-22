@@ -186,10 +186,21 @@ table! {
         KEPT_SAVE = 41,
         /// The kept values are not read or written, and why (additive): `a`/`b` the message, for the person.
         KEPT_REFUSED = 42,
-        /// A request for the side that performs it (additive, no `VERSION` bump): `a`/`b` an encoded `LogTail`: what is handed over, behind what the run has to say first, `c`/`d` the call of an `Ask` (of `sample`) or a tool call as JSON (UTF-8, empty for a `Fetch`), `e` the `performer`, `f` the run's tag for it. A page that performs has the editor core's `handed` remember the bytes BEFORE it performs, and performs only what that call accepted; the answer goes to the run worker's `live_performed` (an ask or a tool call) or `live_fetched` (a fetch) with the tag.
+        /// A request for the side that performs it (additive, no `VERSION` bump): `a`/`b` an encoded `LogTail`: what is handed over, behind what the run has to say first, `c`/`d` what the performer is given, as JSON (UTF-8): the call of an `Ask` (of `sample`), of a tool or of a `Fetch`, `e` the `performer`, `f` the run's tag for it. A page that performs has the editor core's `handed` remember the bytes BEFORE it performs, and performs only what that call accepted; the answer goes to the run worker's `live_performed` (an ask or a tool call) or `live_fetched` (a fetch) with the tag.
         PERFORM = 43,
         /// A call of a tool waits for what its server lists (additive, no `VERSION` bump): `a`/`b` the server's name, `f` the listing's tag. The page answers the run worker's `live_listed` with what it was told, and always answers.
         LIST_TOOLS = 44,
+        /// A fetch of an endpoint with an `auth` waits for a key (additive, no `VERSION` bump): `a`/`b` the file's name, `c`/`d` the endpoint's origin and the secret's name with a space between them (neither holds one), `f` the question's tag. The page answers the run worker's `live_keyed` with whether it holds a value, never the value, and asks the person where it holds none.
+        ASK_KEY = 45,
+    }
+}
+
+table! {
+    /// The length of a secret's value, in bytes: the one rule `wb`'s settings and the page's dialog hold a key to
+    /// (bench/HOST.md `[host.secret]`).
+    key_value {
+        MIN = 8,
+        MAX = 8192,
     }
 }
 

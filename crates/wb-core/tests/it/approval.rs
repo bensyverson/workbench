@@ -518,9 +518,17 @@ fn post(body: &str) -> String {
     .replace("use host { Endpoint,", "use host { Endpoint, Secret,")
 }
 
+/// `held`, the page holding the key the Program's endpoint is sent.
+fn held_with_key(text: &str) -> Page {
+    let mut p = held(text);
+    p.keyed(0, true);
+    p.confirm(Ok(()));
+    p
+}
+
 #[test]
 fn the_query_the_headers_the_secret_and_the_whole_body_are_shown() {
-    let p = held(&post("\"amount=10\".utf8"));
+    let p = held_with_key(&post("\"amount=10\".utf8"));
     let shown = p.run.held_markup();
     for want in [
         "&quot;q&quot; = &quot;a b&quot;",
@@ -536,7 +544,7 @@ fn the_query_the_headers_the_secret_and_the_whole_body_are_shown() {
 
 #[test]
 fn a_body_with_bidirectional_and_invisible_characters_is_shown_escaped() {
-    let p = held(&post("\"a\u{202e}b\u{200b}c\\r\".utf8"));
+    let p = held_with_key(&post("\"a\u{202e}b\u{200b}c\\r\".utf8"));
     let shown = p.run.held_markup();
     for want in [
         "\u{27e8}U+202E\u{27e9}",
@@ -550,7 +558,7 @@ fn a_body_with_bidirectional_and_invisible_characters_is_shown_escaped() {
 
 #[test]
 fn a_body_that_is_not_text_is_shown_by_its_size_and_hash() {
-    let p = held(&post("Bytes([255, 0, 254])"));
+    let p = held_with_key(&post("Bytes([255, 0, 254])"));
     let shown = p.run.held_markup();
     let hash = wb_base::sha256_hex(&[255, 0, 254]);
     assert!(
@@ -561,7 +569,7 @@ fn a_body_that_is_not_text_is_shown_by_its_size_and_hash() {
 
 #[test]
 fn a_long_body_is_shown_whole() {
-    let p = held(&post("\"0123456789\".repeat(5000).utf8"));
+    let p = held_with_key(&post("\"0123456789\".repeat(5000).utf8"));
     let shown = p.run.held_markup();
     assert!(shown.contains("50,000 bytes"), "no size");
     assert!(shown.contains(&"0123456789".repeat(5000)), "cut");

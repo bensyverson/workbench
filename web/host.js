@@ -197,13 +197,19 @@ export function makeCore(x) {
       const [p, n] = putBytes(data);
       try { return x.live_pictured(tag, outcome, width, height, p, n); } finally { free(p, n); }
     },
-    // what the page's performer got for a fetch, or why it got nothing
-    livefetched: (/** @type {number} */ tag, /** @type {number} */ status, /** @type {string} */ headers, /** @type {Uint8Array} */ body, /** @type {string} */ why) => {
+    // what happened to a fetch (web/fetch.js), as JSON, and the response's body
+    livefetched: (/** @type {number} */ tag, /** @type {string} */ reply, /** @type {Uint8Array} */ body) => {
+      if (typeof x.live_keyed !== "function") return 0; // a core older than the page's modules asks for none
       tellWall();
-      const [p, n] = putBytes(new TextEncoder().encode(headers));
+      const [p, n] = putBytes(new TextEncoder().encode(reply));
       const [q, m] = putBytes(body);
-      const [r, o] = putBytes(new TextEncoder().encode(why));
-      try { return x.live_fetched(tag, status, p, n, q, m, r, o); } finally { free(p, n); free(q, m); free(r, o); }
+      try { return x.live_fetched(tag, p, n, q, m); } finally { free(p, n); free(q, m); }
+    },
+    // whether the page holds the key a fetch waits for (web/secrets.js): 1 or 0, never the value
+    livekeyed: (/** @type {number} */ tag, /** @type {number} */ held) => {
+      if (typeof x.live_keyed !== "function") return 0; // a core older than the page's modules asks for none
+      tellWall();
+      return x.live_keyed(tag, held);
     },
     // what was said of a Program's ask (web/model.js) or tool call (web/tools.js), as JSON for the core to read
     liveperformed: (/** @type {number} */ tag, /** @type {string} */ reply) => {

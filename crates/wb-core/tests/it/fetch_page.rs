@@ -100,6 +100,8 @@ pub(crate) struct Page {
     pub(crate) by: Vec<(u32, Performer)>,
     /// The listings asked of the page and not answered, by tag and server.
     pub(crate) listings: Vec<(u32, String)>,
+    /// The questions for a key, by tag: the file, the origin and the secret's name.
+    pub(crate) keys: Vec<(u32, String, String, String)>,
     /// The run worker the page starts.
     pub(crate) make: fn(&[Capability]) -> SessionRun,
     /// The saves that asked to be confirmed.
@@ -140,6 +142,7 @@ impl Page {
             calls: Vec::new(),
             by: Vec::new(),
             listings: Vec::new(),
+            keys: Vec::new(),
             make: worker,
             confirms: Vec::new(),
             denied: denied.to_vec(),
@@ -220,10 +223,25 @@ impl Page {
                     }
                 }
                 Request::ListTools { tag, server } => self.listings.push((*tag, server.clone())),
+                Request::AskKey {
+                    tag,
+                    file,
+                    origin,
+                    secret,
+                } => self.keys.push((*tag, file.clone(), origin.clone(), secret.clone())),
                 Request::KeptSave { seq, .. } if *seq != 0 => self.confirms.push(*seq),
                 _ => {}
             }
         }
+    }
+
+    /// The page says whether it holds the key the run asked about, the `at`th question.
+    pub(crate) fn keyed(&mut self, at: usize, held: bool) {
+        let tag = self.keys[at].0;
+        let f = self.run.keyed_frame(tag, held).expect("a question out");
+        self.carry(&f);
+        self.drain();
+        self.say_yes();
     }
 
     pub(crate) fn frames(&mut self, seconds: f64) {

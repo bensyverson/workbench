@@ -21,12 +21,16 @@ fn new_session() -> SessionRun {
     #[cfg(target_arch = "wasm32")]
     return crate::RUNNER.with(|c| {
         SessionRun::new()
+            .with_performer()
             .with_model_performer()
             .with_tool_performer()
             .with_compiler(c)
     });
     #[cfg(not(target_arch = "wasm32"))]
-    SessionRun::new().with_model_performer().with_tool_performer()
+    SessionRun::new()
+        .with_performer()
+        .with_model_performer()
+        .with_tool_performer()
 }
 
 /// A settled text, taken by the session; the report for the editor core.
@@ -82,23 +86,20 @@ pub extern "C" fn live_pictured(tag: u32, outcome: u32, width: u32, height: u32,
     say(session(|s| s.pictured_frame(tag, outcome, width, height, data)))
 }
 
-/// The performer's answer to the fetch under `tag`: the response's `status`, its `headers` as a JSON array of
-/// `[name, value]` pairs and its `body`, or in `why`, when not empty, why there is none. 0 when the tag is no fetch's.
+/// The performer's answer to the fetch under `tag`: `reply` as JSON (`web/fetch.js`) and the response's `body`. 0 when
+/// the tag is no fetch's.
 #[unsafe(no_mangle)]
-pub extern "C" fn live_fetched(
-    tag: u32,
-    status: u32,
-    headers: *const u8,
-    headers_len: usize,
-    body: *const u8,
-    body_len: usize,
-    why: *const u8,
-    why_len: usize,
-) -> i32 {
-    let headers = String::from_utf8_lossy(bytes(headers, headers_len));
-    let why = String::from_utf8_lossy(bytes(why, why_len));
+pub extern "C" fn live_fetched(tag: u32, reply: *const u8, reply_len: usize, body: *const u8, body_len: usize) -> i32 {
+    let reply = String::from_utf8_lossy(bytes(reply, reply_len));
     let body = bytes(body, body_len).to_vec();
-    say(session(|s| s.fetched_frame(tag, status, &headers, body, &why)))
+    say(session(|s| s.fetched_frame(tag, &reply, body)))
+}
+
+/// Whether the page holds a value for the key asked about under `tag` (`web/secrets.js`): `held` is not 0. 0 when no
+/// run waits on it.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_keyed(tag: u32, held: u32) -> i32 {
+    say(session(|s| s.keyed_frame(tag, held != 0)))
 }
 
 /// What was said of the ask or the tool call under `tag`, as JSON (`web/model.js`, `web/tools.js`). 0 when the tag is

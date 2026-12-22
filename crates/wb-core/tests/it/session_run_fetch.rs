@@ -1,5 +1,5 @@
-//! `Fetch` in the page's run worker (bench/HOST.md `[host.outcome]`, `[host.fetch]`): the page calls out nowhere, so it
-//! refuses, and a run lost with a fetch unanswered recovers with one interrupted outcome and performs nothing.
+//! `Fetch` in the page's run worker (bench/HOST.md `[host.outcome]`, `[host.fetch]`): a session given no performer refuses,
+//! and a run lost with a fetch unanswered recovers with one interrupted outcome and performs nothing.
 
 use wb_abi::schema::job_kind;
 use wb_abi::{LogEntry, LogTail, Request, RunJob};

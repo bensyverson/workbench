@@ -381,3 +381,17 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-md .wb-link { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .wb-md .wb-link-dead { text-decoration: line-through; color: var(--muted); }
 .wb-md a.wb-ext { color: var(--accent); }
+
+/* The dialog that takes a key (web/secrets.js, `[host.page-fetch]`): the top layer, over the held write's too. */
+.wb-secret { width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 16px; flex-direction: column; gap: 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); }
+.wb-secret[open] { display: flex; }
+.wb-secret::backdrop { background: rgb(0 0 0 / 0.5); }
+.wb-secret:focus { outline: none; }
+.wb-secret-title { margin: 0; font-size: 17px; }
+.wb-secret-line, .wb-secret-note { margin: 0; overflow-wrap: anywhere; }
+.wb-secret-note { color: var(--muted); }
+.wb-secret-wrong { margin: 0; color: var(--err); font-weight: 600; }
+.wb-secret-wrong:empty { display: none; }
+.wb-secret-field { font: inherit; padding: 6px 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
+.wb-secret-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.wb-secret-buttons button { font: inherit; padding: 6px 12px; }

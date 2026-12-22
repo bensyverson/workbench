@@ -5,10 +5,11 @@ use crate::mcp::{ServerRow, Servers, servers_of};
 use crate::model::{Models, Row, rows_of};
 use crate::{Scope, origin_problem, secret_name_problem};
 use std::collections::BTreeMap;
+use wb_abi::schema::key_value;
 use wb_base::{Value, parse};
 
 /// A value's length: at least 8, so that the echo search does not match by chance.
-const VALUE_BYTES: std::ops::RangeInclusive<usize> = 8..=8192;
+const VALUE_BYTES: std::ops::RangeInclusive<usize> = key_value::MIN as usize..=key_value::MAX as usize;
 
 /// A variable's name as a message may repeat it: not one with a lowercase letter, which may be a key pasted where the
 /// name goes.

@@ -9,6 +9,7 @@ use super::approval::Approvals;
 use super::counts::Counts;
 use super::frames::patches_frame;
 use super::handed::{self, Handed};
+use super::keys::Keys;
 use super::store::Stored;
 use super::tools::{Judged, Tools, refusal};
 use super::writes::{self, Writes};
@@ -18,10 +19,11 @@ use crate::live_bench::LiveBench;
 use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
 use wb_abi::{Frame, LogEntry, LogTail, Patch, Performer, Request};
-use wb_base::{Value, parse};
+use wb_base::Value;
 use wb_host::asker::{ModelAsker, Reply, model_asker};
+use wb_host::page_fetch::{self, Came};
 use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, auth_header, header_size, response_headers};
-use wb_run::{Answered, Asked, Outcome, Refusal, Seconds};
+use wb_run::{Answered, Asked, Outcome, Refusal, Seconds, blobs::MAX_BLOB_BYTES};
 
 /// The tags of the files a step saves start here, apart from the tags of an action's files.
 const FIRST_TAG: u32 = 1 << 24;
@@ -50,6 +52,8 @@ pub(super) struct Effects {
     /// Writes the store has not confirmed the values for yet, in push order, each with the save it waits on (`None`:
     /// the store is not read yet).
     waiting: Vec<(Option<u32>, Asked, Judged)>,
+    /// The questions for a key that are out, and what the person would not give (`keys.rs`).
+    pub(super) keys: Keys,
     /// The listings out, the tools proven to only read and how each call's reply is read (`tools.rs`).
     pub(super) tools: Tools,
     /// The writes the file's runs handed over (`writes.rs`): kept from run to run.
@@ -89,6 +93,7 @@ impl Default for Effects {
             last_fetch: FIRST_FETCH_TAG,
             fetches: Vec::new(),
             waiting: Vec::new(),
+            keys: Keys::default(),
             tools: Tools::default(),
             writes: Writes::default(),
             counts: Counts::default(),
@@ -119,6 +124,7 @@ impl Effects {
         self.fetches.clear();
         self.waiting.clear();
         self.tools.forget_run();
+        self.keys.forget_run();
         self.held_before.clear();
         self.remembered.clear();
         self.performed_to = None;
@@ -252,17 +258,20 @@ pub(crate) fn fetched(asked: &Asked, status: u16, headers: &[(String, String)], 
     Outcome::fetched(status, response_headers(headers, &want, auth.as_deref()), body)
 }
 
-/// A JSON array of `[name, value]` pairs; what is none of that is left out.
-fn header_pairs(json: &str) -> Vec<(String, String)> {
-    let pairs = parse(json).ok();
-    let pairs = pairs.as_ref().and_then(Value::as_array).unwrap_or_default();
-    pairs
-        .iter()
-        .filter_map(|p| match p.as_array()? {
-            [name, value] => Some((name.as_str()?.to_owned(), value.as_str()?.to_owned())),
-            _ => None,
-        })
-        .collect()
+/// The bytes of a `Fetch`'s body; `None` when they are not held.
+fn body_of(asked: &Asked) -> Option<Vec<u8>> {
+    match asked.bytes(&["body"]) {
+        Some(bytes) => Some(bytes.to_vec()),
+        None => {
+            let none = asked
+                .request
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .is_empty();
+            none.then(Vec::new)
+        }
+    }
 }
 
 /// Whether a host remembers handing `asked` over, and so must be told when it did not. Every call of a tool is: a read
@@ -391,16 +400,21 @@ impl SessionRun {
     }
 
     /// A `Fetch` the run judged (`Asked::problem`). The headless host answers it, or a performer outside the worker
-    /// takes it; a write goes only once the store holds the values it may depend on (`[host.effect-when]`).
+    /// takes it, asked first for a key where the endpoint has an `auth`; a write goes only once the store holds the
+    /// values it may depend on (`[host.effect-when]`).
     fn fetch(&mut self, asked: Asked) {
         if let Some(why) = asked.problem() {
             let why = why.to_owned();
             return self.effects.answer(asked, Outcome::Failed(why));
         }
-        // a workbench's run is not recovered, so no performer is given its requests
-        let performed = self.performer && self.live.is_some();
-        if self.host.place() != Place::Headless && !performed {
-            return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+        if self.host.place() != Place::Headless {
+            if !self.performs_fetches() {
+                return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+            }
+            if let Some((origin, secret)) = page_fetch::key_of(&asked.request) {
+                let (origin, secret) = (origin.to_owned(), secret.to_owned());
+                return self.with_key(asked, origin, secret);
+            }
         }
         let (judged, t) = (Judged::of(&asked.request), asked.t);
         self.once_stored(asked, judged, t);
@@ -465,6 +479,15 @@ impl SessionRun {
         self.note_branch();
         let tool = asked.effect.request == "Invoke" && self.host.place() != Place::Headless;
         let mut call = String::new();
+        if asked.effect.request == "Fetch" && self.host.place() != Place::Headless {
+            let Some(body) = body_of(&asked) else {
+                return self.effects.answer(asked, not_held());
+            };
+            let Some(written) = page_fetch::call(&asked.request, &self.name, &body, MAX_BLOB_BYTES) else {
+                return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+            };
+            call = written;
+        }
         if tool {
             // written before anything is remembered or counted: what cannot be written is not handed over
             let Some(written) = self.caller().and_then(|c| c.call(&asked.request)) else {
@@ -492,7 +515,7 @@ impl SessionRun {
             }
             self.effects.writes.written(&self.name, opens, era, &key, asked.t);
         }
-        // a workbench's fetch never gets this far (`fetch`); its ask is performed, and its run is not recovered
+        // a workbench's requests are performed as a Program's are, and its run is not recovered
         let of = match (&self.live, &self.bench) {
             (Some(l), _) => Some((l.destinations(), false)),
             (None, Some(b)) => Some((b.destinations(), true)),
@@ -542,12 +565,11 @@ impl SessionRun {
             match outcome {
                 Err(why) => self.effects.never_sent(asked, unstored(why)),
                 Ok(()) if seq.is_some() => self.pass_on(asked, judged, self.run_t()),
-                // the store is read now: what is to be written for it is asked afresh, its judgment with it
-                Ok(()) if asked.effect.request == "Invoke" => {
+                // the store is read now: what is to be written for it is asked afresh
+                Ok(()) => {
                     let t = asked.t;
                     self.once_stored(asked, judged, t);
                 }
-                Ok(()) => self.fetch(asked),
             }
         }
     }
@@ -759,16 +781,18 @@ impl SessionRun {
         self.effects_frame()
     }
 
-    /// What the page's performer got for the fetch under `tag`: the response, or `why` when there is none. `None` when
-    /// the tag is no fetch this run waits on.
-    pub fn fetched_frame(&mut self, tag: u32, status: u32, headers: &str, body: Vec<u8>, why: &str) -> Option<Frame> {
+    /// What the page's performer said of the fetch under `tag`: `reply` as `wb_host::page_fetch` reads it, `body` the
+    /// response's. `None` when the tag is no fetch this run waits on. An outcome that says nothing was sent is logged
+    /// as any other: the editor core was told of the request before the page had it, and waits for its one outcome.
+    pub fn fetched_frame(&mut self, tag: u32, reply: &str, body: Vec<u8>) -> Option<Frame> {
         let asked = self
             .effect_of(tag)
             .filter(|a| tag > FIRST_FETCH_TAG && a.effect.request == "Fetch")?;
-        let outcome = match u16::try_from(status) {
-            _ if !why.is_empty() => Outcome::Failed(why.to_owned()),
-            Ok(status) => fetched(asked, status, &header_pairs(headers), body),
-            Err(_) => Outcome::Failed("the status is none".to_owned()),
+        let outcome = match page_fetch::came(&asked.request, reply, body.len() as u64, MAX_BLOB_BYTES) {
+            Came::Done { status, headers } => fetched(asked, status, &headers, body),
+            Came::Unsent(why) | Came::Failed(why) => Outcome::Failed(why),
+            Came::NoKey => Outcome::Refused(Refusal::Declined),
+            Came::TooLarge => Outcome::Refused(Refusal::TooLarge),
         };
         Some(self.effect_answered(tag, outcome))
     }
@@ -886,6 +910,7 @@ impl SessionRun {
 mod tests {
     use super::*;
     use wb_abi::RunJob;
+    use wb_base::parse;
 
     #[test]
     fn every_call_of_a_tool_may_have_left_and_a_fetch_only_where_it_writes() {

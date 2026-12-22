@@ -354,7 +354,11 @@ fn a_fresh_worker_holds_a_workbench_to_the_endpoints_it_opened_with() {
     let f = p.run.show_frame(0);
     p.carry(&f);
     p.frames(2.0);
-    assert!(p.performed.is_empty(), "a workbench's fetches stay refused in a page");
+    let origins = p.origins();
+    assert!(
+        !origins.is_empty() && origins.iter().all(|o| o == "https://a.example"),
+        "a workbench's part fetches as a Program does: {origins:?}"
+    );
     p.trap();
     let mut j = workbench_job(2, "b.example");
     j.log = settled(&mut p.core, Some(ENTRY), 4000.0).log;

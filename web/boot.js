@@ -21,6 +21,8 @@ import { createAgent } from "./agent.js";
 import { createModel } from "./model.js";
 import { createTools } from "./tools.js";
 import { createFiles } from "./files.js";
+import { createSecrets } from "./secrets.js";
+import { createFetcher } from "./fetch.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
 const now = () => performance.now();
@@ -117,10 +119,13 @@ function addEventsButton() {
   document.body.appendChild(b);
 }
 
+/** The keys a person types for a Program's endpoints, and their dialog (web/secrets.js): the one holder of a value. */
+const secrets = createSecrets({ document, now });
+
 /** Ctrl+Alt+E (Ctrl+Option+E on a Mac) toggles the log too, where the input source leaves the key alone. */
 function listenForEventsKey() {
   document.addEventListener("keydown", (e) => {
-    if (e.code === "KeyE" && e.ctrlKey && e.altKey && !e.metaKey) {
+    if (e.code === "KeyE" && e.ctrlKey && e.altKey && !e.metaKey && !secrets.holds(e)) {
       e.preventDefault();
       setEvents(!eventLog);
     }
@@ -190,6 +195,8 @@ let gestureNode;
 const queue = createQueues();
 
 const dom = createDom(root, {
+  sealed: (ev) => secrets.holds(ev),
+  raised: () => secrets.raise(),
   // a click or change on a node the chrome made is the editor core's; a node the run worker's live views made (an id from the
   // view range up) is heard through `view` below, never here
   event: (node, kind, value) => {
@@ -270,6 +277,16 @@ const model = createModel({ claude: () => /** @type {any} */ (globalThis).claude
 /** A Program's tool calls and the listings ahead of them (web/tools.js): the core says when and what. */
 const tools = createTools({ claude: () => /** @type {any} */ (globalThis).claude });
 
+/** A Program's `Fetch` on a plain page (web/fetch.js): the core says when and what, and the browser sends it. */
+const fetcher = createFetcher({
+  secrets,
+  fetch: (request) => fetch(request),
+  Request: globalThis.Request,
+  Headers: globalThis.Headers,
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (h) => clearTimeout(h),
+});
+
 /** Where the page keeps the run's `persist` values: the artifact's `db`, else the browser's storage. */
 const kept = createKeeper(globalThis, { say: (text) => say(text) });
 watchHiding(document, window, kept, () => live("livekeep", []));
@@ -280,6 +297,9 @@ const relayTo = {
   ask: (/** @type {string} */ call) => model.perform(call),
   tool: (/** @type {string} */ call) => tools.perform(call),
   list: (/** @type {string} */ server) => tools.list(server),
+  perform: (/** @type {string} */ call) => fetcher.perform(call),
+  key: (/** @type {import("./secrets.js").KeyAsk} */ ask) => secrets.ask(ask),
+  forgetKeys: (/** @type {string} */ file) => secrets.forget(file),
   kept,
   pictures: { decode: decodePicture, encode: encodePicture },
   core: (/** @type {string} */ op, /** @type {any[]} */ args) => send(op, args),
@@ -377,7 +397,14 @@ const deviceFeed = createDeviceFeed({
   now: () => performance.now(),
 });
 // the page's first user gesture unlocks the devices (a browser gives MIDI only after one)
-for (const kind of ["pointerdown", "keydown"]) document.addEventListener?.(kind, () => { deviceFeed.gesture(); audio.gesture(); }, { capture: true });
+for (const kind of ["pointerdown", "keydown"]) {
+  document.addEventListener?.(kind, (e) => {
+    // a press in a key's dialog unlocks no device: nothing of it reaches the run
+    if (secrets.holds(e)) return;
+    deviceFeed.gesture();
+    audio.gesture();
+  }, { capture: true });
+}
 
 /** The display frames the run worker asks for (`FRAMES`): one in flight, latest wins, at most about half the worker
  * (web/frame-pace.js). */

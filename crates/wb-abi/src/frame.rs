@@ -267,13 +267,20 @@ pub enum Request {
         moves: u32,
     },
     /// A request for its performer `by`: `bytes` an encoded [`crate::LogTail`] of the one entry to remember first,
-    /// `tag` names the answer. `call` is what an ask or a tool call is made with, as JSON, and empty for a fetch
-    /// (`schema::request::PERFORM`).
+    /// `tag` names the answer. `call` is what the performer is given, as JSON (`schema::request::PERFORM`).
     Perform {
         tag: u32,
         by: Performer,
         bytes: Vec<u8>,
         call: String,
+    },
+    /// Ask the page whether it holds a value for `secret`, to be sent to `origin` for `file`, and to ask the person
+    /// where it does not (`schema::request::ASK_KEY`); `tag` names the answer.
+    AskKey {
+        tag: u32,
+        file: String,
+        origin: String,
+        secret: String,
     },
     /// Ask the page what `server` lists (`schema::request::LIST_TOOLS`); `tag` names the answer.
     ListTools {
@@ -533,6 +540,17 @@ impl Frame {
                     let (a, b) = blob.put(bytes);
                     let (c, d) = blob.put(call.as_bytes());
                     [s::request::PERFORM, a, b, c, d, by.word(), *tag]
+                }
+                Request::AskKey {
+                    tag,
+                    file,
+                    origin,
+                    secret,
+                } => {
+                    let (a, b) = blob.put(file.as_bytes());
+                    // neither an origin nor a secret's name holds a space
+                    let (c, d) = blob.put(format!("{origin} {secret}").as_bytes());
+                    [s::request::ASK_KEY, a, b, c, d, 0, *tag]
                 }
                 Request::ListTools { tag, server } => {
                     let (a, b) = blob.put(server.as_bytes());
@@ -841,6 +859,16 @@ impl Frame {
                     step: c[1],
                     moves: c[2],
                 },
+                s::request::ASK_KEY => {
+                    let to = text(c[3], c[4])?;
+                    let (origin, secret) = to.split_once(' ').ok_or(DecodeError::Corrupt("a key's question"))?;
+                    Request::AskKey {
+                        file: text(c[1], c[2])?,
+                        origin: origin.to_string(),
+                        secret: secret.to_string(),
+                        tag: c[6],
+                    }
+                }
                 s::request::LIST_TOOLS => Request::ListTools {
                     server: text(c[1], c[2])?,
                     tag: c[6],
