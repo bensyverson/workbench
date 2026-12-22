@@ -300,3 +300,24 @@ fn a_gpu_answer_is_taken_and_bytes_that_are_not_one_are_refused() {
     let (p, n) = put_bytes(&[1, 2, 3]);
     assert_eq!(live_gpu_answered(p, n), BAD_RUN_MESSAGE);
 }
+
+#[test]
+fn a_fetch_handed_over_is_taken_once() {
+    frame_at(wb_wasm::init());
+    let value =
+        r#"{"T":"0","answers":"got","endpoints":[],"file":"a","opens":1,"request":{"method":"post"},"run":1,"tag":1}"#;
+    let tail = wb_abi::LogTail {
+        cut_to: 0,
+        entries: vec![wb_abi::LogEntry {
+            stamp: 0,
+            kind: wb_core::session_run::log_kind::HANDED,
+            name: "asks".into(),
+            value: value.into(),
+        }],
+    };
+    let (p, n) = put_bytes(&tail.encode());
+    assert_eq!(handed(p, n), 0, "the performer may perform it");
+    assert_eq!(handed(p, n), wb_wasm::code::NOTHING, "and once");
+    let (junk, m) = put_bytes(b"k");
+    assert_eq!(handed(junk, m), wb_wasm::code::NOTHING);
+}

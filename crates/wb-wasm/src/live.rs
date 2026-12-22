@@ -77,6 +77,25 @@ pub extern "C" fn live_pictured(tag: u32, outcome: u32, width: u32, height: u32,
     say(session(|s| s.pictured_frame(tag, outcome, width, height, data)))
 }
 
+/// The performer's answer to the fetch under `tag`: the response's `status`, its `headers` as a JSON array of
+/// `[name, value]` pairs and its `body`, or in `why`, when not empty, why there is none. 0 when the tag is no fetch's.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_fetched(
+    tag: u32,
+    status: u32,
+    headers: *const u8,
+    headers_len: usize,
+    body: *const u8,
+    body_len: usize,
+    why: *const u8,
+    why_len: usize,
+) -> i32 {
+    let headers = String::from_utf8_lossy(bytes(headers, headers_len));
+    let why = String::from_utf8_lossy(bytes(why, why_len));
+    let body = bytes(body, body_len).to_vec();
+    say(session(|s| s.fetched_frame(tag, status, &headers, body, &why)))
+}
+
 /// Where the page runs (`page` or `artifact`) and what `?deny=` took away (capability names, comma-separated): the session
 /// compares a new run's host capabilities with them up front (`wb_host`). A word that names no place or capability is not
 /// ignored: the session refuses every run, with a finding listing the known names, until the host gives good ones. The

@@ -267,6 +267,7 @@ fn the_frame_carries_a_run_request() {
     let f = wb_abi::Frame {
         requests: vec![Request::Run {
             job: 7,
+            worker: 1,
             bytes: job().encode(),
         }],
         ..Default::default()

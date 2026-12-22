@@ -2,7 +2,7 @@
 //! place may perform it. Every refusal sits beside the case that must still work.
 
 use wb_base::Value;
-use wb_host::{Capability, CapabilitySet, Offers, Place, origin_problem, request_problem, response_headers};
+use wb_host::{Capability, CapabilitySet, Offers, Place, origin_problem, request_problem, response_headers, writes};
 
 fn json(text: &str) -> Value {
     wb_base::parse(text).expect("json")
@@ -214,6 +214,14 @@ fn a_body_goes_with_a_method_that_writes() {
     assert_eq!(request_problem(&post, &endpoints(), 10), None);
     assert!(request_problem(&request(PLAIN, &[]), &endpoints(), 10).is_some());
     assert!(request_problem(&request(PLAIN, &[("method", Value::string("head"))]), &endpoints(), 1).is_some());
+}
+
+#[test]
+fn an_ask_is_a_read_and_a_request_of_an_unknown_kind_a_write() {
+    assert!(writes(&json(r#"{"method": "post"}"#)));
+    assert!(!writes(&json(r#"{"method": "head"}"#)));
+    assert!(!writes(&json(r#"{"messages": [], "to": {"tier": "fast"}}"#)));
+    assert!(writes(&json(r#"{"name": "a.txt"}"#)));
 }
 
 #[test]

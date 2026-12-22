@@ -45,6 +45,25 @@ pub extern "C" fn at_step(step: u32, moves: u32) -> i32 {
     crate::with(|s| s.session.at_step(step, moves, 0.0).map_or(0, |f| crate::answer(s, f)))
 }
 
+/// What the run worker handed over for performing (a `PERFORM` request's bytes), for the editor core to remember before
+/// anything performs it: 0 when the performer may, which it may once, else `code::NOTHING`.
+#[unsafe(no_mangle)]
+pub extern "C" fn handed(bytes: *const u8, len: usize) -> i32 {
+    let took = crate::with(|s| s.session.handed(crate::bytes(bytes, len)));
+    if took { 0 } else { crate::code::NOTHING }
+}
+
+/// The page dropped `job` unposted, as made for a run worker since thrown away (`replaced` of them by the page's count):
+/// the frame holds the job made again. 0 when none is out.
+#[unsafe(no_mangle)]
+pub extern "C" fn run_dropped(job: u32, replaced: u32, now: f64) -> i32 {
+    crate::with(|s| {
+        s.session
+            .run_dropped(job, replaced, now)
+            .map_or(0, |f| crate::answer(s, f))
+    })
+}
+
 /// An encoded `wb_abi::LogTail` from the run worker.
 #[unsafe(no_mangle)]
 pub extern "C" fn log_tail(bytes: *const u8, len: usize) -> i32 {

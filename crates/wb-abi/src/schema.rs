@@ -120,7 +120,7 @@ table! {
         DOWNLOAD = 2,
         /// Call `bundle` with the wasm bytes the page holds.
         NEED_WASM = 3,
-        /// Hand the bytes (`a` offset, `b` length in the blob) to the run worker as its job, tagged `c`; its report goes to `apply_report`, or `run_failed(c, message)` if the worker died.
+        /// Hand the bytes (`a` offset, `b` length in the blob) to the run worker as its job, tagged `c`, made when the core had heard of `d` run workers thrown away (one made for a worker since gone is dropped and told to `run_dropped`); its report goes to `apply_report`, or `run_failed(c, message)` if the worker died.
         RUN = 4,
         // 5 was `CANCEL_RUN`, retired by the session leaf (uE2G9V) with no version bump: the core stopped sending it,
         // and an edit no longer stops the run worker. The number stays unused.
@@ -186,7 +186,7 @@ table! {
         KEPT_SAVE = 41,
         /// The kept values are not read or written, and why (additive): `a`/`b` the message, for the person.
         KEPT_REFUSED = 42,
-        /// A `Fetch` for the side that performs it (additive, no `VERSION` bump): `a`/`b` an encoded `LogTail` of one entry, what is handed over, `f` the run's tag for it. A page that performs (none does yet) has the editor core's `handed` remember the bytes BEFORE it performs, and performs only what that call accepted; the answer names the tag.
+        /// A `Fetch` for the side that performs it (additive, no `VERSION` bump): `a`/`b` an encoded `LogTail`: what is handed over, behind what the run has to say first, `f` the run's tag for it. A page that performs (none does yet) has the editor core's `handed` remember the bytes BEFORE it performs, and performs only what that call accepted; the answer goes to the run worker's `live_fetched` with the tag.
         PERFORM = 43,
     }
 }

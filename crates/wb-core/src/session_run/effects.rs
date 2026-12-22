@@ -7,12 +7,13 @@ use super::SessionRun;
 use super::frames::patches_frame;
 use super::handed::{self, Handed};
 use super::store::Stored;
+use super::writes::{self, Writes};
 use crate::downloads::Downloads;
 use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
 use wb_abi::{Frame, LogEntry, LogTail, Patch, Request};
-use wb_base::{Value, canonical};
-use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, header_size};
+use wb_base::{Value, canonical, parse};
+use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, auth_header, header_size, response_headers};
 use wb_run::{Answered, Asked, Outcome, Refusal, Seconds};
 
 /// The tags of the files a step saves start here, apart from the tags of an action's files.
@@ -42,6 +43,12 @@ pub(super) struct Effects {
     /// Writes the store has not confirmed the values for yet, in push order, each with the save it waits on (`None`:
     /// the store is not read yet).
     waiting: Vec<(Option<u32>, Asked)>,
+    /// The writes the file's runs handed over (`writes.rs`): kept from run to run.
+    writes: Writes,
+    /// What this recovered run held before its worker was lost, to hold again as it pushes it again.
+    held_before: Vec<(String, Seconds)>,
+    /// What the editor core has yet to hear of the writes, in order.
+    notes: Vec<LogEntry>,
     /// What workers before this one handed to the performer and no outcome is logged for.
     remembered: Vec<Handed>,
     /// Nothing pushed up to here is performed: a worker before this one may have.
@@ -66,6 +73,9 @@ impl Default for Effects {
             last_fetch: FIRST_FETCH_TAG,
             fetches: Vec::new(),
             waiting: Vec::new(),
+            writes: Writes::default(),
+            held_before: Vec::new(),
+            notes: Vec::new(),
             remembered: Vec::new(),
             performed_to: None,
             any_handed: false,
@@ -85,14 +95,58 @@ impl Effects {
         self.out.clear();
         self.fetches.clear();
         self.waiting.clear();
+        self.held_before.clear();
         self.remembered.clear();
         self.performed_to = None;
         self.any_handed = false;
         self.forget = None;
     }
 
-    pub(super) fn take_forget(&mut self) -> Option<LogEntry> {
-        self.forget.take().map(handed::forget_entry)
+    /// What the editor core is to forget or note, to go ahead of whatever is handed over next.
+    pub(super) fn take_forget(&mut self) -> Vec<LogEntry> {
+        let branch = self.forget.take().map(handed::forget_entry);
+        branch.into_iter().chain(std::mem::take(&mut self.notes)).collect()
+    }
+
+    /// A job says a person has started a run `opens` times: what was handed over before the latest is forgotten.
+    pub(super) fn start_writes(&mut self, opens: u32) {
+        self.writes.start(opens);
+    }
+
+    /// A job's kept writes, for a worker that has heard none.
+    pub(super) fn seed_writes(&mut self, entries: &[LogEntry]) -> u32 {
+        self.writes.seed(entries)
+    }
+
+    pub(super) fn newest_run(&self, file: &str) -> Option<u32> {
+        self.writes.newest_run(file)
+    }
+
+    /// A person started the run of `file` afresh: its writes are forgotten, here and in the editor core.
+    pub(super) fn forget_writes(&mut self, file: &str) {
+        self.writes.forget(file);
+        self.notes.push(writes::forget_entry(file));
+    }
+
+    /// The recovered run `run` of `file` holds again what it had held.
+    pub(super) fn recover_holds(&mut self, file: &str, run: u32) {
+        self.held_before = self.writes.held_by(file, run);
+    }
+
+    /// Whether `asked`, a write of run `run` of `file`, is one an earlier run handed over and is so held back.
+    fn holds_back(&mut self, asked: &Asked, file: &str, run: u32) -> bool {
+        let key = writes::key(&asked.request);
+        let again = self.held_before.iter().position(|(k, t)| *k == key && asked.t <= *t);
+        if let Some(at) = again {
+            self.held_before.remove(at);
+            return true;
+        }
+        if !self.writes.owes(file, run, &key) {
+            return false;
+        }
+        let note = self.writes.hold(file, run, &key, asked.t);
+        self.notes.push(note);
+        true
     }
 
     /// A recovery: `remembered` was handed over by the workers before, and `log` holds what came of some of it.
@@ -117,6 +171,33 @@ impl Effects {
     fn answer(&mut self, asked: Asked, outcome: Outcome) {
         self.due.push_back((asked, outcome));
     }
+}
+
+/// The outcome of `asked` for a response: the headers kept are those `[host.response-headers]` names.
+pub(crate) fn fetched(asked: &Asked, status: u16, headers: &[(String, String)], body: Vec<u8>) -> Outcome {
+    let want: Vec<String> = asked
+        .request
+        .get("want")
+        .and_then(Value::as_array)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|w| w.as_str().map(str::to_string))
+        .collect();
+    let auth = asked.request.get("to").and_then(auth_header);
+    Outcome::fetched(status, response_headers(headers, &want, auth.as_deref()), body)
+}
+
+/// A JSON array of `[name, value]` pairs; what is none of that is left out.
+fn header_pairs(json: &str) -> Vec<(String, String)> {
+    let pairs = parse(json).ok();
+    let pairs = pairs.as_ref().and_then(Value::as_array).unwrap_or_default();
+    pairs
+        .iter()
+        .filter_map(|p| match p.as_array()? {
+            [name, value] => Some((name.as_str()?.to_owned(), value.as_str()?.to_owned())),
+            _ => None,
+        })
+        .collect()
 }
 
 fn interrupted() -> Outcome {
@@ -188,6 +269,13 @@ impl SessionRun {
         }
         if self.host.denies(cap) {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+        }
+        // an earlier run of the file handed it over, and nobody asked for it again
+        if cap == Capability::NetCall
+            && wb_host::writes(&asked.request)
+            && self.effects.holds_back(&asked, &self.name, self.run_id)
+        {
+            return self.effects.answer(asked, interrupted());
         }
         match asked.effect.request {
             "Save" => self.save(asked),
@@ -263,10 +351,16 @@ impl SessionRun {
         self.note_branch();
         self.effects.last_fetch += 1;
         let tag = self.effects.last_fetch;
+        // tallied at the person's latest start heard of, which may be past the run's own
+        let opens = self.effects.writes.opens();
+        if wb_host::writes(&asked.request) {
+            let key = writes::key(&asked.request);
+            self.effects.writes.written(&self.name, opens, self.run_id, &key);
+        }
         if self.host.place() == Place::Headless {
             self.effects.fetches.push(tag);
         } else if let Some(live) = &self.live {
-            let entry = Handed::of(&asked, self.run_id, &self.name, tag, live.endpoints()).entry();
+            let entry = Handed::of(&asked, self.run_id, opens, &self.name, tag, live.endpoints()).entry();
             let tail = LogTail {
                 cut_to: 0,
                 entries: self.effects.take_forget().into_iter().chain([entry]).collect(),
@@ -314,6 +408,7 @@ impl SessionRun {
         let Some(at) = self.live.as_mut().and_then(crate::live::Live::take_branch) else {
             return;
         };
+        self.effects.held_before.retain(|(_, t)| at.is_some_and(|at| *t <= at));
         if !self.effects.any_handed {
             return;
         }
@@ -484,6 +579,18 @@ impl SessionRun {
             self.effects.answer(asked, outcome);
         }
         self.effects_frame()
+    }
+
+    /// What the page's performer got for the fetch under `tag`: the response, or `why` when there is none. `None` when
+    /// the tag is no fetch this run waits on.
+    pub fn fetched_frame(&mut self, tag: u32, status: u32, headers: &str, body: Vec<u8>, why: &str) -> Option<Frame> {
+        let asked = self.effect_of(tag).filter(|_| tag > FIRST_FETCH_TAG)?;
+        let outcome = match u16::try_from(status) {
+            _ if !why.is_empty() => Outcome::Failed(why.to_owned()),
+            Ok(status) => fetched(asked, status, &header_pairs(headers), body),
+            Err(_) => Outcome::Failed("the status is none".to_owned()),
+        };
+        Some(self.effect_answered(tag, outcome))
     }
 
     /// The requests and answers since the last call.

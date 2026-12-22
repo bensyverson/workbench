@@ -80,6 +80,9 @@ pub(crate) fn job(n: u32, text: &str) -> RunJob {
         step: n,
         base_step: n.saturating_sub(1),
         kind: job_kind::TEXT,
+        // as the editor core says after the one `load` of `Page`
+        opens: 1,
+        tally: true,
         ..RunJob::default()
     }
 }
@@ -96,6 +99,8 @@ pub(crate) struct Page {
     pub(crate) wall: u32,
     /// Whether the frames' log tails reach the editor core.
     pub(crate) log_arrives: bool,
+    /// The run workers the page has thrown away (web/runner.js counts them).
+    pub(crate) replaced: u32,
 }
 
 pub(crate) fn worker(denied: &[Capability]) -> SessionRun {
@@ -122,6 +127,7 @@ impl Page {
             denied: denied.to_vec(),
             wall: 0,
             log_arrives: true,
+            replaced: 0,
         }
     }
 
@@ -358,9 +364,33 @@ pub(crate) fn opened(first: &str) -> Page {
 impl Page {
     /// The run worker trapped or stopped: thrown away, the editor core told (web/boot.js `runReplaced`).
     pub(crate) fn trap(&mut self) {
+        self.replaced += 1;
         self.core.run_replaced();
         self.run = worker(&self.denied);
         self.confirms.clear();
+    }
+
+    /// The runner drops `queued`, a job made before the worker was thrown away (web/test/runner.test.mjs has the
+    /// runner's side), and tells the editor core, whose job made again the fresh worker takes.
+    pub(crate) fn remake(&mut self, queued: &RunJob) -> Taken {
+        let f = self
+            .core
+            .run_dropped(queued.job, self.replaced, 0.0)
+            .expect("made again");
+        let job = f
+            .requests
+            .iter()
+            .find_map(|r| match r {
+                Request::Run { bytes, worker, .. } => {
+                    assert_eq!(*worker, self.replaced, "a job for the worker in force");
+                    Some(RunJob::decode(bytes).expect("a job"))
+                }
+                _ => None,
+            })
+            .expect("a job");
+        let taken = self.take(&job);
+        self.drain();
+        taken
     }
 
     /// The editor's text becomes `text`, settles and is run.

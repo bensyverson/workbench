@@ -43,6 +43,12 @@ pub struct RunJob {
     /// The Program the person chose to open (`wb:open`, the Run pane's Program picker); `None` opens the file's first
     /// Program with views.
     pub program: Option<String>,
+    /// How many times a person has started a run (opened a file, chose a Program) by this job: a run the job starts
+    /// after a new one is theirs, and one an edit starts is not.
+    pub opens: u32,
+    /// The log carries the editor core's tally of the writes handed over, an empty one too: a worker that never took
+    /// one cannot tell what a new run would repeat.
+    pub tally: bool,
 }
 
 /// A package file of a step: its path and its bytes, as the file is (a Bench module is UTF-8 text; a picture or a ROM is
@@ -161,6 +167,8 @@ impl RunJob {
         self.log.write(&mut w);
         w.word(u32::from(self.program.is_some()));
         w.str(self.program.as_deref().unwrap_or(""));
+        w.word(self.opens);
+        w.word(u32::from(self.tally));
         w.0
     }
 
@@ -195,6 +203,12 @@ impl RunJob {
             _ => return Err(RunDecodeError::Corrupt("program flag")),
         };
         let program = r.str()?;
+        let opens = r.word()?;
+        let tally = match r.word()? {
+            0 => false,
+            1 => true,
+            _ => return Err(RunDecodeError::Corrupt("tally flag")),
+        };
         r.end()?;
         Ok(RunJob {
             job,
@@ -208,6 +222,8 @@ impl RunJob {
             files,
             log,
             program: chosen.then_some(program),
+            opens,
+            tally,
         })
     }
 }

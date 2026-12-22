@@ -17,6 +17,7 @@ import { INSTANCE } from "./dom.js";
  * @property {(name: string, bytes: Uint8Array, type: string) => Promise<{ outcome: number, code: string, message: string }>} offer
  * @property {{ decode: (bytes: Uint8Array, fit: number) => Promise<import("./pictures.js").PictureAnswer>, encode: (rgba: Uint8Array, width: number, height: number, format: number, quality: number) => Promise<import("./pictures.js").PictureAnswer> }} pictures the browser's codecs (web/pictures.js)
  * @property {(text: string) => void} say a short message over the page
+ * @property {(tag: number, bytes: Uint8Array) => Promise<FetchAnswer>} [perform] performs a fetch; the page gives none yet
  * @property {(severity: number, line: string) => void} console prints a finding's line to the browser console
  * @property {() => void} reopened the run's views were drawn afresh (the devices' first gesture unlocks them)
  * @property {{ ask: (id: number, prompt: string, tool: string) => void, abort: (id: number) => void }} agent the in-page agent: `sample` is called, or aborted, for a request of the core's
@@ -37,6 +38,11 @@ export function tellConsole(severity, line, to = console) {
   else if (severity === SEVERITY.WARNING) to.warn(line);
   else to.info(line);
 }
+
+/**
+ * What a performer says of a fetch: the response, or why there is none.
+ * @typedef {{ status?: number, headers?: [string, string][], body?: Uint8Array, why?: string }} FetchAnswer
+ */
 
 /** @typedef {{ kind: number, a: number, b: number, c: number, d: number, e: number, f: number }} Req */
 
@@ -142,6 +148,26 @@ function carryPicture(tag, bytes, work, to) {
 }
 
 /**
+ * A fetch for the page's performer, if it has one, and its answer sent back to the run worker that asked. A performer
+ * that fails answers with why, as every request gets an outcome.
+ * @param {number} tag
+ * @param {Uint8Array} bytes what the editor core remembers and the performer reads
+ * @param {Sinks} to
+ */
+function carryFetch(tag, bytes, to) {
+  const perform = to.perform;
+  if (!perform) return;
+  const current = stampFrom(to);
+  const back = (/** @type {FetchAnswer} */ a) => {
+    if (current()) to.live("livefetched", [tag, a.status ?? 0, JSON.stringify(a.headers ?? []), a.body ?? new Uint8Array(0), a.why ?? ""]);
+  };
+  void Promise.resolve(to.core("handed", [bytes])).then((took) => {
+    if (/** @type {any} */ (took)?.code !== 0) return;
+    void perform(tag, bytes).then(back, (err) => back({ why: String((err && err.message) || err) }));
+  });
+}
+
+/**
  * A request in a frame from the run worker's live views. True when it was carried out; false leaves it to the caller (the
  * frame's timer, the devices and the measuring need the page's own state).
  * @param {import("./abi.js").Frame} f
@@ -187,6 +213,9 @@ export function relayFromRun(f, r, to) {
     });
     case REQUEST.KEPT_REFUSED: to.say(f.str(r.a, r.b)); return true;
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code]), true); return true;
+    // a fetch: the editor core remembers it before the performer hears of it, so a run worker lost from here on does not
+    // send it twice. `handed` says yes with 0. A page with no performer is never asked to perform (web/boot.js gives none).
+    case REQUEST.PERFORM: return carry(f, r.a, r.b, (b) => carryFetch(r.f, b, to));
     case REQUEST.DECODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.decode(b, r.c), to);
     case REQUEST.ENCODE: return carryPicture(r.f, blobAt(f, r.a, r.b), (b) => to.pictures.encode(b, r.c, r.d, r.e & 0xff, r.e >>> 8), to);
     default: return false;

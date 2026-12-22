@@ -17,6 +17,8 @@ pub(crate) struct Handed {
     pub run: u32,
     /// The file the run was opened from.
     pub file: String,
+    /// The `RunJob::opens` last heard of when it was handed over.
+    pub opens: u32,
     /// The worker's tag for it: a worker's only grow, so a message handed over twice is refused.
     pub tag: u32,
     /// The instant of the step that pushed it.
@@ -30,9 +32,10 @@ pub(crate) struct Handed {
 }
 
 impl Handed {
-    pub fn of(asked: &Asked, run: u32, file: &str, tag: u32, endpoints: Vec<Value>) -> Handed {
+    pub fn of(asked: &Asked, run: u32, opens: u32, file: &str, tag: u32, endpoints: Vec<Value>) -> Handed {
         Handed {
             run,
+            opens,
             file: file.to_owned(),
             tag,
             t: asked.t,
@@ -50,6 +53,7 @@ impl Handed {
             ("request", self.request.clone()),
             ("run", Value::Number(f64::from(self.run))),
             ("file", Value::string(self.file.clone())),
+            ("opens", Value::Number(f64::from(self.opens))),
             ("tag", Value::Number(f64::from(self.tag))),
             ("endpoints", Value::Array(self.endpoints.clone())),
         ];
@@ -72,6 +76,7 @@ impl Handed {
         Some(Handed {
             run: j.get("run").and_then(Value::as_f64).unwrap_or(0.0) as u32,
             file: j.get("file")?.as_str()?.to_owned(),
+            opens: j.get("opens").and_then(Value::as_f64).unwrap_or(0.0) as u32,
             tag: j.get("tag").and_then(Value::as_f64)? as u32,
             t: j.get("T").and_then(Value::as_str).and_then(Seconds::parse)?,
             port: e.name.clone(),

@@ -275,6 +275,8 @@ fn a_recovery_runs_the_program_that_was_chosen() {
     let mut p = Page::new();
     let mut chosen = job(1, &text);
     chosen.program = Some("second".into());
+    // as the editor core's job says, after the `load` and the choice below
+    chosen.opens = 3;
     p.core.load("app.bench", &text.encode_utf16().collect::<Vec<_>>(), 0.0);
     p.core.open_program("second", 0.0);
     p.take(&chosen);

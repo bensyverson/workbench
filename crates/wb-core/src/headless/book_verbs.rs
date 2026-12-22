@@ -472,7 +472,7 @@ fn play(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         _ => return Status::error(NO_RUN, "there is no run to play the log on", "run `diagnostics`"),
     };
     let mut text = start.clone();
-    let mut entries = vec![start_entry(&name, &start, &endpoints, 0, "")];
+    let mut entries = vec![start_entry(&name, &start, &endpoints, 0, "", host.editor.opens())];
     entries.extend(log.inputs.iter().map(|i| entry_of(i, &mut text)));
     host.editor.log_tail(wb_abi::LogTail { cut_to: 0, entries });
     host.recover();

@@ -6,9 +6,11 @@
 
 use super::Session;
 use crate::session_run::handed::{self, Handed};
-use crate::session_run::log::{allowed_entry, start_of};
+use crate::session_run::log::{allowed_entry, allowed_of, start_of};
 use crate::session_run::log_kind;
+use crate::session_run::writes;
 use std::collections::BTreeMap;
+use wb_abi::Frame;
 use wb_abi::schema::job_kind;
 use wb_abi::{LogEntry, LogTail, RunJob};
 
@@ -30,7 +32,12 @@ impl Session {
     /// The page's run worker was thrown away, for whatever reason. A worker's tags start over, so the next one's are
     /// new to this core.
     pub fn run_replaced(&mut self) {
-        self.last_tag = 0;
+        self.replaced += 1;
+        self.fresh_worker();
+        self.unran = match self.loss {
+            Loss::Recover { sent } => sent,
+            _ => None,
+        };
         self.loss = match self.loss {
             Loss::Recover { sent: Some(_) } | Loss::Unproved | Loss::Held => Loss::Held,
             _ if self.has_run_to_recover() => Loss::Recover { sent: None },
@@ -38,14 +45,46 @@ impl Session {
         };
     }
 
+    /// The page dropped `job` unposted, as made for a run worker since thrown away (`replaced` of them by its count):
+    /// the job was never tried, so it is made again from the text in force, with what a fresh worker needs.
+    pub fn run_dropped(&mut self, job: u32, replaced: u32, now: f64) -> Option<Frame> {
+        // a word of a replacement that never arrived: taken now, or every job after it would be dropped too
+        if replaced > self.replaced {
+            self.run_replaced();
+            self.replaced = replaced;
+        }
+        // a recovery that never ran did not fail
+        if self.unran.take_if(|unran| *unran == job).is_some() && self.loss == Loss::Held {
+            self.loss = Loss::Recover { sent: None };
+        }
+        self.running?;
+        self.settle();
+        Some(self.frame(now, None))
+    }
+
     /// The page stopped recovering lost runs (its loss cap): no log is replayed again.
     pub fn run_gave_up(&mut self) {
+        self.unran = None;
         self.loss = Loss::Held;
+    }
+
+    /// The worker in force may have heard nothing: its tags start over, and the tally goes with every job until it
+    /// answers one.
+    fn fresh_worker(&mut self) {
+        self.last_tag = 0;
+        self.tally_job = None;
+        self.tally_taken = false;
+    }
+
+    /// A report for `job`: a worker that took a job carrying the tally has it.
+    pub(super) fn tally_heard(&mut self, job: u32) {
+        self.tally_taken |= self.tally_job.is_some_and(|first| job >= first);
     }
 
     /// A recovery job went out.
     pub(super) fn recovery_sent(&mut self, job: u32) {
-        self.last_tag = 0;
+        self.fresh_worker();
+        self.tally_job = Some(job);
         self.loss = Loss::Recover { sent: Some(job) };
     }
 
@@ -63,6 +102,8 @@ impl Session {
             Loss::Recover { .. } => {
                 job.kind = job_kind::RECOVER_THEN_TEXT;
                 job.log = self.kept_log();
+                job.tally = true;
+                self.tally_job.get_or_insert(self.job + 1);
                 // the number `settle` is about to give the job
                 self.loss = Loss::Recover {
                     sent: Some(self.job + 1),
@@ -72,11 +113,33 @@ impl Session {
             Loss::Held => job.kind = job_kind::TEXT_AFTER_LOSS,
             Loss::None | Loss::Unproved => {}
         }
+        // the endpoints go with every job, the tally only until the worker is known to have it
         job.log.entries = self.allowed_entries().collect();
+        if !self.tally_taken {
+            job.log.entries.extend(self.writes.entries());
+            job.tally = true;
+            self.tally_job.get_or_insert(self.job + 1);
+        }
     }
 
     fn allowed_entries(&self) -> impl Iterator<Item = LogEntry> {
         self.allowed.iter().map(|(name, list)| allowed_entry(name, list))
+    }
+
+    /// What a recovery carries beside the log: each file's endpoints and the writes handed over.
+    fn side_entries(&self) -> Vec<LogEntry> {
+        self.allowed_entries().chain(self.writes.entries()).collect()
+    }
+
+    /// The `RunJob::opens` of the jobs made now.
+    pub(crate) fn opens(&self) -> u32 {
+        self.opens
+    }
+
+    /// A person starts a run (opens a file, chooses a Program): what was handed over before is no longer held back.
+    pub(super) fn person_starts(&mut self) {
+        self.opens += 1;
+        self.writes.start(self.opens);
     }
 
     /// What the editor core holds of the open Program's run: its log and what it handed over. Another file's are
@@ -113,7 +176,7 @@ impl Session {
     pub(super) fn kept_log(&self) -> LogTail {
         let (mut entries, handed) = self.kept_of_entry();
         entries.extend(handed);
-        entries.extend(self.allowed_entries());
+        entries.extend(self.side_entries());
         LogTail { cut_to: 0, entries }
     }
 
@@ -130,6 +193,11 @@ impl Session {
             return false;
         }
         self.last_tag = new.tag;
+        self.writes.take_notes(&mut tail.entries);
+        if wb_host::writes(&new.request) {
+            let key = writes::key(&new.request);
+            self.writes.written(&new.file, new.opens, new.run, &key);
+        }
         // a branch the run left travels ahead of what it hands over; a cut past 0 keeps a start entry out of it
         handed::apply_tail(&mut self.handed, 1, &mut tail.entries);
         self.handed
@@ -142,6 +210,19 @@ impl Session {
     pub fn log_tail(&mut self, mut tail: LogTail) {
         let cut = tail.cut_to as usize;
         if cut > self.run_log.len() {
+            return;
+        }
+        self.writes.take_notes(&mut tail.entries);
+        tail.entries.retain(|e| {
+            let list = allowed_of(e);
+            let kept = list.is_none();
+            if let Some(list) = list {
+                self.allowed.insert(e.name.clone(), list);
+            }
+            kept
+        });
+        // a tail of those alone says nothing of the log
+        if tail.cut_to == 0 && tail.entries.is_empty() {
             return;
         }
         self.loss = Loss::None;

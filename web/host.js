@@ -197,6 +197,14 @@ export function makeCore(x) {
       const [p, n] = putBytes(data);
       try { return x.live_pictured(tag, outcome, width, height, p, n); } finally { free(p, n); }
     },
+    // what the page's performer got for a fetch, or why it got nothing
+    livefetched: (/** @type {number} */ tag, /** @type {number} */ status, /** @type {string} */ headers, /** @type {Uint8Array} */ body, /** @type {string} */ why) => {
+      tellWall();
+      const [p, n] = putBytes(new TextEncoder().encode(headers));
+      const [q, m] = putBytes(body);
+      const [r, o] = putBytes(new TextEncoder().encode(why));
+      try { return x.live_fetched(tag, status, p, n, q, m, r, o); } finally { free(p, n); free(q, m); free(r, o); }
+    },
     // what the page keeps for a run's `persist` values (web/keep.js), or that it could not read it
     livekept: (/** @type {number} */ status, /** @type {Uint8Array} */ found) => {
       if (typeof x.live_kept !== "function") return 0; // a core older than the page's modules keeps nothing
@@ -246,9 +254,16 @@ export function makeCore(x) {
       const [p, n] = putBytes(bytes);
       try { return x.chrome_event(p, n, t); } finally { free(p, n); }
     },
+    // a fetch the run worker hands over for performing: remembered before anything performs it (0: perform it)
+    handed: (/** @type {Uint8Array} */ bytes) => {
+      const [p, n] = putBytes(bytes);
+      try { return x.handed(p, n); } finally { free(p, n); }
+    },
     runlost: () => x.run_lost(),
     runreplaced: () => x.run_replaced(),
     rungaveup: () => x.run_gave_up(),
+    // a job the run worker's queue dropped as made for a worker since thrown away
+    rundropped: (/** @type {number} */ job, /** @type {number} */ replaced, /** @type {number} */ t) => x.run_dropped(job, replaced, t),
     // a live frame's commits, as the bytes the run worker wrote (`wb_abi::encode_commits`): the page never reads them
     commit: (/** @type {Uint8Array} */ bytes, /** @type {number} */ moves, /** @type {number} */ t) => {
       const [p, n] = putBytes(bytes);
@@ -442,13 +457,14 @@ export function createHost(wasmBytes, hooks) {
    * editor core runs it itself (the same wasm), as it must where there is no Worker at all.
    * @param {number} job
    * @param {Uint8Array} bytes
+   * @param {number=} made the run workers thrown away that the core had heard of when it made the job
    * @returns {Promise<import("./runner.js").RunResult>}
    */
-  async function run(job, bytes) {
+  async function run(job, bytes, made) {
     // Job numbers restart with the core, so an answer for a job of a core that has since been
     // replaced must say nothing: a `runfailed` for it could stop the new core's job of that number.
     const mine = generation;
-    const r = await runner.run(job, bytes);
+    const r = await runner.run(job, bytes, made);
     if (mine !== generation) return { cancelled: true };
     if (!r.unavailable) {
       liveOn = "runner";

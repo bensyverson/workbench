@@ -39,9 +39,10 @@ export const UPDATING_MS = 250;
 /**
  * What a run came to: `report` (the worker's bytes, to hand to the editor core), `failed` (the
  * worker died or refused: the message), `superseded` (a newer job came before it was posted, so it never ran),
- * `lost` (the watchdog replaced the worker: the page asks for a recovery job), `cancelled` (the core restarted), or
+ * `lost` (the watchdog replaced the worker: the page asks for a recovery job), `dropped` (made for a worker since thrown
+ * away, so never posted: `replaced` of them by now), `cancelled` (the core restarted), or
  * `unavailable` (no worker could start, so the caller runs it some other way).
- * @typedef {{ report?: ArrayBuffer, failed?: string, superseded?: boolean, lost?: boolean, cancelled?: boolean, unavailable?: boolean }} RunResult
+ * @typedef {{ report?: ArrayBuffer, failed?: string, superseded?: boolean, lost?: boolean, cancelled?: boolean, unavailable?: boolean, dropped?: boolean, replaced?: number }} RunResult
  */
 
 /**
@@ -66,9 +67,12 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   let epoch = 0;
   /** @type {{ id: number, job: number, res: (r: RunResult) => void, trace: RunTrace } | null} */
   let pending = null;
-  /** The one job not yet posted: a newer one replaces it (latest wins). @type {{ job: number, bytes: Uint8Array, res: (r: RunResult) => void } | null} */
+  /** The one job not yet posted: a newer one replaces it (latest wins). @type {{ job: number, bytes: Uint8Array, made: number, res: (r: RunResult) => void } | null} */
   let next = null;
   let pumping = false;
+  /** How many workers were thrown away since the core started: a job made before the latest is never posted, since it
+   * holds what the core had for a worker that is gone. */
+  let replaced = 0;
   /** The job of the last report handed to the page while no newer job has been posted: the run worker may still hold it (the
    * report said `DEFERRED`: it waits for the store or a replay), which the page cannot read, so the editor core may still
    * have it out. Said by `takeHeld` when the worker is replaced with no run pending. @type {number | null} */
@@ -197,7 +201,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
           pending = null;
           if (p) p.res({ failed: "the run worker stopped" });
           // One that worked and then died is replaced; one that never started is not tried again.
-          hooks.onReplaced?.();
+          thrownAway();
           if (up) spawn(true);
         }
       };
@@ -286,8 +290,17 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     drain();
     if (worker) worker.terminate();
     worker = null;
-    hooks.onReplaced?.();
+    thrownAway();
     spawn(true);
+  }
+
+  /** A worker is gone: the job waiting was made for it, and the page is told. */
+  function thrownAway() {
+    replaced++;
+    const n = next;
+    next = null;
+    if (n) n.res({ dropped: true, replaced });
+    hooks.onReplaced?.();
   }
 
   /**
@@ -295,12 +308,14 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
    * resolves `superseded`. Resolves when the report is back, the worker was lost or reset, or no worker is there.
    * @param {number} job
    * @param {Uint8Array} bytes
+   * @param {number=} made the workers thrown away that the job's maker had heard of
    * @returns {Promise<RunResult>}
    */
-  function run(job, bytes) {
+  function run(job, bytes, made = replaced) {
     return new Promise((res) => {
+      if (made !== replaced) return res({ dropped: true, replaced });
       if (next) next.res({ superseded: true });
-      next = { job, bytes, res };
+      next = { job, bytes, made, res };
       void pump();
     });
   }
@@ -345,6 +360,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     drain();
     epoch++;
     held = null;
+    replaced = 0;
     const p = pending;
     pending = null;
     if (p) {

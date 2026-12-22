@@ -26,6 +26,13 @@ pub mod log_kind {
     pub const FORGET: u32 = 8;
     /// The endpoints a file's run may call, kept beside the log for a worker that has no run of that file.
     pub const ALLOWED: u32 = 9;
+    /// The writes a file's runs handed over, kept beside the log so that a restarted run does not repeat them
+    /// (`writes.rs`).
+    pub const WRITES: u32 = 10;
+    /// In a tail: a run held a write back.
+    pub const HELD_BACK: u32 = 11;
+    /// In a tail: a person started the run anew, and a file's writes are forgotten.
+    pub const FORGET_WRITES: u32 = 12;
 }
 
 fn kind_of(k: InputKind) -> u32 {
@@ -51,12 +58,14 @@ pub struct Start {
     pub run: u32,
     /// The Program of the file the run plays, where the entry names one.
     pub program: Option<String>,
+    /// The `RunJob::opens` of the job that started the run.
+    pub opens: u32,
 }
 
 /// The entry that opens a run's log. Its value is the text alone for a run with no endpoints, and else an object, so
 /// that the list lives as long as the log does.
-pub fn start_entry(name: &str, text: &str, endpoints: &[Value], run: u32, program: &str) -> LogEntry {
-    let value = if endpoints.is_empty() {
+pub fn start_entry(name: &str, text: &str, endpoints: &[Value], run: u32, program: &str, opens: u32) -> LogEntry {
+    let value = if endpoints.is_empty() && opens == 0 {
         Value::string(text)
     } else {
         Value::object([
@@ -64,6 +73,7 @@ pub fn start_entry(name: &str, text: &str, endpoints: &[Value], run: u32, progra
             ("endpoints", Value::Array(endpoints.to_vec())),
             ("run", Value::Number(f64::from(run))),
             ("program", Value::string(program)),
+            ("opens", Value::Number(f64::from(opens))),
         ])
     };
     LogEntry {
@@ -116,6 +126,7 @@ pub fn start_of(e: &LogEntry) -> Option<Start> {
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
             .map(str::to_owned),
+        opens: value.get("opens").and_then(Value::as_f64).unwrap_or(0.0) as u32,
     })
 }
 

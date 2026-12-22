@@ -5,9 +5,10 @@ use super::ask::{answered, ask_text};
 use super::effects::MOST_REQUESTS;
 use super::host::Host;
 use super::responses::Answer;
+use crate::session_run::fetched;
 use wb_base::{Value, canonical};
-use wb_host::{auth_header, response_headers, writes};
-use wb_run::{Asked, Outcome, Refusal};
+use wb_host::writes;
+use wb_run::{Outcome, Refusal};
 
 /// A `Fetch` as Bench text: its endpoint's origin, its body by its size, and last the name of the secret it sends.
 pub(super) fn fetch_text(request: &Value) -> String {
@@ -44,20 +45,6 @@ pub(super) fn fetch_text(request: &Value) -> String {
     )
 }
 
-/// The outcome of `asked` for a response: the headers kept are the ones a place that performs it would keep.
-fn done(asked: &Asked, status: u16, headers: &[(String, String)], body: Vec<u8>) -> Outcome {
-    let want: Vec<String> = asked
-        .request
-        .get("want")
-        .and_then(Value::as_array)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|w| w.as_str().map(str::to_string))
-        .collect();
-    let auth = asked.request.get("to").and_then(auth_header);
-    Outcome::fetched(status, response_headers(headers, &want, auth.as_deref()), body)
-}
-
 impl Host {
     /// Answers the fetch or the ask under `tag`. Past the most one command answers, it waits for the next command: every request
     /// gets an outcome.
@@ -71,8 +58,7 @@ impl Host {
             return;
         }
         // what was kept before this write was performed is said before its answer
-        let asks = asked.effect.request == "Ask";
-        if !asks && writes(&asked.request) {
+        if writes(&asked.request) {
             self.files_out.rows.append(&mut self.kept_rows);
         }
         self.files_out.fetches += 1;
@@ -87,7 +73,7 @@ impl Host {
         }
         let queued = self.files_out.queued.get_mut(&asked.port).and_then(|q| q.pop_front());
         let outcome = match queued {
-            Some(Outcome::Done) => done(&asked, 200, &[], Vec::new()),
+            Some(Outcome::Done) => fetched(&asked, 200, &[], Vec::new()),
             Some(Outcome::Answered(reply)) => answered(&asked, &reply.text, reply.truncated),
             Some(outcome) => outcome,
             None => match self
@@ -95,13 +81,13 @@ impl Host {
                 .as_mut()
                 .map(|r| r.answer(asked.effect.request, &asked.request))
             {
-                Some(Some(Answer::Done { status, headers, body })) => done(&asked, status, &headers, body),
+                Some(Some(Answer::Done { status, headers, body })) => fetched(&asked, status, &headers, body),
                 Some(Some(Answer::Reply { text, truncated })) => answered(&asked, &text, truncated),
                 Some(Some(Answer::Answered(recorded))) => Outcome::Answered(recorded),
                 Some(Some(Answer::Refused(why))) => Outcome::Refused(why),
                 Some(Some(Answer::Failed(why))) => Outcome::Failed(why),
                 Some(None) => {
-                    let text = if asks {
+                    let text = if asked.effect.request == "Ask" {
                         ask_text(&asked.request)
                     } else {
                         fetch_text(&asked.request)

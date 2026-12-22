@@ -302,7 +302,7 @@ function handle(f) {
     } else if (r.kind === REQUEST.NEED_WASM) {
       void send("bundle", [wasm]);
     } else if (r.kind === REQUEST.RUN) {
-      void startRun(r.c, f.blob.slice(r.a, r.a + r.b));
+      void startRun(r.c, f.blob.slice(r.a, r.a + r.b), r.d);
     }
   }
 }
@@ -310,13 +310,19 @@ function handle(f) {
 /**
  * Runs what the core asked for on the run worker and hands the answer back; the core drops a
  * report whose text changed meanwhile. A job a newer one replaced before it was posted, a run the
- * core's restart threw away, and a run the watchdog lost (the recovery job answers for it) answer nothing.
+ * core's restart threw away, and a run the watchdog lost (the recovery job answers for it) answer nothing. A job made
+ * for a run worker since thrown away is not posted: the core is told, and makes it again.
  * @param {number} job
  * @param {Uint8Array} bytes
+ * @param {number} made
  */
-async function startRun(job, bytes) {
-  const res = await host.run(job, bytes);
+async function startRun(job, bytes, made) {
+  const res = await host.run(job, bytes, made);
   if (res.cancelled || res.superseded || res.lost) return;
+  if (res.dropped) {
+    await send("rundropped", [job, res.replaced, now()]);
+    return;
+  }
   if (res.report) {
     // a report the core dropped as stale answers no frame: its views are stale too
     const shown = await send("report", [res.report]);

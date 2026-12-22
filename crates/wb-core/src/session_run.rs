@@ -19,8 +19,10 @@ pub(crate) mod log;
 mod package;
 mod store;
 mod wall;
+pub(crate) mod writes;
 
 pub use effects::EffectEvent;
+pub(crate) use effects::fetched;
 pub use frames::MOST_BLOCKS_A_PULL;
 pub use log::log_kind;
 pub use wall::WallSource;
@@ -116,8 +118,20 @@ pub struct SessionRun {
     opened_to: BTreeMap<String, Vec<wb_base::Value>>,
     /// The number of the run in force, as its log's start entry and what it hands over name it.
     run_id: u32,
-    /// The number of the job being taken: a new run's `run_id`.
+    /// The number of the job being taken: a new run's `run_id`, when no run had it.
     opening: u32,
+    /// The highest run number this worker knows of.
+    last_run: u32,
+    /// The `RunJob::opens` of the job being taken, and of the job that started the run in force.
+    opening_opens: u32,
+    run_opens: u32,
+    /// The worker has the editor core's tally of the writes, from the first job that carried it, or a person has let it
+    /// run without one.
+    tallied: bool,
+    /// The job a person approved on the card after a loss: the run it starts is theirs, and forgets the file's writes.
+    after_loss: Option<u32>,
+    /// A workbench's endpoint list has yet to be sent to the editor core, which hears a single Program's in its log.
+    tell_allowed: bool,
     /// A performer outside this worker performs `Fetch`es (`with_performer`).
     performer: bool,
     /// A recovered run has yet to offer the store what it holds (`store.rs`).
@@ -303,7 +317,9 @@ impl SessionRun {
             };
             return self.take(&plain, compiler);
         }
-        if job.kind == job_kind::TEXT && self.unrecovered && self.live.is_none() && self.bench.is_none() {
+        // a fresh worker in a page that was not told what was handed over cannot tell what a new run would repeat
+        let untold = !job.tally && !self.tallied && self.host.place() != wb_host::Place::Headless;
+        if job.kind == job_kind::TEXT && (self.unrecovered || untold) && self.live.is_none() && self.bench.is_none() {
             let held = RunJob {
                 kind: job_kind::TEXT_AFTER_LOSS,
                 ..job.clone()
@@ -370,9 +386,17 @@ impl SessionRun {
     fn take_checked(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
         self.prune();
         self.seed_endpoints(job);
-        self.opening = job.job;
+        self.effects.start_writes(job.opens);
         let report = run_job(job, compiler);
         let clean = report.diags.iter().all(|d| d.severity != severity::ERROR);
+        // a person started a run after the one the log is of: that run starts, and the old one is not recovered
+        let plain;
+        let job = if clean && opened_since(job) {
+            plain = without_log(job, job_kind::TEXT);
+            &plain
+        } else {
+            job
+        };
         let recovery = job.kind == job_kind::RECOVER || job.kind == job_kind::RECOVER_THEN_TEXT;
         // A job between a recovery's slices does one slice (a job never waits on a call longer than a slice) and, if the
         // replay is not over, waits for the rest: the latest waiting job wins, as at the runner. Its report is made now
@@ -390,13 +414,7 @@ impl SessionRun {
         // a log that cannot be recovered does not keep the editor's text from running, but a Program that fetches
         // does not start over by itself
         if job.kind == job_kind::RECOVER_THEN_TEXT && answer.taken == Taken::NoRun {
-            let mut log = job.log.clone();
-            log.entries.retain(|e| e.kind == log_kind::ALLOWED);
-            let plain = RunJob {
-                kind: job_kind::TEXT_AFTER_LOSS,
-                log,
-                ..job.clone()
-            };
+            let plain = without_log(job, job_kind::TEXT_AFTER_LOSS);
             return self.take_checked(&plain, compiler);
         }
         // a recovery that is to take a text after its replay: answered when the replay ends (at once, if there is none)
@@ -429,6 +447,8 @@ impl SessionRun {
 
     /// Takes a job whose report (`run_job`) is made: the run takes its text, or a recovery opens.
     fn apply(&mut self, job: &RunJob, mut report: RunReport) -> Answer {
+        self.opening = job.job;
+        self.opening_opens = job.opens;
         let clean = report.diags.iter().all(|d| d.severity != severity::ERROR);
         let recovery = job.kind == job_kind::RECOVER || job.kind == job_kind::RECOVER_THEN_TEXT;
         // another file is not an edit of this run's text: its run ends, whether or not the new file builds
@@ -461,7 +481,11 @@ impl SessionRun {
             return self.deferred(job.job);
         } else {
             let same_code = job.kind == job_kind::TEXT && job.files == self.files;
-            if let Some(bench) = &mut self.bench {
+            // a person opened the file again: a new run, not an edit of this one
+            let reopened = job.opens > self.run_opens;
+            if reopened && self.bench.is_some() {
+                self.judge_whole(job, "the file was opened again", &mut report)
+            } else if let Some(bench) = &mut self.bench {
                 // a workbench's edit is taken in place by its composed run; its timeline is not the editor's yet
                 // other package files are a new version of them under the same timeline: the parts of the edited
                 // package are built again, the rest keep their state
@@ -493,6 +517,7 @@ impl SessionRun {
                     {
                         self.judge_whole(job, "another Program was opened", &mut report)
                     }
+                    (Some(_), _) if reopened => self.judge_whole(job, "the file was opened again", &mut report),
                     (Some(live), true) => match retext_noting(live, &job.text) {
                         Ok((patches, at, was)) => {
                             self.pending.extend(patches);
@@ -737,6 +762,9 @@ impl SessionRun {
         self.halts_unsent = true;
         self.keeper.forget_unwritten();
         self.effects.forget_run();
+        self.number_run(name);
+        self.tell_allowed = true;
+        self.unrecovered = false;
         self.live = None;
         self.bench = Some(bench);
         self.fresh = true;
@@ -793,7 +821,7 @@ impl SessionRun {
         self.say_recovered = false;
         self.unrecovered = false;
         self.log_text = live.opened_text().to_owned();
-        self.run_id = self.opening;
+        self.number_run(name);
         self.bench = None;
         self.live = Some(live);
         self.fresh = true;
@@ -807,6 +835,17 @@ impl SessionRun {
         self.waiting = None;
     }
 
+    /// The run of file `name` about to be in force gets a number no run had, and the writes a person's start since
+    /// the last run forgets.
+    fn number_run(&mut self, name: &str) {
+        self.run_id = self.opening.max(self.last_run + 1);
+        self.last_run = self.run_id;
+        self.run_opens = self.opening_opens;
+        if self.after_loss.take_if(|job| *job == self.opening).is_some() {
+            self.effects.forget_writes(name);
+        }
+    }
+
     /// A fresh worker's recovery job (design61, question 2): a run on the text the kept log opened on, its other entries
     /// queued to replay in slices. With no log the job's own text opens a run.
     fn recover(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
@@ -814,7 +853,7 @@ impl SessionRun {
             .log
             .entries
             .iter()
-            .filter(|e| e.kind != log_kind::ALLOWED)
+            .filter(|e| !matches!(e.kind, log_kind::ALLOWED | log_kind::WRITES))
             .cloned()
             .partition(|e| e.kind == log_kind::HANDED);
         let mut entries = VecDeque::from(rest);
@@ -829,9 +868,13 @@ impl SessionRun {
                 let program = start.program.or_else(|| job.program.clone());
                 (start.name, start.text, Some(start.endpoints), Some(start.run), program)
             }
+            // no log: it is the newest run that handed anything over, or that the tally knows of
             None => {
-                let first = remembered.first();
-                let (endpoints, run) = (first.map(|h| h.endpoints.clone()), first.map(|h| h.run));
+                let handed = remembered.iter().map(|h| h.run).max();
+                let run = handed.max(self.effects.newest_run(&job.name));
+                let newest = remembered.iter().rfind(|h| Some(h.run) == handed);
+                let endpoints = newest.map(|h| h.endpoints.clone());
+                remembered.retain(|h| Some(h.run) == run);
                 (job.name.clone(), job.text.clone(), endpoints, run, job.program.clone())
             }
         };
@@ -845,14 +888,23 @@ impl SessionRun {
         ) {
             Ok(Some(live)) => {
                 self.replace(live, &name);
-                self.run_id = run.unwrap_or(self.run_id);
+                // the person has since opened a text that does not check: this is still the run from before, so the
+                // text that mends it starts theirs
+                if opened_since(job) {
+                    self.run_opens = job.opens.saturating_sub(1);
+                }
+                // a log put there to be played (a book's `play`) is of no run: a new one, with a new number
+                let played = run == Some(0) && endpoints.as_ref().is_some_and(|e| !e.is_empty());
+                self.run_id = run.filter(|r| *r != 0).unwrap_or(self.run_id);
+                self.last_run = self.last_run.max(self.run_id);
+                self.effects.recover_holds(&name, self.run_id);
                 if let (Some(endpoints), Some(live)) = (endpoints, self.live.as_mut()) {
                     live.lock_endpoints(&endpoints);
                     self.opened_to.insert(name.clone(), endpoints);
                 }
                 self.effects.remember(remembered, &entries);
-                // the editor core holds this log: only what follows it is sent
-                self.log_sent = logged.then_some(0);
+                // the editor core holds this log: only what follows it is sent (a played one is sent again, to name its run)
+                self.log_sent = (logged && !played).then_some(0);
                 self.say_recovered = logged;
                 self.offer_all = true;
                 self.replay_base = self.live.as_ref().map_or(0, Live::log_len);
@@ -1026,6 +1078,9 @@ impl SessionRun {
         if self.replaying() {
             return None;
         }
+        if self.live.is_none() {
+            return self.side_tail();
+        }
         let live = self.live.as_ref()?;
         let len = live.log_len();
         let (cut_to, from, mut entries) = match self.log_sent {
@@ -1045,6 +1100,7 @@ impl SessionRun {
                     &live.endpoints(),
                     self.run_id,
                     live.program(),
+                    self.run_opens,
                 );
                 (0, 0, vec![start])
             }
@@ -1058,6 +1114,19 @@ impl SessionRun {
         entries.extend(self.effects.take_forget());
         let heard = std::mem::take(&mut self.say_recovered);
         (!entries.is_empty() || cut || heard).then_some(LogTail { cut_to, entries })
+    }
+
+    /// The tail of a session with no single Program's run: a workbench's endpoint list, and what is noted of the
+    /// writes. It touches no log.
+    fn side_tail(&mut self) -> Option<LogTail> {
+        let mut entries = self.effects.take_forget();
+        if self.bench.is_some()
+            && std::mem::take(&mut self.tell_allowed)
+            && let Some(list) = self.opened_to.get(&self.name)
+        {
+            entries.push(log::allowed_entry(&self.name, list));
+        }
+        (!entries.is_empty()).then_some(LogTail { cut_to: 0, entries })
     }
 
     /// The live views, if the session has a run: for a call that reads or changes the run's state, which replays a
@@ -1465,9 +1534,16 @@ impl SessionRun {
     /// *Run anyway*: the held text is taken. Where it names endpoints the run may not call, its list becomes the run's,
     /// which its log's start entry then says.
     fn run_anyway(&mut self) {
-        let Some((mut job, endpoints)) = self.host.accept() else {
+        let Some((mut job, endpoints, lost)) = self.host.accept() else {
             return;
         };
+        // the press on the card after a loss starts the run: the person's own, unlike an approved edit
+        self.after_loss = lost.then_some(job.job);
+        // and it lets go of a recovery that failed: the text is not turned back into the held one
+        if lost {
+            self.unrecovered = false;
+            self.tallied = true;
+        }
         // the held text is the one the editor holds (a text with errors drops the hold), so it is in force; a move of
         // the timeline since it was judged took the editor to another text, and it follows the run back
         let followed = self.editor_step != job.step;
@@ -1503,6 +1579,7 @@ impl SessionRun {
             }
             if let Some(bench) = self.bench.as_mut() {
                 bench.lock_endpoints(&list);
+                self.tell_allowed = true;
             }
         }
         was
@@ -1512,6 +1589,10 @@ impl SessionRun {
     /// no list for a file takes that one, so an endpoint the person never saw is held here as it is by the worker it
     /// replaced.
     fn seed_endpoints(&mut self, job: &RunJob) {
+        if job.tally && !self.tallied {
+            self.tallied = true;
+            self.last_run = self.last_run.max(self.effects.seed_writes(&job.log.entries));
+        }
         for e in &job.log.entries {
             if let Some(list) = log::allowed_of(e) {
                 self.opened_to.entry(e.name.clone()).or_insert(list);
@@ -1575,6 +1656,32 @@ impl SessionRun {
     pub fn bench_measured(&mut self, bytes: &[u8]) -> Option<Result<Vec<Patch>, MeasureDecodeError>> {
         Some(self.bench.as_mut()?.measured(bytes))
     }
+}
+
+/// `job` as a text of the kind `kind`: of its log only what goes with any job.
+fn without_log(job: &RunJob, kind: u32) -> RunJob {
+    let mut log = job.log.clone();
+    log.entries
+        .retain(|e| matches!(e.kind, log_kind::ALLOWED | log_kind::WRITES));
+    RunJob {
+        kind,
+        log,
+        ..job.clone()
+    }
+}
+
+/// Whether a recovery job's kept run is one a person has since started another in place of: its log's start, or with
+/// no log what it handed over, is from before their latest start.
+fn opened_since(job: &RunJob) -> bool {
+    if !matches!(job.kind, job_kind::RECOVER | job_kind::RECOVER_THEN_TEXT) {
+        return false;
+    }
+    if let Some(start) = job.log.entries.iter().find_map(log::start_of) {
+        // an entry that says none cannot be told from an old one
+        return start.opens > 0 && start.opens < job.opens;
+    }
+    let mut handed = job.log.entries.iter().filter_map(handed::Handed::read).peekable();
+    handed.peek().is_some() && handed.all(|h| h.opens < job.opens)
 }
 
 /// The text in force after the run's first `n` logged inputs: the last rebuild's among them, else the one it opened on.

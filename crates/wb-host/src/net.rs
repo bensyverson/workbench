@@ -281,9 +281,11 @@ pub fn request_problem(request: &Value, endpoints: &[Value], body_len: usize) ->
     None
 }
 
-/// Whether performing `request` changes something: any method but GET and HEAD.
+/// Whether performing `request` changes something: any method but GET and HEAD, and no `Ask` of a model, which is a
+/// read (`[host.ask]`). A request of a kind not known here changes something.
 pub fn writes(request: &Value) -> bool {
-    !matches!(request.get("method").and_then(Value::as_str), Some("get" | "head"))
+    !request.get("to").is_some_and(crate::ask::is_model)
+        && !matches!(request.get("method").and_then(Value::as_str), Some("get" | "head"))
 }
 
 /// The headers of a response an outcome carries: the usual ones and those `want` names, names lowercased, in order,

@@ -126,16 +126,17 @@ impl HostGate {
         self.noted = noted;
     }
 
-    /// *Run anyway*: the held job, to take again with the hold lifted for what it waits on, and the endpoints it
-    /// makes the run's list, if the person was asked about one.
-    pub fn accept(&mut self) -> Option<(RunJob, Option<Vec<Value>>)> {
+    /// *Run anyway*: the held job, to take again with the hold lifted for what it waits on, the endpoints it
+    /// makes the run's list, if the person was asked about one, and whether it was held after a loss.
+    pub fn accept(&mut self) -> Option<(RunJob, Option<Vec<Value>>, bool)> {
         let mut h = self.held.take()?;
         // the person has said so: the run it starts is theirs
-        if h.job.kind == job_kind::TEXT_AFTER_LOSS {
+        let lost = h.job.kind == job_kind::TEXT_AFTER_LOSS;
+        if lost {
             h.job.kind = job_kind::TEXT;
         }
         self.accepted = Some((h.job.name.clone(), h.caps));
-        Some((h.job, h.endpoints))
+        Some((h.job, h.endpoints, lost))
     }
 
     /// The decision for the file `job` holds, whose run may call `allowed` (`None`: there was none, and the text's own

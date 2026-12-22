@@ -110,6 +110,8 @@ fn messages() -> Vec<Case> {
                 }],
                 log,
                 program: Some("p".into()),
+                opens: 1,
+                tally: true,
             }
             .encode(),
             |b| RunJob::decode(b).is_ok(),

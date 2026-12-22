@@ -119,6 +119,17 @@ pub struct Session {
     allowed: BTreeMap<String, Vec<wb_base::Value>>,
     /// The tag of the last request remembered for the worker in force (`handed`).
     last_tag: u32,
+    /// How many run workers thrown away this core has heard of (`Request::Run`).
+    replaced: u32,
+    /// The first job sent with the tally since a worker was last thrown away, and whether its worker has answered.
+    tally_job: Option<u32>,
+    tally_taken: bool,
+    /// The recovery job whose worker was thrown away, until it is known whether it ran (`Session::run_dropped`).
+    unran: Option<u32>,
+    /// How many times a person has started a run (`RunJob::opens`).
+    opens: u32,
+    /// The writes the file's runs handed over since a person last started one (`session_run::writes`).
+    writes: crate::session_run::writes::Writes,
     /// The source range the Debugger's current step names, while the text it is against is the one shown.
     mark: Option<crate::mark::Mark>,
     /// Which text the page's box holds and how long it is, as the last frame left it; `None` until the page has loaded one
@@ -182,6 +193,12 @@ impl Session {
             handed: Vec::new(),
             allowed: BTreeMap::new(),
             last_tag: 0,
+            replaced: 0,
+            tally_job: None,
+            tally_taken: false,
+            unran: None,
+            opens: 0,
+            writes: Default::default(),
             mark: None,
             boxed: None,
             agent: agent::Agent::default(),
@@ -218,6 +235,7 @@ impl Session {
     /// The Program is shown first. Tests, halts and the run's findings of the old one go with it.
     pub fn load_texts(&mut self, open: Open, now: f64) -> Frame {
         self.opened = true;
+        self.person_starts();
         self.texts.replace(open);
         // each workbench keeps its own arrangement: the key names the Program's file
         let key = page::dock_key(self.texts.entry().map_or(DEFAULT_NAME, |e| e.path.as_str()));
@@ -725,6 +743,7 @@ impl Session {
         let now_open = self.program.clone().or_else(|| self.programs.first().cloned());
         if now_open.as_deref() != Some(name) {
             self.program = (!first).then(|| name.to_owned());
+            self.person_starts();
             self.settle();
         }
         Some(self.frame(now, None))
@@ -904,6 +923,7 @@ impl Session {
             moves: self.moves,
             files: self.texts.run_files(),
             program: self.program.clone(),
+            opens: self.opens,
             ..RunJob::default()
         };
         if self.remote {
@@ -918,6 +938,7 @@ impl Session {
             self.requests.push(Request::Run {
                 job: job.job,
                 bytes: job.encode(),
+                worker: self.replaced,
             });
         } else {
             let report = run_job(&job, self.compiler.as_ref());
@@ -1015,6 +1036,8 @@ impl Session {
             program: self.program.clone(),
             files: self.texts.run_files(),
             log: self.kept_log(),
+            opens: self.opens,
+            tally: true,
         };
         self.job += 1;
         job.job = self.job;
@@ -1023,6 +1046,7 @@ impl Session {
         self.requests.push(Request::Run {
             job: job.job,
             bytes: job.encode(),
+            worker: self.replaced,
         });
         Some(self.frame(now, None))
     }
@@ -1066,6 +1090,7 @@ impl Session {
     /// cancelled): a stale result never paints. An error when the bytes are not a report.
     pub fn apply_report(&mut self, bytes: &[u8]) -> Result<Option<Frame>, RunDecodeError> {
         let report = RunReport::decode(bytes)?;
+        self.tally_heard(report.job);
         let again = self.running.is_none() && self.accepted == Some(report.job);
         if self.running != Some(report.job) && !again {
             // the recovery's own report, dropped as stale: the run did recover, whatever the editor did since

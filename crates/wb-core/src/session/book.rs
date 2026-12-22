@@ -12,7 +12,7 @@ use crate::chrome::tree::Tree;
 use crate::headless::book_world::{diff_commit, world_over};
 use crate::markdown::{ANCHOR_ATTR, LINK_ATTR, Style, render_styled_into};
 use crate::page;
-use crate::session_run::log::{entry_of, start_of};
+use crate::session_run::log::{entry_of, start_entry, start_of};
 use crate::texts::{Role, Texts};
 use wb_abi::schema::{event, reveal_mark};
 use wb_abi::{EditStep, Event, Frame, LogTail, Patch, Request};
@@ -344,14 +344,23 @@ impl Session {
             Err(why) => return self.book_refused(&format!("M007 `{path}` is not a run log: {why}"), now),
         };
         let first = self.run_log.first().cloned();
-        let Some((first, start)) = first.and_then(|e| start_of(&e).map(|s| (e, s.text))) else {
+        let Some((name, start)) = first.and_then(|e| start_of(&e).map(|s| (e.name, s))) else {
             return self.book_refused(
                 "there is no single Program's run to play the log on (a workbench's record is played by `wb bench play`)",
                 now,
             );
         };
-        let mut last = start.clone();
-        let mut entries = vec![first];
+        let mut last = start.text.clone();
+        // the played log is of no run (number 0): what plays on past it is a new one, held to what was handed over
+        let program = start.program.as_deref().unwrap_or_default();
+        let mut entries = vec![start_entry(
+            &name,
+            &start.text,
+            &start.endpoints,
+            0,
+            program,
+            self.opens(),
+        )];
         entries.extend(log.inputs.iter().map(|i| entry_of(i, &mut last)));
         // the story is played from its start: what the run before it handed over is not this one's
         self.handed.clear();

@@ -192,6 +192,9 @@ pub enum Request {
     Run {
         job: u32,
         bytes: Vec<u8>,
+        /// How many run workers thrown away the core had heard of when it made the job: the page drops a job made for
+        /// one that is gone.
+        worker: u32,
     },
     /// An encoded [`crate::MeasureJob`] for the page to measure; its answer comes back through the core's `measured` call.
     Measure {
@@ -453,9 +456,9 @@ impl Frame {
                     [s::request::ENCODE, a, b, *width, *height, format | (quality << 8), *tag]
                 }
                 Request::NeedWasm => [s::request::NEED_WASM, 0, 0, 0, 0, 0, 0],
-                Request::Run { job, bytes } => {
+                Request::Run { job, bytes, worker } => {
                     let (a, b) = blob.put(bytes);
-                    [s::request::RUN, a, b, *job, 0, 0, 0]
+                    [s::request::RUN, a, b, *job, *worker, 0, 0]
                 }
                 Request::Devices { gamepad, midi } => {
                     [s::request::DEVICES, u32::from(*gamepad), u32::from(*midi), 0, 0, 0, 0]
@@ -758,6 +761,7 @@ impl Frame {
                 s::request::NEED_WASM => Request::NeedWasm,
                 s::request::RUN => Request::Run {
                     job: c[3],
+                    worker: c[4],
                     bytes: ranged(c[1], c[2])?.to_vec(),
                 },
                 s::request::DEVICES => Request::Devices {
