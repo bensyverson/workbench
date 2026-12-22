@@ -67,8 +67,19 @@ const CHANGING: &[&str] = &[
 
 impl Fx<'_, '_> {
     pub fn call(&mut self, info: &ExprInfo, sp: Span) -> R<ExprId> {
-        let Res::Call(ci) = &info.res else {
-            return Err(self.internal(sp, "a call the checker did not resolve"));
+        let ci = match &info.res {
+            Res::Call(ci) => ci,
+            Res::Chain(_) | Res::Step(_) => {
+                let builder = self.c.types.show(info.ty);
+                return Err(self.unsupported(
+                    sp,
+                    &format!(
+                        "a builder value made while the Program plays (`{builder}()` and its steps): make it in a \
+                         top-level `let`, or hold what changes in a `record`"
+                    ),
+                ));
+            }
+            _ => return Err(self.internal(sp, "a call the checker did not resolve")),
         };
         if info.short {
             return self.chain_call(ci, info, sp);

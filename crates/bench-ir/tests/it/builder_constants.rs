@@ -45,3 +45,28 @@ fn an_unset_builder_let_holds_its_empty_fields() {
 fn a_builder_let_with_a_changed_copy_agrees() {
     agrees("fn main() -> int { return p.with(k: 9).k ?? 0 }\n");
 }
+
+/// A chain the run would make (rung 4c's leg wrote one in a helper of `init`): the refusal names the form and the way
+/// out, and is a gap an author can meet, not a fault of the kit.
+#[test]
+fn a_builder_made_while_the_program_plays_is_refused_by_name() {
+    for made in ["Lamp()", "Lamp().size(n)"] {
+        let src = format!(
+            "bench 1\npub builder Lamp {{ size: f64 = 1.0 }}\nfn lampOf(n: f64) -> Lamp {{\n  return {made}\n}}\n\
+             fn main() -> f64 {{\n  return lampOf(2.0).size\n}}\n"
+        );
+        let c = bench_check::check_source(&src);
+        assert!(c.ok(), "{:?}", c.diagnostics);
+        let e = bench_ir::lower(&c, &["main"]).expect_err("a builder's steps have no form in the IR");
+        assert!(!e.internal, "{e}");
+        assert!(
+            e.message
+                .contains("a builder value made while the Program plays (`Lamp()"),
+            "{e}"
+        );
+        assert!(
+            e.message.contains("top-level `let`") && e.message.contains("`record`"),
+            "{e}"
+        );
+    }
+}

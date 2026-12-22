@@ -285,6 +285,21 @@ test("check-tracer.js: a ball that stays visible fails 4.2, and no image at all 
   const none = checkTracer(stubLeg(null));
   assert.equal(none.status, 1);
   assert.match(none.stdout, /FAIL 4\.2 furnace: no image/);
+  assert.match(none.stdout, /`wb gpu` said: R008 a surface may take 222 uniform rows/, "why there is no reference, in wb's own words");
+});
+
+test("gpuImage tells a reference that ran out of time from a surface that is refused or not there", () => {
+  const l = stubLeg(null);
+  const refused = gpuImage(l.wb, join(l.leg, "main.bench"), l.leg, 8);
+  assert.deepEqual(refused, { why: "said: R008 a surface may take 222 uniform rows" });
+  const slow = join(l.root, "slow-wb");
+  writeFileSync(slow, "#!/bin/sh\nexec sleep 20\n");
+  chmodSync(slow, 0o755);
+  assert.deepEqual(gpuImage(slow, "main.bench", l.leg, 8, [], 200), { why: "was stopped after 0.2 s, before it had the picture: the surface may be sound" });
+  const words = join(l.root, "words-wb");
+  writeFileSync(words, "#!/bin/sh\necho none\n");
+  chmodSync(words, 0o755);
+  assert.deepEqual(gpuImage(words, "main.bench", l.leg, 8), { why: "gave an answer that is no picture" });
 });
 
 test("check-tracer.js reads the transcript's codes and names two copies when the CPU render has its own function", () => {
@@ -398,13 +413,14 @@ test("smoke: the same Program with a ball that keeps 30% of the light fails 4.2"
 
 test("smoke: a leg with only a surface is read from the interpreter's reference floats (wb gpu), and the smoke's furnace is flat there too", { skip, timeout: 120000 }, () => {
   const l = smokeLeg("0.0");
-  const img = gpuImage(wb, join(l.leg, "main.bench"), l.leg, 32);
-  assert.ok(img);
+  const read = gpuImage(wb, join(l.leg, "main.bench"), l.leg, 32);
+  assert.ok("img" in read);
+  const { img } = read;
   assert.equal(img.width, 32);
   assert.equal(img.channels, 4);
   assert.equal(ratioVerdict(patchStats(img, 1)).ok, true);
   const dark = smokeLeg("0.3");
   const bad = gpuImage(wb, join(dark.leg, "main.bench"), dark.leg, 32);
-  assert.ok(bad);
-  assert.equal(ratioVerdict(patchStats(bad, 1)).ok, false);
+  assert.ok("img" in bad);
+  assert.equal(ratioVerdict(patchStats(bad.img, 1)).ok, false);
 });

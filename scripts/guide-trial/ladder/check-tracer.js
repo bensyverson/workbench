@@ -93,18 +93,25 @@ export function renderImages(wb, entry, leg, runDir) {
   });
 }
 
+/** How long `wb gpu` may take over a reference: a heavy tracer needs minutes on the interpreter. */
+const REFERENCE_MS = 600_000;
+
 /**
- * The interpreter's reference floats of the leg's surface (`wb gpu <entry> --grid <n> --json`), for a leg that has only a surface.
- * @param {string} wb @param {string} entry @param {string} leg @param {number} [grid] @returns {Img | null}
+ * The interpreter's reference floats of the leg's surface (`wb gpu <entry> --grid <n> --json`), for a leg that has only a
+ * surface; or why there are none, as the end of a sentence that starts with `wb gpu`.
+ * @param {string} wb @param {string} entry @param {string} leg @param {number} [grid] @param {string[]} [more] @param {number} [ms]
+ * @returns {{ img: Img } | { why: string }}
  */
-export function gpuImage(wb, entry, leg, grid = GPU_GRID, more = /** @type {string[]} */ ([])) {
-  const r = spawnSync(wb, ["gpu", entry, "--grid", String(grid), "--json", ...more], { cwd: leg, encoding: "utf8", timeout: 600000, maxBuffer: 256 * 1024 * 1024 });
-  if (r.status !== 0) return null;
+export function gpuImage(wb, entry, leg, grid = GPU_GRID, more = [], ms = REFERENCE_MS) {
+  const r = spawnSync(wb, ["gpu", entry, "--grid", String(grid), "--json", ...more], { cwd: leg, encoding: "utf8", timeout: ms, maxBuffer: 256 * 1024 * 1024 });
+  if (/** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code === "ETIMEDOUT") return { why: `was stopped after ${ms / 1000} s, before it had the picture: the surface may be sound` };
+  if (r.error) return { why: `did not run: ${r.error.message}` };
+  if (r.status !== 0) return { why: `said: ${`${r.stderr}${r.stdout}`.trim().split("\n")[0] || `nothing (exit ${r.status ?? r.signal})`}` };
   try {
     const j = JSON.parse(r.stdout);
-    return { width: j.width, height: j.height, channels: 4, data: j.sets[0].reference };
+    return { img: { width: j.width, height: j.height, channels: 4, data: j.sets[0].reference } };
   } catch {
-    return null;
+    return { why: "gave an answer that is no picture" };
   }
 }
 
@@ -306,15 +313,16 @@ if (isMain(import.meta.url)) main();
 export function furnaceCheck(r, c, fallback = []) {
   let images = renderImages(c.wb, c.entry, c.leg, c.runDir);
   let floats = false;
+  let why = "";
   if (images.length === 0) {
     const g = gpuImage(c.wb, c.entry, c.leg, GPU_GRID, fallback);
-    if (g !== null) {
-      images = [{ name: `wb gpu --grid ${GPU_GRID} (the interpreter's reference)`, img: g }];
+    if ("img" in g) {
+      images = [{ name: `wb gpu --grid ${GPU_GRID} (the interpreter's reference)`, img: g.img }];
       floats = true;
-    }
+    } else why = g.why;
   }
   if (images.length === 0) {
-    r.say(false, "4.2 furnace: no image to read (`wb run` writes no `image` node of the view, there is no renders/ folder, and `wb gpu` found no surface): the CPU render is not a picture the check can reach");
+    r.say(false, `4.2 furnace: no image to read (\`wb run\` writes no \`image\` node of the view, there is no renders/ folder, and \`wb gpu\` ${why}): the check has not judged the furnace`);
   } else {
     const scenes = pickScenes(images);
     scenes.forEach((s, i) => {
