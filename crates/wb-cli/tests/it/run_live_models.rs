@@ -173,7 +173,10 @@ fn the_preferred_row_answers_and_the_answer_says_so() {
 
 #[test]
 fn nothing_sent_or_a_404_asks_the_tiers_row_and_says_so() {
-    for (name, status, a_origin, why) in [("down", 0, true, "the connection failed"), ("gone", 404, false, "404")] {
+    for (name, status, a_origin, why) in [
+        ("down", 0, true, "the connection failed"),
+        ("gone", 404, false, "a wrong `url`"),
+    ] {
         let a = model_server(status, not_found());
         let b = model_server(200, chat("tier-model", "from the tier"));
         let preferred = if a_origin { DOWN.to_string() } else { a.origin() };
@@ -184,6 +187,22 @@ fn nothing_sent_or_a_404_asks_the_tiers_row_and_says_so() {
         assert!(note.is_some_and(|l| l.contains("`balanced` was asked")), "{o}");
         assert!(!o.contains("PROVIDERS OWN SENTENCE"), "{o}");
         assert_eq!((a.connections(), b.connections()), (usize::from(!a_origin), 1));
+    }
+}
+
+#[test]
+fn a_program_that_does_not_open_is_not_said_to_lack_a_model_or_an_endpoint() {
+    let d = dir("tier-word", &usual(DOWN, DOWN));
+    d.put("asker.bench", &ASKER.replace("\"local-m\"", "\"fast\""));
+    for args in [
+        live("asker.bench", &[]),
+        vec!["run", "asker.bench", "--live", "https://a.example"],
+    ] {
+        let o = d.wb(&args, &go(&[0]));
+        let text = out(&o);
+        assert_eq!(o.status.code(), Some(4), "{text}");
+        assert!(text.contains("does not open") && text.contains("`wb check`"), "{text}");
+        assert!(!text.contains("has no"), "{text}");
     }
 }
 

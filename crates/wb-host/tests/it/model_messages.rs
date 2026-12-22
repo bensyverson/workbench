@@ -62,6 +62,19 @@ fn the_text_is_every_text_block_in_order_and_every_other_block_is_read_past() {
     }
 }
 
+/// A server of another maker speaks this format too, and leaves its model's tags in the text.
+#[test]
+fn reasoning_left_in_the_text_is_never_the_answer() {
+    for content in [
+        r#"[{"type": "text", "text": "<think>hm</think>\n\nyes"}]"#,
+        r#"[{"type": "text", "text": "hm\n</think>\nyes"}]"#,
+    ] {
+        assert_eq!(read(content, r#""end_turn""#).0, "yes", "{content}");
+    }
+    let apart = r#"[{"type": "thinking", "thinking": "hm"}, {"type": "text", "text": "<think> is a tag"}]"#;
+    assert_eq!(read(apart, r#""end_turn""#).0, "<think> is a tag");
+}
+
 #[test]
 fn an_answer_cut_short_says_so_even_with_no_text() {
     for stop in [r#""max_tokens""#, r#""model_context_window_exceeded""#] {

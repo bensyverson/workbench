@@ -23,6 +23,10 @@ pub struct Asked<'a> {
 /// What performs `asked` for `page`'s run, and what to say before it starts: the exit code and why when something it
 /// needs is missing.
 pub fn live_of(page: &Page, asked: &Asked, keep: KeptWriter) -> Result<(Live, Vec<String>), (Exit, String)> {
+    if !page.opened() {
+        let why = "`--live`: the Program does not open; `wb check` or a run without `--live` says why";
+        return Err((Exit::Target, why.to_string()));
+    }
     let origins = asked.origins;
     let destinations = page.destinations();
     let scopes = wb_host::scopes(&destinations);

@@ -244,7 +244,10 @@ fn each_status_has_its_outcome() {
         let Outcome::Absent(Absent::NoSuchModel(why)) = gone else {
             panic!("{gone:?}")
         };
-        assert!(why.contains("no such model") && why.contains("`best`"), "{why}");
+        assert!(
+            why.contains("no such model") && why.contains("`url`") && why.contains("`best`"),
+            "{why}"
+        );
         for (status, body, parts) in [
             (
                 400,

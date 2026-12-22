@@ -88,6 +88,12 @@ Pure code in `wb-host`: an `Ask` and a settings row in, the transport's request 
 
 The provider's own sentence is never repeated: it is outside text, and may hold part of a key.
 
+> **Changed after review (2026-12-22).** Reasoning left between tags is cut under `messages` too, since local servers
+> speak that format. Where a server gives the reasoning apart, by a field or a block, only a whole leading block is
+> cut from the text: any other tag is the answer's. A `<think>` within a line opens nothing. A 404 is told as no such model *or a wrong `url`*. A
+> row's `secret` that names no entry is not repeated, as it may be a pasted key. `--live-most` counts what is handed to
+> `curl`, a server that is down included: else a Program that asks again with every failure would never end.
+
 ## The seam
 
 - **The page.** `wb_host::asker` is to asks what `wb_host::caller` is to tools: a trait with the call as text and the reply read, and one function from a `Place` to who that is. The artifact's `sample` is its first implementation. `session_run` names neither `sample` nor `Place::Artifact`.

@@ -1,5 +1,6 @@
 //! Anthropic's Messages.
 
+use super::thinking::past_thinking;
 use super::turns::{Turns, turn};
 use super::{Format, Said, count};
 use wb_base::Value;
@@ -53,11 +54,15 @@ impl Format for Messages {
         if stop == Some("refusal") {
             return Some(Said::Declined);
         }
-        let text = blocks
+        let kind = |b: &Value| b.get("type").and_then(Value::as_str).unwrap_or_default().to_string();
+        let text: String = blocks
             .iter()
-            .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
+            .filter(|b| kind(b) == "text")
             .filter_map(|b| b.get("text")?.as_str())
             .collect();
+        // a server of another maker may speak this format and leave its model's tags in the text
+        let came_apart = blocks.iter().any(|b| kind(b).ends_with("thinking"));
+        let text = past_thinking(&text, came_apart).to_string();
         let usage = reply.get("usage").unwrap_or(&Value::Null);
         Some(Said::Text {
             text,

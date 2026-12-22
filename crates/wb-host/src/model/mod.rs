@@ -4,6 +4,7 @@
 mod chat;
 mod messages;
 mod row;
+mod thinking;
 mod turns;
 
 use crate::Stopped;
@@ -185,7 +186,7 @@ fn outcome_of(ask: &Value, row: &Row, response: &Response) -> Outcome {
             None => format!("the provider wants a key, and settings row `{key}` names no secret"),
         }),
         404 => Outcome::Absent(Absent::NoSuchModel(with_code(
-            format!("the provider has no such model (settings row `{key}`)"),
+            format!("the provider has no such model, or the `url` is wrong (settings row `{key}`)"),
             error,
         ))),
         status => Outcome::Failed(with_code(format!("the provider answered with status {status}"), error)),

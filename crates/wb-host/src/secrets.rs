@@ -149,9 +149,16 @@ pub fn bind_models(
         let Some(name) = &row.secret else { continue };
         let (key, origin) = (&row.key, &row.origin);
         let Some(binding) = bindings.get(name) else {
+            // the name is not repeated: it may be a key, pasted where its name goes
+            let names: Vec<&str> = bindings.keys().map(String::as_str).collect();
+            let has = if names.is_empty() {
+                "none".to_string()
+            } else {
+                names.join(", ")
+            };
             return Err(format!(
-                "settings row `{key}` names secret `{name}`, which has no entry: add `\"{name}\": {{\"origin\": \
-                 \"{origin}\", \"env\": \"<VARIABLE>\"}}` under `secrets`"
+                "settings row `{key}`: its `secret` is no name under `secrets` (there: {has}). Add `\"<name>\": \
+                 {{\"origin\": \"{origin}\", \"env\": \"<VARIABLE>\"}}` there, and write that name in the row"
             ));
         };
         if binding.origin != *origin {

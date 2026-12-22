@@ -151,7 +151,7 @@ fn a_rows_secret_is_bound_to_its_urls_origin_alone() {
     assert_eq!(ok.value_for("a_key", "https://other.example"), None);
     for (keys, parts) in [
         (["best"], ["`best`", "a_key", "https://other.example", "A_KEY"]),
-        (["mm"], ["`mm`", "absent", "https://h.example", "secrets"]),
+        (["mm"], ["`mm`", "a_key", "https://h.example", "secrets"]),
     ] {
         let why = bound(&keys).expect_err("not bound");
         for part in parts {
@@ -159,6 +159,8 @@ fn a_rows_secret_is_bound_to_its_urls_origin_alone() {
         }
         assert!(!why.contains(KEY));
     }
+    // it may be a key, pasted where its name goes
+    assert!(!bound(&["mm"]).expect_err("not bound").contains("absent"));
     let why = bind_models(&s.secrets, &[&s.models["fast"]], &|_| None).expect_err("unset");
     assert!(why.contains("`fast`") && why.contains("A_KEY"), "{why}");
 }

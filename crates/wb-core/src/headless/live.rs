@@ -55,6 +55,11 @@ pub(super) fn policy_row(request: &Value) -> String {
 }
 
 impl Page {
+    /// Whether a run opened: a file that is refused has none, and no destinations to tell of.
+    pub fn opened(&self) -> bool {
+        self.host.run.live().is_some() || self.host.run.bench().is_some()
+    }
+
     /// The destinations of the run as it was opened: the endpoints a request may go to.
     pub fn destinations(&self) -> Vec<Value> {
         self.host.run.destinations()
@@ -89,7 +94,7 @@ fn ran(outcome: model::Outcome, by: AnsweredBy) -> Outcome {
 fn fell_back(absent: &Absent, from: &str, to: &str) -> String {
     let why = match absent {
         Absent::NotSent(why) => format!("{why}, so nothing was sent"),
-        Absent::NoSuchModel(_) => "the provider answered 404, it has no such model".to_string(),
+        Absent::NoSuchModel(_) => "the provider answered 404 (no such model, or a wrong `url`)".to_string(),
     };
     format!("settings row `{from}`: {why}; the row `{to}` was asked")
 }

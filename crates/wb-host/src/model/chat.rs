@@ -1,38 +1,24 @@
 //! Chat Completions.
 
+use super::thinking::past_thinking;
 use super::turns::{Turns, turn};
 use super::{Format, Said, count};
 use wb_base::Value;
 
-const THINK: &str = "<think>";
-const THOUGHT: &str = "</think>";
-
 pub(crate) struct Chat;
 
-/// What follows the first line that is `</think>` alone, where nothing before it opens one: its `<think>` was in the
-/// prompt. A tag within a line, or one the text opened itself, is the answer's own.
-fn past_lone_close(text: &str) -> Option<&str> {
-    let mut end = 0;
-    for line in text.split_inclusive('\n') {
-        let start = end;
-        end += line.len();
-        if line.trim() == THOUGHT {
-            return (!text[..start].contains(THINK)).then(|| text[end..].trim_start());
-        }
-    }
-    None
+/// Whether the server gave the model's reasoning apart from its answer.
+fn came_apart(message: &Value) -> bool {
+    let field = |key: &str| {
+        let text = message.get(key).and_then(Value::as_str);
+        text.is_some_and(|t| !t.is_empty())
+    };
+    let parts = message.get("content").and_then(Value::as_array).unwrap_or_default();
+    field("reasoning") || field("reasoning_content") || parts.iter().any(|p| is_type(p, "thinking"))
 }
 
-/// `text` without the reasoning some servers lead it with. Reasoning that was cut short leaves nothing.
-fn past_thinking(text: &str) -> &str {
-    let mut rest = past_lone_close(text).unwrap_or(text);
-    while let Some(inside) = rest.trim_start().strip_prefix(THINK) {
-        match inside.split_once(THOUGHT) {
-            Some((_, after)) => rest = after.trim_start(),
-            None => return "",
-        }
-    }
-    rest
+fn is_type(part: &Value, name: &str) -> bool {
+    part.get("type").and_then(Value::as_str) == Some(name)
 }
 
 /// The content as text: a string, the `text` parts of a list, or nothing.
@@ -43,7 +29,7 @@ fn content(message: &Value) -> Option<String> {
         Some(Value::Array(parts)) => Some(
             parts
                 .iter()
-                .filter(|p| p.get("type").and_then(Value::as_str) == Some("text"))
+                .filter(|p| is_type(p, "text"))
                 .filter_map(|p| p.get("text")?.as_str())
                 .collect(),
         ),
@@ -83,15 +69,12 @@ impl Format for Chat {
             return Some(Said::Error(choice.clone()));
         }
         let message = choice.get("message").filter(|m| matches!(m, Value::Object(_)))?;
-        let refused = match message.get("refusal") {
-            None | Some(Value::Null) => false,
-            Some(why) => why.as_str() != Some(""),
-        };
-        if refused || finish == Some("content_filter") {
+        let refusal = message.get("refusal").and_then(Value::as_str);
+        if refusal.is_some_and(|why| !why.is_empty()) || finish == Some("content_filter") {
             return Some(Said::Declined);
         }
         let content = content(message)?;
-        let text = past_thinking(&content).to_string();
+        let text = past_thinking(&content, came_apart(message)).to_string();
         // no tool was offered, so a call with no text holds no answer
         if text.is_empty() && finish == Some("tool_calls") {
             return None;

@@ -104,7 +104,7 @@ fn a_model_that_would_not_is_said_to_have_declined() {
         reply(r#"{"content": "x", "refusal": "I can't"}"#, r#""stop""#),
         declined
     );
-    for none in ["null", r#""""#] {
+    for none in ["null", r#""""#, "false"] {
         assert_eq!(
             read(&format!(r#"{{"content": "x", "refusal": {none}}}"#), r#""stop""#).0,
             "x"
@@ -193,4 +193,35 @@ fn an_answer_that_mentions_the_tag_is_kept_whole() {
     };
     kept("End it with </think> and go on.\nThen more.");
     kept("A sample:\n```\n<think>\nhm\n</think>\n```\nThat is all.");
+}
+
+/// A server that keeps reasoning apart leaves an answer in the content, and a tag it shows is the answer's.
+#[test]
+fn nothing_is_cut_from_an_answer_whose_reasoning_came_apart() {
+    for answer in [
+        "End the block with:\n```\n</think>\n```\nThat is all.",
+        "<think> is the tag some models put before reasoning.",
+    ] {
+        let text = canonical(&wb_base::Value::string(answer));
+        for apart in [
+            format!(r#"{{"content": {text}, "reasoning_content": "hm"}}"#),
+            format!(r#"{{"content": {text}, "reasoning": "hm"}}"#),
+            format!(r#"{{"content": [{{"type": "thinking", "thinking": []}}, {{"type": "text", "text": {text}}}]}}"#),
+        ] {
+            assert_eq!(read(&apart, r#""stop""#).0, answer, "{apart}");
+        }
+        // an empty field says nothing came apart
+        let empty = format!(r#"{{"content": {text}, "reasoning_content": "", "reasoning": null}}"#);
+        assert_ne!(read(&empty, r#""stop""#).0, answer);
+    }
+    // a whole block first is a second copy of the reasoning
+    let twice = r#"{"content": "<think>hm</think>yes", "reasoning": "hm"}"#;
+    assert_eq!(read(twice, r#""stop""#).0, "yes");
+}
+
+/// Reasoning opened in the prompt may name the tag that opens it.
+#[test]
+fn a_mention_of_the_open_tag_within_a_line_does_not_open_a_block() {
+    let message = r#"{"content": "they ask what <think> does.\n</think>\n\nIt opens reasoning."}"#;
+    assert_eq!(read(message, r#""stop""#).0, "It opens reasoning.");
 }
