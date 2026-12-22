@@ -270,3 +270,24 @@ fn a_request_to_another_endpoint_says_the_endpoint_changed_after_the_run_opened(
     let why = request_problem(&request(PLAIN, &[]), &[], 0).expect("refused");
     assert!(why.contains("after the run opened"), "{why}");
 }
+
+/// A browser resolves a `.` or `..` segment, `%2e` for the dot too: what was read would not be where it went.
+#[test]
+fn a_path_with_a_dot_segment_is_refused() {
+    for p in [
+        "/.",
+        "/..",
+        "/a/../admin",
+        "/a/./b",
+        "/a/..",
+        "/%2e%2E/x",
+        "/a/.%2e",
+        "/a/%2E",
+    ] {
+        let why = problem(&path(p)).unwrap_or_else(|| panic!("{p:?} passed"));
+        assert!(why.contains("`.` or `..`"), "{p:?}: {why}");
+    }
+    for p in ["/a..b", "/.well-known/x", "/...", "/a/%2e%2e%2e", "/a.", "/%2eenv"] {
+        assert_eq!(problem(&path(p)), None, "{p:?}");
+    }
+}

@@ -107,16 +107,18 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     pub(super) fn branched(&mut self) {
-        for was in self.effects.branch(self.last_instant) {
-            // one released from the held history and not yet applied is still in the log
-            if self.log.contains(&was) {
+        let left = self.effects.branch(self.last_instant);
+        // as `Run::branched`: each input still in the log stands for one outcome
+        let mut logged: Vec<_> = self.log.iter().filter(|i| left.contains(i)).cloned().collect();
+        for was in left {
+            if let Some(at) = logged.iter().position(|i| *i == was) {
+                logged.swap_remove(at);
                 continue;
             }
             let mut input = was.clone();
             input.t = self.outcome_stamp(self.t);
-            let at = input.t;
-            if self.input(input).is_ok() {
-                self.effects.restamped(&was, at);
+            if self.input(input.clone()).is_ok() {
+                self.effects.restamped(&was, input);
             }
         }
     }

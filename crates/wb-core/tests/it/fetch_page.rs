@@ -1,8 +1,9 @@
 //! The page that the fetch seam's tests drive: the editor core (the real one), the run worker in force and a
 //! performer that keeps a list of what it was given.
 
-use wb_abi::schema::job_kind;
-use wb_abi::{Frame, LogTail, Request, RunJob};
+use wb_abi::schema::{event, job_kind};
+use wb_abi::{Event, Frame, LogTail, Request, RunJob};
+use wb_core::chrome::held_dialog::HeldAct;
 use wb_core::chrome::run_pane::PaneAct;
 use wb_core::session::Session;
 use wb_core::session_run::{SessionRun, Taken};
@@ -105,6 +106,11 @@ pub(crate) struct Page {
     pub(crate) log_arrives: bool,
     /// The run workers the page has thrown away (web/runner.js counts them).
     pub(crate) replaced: u32,
+    /// The person says *Send* to each write as it is shown (`[host.approval]`), and *Don't send* to one already sent.
+    /// The tests of the dialog itself answer by hand.
+    pub(crate) sends: bool,
+    /// The page's clock as the dialog's events give it.
+    clock: f64,
 }
 
 pub(crate) fn worker(denied: &[Capability]) -> SessionRun {
@@ -134,6 +140,56 @@ impl Page {
             wall: 0,
             log_arrives: true,
             replaced: 0,
+            sends: true,
+            clock: 1000.0,
+        }
+    }
+
+    /// A page whose person answers by hand.
+    pub(crate) fn asking() -> Page {
+        let mut p = Page::new();
+        p.sends = false;
+        p
+    }
+
+    /// An event of the dialog's, as the page sends it.
+    pub(crate) fn dialog_event(&mut self, node: u32, kind: u32, value: String) {
+        let ev = Event {
+            kind,
+            value,
+            ..super::session_run_host::click(node)
+        };
+        if let Some(f) = self.run.event_frame(&ev) {
+            self.carry(&f);
+        }
+        self.drain();
+    }
+
+    /// The page says the write on the dialog has been painted, at time `at`.
+    pub(crate) fn painted(&mut self, at: f64) {
+        let (node, serial) = self.run.held_shown().expect("a dialog");
+        self.dialog_event(node, event::CHANGE_VALUE, format!("{serial} {at}"));
+    }
+
+    /// A press of the dialog's button at time `at`.
+    pub(crate) fn press_at(&mut self, act: HeldAct, at: f64) {
+        let node = self.run.held_node(act).expect("the button");
+        self.dialog_event(node, event::ACTIVATE, format!("{at}"));
+    }
+
+    /// The person reads the write on the dialog and presses `act`.
+    pub(crate) fn press(&mut self, act: HeldAct) {
+        let at = self.clock;
+        self.clock += 1000.0;
+        self.painted(at);
+        self.press_at(act, at + 600.0);
+    }
+
+    /// The person who sends everything they have not sent before, and nothing twice.
+    fn say_yes(&mut self) {
+        while self.sends && self.run.held_shown().is_some() {
+            let again = self.run.held_markup().contains("already sent");
+            self.press(if again { HeldAct::Decline } else { HeldAct::Send });
         }
     }
 
@@ -169,6 +225,7 @@ impl Page {
             let f = self.run.display_frame(f64::from(self.wall));
             self.carry(&f);
             self.drain();
+            self.say_yes();
         }
     }
 
@@ -184,6 +241,7 @@ impl Page {
         let taken = answer.taken;
         let f = self.run.show_frame(0);
         self.carry(&f);
+        self.say_yes();
         taken
     }
 
@@ -193,6 +251,7 @@ impl Page {
         self.carry(&f);
         let f = self.run.show_frame(0);
         self.carry(&f);
+        self.say_yes();
     }
 
     /// Takes the text in a new worker, reads an empty store when it asks, and shows it.
@@ -210,6 +269,7 @@ impl Page {
             self.carry(&f);
         }
         self.drain();
+        self.say_yes();
     }
 
     pub(crate) fn answer(&mut self, at: usize, outcome: Outcome) {

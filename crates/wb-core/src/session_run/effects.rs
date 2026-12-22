@@ -5,6 +5,7 @@
 
 use super::SessionRun;
 use super::answers::InARow;
+use super::approval::Approvals;
 use super::counts::Counts;
 use super::frames::patches_frame;
 use super::handed::{self, Handed};
@@ -70,6 +71,8 @@ pub(super) struct Effects {
     /// What the next frame asks of the page.
     pub(super) out: Vec<Request>,
     journal: Vec<EffectEvent>,
+    /// The writes that wait for the person, and what they have answered (`approval.rs`).
+    pub(super) approvals: Approvals,
 }
 
 impl Default for Effects {
@@ -94,6 +97,7 @@ impl Default for Effects {
             limit_refused: Vec::new(),
             out: Vec::new(),
             journal: Vec::new(),
+            approvals: Approvals::default(),
         }
     }
 }
@@ -113,6 +117,7 @@ impl Effects {
         self.performed_to = None;
         self.any_handed = false;
         self.forget = None;
+        self.approvals.forget_run();
     }
 
     /// What the editor core is to forget or note, to go ahead of whatever is handed over next.
@@ -146,6 +151,15 @@ impl Effects {
         self.held_before = self.writes.held_by(file, run);
     }
 
+    /// Whether an earlier run or era of `file` handed over a write equal to `asked`, and run `run` in its era has not.
+    pub(super) fn sent_before(&self, asked: &Asked, file: &str, run: u32) -> bool {
+        let era = writes::Era {
+            run,
+            restarts: asked.restarts,
+        };
+        self.writes.sent_before(file, era, &writes::key(&asked.request))
+    }
+
     /// Whether `asked`, a write of run `run` of `file`, is one an earlier run handed over and is so held back.
     fn holds_back(&mut self, asked: &Asked, file: &str, run: u32) -> bool {
         let era = writes::Era {
@@ -173,28 +187,35 @@ impl Effects {
         self.remembered = handed::unanswered(remembered, log.iter());
     }
 
-    /// The remembered request equal to `asked`, which the run has made again, is this one.
-    fn recall(&mut self, asked: &Asked) {
+    /// The remembered request equal to `asked`, which the run has made again, is this one. With `exact`, only one
+    /// pushed at the same instant. False when there is none.
+    fn recall(&mut self, asked: &Asked, exact: bool) -> bool {
         // a lowered limit leaves it the same request
         let request = writes::key(&asked.request);
         let at = self
             .remembered
             .iter()
-            .position(|h| h.port == asked.port && writes::key(&h.request) == request);
-        if let Some(at) = at {
-            self.remembered.remove(at);
-        }
+            .position(|h| h.port == asked.port && (!exact || h.t == asked.t) && h.key == request);
+        at.map(|at| self.remembered.remove(at)).is_some()
     }
 
     /// An answer the run makes itself. One `interrupted` is not held: there are no more of those than were asked
     /// before (`[host.outcome]`).
-    pub(super) fn answer(&mut self, asked: Asked, outcome: Outcome) {
+    pub(super) fn answer(&mut self, mut asked: Asked, outcome: Outcome) {
+        // one `interrupted` may have been handed over; every other answer of the run's own is to one that was not
         let own = outcome != interrupted();
+        asked.unsent = own && may_have_left(&asked);
         self.due.push_back((asked, outcome, own));
     }
 
+    /// A no from outside to a write that was never handed over: the person's, or the store's failure.
+    pub(super) fn never_sent(&mut self, mut asked: Asked, outcome: Outcome) {
+        asked.unsent = may_have_left(&asked);
+        self.heard(asked, outcome);
+    }
+
     /// The answer of a performer or the store.
-    fn heard(&mut self, asked: Asked, outcome: Outcome) {
+    pub(super) fn heard(&mut self, asked: Asked, outcome: Outcome) {
         self.in_a_row.heard();
         self.due.push_back((asked, outcome, false));
     }
@@ -225,6 +246,11 @@ fn header_pairs(json: &str) -> Vec<(String, String)> {
             _ => None,
         })
         .collect()
+}
+
+/// Whether a host remembers handing `asked` over, and so must be told when it did not.
+fn may_have_left(asked: &Asked) -> bool {
+    asked.effect.request == "Fetch" && wb_host::writes(&asked.request)
 }
 
 fn interrupted() -> Outcome {
@@ -295,14 +321,16 @@ impl SessionRun {
         // a worker before this one may have performed it: it is never performed again (`[host.outcome]`)
         let outside = matches!(cap, Capability::NetCall | Capability::Model);
         if outside && self.effects.performed_to.is_some_and(|to| asked.t <= to) {
-            self.effects.recall(&asked);
-            return self.effects.answer(asked, interrupted());
+            let remembered = self.effects.recall(&asked, true) || self.effects.recall(&asked, false);
+            return self.answer_lost(asked, remembered);
         }
         if self.host.denies(cap) {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
-        // an earlier run of the file handed it over, and nobody asked for it again
+        // an earlier run of the file handed it over, and nobody asked for it again: with no person to ask, it is
+        // held back here; a person is told so as it is shown (`approval.rs`)
         if cap == Capability::NetCall
+            && self.host.place() == Place::Headless
             && wb_host::writes(&asked.request)
             && self.effects.holds_back(&asked, &self.name, self.run_id)
         {
@@ -388,12 +416,15 @@ impl SessionRun {
         let Some(asked) = self.within_limit(asked, t) else {
             return;
         };
+        if wb_host::writes(&asked.request) {
+            return self.put_to_person(asked);
+        }
         self.hand(asked);
     }
 
     /// Gives the request to whoever performs it: a headless host by tag, or the page's performer, which has the editor
     /// core remember it first.
-    fn hand(&mut self, asked: Asked) {
+    pub(super) fn hand(&mut self, asked: Asked) {
         // what a branch forgets is older than this: it travels ahead of it
         self.note_branch();
         self.effects.last_fetch += 1;
@@ -461,7 +492,7 @@ impl SessionRun {
                 continue;
             }
             match outcome {
-                Err(why) => self.effects.heard(asked, unstored(why)),
+                Err(why) => self.effects.never_sent(asked, unstored(why)),
                 Ok(()) if seq.is_some() => self.pass_on(asked, self.run_t()),
                 // the store is read now: what is to be written for it is asked afresh
                 Ok(()) => self.fetch(asked),
@@ -470,11 +501,12 @@ impl SessionRun {
     }
 
     /// A branch leaves what was asked after it behind, here and in the editor core's memory of what was handed over.
-    fn note_branch(&mut self) {
+    pub(super) fn note_branch(&mut self) {
         let Some(at) = self.live.as_mut().and_then(crate::live::Live::take_branch) else {
             return;
         };
         self.effects.held_before.retain(|(_, t)| at.is_some_and(|at| *t <= at));
+        self.drop_gone_writes();
         if !self.effects.any_handed {
             return;
         }
@@ -500,10 +532,12 @@ impl SessionRun {
         }
         self.collect_effects();
         for h in std::mem::take(&mut self.effects.remembered) {
+            // one already answered has no request left to answer with: the replay is what pushes it again
             let asked = self
                 .live
                 .as_mut()
-                .and_then(|l| l.adopt(h.t, h.port, h.answers, h.request));
+                .zip(h.request)
+                .and_then(|(l, request)| l.adopt(h.t, h.port, h.answers, request));
             if let Some(asked) = asked {
                 self.effects.answer(asked, interrupted());
             }
@@ -517,10 +551,21 @@ impl SessionRun {
 
     /// Answers a recovered run's lost requests: interrupted (`[host.outcome]`).
     pub(super) fn answer_interrupted(&mut self, lost: Vec<Asked>) {
-        for asked in lost {
-            self.effects.recall(&asked);
-            self.effects.answer(asked, interrupted());
+        // those pushed at the instant remembered are matched first: an equal one of another instant takes what is left
+        let lost: Vec<(bool, Asked)> = lost.into_iter().map(|a| (self.effects.recall(&a, true), a)).collect();
+        for (found, asked) in lost {
+            let remembered = found || self.effects.recall(&asked, false);
+            self.answer_lost(asked, remembered);
         }
+    }
+
+    /// The outcome of a request a lost worker had pushed. A write is remembered before it is performed, so one a page
+    /// does not remember never left (`[host.outcome]`).
+    fn answer_lost(&mut self, asked: Asked, remembered: bool) {
+        if !remembered && self.host.place() != Place::Headless && wb_host::writes(&asked.request) {
+            return self.effects.answer(asked, Outcome::Refused(Refusal::Declined));
+        }
+        self.effects.answer(asked, interrupted());
     }
 
     fn decode(&mut self, asked: Asked) {
@@ -763,7 +808,7 @@ impl SessionRun {
             f.requests.extend(l.take_gpu());
         }
         f.requests.extend(self.bench_request());
-        f.requests.extend(self.requests());
+        self.close_frame(&mut f);
         f
     }
 }

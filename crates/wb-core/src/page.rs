@@ -39,6 +39,9 @@ pub const DIAG_HOST: u32 = 18;
 pub const TIMELINE_HOST: u32 = 22;
 /// The Debugger pane's host: the run worker draws the call picker, the steps and the lines in it (`debugger_view`).
 pub const DEBUGGER_HOST: u32 = 23;
+/// The run worker draws the dialog that holds a write here, at the page's top level, over every pane
+/// (`chrome::held_dialog`); it is empty while nothing waits.
+pub const HELD_HOST: u32 = 28;
 /// A hidden node a closed pane's host waits in.
 pub const STASH: u32 = 17;
 
@@ -369,6 +372,7 @@ pub fn chrome(n: &mut Nodes) {
     n.put(NOTICE, APP, "div", &[("class", "wb-notice"), ("role", "alert")]);
     n.put(DOCK, APP, "div", &[("class", "wb-main")]);
     n.put(STASH, APP, "div", &[("class", "wb-stash"), ("hidden", "")]);
+    n.put(HELD_HOST, APP, "div", &[("class", wb_abi::schema::held_mark::HOST)]);
     n.put(EDITOR_HOST, STASH, "div", &[("class", "wb-pane wb-pane-editor")]);
     n.put(EDITOR_BAR, EDITOR_HOST, "div", &[("class", "wb-editor-bar-host")]);
     n.patches.push(Patch::Editor {

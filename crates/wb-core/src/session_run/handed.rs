@@ -2,14 +2,15 @@
 //! `[host.outcome]`): one `LogEntry` each, made by the run worker, kept before the request is performed, and given back
 //! with a recovery job so that nothing in it is performed again. It carries its run's number and file, the list of
 //! destinations that run may call, and the request's bytes, so that it stands alone when the log's tail never arrived.
-//! Once the kept log holds its outcome it is dropped, the latest instant's apart: that one says how far the run had
-//! handed over.
+//! Once the kept log holds its outcome a read is dropped, the latest instant's apart: that one says how far the run had
+//! handed over. A write is kept for the run, as a branch can cut its outcome from the log at any time and a write not
+//! remembered is told it never left; what is kept of an answered one is what matches it, without its request or bytes.
 
-use super::log::{Start, log_kind, start_of};
+use super::log::{Start, log_kind, start_of, told_of};
 use super::writes;
 use wb_abi::LogEntry;
 use wb_base::{Value, canonical, parse};
-use wb_run::{Asked, Seconds};
+use wb_run::{Asked, Seconds, Told};
 
 /// One request handed to a performer.
 #[derive(Clone, Debug)]
@@ -29,7 +30,12 @@ pub(crate) struct Handed {
     pub port: String,
     /// The event input its outcome goes to.
     pub answers: String,
-    pub request: Value,
+    /// What the request is to the tally (`writes::key`), which tells it from another.
+    pub key: String,
+    /// `None` for a write already answered: the replay of the log pushes it again.
+    pub request: Option<Value>,
+    /// The instant of the outcome an answered write took: that one heard again is no other write's.
+    pub answered_at: Option<Seconds>,
     /// The destinations the run may call.
     pub destinations: Vec<Value>,
     /// A workbench's run made it: it is not recovered, so the request is not kept.
@@ -47,7 +53,9 @@ impl Handed {
             t: asked.t,
             port: asked.port.clone(),
             answers: asked.answers().to_owned(),
-            request: asked.request.clone(),
+            key: writes::key(&asked.request),
+            request: Some(asked.request.clone()),
+            answered_at: None,
             destinations,
             workbench: false,
         }
@@ -57,15 +65,25 @@ impl Handed {
         let mut fields = vec![
             ("T", Value::string(self.t.text())),
             ("answers", Value::string(self.answers.clone())),
-            ("request", self.request.clone()),
             ("run", Value::Number(f64::from(self.run))),
             ("restarts", Value::Number(f64::from(self.restarts))),
             ("file", Value::string(self.file.clone())),
             ("opens", Value::Number(f64::from(self.opens))),
             ("tag", Value::Number(f64::from(self.tag))),
-            ("endpoints", Value::Array(self.destinations.clone())),
         ];
-        fields.extend(wb_run::blobs::of_value(&self.request).map(|b| ("blobs", b)));
+        if !self.destinations.is_empty() {
+            fields.push(("endpoints", Value::Array(self.destinations.clone())));
+        }
+        if let Some(at) = self.answered_at {
+            fields.push(("answered", Value::string(at.text())));
+        }
+        match &self.request {
+            Some(request) => {
+                fields.push(("request", request.clone()));
+                fields.extend(wb_run::blobs::of_value(request).map(|b| ("blobs", b)));
+            }
+            None => fields.push(("key", Value::string(self.key.clone()))),
+        }
         fields.extend(self.workbench.then_some(("workbench", Value::Bool(true))));
         LogEntry {
             stamp: (self.t.as_f64() * 1000.0).round().max(0.0) as u64,
@@ -82,6 +100,11 @@ impl Handed {
         }
         let j = parse(&e.value).ok()?;
         wb_run::blobs::read_json(j.get("blobs")).ok()?;
+        let request = j.get("request").cloned();
+        let key = match &request {
+            Some(request) => writes::key(request),
+            None => j.get("key")?.as_str()?.to_owned(),
+        };
         Some(Handed {
             run: j.get("run").and_then(Value::as_f64).unwrap_or(0.0) as u32,
             restarts: j.get("restarts").and_then(Value::as_f64).unwrap_or(0.0) as u32,
@@ -91,8 +114,14 @@ impl Handed {
             t: j.get("T").and_then(Value::as_str).and_then(Seconds::parse)?,
             port: e.name.clone(),
             answers: j.get("answers")?.as_str()?.to_owned(),
-            request: j.get("request")?.clone(),
-            destinations: j.get("endpoints")?.as_array()?.to_vec(),
+            key,
+            request,
+            answered_at: j.get("answered").and_then(Value::as_str).and_then(Seconds::parse),
+            destinations: j
+                .get("endpoints")
+                .and_then(Value::as_array)
+                .unwrap_or_default()
+                .to_vec(),
             workbench: matches!(j.get("workbench"), Some(Value::Bool(true))),
         })
     }
@@ -130,14 +159,27 @@ pub(crate) fn apply_tail(handed: &mut Vec<LogEntry>, cut_to: u32, entries: &mut 
     }
 }
 
-/// Which of `handed` the logged outcomes in `entries` answer, each one an equal request on the same input, pushed
-/// before the outcome arrived.
-fn answered<'e>(handed: &[Handed], entries: impl Iterator<Item = &'e LogEntry>) -> Vec<bool> {
-    let mut done = vec![false; handed.len()];
+/// The instant of the outcome among `entries` that answers each of `handed`: an equal request on the same input, pushed
+/// before the outcome arrived. One that `taken` already has an instant for takes no other.
+///
+/// With `new_only` the entries are those new to the kept log, and an outcome that took its write before takes none: one
+/// a branch logged again, or one at the instant a write was answered at, sent again after a scrub cut it.
+fn answered<'e>(
+    handed: &[Handed],
+    mut taken: Vec<Option<Seconds>>,
+    new_only: bool,
+    entries: impl Iterator<Item = &'e LogEntry>,
+) -> Vec<Option<Seconds>> {
+    let mut heard_again = vec![false; handed.len()];
     for e in entries.filter(|e| e.kind == log_kind::EVENT) {
         let Ok(j) = parse(&e.value) else {
             continue;
         };
+        // the outcome of a write that was never handed over answers nothing that was
+        let told = told_of(&j);
+        if told == Told::Unsent || (new_only && told == Told::Again) {
+            continue;
+        }
         let at = j.get("T").and_then(Value::as_str).and_then(Seconds::parse);
         let request = j.get("value").and_then(|v| {
             ["done", "refused", "failed"]
@@ -148,42 +190,72 @@ fn answered<'e>(handed: &[Handed], entries: impl Iterator<Item = &'e LogEntry>) 
             continue;
         };
         let request = writes::key(request);
+        let same = |h: &Handed| h.answers == e.name && h.key == request;
+        let again = handed
+            .iter()
+            .zip(&heard_again)
+            .position(|(h, heard)| new_only && !heard && h.answered_at == Some(at) && same(h));
+        if let Some(i) = again {
+            heard_again[i] = true;
+            continue;
+        }
         let found = handed
             .iter()
-            .zip(&done)
-            .position(|(h, done)| !done && h.answers == e.name && h.t < at && writes::key(&h.request) == request);
+            .zip(&taken)
+            .position(|(h, taken)| taken.is_none() && h.t < at && same(h));
         if let Some(i) = found {
-            done[i] = true;
+            taken[i] = Some(at);
         }
     }
-    done
+    taken
 }
 
 /// Those of `handed` with no outcome among `entries`.
 pub(crate) fn unanswered<'e>(handed: Vec<Handed>, entries: impl Iterator<Item = &'e LogEntry>) -> Vec<Handed> {
-    let done = answered(&handed, entries);
+    let done = answered(&handed, vec![None; handed.len()], false, entries);
     handed
         .into_iter()
         .zip(done)
-        .filter_map(|(h, done)| (!done).then_some(h))
+        .filter_map(|(h, done)| done.is_none().then_some(h))
         .collect()
 }
 
-/// Drops from `handed` what the outcomes new to the kept log answer, so that a run that polls keeps only what is out.
+/// Takes from `handed` what the outcomes new to the kept log answer, so that a run that polls keeps little more than
+/// what is out: a read goes, a write loses its request.
 pub(crate) fn drop_answered<'e>(handed: &mut Vec<LogEntry>, new: impl Iterator<Item = &'e LogEntry>) {
     let new: Vec<&LogEntry> = new.filter(|e| e.kind == log_kind::EVENT).collect();
     if new.is_empty() {
         return;
     }
-    let read: Vec<Handed> = handed.iter().filter_map(Handed::read).collect();
+    let mut read: Vec<Handed> = handed.iter().filter_map(Handed::read).collect();
     if read.len() != handed.len() {
         return;
     }
-    let done = answered(&read, new.into_iter());
+    // a write answered before takes no second outcome
+    let before: Vec<Option<Seconds>> = read.iter().map(|h| h.answered_at).collect();
+    let done = answered(&read, before.clone(), true, new.into_iter());
     let latest = (0..read.len()).max_by_key(|&i| read[i].t);
+    for i in 0..read.len() {
+        let write = read[i].request.as_ref().is_some_and(wb_host::writes);
+        let answered = done[i].is_some() && before[i].is_none() && write;
+        if answered {
+            read[i].request = None;
+            read[i].answered_at = done[i];
+        }
+        // the latest says which destinations a run with no log may call; one that was the latest says it no more
+        let past = Some(i) != latest && read[i].request.is_none() && !read[i].destinations.is_empty();
+        if past {
+            read[i].destinations.clear();
+        }
+        if answered || past {
+            handed[i] = read[i].entry();
+        }
+    }
     let mut at = 0;
     handed.retain(|_| {
-        let keep = !done[at] || Some(at) == latest;
+        let h = &read[at];
+        // only a read that was answered goes
+        let keep = done[at].is_none() || Some(at) == latest || h.request.as_ref().is_none_or(wb_host::writes);
         at += 1;
         keep
     });

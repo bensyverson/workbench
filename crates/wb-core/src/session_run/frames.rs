@@ -41,7 +41,7 @@ impl SessionRun {
     pub fn kept_frame_after(&mut self, documents_json: Option<&[u8]>) -> Frame {
         self.kept_loaded(documents_json);
         let mut f = patches_frame(self.pane_patches());
-        f.requests.extend(self.requests());
+        self.close_frame(&mut f);
         f
     }
 
@@ -133,7 +133,7 @@ impl SessionRun {
         frame.requests.extend(live.take_request());
         frame.requests.extend(live.take_gpu());
         frame.patches.extend(self.pane_patches());
-        frame.requests.extend(self.requests());
+        self.close_frame(&mut frame);
         Some(frame)
     }
 
@@ -154,7 +154,7 @@ impl SessionRun {
             // the Debugger steps a function of a file that holds no run too
             f.patches.extend(self.debug_patches());
         }
-        f.requests.extend(self.requests());
+        self.close_frame(&mut f);
         f
     }
 
@@ -163,7 +163,7 @@ impl SessionRun {
         let mut f = patches_frame(self.continue_work());
         self.attach_commits(&mut f);
         f.patches.extend(self.pane_patches());
-        f.requests.extend(self.requests());
+        self.close_frame(&mut f);
         f
     }
 
@@ -195,7 +195,7 @@ impl SessionRun {
         }
         // a workbench's panels solved again by a preview ask for the widths they lack
         f.requests.extend(self.bench_request());
-        f.requests.extend(self.requests());
+        self.close_frame(&mut f);
         f
     }
 
@@ -211,7 +211,7 @@ impl SessionRun {
         self.attach_commits(&mut f);
         // a panel's size or a preview asks the page to measure what it has not
         f.requests.extend(self.bench_request());
-        f.requests.extend(self.requests());
+        self.close_frame(&mut f);
         Some(f)
     }
 
@@ -225,7 +225,7 @@ impl SessionRun {
         if let Some(patches) = self.pane_event(ev) {
             let mut f = patches_frame(patches);
             self.attach_commits(&mut f);
-            f.requests.extend(self.requests());
+            self.close_frame(&mut f);
             return Some(f);
         }
         if let Some(f) = self.bench_event_frame(ev, None) {
@@ -257,7 +257,7 @@ impl SessionRun {
         if let Some(patches) = self.bench_measured(answer) {
             let mut f = patches_frame(patches?);
             f.requests.extend(self.bench_request());
-            f.requests.extend(self.requests());
+            self.close_frame(&mut f);
             return Ok(Some(f));
         }
         let mut refused = None;
@@ -306,7 +306,7 @@ impl SessionRun {
                 samples: made.iter().flat_map(|b| b.channels.iter().flatten().copied()).collect(),
             });
         }
-        f.requests.extend(self.requests());
+        self.close_frame(&mut f);
         Some((f, made))
     }
 
@@ -317,7 +317,7 @@ impl SessionRun {
         }
         self.set_audio_underruns(total);
         let mut f = patches_frame(self.pane_patches());
-        f.requests.extend(self.requests());
+        self.close_frame(&mut f);
         Some(f)
     }
 
@@ -328,9 +328,15 @@ impl SessionRun {
         if let Some(live) = self.live.as_mut() {
             live.gpu_answered(answer);
         }
-        Frame {
-            requests: self.requests(),
-            ..Frame::default()
-        }
+        let mut f = Frame::default();
+        self.close_frame(&mut f);
+        f
+    }
+
+    /// Ends the frame of a call: what every answer asks of the page, then the dialog, which what was just asked for
+    /// may have put up.
+    pub(super) fn close_frame(&mut self, f: &mut Frame) {
+        f.requests.extend(self.requests());
+        f.patches.extend(self.held_patches());
     }
 }

@@ -8,6 +8,7 @@
 
 mod action_run;
 pub(crate) mod answers;
+mod approval;
 pub mod book;
 pub(crate) mod counts;
 mod debug;
@@ -339,6 +340,7 @@ impl SessionRun {
             };
             return self.take(&held, compiler);
         }
+        self.effects.approvals.end_grants();
         self.finish_seek();
         // what the run in force has to keep is asked before a new text can replace it
         self.collect_kept(true);
@@ -1133,7 +1135,8 @@ impl SessionRun {
         };
         let cut = self.log_sent.is_some_and(|sent| from < sent);
         for input in live.log_from(from) {
-            entries.push(log::entry_of(&input, &mut self.log_text));
+            let entry = log::entry_of(&input, &mut self.log_text);
+            entries.push(entry);
         }
         self.log_sent = Some(len);
         self.log_floor = None;
@@ -1541,6 +1544,9 @@ impl SessionRun {
     /// An event on a node the Timeline pane made: a button or the scrubber. `None` when the node is not the pane's. A
     /// move of the scrubber pauses the run where it lands (scrubbing is looking); Resume plays it on.
     pub fn pane_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
+        if self.held_event(ev) {
+            return Some(self.pane_patches());
+        }
         if let Some(patches) = self.debug_event(ev) {
             return Some(patches);
         }

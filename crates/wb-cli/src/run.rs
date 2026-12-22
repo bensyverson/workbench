@@ -13,7 +13,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -33,6 +33,8 @@ struct Args<'a> {
     out: Option<&'a str>,
     /// `--responses`' file.
     responses: Option<&'a str>,
+    /// `--policy`'s file.
+    policy: Option<&'a str>,
 }
 
 fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
@@ -50,6 +52,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         store: None,
         out: None,
         responses: None,
+        policy: None,
     };
     let mut it = args.iter().map(String::as_str);
     while let Some(w) = it.next() {
@@ -74,6 +77,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             "--responses" => match it.next() {
                 Some(f) => a.responses = Some(f),
                 None => return Err(format!("`--responses` needs a file. {USAGE}")),
+            },
+            "--policy" => match it.next() {
+                Some(f) => a.policy = Some(f),
+                None => return Err(format!("`--policy` needs a file. {USAGE}")),
             },
             "--out" => match it.next() {
                 Some(d) => a.out = Some(d),
@@ -467,6 +474,18 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             Err(why) => {
                 complain(&format!(
                     "`--responses {file}`: {why}. Nothing ran; fix it or name another file.\n"
+                ));
+                return Exit::Target as i32;
+            }
+        };
+    }
+    if let Some(file) = a.policy {
+        let read = std::fs::read_to_string(file).map_err(|e| format!("cannot be read: {e}"));
+        page = match read.and_then(|text| page.with_policy(&text)) {
+            Ok(p) => p,
+            Err(why) => {
+                complain(&format!(
+                    "`--policy {file}`: {why}. Nothing ran; fix it or name another file.\n"
                 ));
                 return Exit::Target as i32;
             }

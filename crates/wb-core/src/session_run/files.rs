@@ -49,7 +49,7 @@ impl SessionRun {
             let (patches, why, in_form) = self.bench_files(node, control, files);
             let mut frame = patches_frame(patches);
             frame.requests.extend(self.bench_request());
-            frame.requests.extend(self.requests());
+            self.close_frame(&mut frame);
             (frame, why, in_form)
         } else {
             let in_form = self.live().is_some_and(|l| l.in_form(node));

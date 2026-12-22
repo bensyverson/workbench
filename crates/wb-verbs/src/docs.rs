@@ -400,7 +400,7 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     ),
     (
         Verb::Respond,
-        "Answers queue up per port: two `respond` lines answer the next two requests there; a request with none queued is `done`, its file written into `wb run --out <dir>` when given. A `Fetch` or an `Ask` with none queued takes a row of `wb run --responses`, else is `refused notOffered`. A place told `--deny` for the port's capability answers `refused notOffered` whatever is queued.",
+        "Answers queue up per port: two `respond` lines answer the next two requests there; a request with none queued is `done`, its file written into `wb run --out <dir>` when given. A `Fetch` or an `Ask` with none queued takes a row of `wb run --responses`, else is `refused notOffered`. A write `wb run --policy` does not allow is `refused declined`, and takes no queued answer. A place told `--deny` for the port's capability answers `refused notOffered` whatever is queued.",
     ),
 ];
 

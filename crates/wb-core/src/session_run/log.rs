@@ -7,7 +7,7 @@
 use crate::model::diff;
 use wb_abi::LogEntry;
 use wb_base::{Value, canonical, parse};
-use wb_run::{Input, InputKind, Phase, Seconds};
+use wb_run::{Input, InputKind, Phase, Seconds, Told};
 
 /// What a `LogEntry` is (`LogEntry.kind`).
 pub mod log_kind {
@@ -143,6 +143,30 @@ fn fields(base: [(&'static str, Value); 2], phase: Phase) -> Vec<(&'static str, 
     f
 }
 
+/// The field an entry marks `told` with.
+fn told_field(told: Told) -> Option<&'static str> {
+    match told {
+        Told::First => None,
+        Told::Unsent => Some(UNSENT),
+        Told::Again => Some(AGAIN),
+    }
+}
+
+const UNSENT: &str = "unsent";
+const AGAIN: &str = "again";
+
+/// What an entry's value, read, marks its input as.
+pub(crate) fn told_of(entry: &Value) -> Told {
+    let marked = |key| matches!(entry.get(key), Some(Value::Bool(true)));
+    if marked(UNSENT) {
+        Told::Unsent
+    } else if marked(AGAIN) {
+        Told::Again
+    } else {
+        Told::First
+    }
+}
+
 /// `input` as an entry; a rebuild is an edit against `text`, which then becomes the rebuild's text.
 pub fn entry_of(input: &Input, text: &mut String) -> LogEntry {
     let t = ("T", Value::string(input.t.text()));
@@ -164,6 +188,7 @@ pub fn entry_of(input: &Input, text: &mut String) -> LogEntry {
             let blobs = wb_run::blobs::of_value(&json);
             let mut f = fields([t, ("value", json)], input.phase);
             f.extend(blobs.map(|b| ("blobs", b)));
+            f.extend(told_field(input.told).map(|k| (k, Value::Bool(true))));
             Value::object(f)
         }
     };
@@ -227,6 +252,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         payload: wb_run::Payload::Value(value()),
         phase,
         replayed: Vec::new(),
+        told: told_of(&j),
     })
 }
 
@@ -308,6 +334,21 @@ mod tests {
         assert_eq!(input_of(&e, &mut String::new()).expect("reads").phase, Phase::Commit);
         e.value = e.value.replace("null", "3");
         assert!(input_of(&e, &mut String::new()).is_err(), "a number is no phase");
+    }
+
+    /// The mark of a write never handed over goes through the kept log, so that a recovery's replay, which logs the
+    /// inputs it read, keeps it (`[host.outcome]`).
+    #[test]
+    fn an_outcome_of_a_write_never_handed_over_keeps_its_mark_through_the_log() {
+        let at = Seconds::parse("1").expect("a time");
+        let mut input = Input::event(at, "got", Value::Null);
+        for told in [Told::Unsent, Told::Again, Told::First] {
+            input.told = told;
+            let e = entry_of(&input, &mut String::new());
+            assert_eq!(e.value.contains("unsent"), told == Told::Unsent, "{}", e.value);
+            assert_eq!(e.value.contains("again"), told == Told::Again, "{}", e.value);
+            assert_eq!(input_of(&e, &mut String::new()).expect("reads"), input);
+        }
     }
 
     /// A picked file is logged by its blob's hash, and the run worker that replays the log after a loss holds no blob:

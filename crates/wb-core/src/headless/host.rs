@@ -79,6 +79,8 @@ pub(crate) struct Host {
     pub(crate) files_out: super::effects::Files,
     /// The response file's rows, when there is one.
     pub(crate) responses: Option<super::responses::Responses>,
+    /// The writes `--policy` allows; `None` allows what the responses answer.
+    pub(crate) policy: Option<super::policy::Policy>,
     /// The fetches no row answered.
     pub(crate) unmatched: Vec<String>,
     /// Until the first command that reads or moves the run: the fetches the run's opening made wait, so a response
@@ -147,6 +149,7 @@ impl Host {
             codecs: None,
             files_out: Default::default(),
             responses: None,
+            policy: None,
             unmatched: Vec::new(),
             opening: true,
             halts_said: Vec::new(),

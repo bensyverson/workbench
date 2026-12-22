@@ -77,6 +77,12 @@ impl Host {
             self.files_out.held.push(tag);
             return;
         }
+        // a write the policy does not allow is told no before anything answers it, and uses up no answer
+        if writes(&asked.request) && self.policy.as_ref().is_some_and(|p| !p.allows(&asked.request)) {
+            let text = fetch_text(&asked.request);
+            self.notes.push(format!("the policy allows no {text}: it is declined"));
+            return self.answer_request(tag, Outcome::Refused(Refusal::Declined));
+        }
         let queued = self.files_out.queued.get_mut(&asked.port).and_then(|q| q.pop_front());
         let outcome = match queued {
             Some(Outcome::Done) => fetched(&asked, 200, &[], Vec::new()),

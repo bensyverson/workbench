@@ -65,8 +65,8 @@ fn a_write_still_waiting_when_the_worker_is_lost_is_performed_at_most_once() {
     p.frames(4.0);
     p.confirm(Ok(()));
     p.frames(2.0);
-    // the one lost while it waited is answered; only the later one goes
-    assert_eq!(count(&p.said(), "|failed 1 interrupted"), 1, "{}", p.said());
+    // the one lost while it waited never left, and is told so; only the later one goes
+    assert_eq!(count(&p.said(), "|refused declined"), 1, "{}", p.said());
     assert_eq!(p.tags(), ["4"], "{}", p.said());
 }
 

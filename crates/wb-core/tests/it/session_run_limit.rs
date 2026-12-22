@@ -456,7 +456,8 @@ fn a_lowered_limit_does_not_send_a_held_write_again() {
     p.edit(&lower, 2000.0);
     p.frames(2.0);
     assert_eq!(p.tags(), ["start"], "sent again: {}", p.said());
-    assert_eq!(count(&p.said(), "interrupted"), 1, "{}", p.said());
+    // the person is asked, told it was already sent, and this page's person says no (`[host.approval]`)
+    assert_eq!(count(&p.said(), "|refused declined"), 1, "{}", p.said());
 }
 
 #[test]

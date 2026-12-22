@@ -166,6 +166,38 @@ h2.wb-section-title { margin: 0 0 6px; }
 #wb-events button { font: inherit; margin: 0 6px 4px 0; }
 #wb-events pre { margin: 0; max-height: 35vh; overflow: auto; white-space: pre-wrap; font: inherit; }
 
+/* The dialog that holds a write (`[host.approval]`): the browser's top layer, so no pane or view is over it. The request
+   scrolls and the buttons stay. Each part is shown left to right in the order it is sent. */
+.wb-held { display: contents; }
+.wb-held-dialog { width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 16px; flex-direction: column; gap: 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); }
+.wb-held-dialog[open] { display: flex; }
+.wb-held-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+.wb-held-dialog:focus { outline: none; }
+.wb-held-title { margin: 0; font-size: 17px; }
+.wb-held-who { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.wb-held-again { margin: 0; padding: 8px 10px; border: 2px solid var(--err); border-radius: 4px; font-weight: 600; }
+.wb-held-request { flex: 1 1 auto; min-height: 60px; overflow-x: auto; overflow-y: scroll; border: 1px solid var(--line); border-radius: 4px; padding: 10px; background: var(--panel); }
+.wb-held-request:focus-visible { outline: 2px solid var(--accent); }
+/* The bar is always drawn: a system that hides scrollbars until a scroll would not say that there is one. Styling the
+   WebKit parts draws it in Chrome and Safari; `scrollbar-width` or `-color` would undo that in Chrome. */
+.wb-held-request::-webkit-scrollbar { width: 12px; }
+.wb-held-request::-webkit-scrollbar-track { background: var(--line); }
+.wb-held-request::-webkit-scrollbar-thumb { background: var(--muted); border: 2px solid var(--line); border-radius: 6px; }
+.wb-held-size { margin: 0; flex: none; font-weight: 600; }
+/* shown by web/dom.js while the box holds more; its room is kept, so that nothing moves as it goes */
+.wb-held-more { visibility: hidden; }
+.wb-held-more[data-wb-below] { visibility: visible; }
+.wb-held-parts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.wb-held-label { color: var(--muted); }
+.wb-held-request > * + .wb-held-parts { margin-top: 10px; }
+.wb-held-value { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; direction: ltr; unicode-bidi: bidi-override; }
+.wb-held-note { margin: 10px 0 4px; color: var(--muted); }
+.wb-held-body { margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; direction: ltr; unicode-bidi: isolate; }
+.wb-held-sent-order { unicode-bidi: bidi-override; }
+.wb-held-buttons { display: flex; flex: none; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.wb-held-buttons button { font: inherit; padding: 6px 12px; max-width: 100%; overflow-wrap: anywhere; animation: wb-held-arm 0.5s steps(1, end); }
+/* dim while a press is not yet taken (the core's half second, which it judges itself) */
+@keyframes wb-held-arm { from { opacity: 0.4; } }
 .wb-toast { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: 80vw; padding: 8px 14px; background: var(--panel); color: var(--err); border: 1px solid var(--line); border-radius: 4px; font: 13px/1.4 system-ui, sans-serif; z-index: 10; }
 
 /* A view's slot (the element the core fills with a view's nodes). Its paper is light in both themes: a view's author writes dark ink

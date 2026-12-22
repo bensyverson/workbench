@@ -1,5 +1,6 @@
-//! The writes a file's runs handed over to be performed (bench/HOST.md `[host.outcome]`): a run that an edit starts is
-//! answered interrupted, once each time, for a write equal to one an earlier run handed over. The run worker decides;
+//! The writes a file's runs handed over to be performed (bench/HOST.md `[host.outcome]`): a run that an edit starts
+//! does not repeat by itself a write equal to one an earlier run handed over. A person is asked, told it was already
+//! sent; headless it is answered interrupted, once for each time. The run worker decides;
 //! the editor core keeps the same tally outside it, adding what it is handed and applying what a log tail notes, and
 //! sends it with every job for a worker that has none. It holds only since a person last started a run
 //! (`RunJob::opens`). A write is kept as a digest of its canonical request alone, so that renaming a port or a part sends nothing again. The
@@ -115,6 +116,19 @@ impl Writes {
             .range(from..)
             .take_while(move |((f, k, _), _)| f == file && k == key)
             .map(|((.., era), t)| (*era, t))
+    }
+
+    /// Whether another era of `file` handed the write over and `era` has not: the person has not said yes to an equal
+    /// one in this run and era (`[host.approval]`).
+    pub fn sent_before(&self, file: &str, era: Era, key: &str) -> bool {
+        let mut other = false;
+        for (e, t) in self.of(file, key) {
+            if t.written > 0 && e == era {
+                return false;
+            }
+            other |= t.written > 0;
+        }
+        other
     }
 
     /// Whether `era` of `file` is still to hold the write back: earlier eras handed it over more times than this one

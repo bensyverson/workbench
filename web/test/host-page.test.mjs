@@ -111,7 +111,8 @@ test("each word the page core added has a call on a core, and the real core answ
   none("chromeevent", Uint8Array.of(1, 2, 3, 4));
   // filled by the session leaf (uE2G9V): a lost run worker is answered with a recovery job
   assert.ok(core.run("runlost", []).buf instanceof ArrayBuffer, "runlost");
-  none("runreplaced");
+  // a replaced worker's dialog is taken off the page by the frame this answers
+  assert.ok(core.run("runreplaced", []).buf instanceof ArrayBuffer, "runreplaced");
   none("rungaveup");
   none("liveframe", 1234.5);
   none("livecontinue");

@@ -37,7 +37,7 @@ pub use effects::{Answered, Asked, Outcome, Refusal};
 pub use engine::{EngineKind, EngineUse};
 pub use first::{FirstState, FirstStates, init_evaluations};
 pub use log::{
-    HashEvery, Input, InputKind, LOG_FORMAT, Params, Payload, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash,
+    HashEvery, Input, InputKind, LOG_FORMAT, Params, Payload, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash, Told,
     committed_through, hex,
 };
 pub use net::{destinations, refused_constant};

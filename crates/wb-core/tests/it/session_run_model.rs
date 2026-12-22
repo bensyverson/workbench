@@ -439,16 +439,17 @@ fn a_write_is_held_where_an_edit_in_place_starts_the_state_over() {
     assert_eq!(p.edit(&edited, 10_000.0), Taken::InPlace);
     p.frames(2.0);
     p.confirm(Ok(()));
-    p.frames(1.0);
+    p.frames(2.0);
     assert_eq!(p.tags(), ["pay"], "posted again: {}", p.said());
-    assert_eq!(p.said(), "|failed pay interrupted");
+    // the person is asked about the one already sent, and does not send it
+    assert_eq!(p.said(), "|refused declined");
     // what the run in force held, a recovery holds
     p.lose(&edited);
     p.frames(2.0);
     p.confirm(Ok(()));
     assert_eq!(p.tags(), ["pay"], "{}", p.said());
     // the held one's, and that of the first, which was still out when the worker went
-    assert_eq!(p.said(), "|failed pay interrupted|failed pay interrupted");
+    assert_eq!(p.said(), "|refused declined|failed pay interrupted");
 }
 
 #[test]

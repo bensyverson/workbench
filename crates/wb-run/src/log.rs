@@ -151,6 +151,21 @@ pub struct Input {
     /// rebuild's only, so the log holds no input a replay logs itself, and a record written before the field reads
     /// without it.
     pub replayed: Vec<(String, Value)>,
+    /// What a host that remembers what it handed over is to make of an outcome. The host's alone (bench/HOST.md
+    /// `[host.outcome]`); a record does not write it.
+    pub told: Told,
+}
+
+/// Which request an outcome speaks for, to a host that remembers those it handed over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Told {
+    /// One it may have handed over, told for the first time (and every input that is no outcome).
+    #[default]
+    First,
+    /// A write that was never handed over: it answers nothing remembered.
+    Unsent,
+    /// An outcome a branch logged again: it answered its request before, and answers no other now.
+    Again,
 }
 
 /// What an input carries. A rebuild's text is held once however many logs, plans and builds carry the input; the
@@ -196,6 +211,7 @@ impl Input {
             payload: Payload::Value(value),
             phase: Phase::Commit,
             replayed: Vec::new(),
+            told: Told::First,
         }
     }
     pub fn value(t: Seconds, name: &str, value: Value) -> Input {
@@ -206,6 +222,7 @@ impl Input {
             payload: Payload::Value(value),
             phase: Phase::Commit,
             replayed: Vec::new(),
+            told: Told::First,
         }
     }
     /// A display frame at `t`; `capped` is the wall time of the frames merged into one the catch-up cap
@@ -218,6 +235,7 @@ impl Input {
             payload: Payload::Value(capped.map_or(Value::Null, |w| Value::object([("wall", Value::Number(w))]))),
             phase: Phase::Commit,
             replayed: Vec::new(),
+            told: Told::First,
         }
     }
     /// A rebuild of the Program from `text`, the whole entry file, from `t` on.
@@ -233,6 +251,7 @@ impl Input {
             payload: Payload::Text(text),
             phase: Phase::Commit,
             replayed: Vec::new(),
+            told: Told::First,
         }
     }
     /// A rebuild from `text` against the files of package version `version` (the host names them; the
@@ -248,6 +267,7 @@ impl Input {
             payload: Payload::Value(value),
             phase: Phase::Commit,
             replayed: Vec::new(),
+            told: Told::First,
         }
     }
 
@@ -260,6 +280,7 @@ impl Input {
             payload: Payload::Value(value),
             phase: Phase::Commit,
             replayed: Vec::new(),
+            told: Told::First,
         }
     }
 
@@ -337,6 +358,7 @@ impl Input {
                     .ok_or_else(|| format!("{at}.phase: expected commit or preview"))?,
             },
             replayed,
+            told: Told::First,
         })
     }
 }

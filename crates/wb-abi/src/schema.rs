@@ -419,6 +419,27 @@ strings! {
 }
 
 strings! {
+    /// The dialog that holds a write until the person answers (bench/HOST.md `[host.approval]`), drawn by the core in
+    /// its own host, of class `HOST`. The page places it over everything and reports facts; the core decides.
+    held_mark {
+        HOST = "wb-held",
+        /// On the dialog: the number of the write it shows. The page shows the dialog modal, puts the focus on it,
+        /// and reports `CHANGE_VALUE` on it with `"<number> <time>"` once it has been painted.
+        SHOWN = "data-wb-shown",
+        /// On a button: its `ACTIVATE` carries the event's time, on the same clock.
+        TIMED = "data-wb-timed",
+        /// On the button Escape presses.
+        ESCAPE = "data-wb-escape",
+        /// On the box that scrolls, which the page measures.
+        BOX = "data-wb-box",
+        /// On the words that say there is more below. The page sets `BELOW` on them, empty, while the box holds more
+        /// than it shows and its end has not been in view.
+        MORE = "data-wb-more",
+        BELOW = "data-wb-below",
+    }
+}
+
+strings! {
     /// A Grip handle's marks. `ATTR` names the axis the handle moves along (the page's stylesheet picks its cursor from it, and
     /// the page coalesces its pointer moves); the page sets `HELD` on the handle, empty, from the press to the release.
     grip_mark {

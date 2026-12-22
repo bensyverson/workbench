@@ -118,8 +118,7 @@ pub extern "C" fn run_lost() -> i32 {
 /// The run worker was thrown away, for whatever reason (a trap, `onerror`, the watchdog).
 #[unsafe(no_mangle)]
 pub extern "C" fn run_replaced() -> i32 {
-    crate::with(|s| s.session.run_replaced());
-    0
+    crate::with(|s| s.session.run_replaced().map_or(0, |f| crate::answer(s, f)))
 }
 
 /// The page stopped recovering lost runs (its loss cap).

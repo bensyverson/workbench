@@ -30,6 +30,7 @@ mod mirror;
 mod names;
 mod panel_text;
 mod pick;
+mod policy;
 pub(crate) mod print;
 mod render;
 mod resolve;
@@ -401,6 +402,13 @@ impl Page {
     /// body file. A text that does not read is refused, with why.
     pub fn with_responses(mut self, text: &str, body: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Page, String> {
         self.host.responses = Some(responses::Responses::read(text, &body)?);
+        Ok(self)
+    }
+
+    /// The writes `wb run --policy` allows (`[host.policy]`): the file's `text`. A text that does not read is refused,
+    /// with why.
+    pub fn with_policy(mut self, text: &str) -> Result<Page, String> {
+        self.host.policy = Some(policy::Policy::read(text)?);
         Ok(self)
     }
 

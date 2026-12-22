@@ -33,7 +33,7 @@ const GROUPS: [(&str, &[(&str, u32)]); 24] = [
 ];
 
 /// Groups of text constants: the JS object holds strings.
-const STRING_GROUPS: [(&str, &[(&str, &str)]); 9] = [
+const STRING_GROUPS: [(&str, &[(&str, &str)]); 10] = [
     ("GPU_NAME", s::gpu_name::ALL),
     ("GESTURE_MARK", s::gesture_mark::ALL),
     ("HOLD_MARK", s::hold_mark::ALL),
@@ -43,6 +43,7 @@ const STRING_GROUPS: [(&str, &[(&str, &str)]); 9] = [
     ("REVEAL_MARK", s::reveal_mark::ALL),
     ("CLEAR_MARK", s::clear_mark::ALL),
     ("GRIP_MARK", s::grip_mark::ALL),
+    ("HELD_MARK", s::held_mark::ALL),
 ];
 
 const DECODER: &str = r#"

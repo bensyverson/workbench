@@ -6,6 +6,8 @@ mod dock_events;
 mod dock_hosts;
 pub mod dock_model;
 mod dock_store;
+pub mod held_dialog;
+pub mod held_text;
 pub mod metrics;
 pub mod package_pane;
 pub mod panes;

@@ -6,7 +6,7 @@
 //! when its instant is past `through`, the furthest instant already read on this history: a replay of those instants
 //! (a rewind, the held later history) hands out nothing, and a branch lowers the mark to where it leaves.
 
-use crate::log::{Input, InputKind};
+use crate::log::{Input, InputKind, Told};
 use crate::seconds::Seconds;
 use bench_check::{Checked, DeclInfo, Effect, OnLoss, TyId, TyKind};
 use bench_rt::{Rec, Val, blob};
@@ -18,6 +18,9 @@ use wb_host::ask::{Answer, Stop};
 /// A request a step pushed, for the host to perform.
 #[derive(Clone, Debug)]
 pub struct Asked {
+    /// Set by a host on a write it answers without ever handing it over: the logged outcome carries it
+    /// (`Input::told`).
+    pub unsent: bool,
     id: u64,
     /// The instant of the step that pushed it.
     pub t: Seconds,
@@ -247,6 +250,7 @@ impl Effects {
         self.next_id += 1;
         self.open.push((self.next_id, t));
         Asked {
+            unsent: false,
             id: self.next_id,
             t,
             port,
@@ -264,7 +268,11 @@ impl Effects {
 
     /// The input that logs `outcome` for `asked` at `at`.
     pub(crate) fn input(asked: &Asked, outcome: &Outcome, at: Seconds) -> Input {
-        Input::event(at, asked.answers(), outcome.value(&asked.request))
+        let mut input = Input::event(at, asked.answers(), outcome.value(&asked.request));
+        if asked.unsent {
+            input.told = Told::Unsent;
+        }
+        input
     }
 
     /// `asked` was answered by `input`, which the log took.
@@ -292,11 +300,11 @@ impl Effects {
         self.branched.take()
     }
 
-    /// `input` was logged again at its new stamp.
-    pub(crate) fn restamped(&mut self, was: &Input, at: Seconds) {
+    /// `was` was logged again, as `now`.
+    pub(crate) fn restamped(&mut self, was: &Input, now: Input) {
         for (_, input) in &mut self.answered {
             if input == was {
-                input.t = at;
+                *input = now;
                 return;
             }
         }

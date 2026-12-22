@@ -1,5 +1,6 @@
 //! A run an edit restarts does not repeat the writes an earlier run of the file handed over (bench/HOST.md
-//! `[host.outcome]`): each is answered `.failed(why: "interrupted")`, once for each time it was handed over. The memory
+//! `[host.outcome]`): the person is asked about each as one already sent (`[host.approval]`) until they say yes to an
+//! equal one, and the harness's person does not send it, so it is `.refused(why: .declined)`. The memory
 //! is the file's and outlives restarts, a text with no run and a lost worker; only a run a person started forgets it.
 
 use crate::fetch_page::*;
@@ -27,8 +28,8 @@ fn pushing(pushes: &[&str]) -> String {
         .replace(START_PUSH, &pushes.join("\n      "))
 }
 
-fn interrupted(p: &Page) -> usize {
-    count(&p.said(), "|failed interrupted")
+fn held(p: &Page) -> usize {
+    count(&p.said(), "|refused declined")
 }
 
 /// The edit restarts the run, and whatever the store is asked is answered.
@@ -44,17 +45,18 @@ fn a_started_write_is_not_performed_again_by_an_edit_that_restarts_the_run() {
     assert_eq!(p.tags(), ["start"]);
     restart(&mut p, &titled(STARTED, "Panel"), 2000.0);
     assert_eq!(p.tags(), ["start"], "performed again");
-    assert_eq!(interrupted(&p), 1, "{}", p.said());
+    assert_eq!(held(&p), 1, "{}", p.said());
 }
 
 #[test]
 fn a_read_goes_again_beside_a_write_that_is_held() {
     let text = pushing(&[START_PUSH, "asks.push(api.get(\"/rate\", \"rate\"))"]);
     let mut p = opened(&text);
-    assert_eq!(p.tags(), ["start", "rate"]);
+    // the read overtakes the write, which waits for the person
+    assert_eq!(p.tags(), ["rate", "start"]);
     restart(&mut p, &titled(&text, "Panel"), 2000.0);
-    assert_eq!(p.tags(), ["start", "rate", "rate"]);
-    assert_eq!(interrupted(&p), 1, "{}", p.said());
+    assert_eq!(p.tags(), ["rate", "start", "rate"]);
+    assert_eq!(held(&p), 1, "{}", p.said());
 }
 
 #[test]
@@ -67,22 +69,22 @@ fn a_write_the_edit_makes_different_is_new_and_goes() {
         p.performed[1].1.request.get("path").and_then(|v| v.as_str()),
         Some("/refund")
     );
-    assert_eq!(interrupted(&p), 0, "{}", p.said());
+    assert_eq!(held(&p), 0, "{}", p.said());
 }
 
 #[test]
-fn a_write_is_held_once_for_each_time_it_was_handed_over() {
+fn every_equal_write_is_held_until_the_person_says_yes_to_one() {
     let twice = pushing(&[START_PUSH, START_PUSH]);
     let mut p = opened(&twice);
     assert_eq!(p.performed.len(), 2);
     let thrice = pushing(&[START_PUSH, START_PUSH, START_PUSH]);
     restart(&mut p, &titled(&thrice, "Panel"), 2000.0);
-    assert_eq!(p.performed.len(), 3, "the third is new: {}", p.said());
-    assert_eq!(interrupted(&p), 2, "{}", p.said());
-    // three were handed over in all
+    // this person says no to each, so the third is no newer than the others
+    assert_eq!(p.performed.len(), 2, "{}", p.said());
+    assert_eq!(held(&p), 3, "{}", p.said());
     restart(&mut p, &titled(&thrice, "Third"), 4000.0);
-    assert_eq!(p.performed.len(), 3, "{}", p.said());
-    assert_eq!(interrupted(&p), 3, "{}", p.said());
+    assert_eq!(p.performed.len(), 2, "{}", p.said());
+    assert_eq!(held(&p), 3, "{}", p.said());
 }
 
 #[test]
@@ -91,7 +93,7 @@ fn a_second_and_a_third_restart_still_hold_the_write() {
     for (i, title) in ["Two", "Three", "Four"].iter().enumerate() {
         restart(&mut p, &titled(STARTED, title), 2000.0 * (i + 1) as f64);
         assert_eq!(p.tags(), ["start"], "restart {title}");
-        assert_eq!(interrupted(&p), 1, "{}", p.said());
+        assert_eq!(held(&p), 1, "{}", p.said());
     }
 }
 
@@ -102,7 +104,7 @@ fn a_write_whose_outcome_is_logged_is_held_too() {
     assert!(p.said().contains("|done"), "{}", p.said());
     restart(&mut p, &titled(STARTED, "Panel"), 2000.0);
     assert_eq!(p.tags(), ["start"]);
-    assert_eq!(interrupted(&p), 1, "{}", p.said());
+    assert_eq!(held(&p), 1, "{}", p.said());
     // and by a fresh worker, which has it from the editor core
     p.trap();
     p.edit(&titled(STARTED, "Again"), 6000.0);
@@ -117,7 +119,7 @@ fn a_text_with_no_run_and_then_one_that_opens_it_again_still_holds_the_write() {
     assert_eq!(p.edit(STARTED, 4000.0), Taken::Opened);
     p.frames(1.0);
     assert_eq!(p.tags(), ["start"]);
-    assert_eq!(interrupted(&p), 1, "{}", p.said());
+    assert_eq!(held(&p), 1, "{}", p.said());
 }
 
 /// The recovery covers what the old run pushed; the restart that follows it, only the tally holds.
@@ -129,7 +131,7 @@ fn a_worker_lost_while_the_text_had_no_run_holds_the_write_of_the_edit_after() {
     p.edit(&titled(STARTED, "Panel"), 4000.0);
     p.frames(1.0);
     assert_eq!(p.tags(), ["start"], "{}", p.said());
-    assert_eq!(interrupted(&p), 1, "{}", p.said());
+    assert_eq!(held(&p), 1, "{}", p.said());
 }
 
 #[test]
@@ -159,7 +161,7 @@ fn a_ticks_write_held_by_a_restart_is_held_by_its_recovery_too() {
     p.lose(&two);
     p.frames(3.0);
     assert_eq!(p.tags(), ["pay"], "the recovered run pushes it again: {}", p.said());
-    assert_eq!(count(&p.said(), "|failed pay interrupted"), 1, "{}", p.said());
+    assert_eq!(count(&p.said(), "|refused declined"), 1, "{}", p.said());
 }
 
 #[test]
@@ -202,7 +204,7 @@ fn opening_the_file_again_forgets_and_the_write_goes() {
     p.drain();
     p.frames(1.0);
     assert_eq!(p.tags(), ["start", "start"]);
-    assert_eq!(interrupted(&p), 0, "{}", p.said());
+    assert_eq!(held(&p), 0, "{}", p.said());
     // and the new run's write is held as any
     restart(&mut p, &titled(STARTED, "Panel"), 8000.0);
     assert_eq!(p.tags(), ["start", "start"]);
@@ -250,11 +252,11 @@ fn the_card_after_a_loss_is_a_persons_run_and_forgets() {
     p.approve();
     p.frames(1.0);
     assert_eq!(p.tags(), ["start", "start"]);
-    // the memory is that run's write, once
+    // the memory is that run's write: the one before the card is forgotten
     let three = pushing(&[START_PUSH, START_PUSH]);
     restart(&mut p, &titled(&three, "Panel"), 6000.0);
-    assert_eq!(p.tags(), ["start", "start", "start"], "{}", p.said());
-    assert_eq!(interrupted(&p), 1, "{}", p.said());
+    assert_eq!(p.tags(), ["start", "start"], "{}", p.said());
+    assert_eq!(held(&p), 2, "{}", p.said());
 }
 
 #[test]
@@ -274,7 +276,7 @@ fn approving_an_edited_endpoint_does_not_forget() {
     p.approve();
     p.frames(2.0);
     assert_eq!(p.tags(), ["start", "b"], "{}", p.said());
-    assert_eq!(interrupted(&p), 1, "{}", p.said());
+    assert_eq!(held(&p), 1, "{}", p.said());
 }
 
 #[test]
@@ -308,6 +310,16 @@ fn headless_holds_it_too() {
     let said = run.live().expect("a run").state_json();
     let said = said.get("said").and_then(|v| v.as_str()).expect("said").to_owned();
     assert_eq!(count(&said, "|failed interrupted"), 1, "{said}");
+}
+
+/// With nobody to ask, a write is held once for each time it was handed over: a third one is new.
+#[test]
+fn headless_holds_a_write_once_for_each_time_it_was_handed_over() {
+    let mut run = SessionRun::new().with_host(Place::Headless, Vec::new());
+    let twice = pushing(&[START_PUSH, START_PUSH]);
+    assert_eq!(headless(1, &twice, &mut run).len(), 2);
+    let thrice = pushing(&[START_PUSH, START_PUSH, START_PUSH]);
+    assert_eq!(headless(2, &titled(&thrice, "Panel"), &mut run).len(), 1);
 }
 
 const ENTRY: &str = "bench 1

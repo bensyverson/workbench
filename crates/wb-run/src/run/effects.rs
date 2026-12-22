@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::effects::{Answered, Asked, Effects, Outcome, request_json, unanswered};
+use crate::log::Told;
 use crate::ports::PortEffect;
 use bench_check::Effect;
 use wb_base::Value;
@@ -207,16 +208,23 @@ impl<'a> Run<'a> {
     /// The history after where the run stands was left behind: the requests there are forgotten, and an outcome of an
     /// earlier request that went with it is logged again.
     pub(super) fn branched(&mut self) {
-        for was in self.effects.branch(self.last_instant) {
-            // one released from the held history and not yet applied is still in the log
-            if self.log.iter().any(|l| l.input == was) {
+        let left = self.effects.branch(self.last_instant);
+        // one released from the held history and not yet applied is still in the log: each of these stands for one
+        // outcome, as two may be alike
+        let logged = self.log.iter().map(|l| &l.input).filter(|i| left.contains(i));
+        let mut logged: Vec<Input> = logged.cloned().collect();
+        for was in left {
+            if let Some(at) = logged.iter().position(|i| *i == was) {
+                logged.swap_remove(at);
                 continue;
             }
             let mut input = was.clone();
             input.t = self.outcome_stamp(self.t);
-            let at = input.t;
-            if self.input(input).is_ok() {
-                self.effects.restamped(&was, at);
+            if input.told == Told::First {
+                input.told = Told::Again;
+            }
+            if self.input(input.clone()).is_ok() {
+                self.effects.restamped(&was, input);
             }
         }
     }

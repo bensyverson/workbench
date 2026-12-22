@@ -248,7 +248,7 @@ impl SessionRun {
                     }
                 }
                 // a hold that waits needs display frames: the page is told
-                out.requests.extend(self.requests());
+                self.close_frame(&mut out);
             }
             Verb::Action => {
                 let node = self.action_named(cmd.get("name").unwrap_or_default())?;
@@ -264,17 +264,17 @@ impl SessionRun {
                 let patches = self.seek(t);
                 merge(&mut out, Some(patches_frame(patches)));
                 out.patches.extend(self.pane_patches());
-                out.requests.extend(self.requests());
+                self.close_frame(&mut out);
             }
             Verb::Pause => {
                 self.pause();
                 out.patches.extend(self.pane_patches());
-                out.requests.extend(self.requests());
+                self.close_frame(&mut out);
             }
             Verb::Resume => {
                 self.resume();
                 out.patches.extend(self.pane_patches());
-                out.requests.extend(self.requests());
+                self.close_frame(&mut out);
             }
             other => return Err(format!("`{}` is not a verb the run worker does", other.name())),
         }

@@ -1,6 +1,6 @@
 // Applies the core's DOM patches by node id and forwards events from the nodes it was told to
 // listen on. It knows nothing about what the nodes mean.
-import { CLEAR_MARK, ENTER_MARK, EVENT, GRIP_MARK, HOLD_MARK, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, REVEAL_MARK, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
+import { CLEAR_MARK, ENTER_MARK, EVENT, GRIP_MARK, HELD_MARK, HOLD_MARK, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, REVEAL_MARK, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
 
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
@@ -153,6 +153,11 @@ export function createDom(root, hooks) {
   const held = new Map();
   /** The kinds each event has already been forwarded as, so the nearest listener sends it and the ones around it do not. @type {WeakMap<object, Set<number>>} */
   const sent = new WeakMap();
+
+  /** The held dialogs and their boxes already listened to. @type {WeakSet<Element>} */
+  const heard = new WeakSet();
+  /** The held dialogs' boxes whose end has been in view. @type {WeakSet<Element>} */
+  const ended = new WeakSet();
 
   /** The last key table each instance published, by `INSTANCE`. @type {import("./abi.js").KeyEntry[][]} */
   const tables = [[], []];
@@ -411,6 +416,85 @@ export function createDom(root, hooks) {
     return { left: -origin.left, top: -origin.top, right: w - origin.left, bottom: h - origin.top };
   };
 
+  /** Whether `el` is the core's own element of the held dialog's host: no Program's node is one. @param {any} el */
+  const isHeldHost = (el) => (ids.get(el) ?? VIEW_NODE_BASE) < VIEW_NODE_BASE && el.getAttribute?.("class") === HELD_MARK.HOST;
+
+  /** The first node in `el` with the attribute `name`. @param {any} el @param {string} name @returns {any} */
+  const marked = (el, name) => {
+    for (const k of kidsOf(el)) {
+      const found = /** @type {any} */ (k).hasAttribute?.(name) ? k : marked(k, name);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  /** Calls `f` once what was just patched has been painted: two display frames on. @param {() => void} f */
+  const afterPaint = (f) => {
+    const frame = globalThis.requestAnimationFrame ?? ((/** @type {() => void} */ g) => setTimeout(g, 16));
+    frame(() => frame(f));
+  };
+
+  /**
+   * Whether the held dialog's box holds more than it shows (a browser fact), told to the words the core drew for it,
+   * until the box's end has been in view. A box not laid out yet shows neither.
+   * @param {any} dialog
+   */
+  const measureHeld = (dialog) => {
+    const box = marked(dialog, HELD_MARK.BOX);
+    const words = marked(dialog, HELD_MARK.MORE);
+    if (!box || !words || ended.has(box) || !(box.clientHeight > 0)) return;
+    if (box.scrollHeight - box.clientHeight - box.scrollTop > SCROLL_SLACK) words.setAttribute(HELD_MARK.BELOW, "");
+    else {
+      ended.add(box);
+      words.removeAttribute(HELD_MARK.BELOW);
+    }
+  };
+
+  /** Measures the box again as it is scrolled or changes size. @param {any} dialog */
+  const watchHeld = (dialog) => {
+    const box = marked(dialog, HELD_MARK.BOX);
+    if (!box) return;
+    if (!heard.has(box)) {
+      heard.add(box);
+      box.addEventListener("scroll", () => measureHeld(dialog));
+      if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => measureHeld(dialog)).observe(box);
+    }
+    measureHeld(dialog);
+  };
+
+  /**
+   * The dialog that holds a write (`HELD_MARK`): shown modal, in the browser's top layer with the page inert beneath, the
+   * focus on the dialog itself so that no button is the default, and told to the core once it has been painted. Escape
+   * presses the button the core marked for it. Only the core takes the dialog away.
+   * @param {any} el
+   */
+  const showHeld = (el) => {
+    if (!el.isConnected || !isHeldHost(el.parentNode)) return;
+    if (!heard.has(el)) {
+      heard.add(el);
+      el.addEventListener("keydown", (/** @type {any} */ ev) => {
+        if (ev.key !== "Escape") return;
+        ev.preventDefault?.();
+        if (!ev.repeat) marked(el, HELD_MARK.ESCAPE)?.click?.();
+      });
+      el.addEventListener("cancel", (/** @type {any} */ ev) => ev.preventDefault?.());
+      // a browser closes a dialog on a second Escape whatever its `cancel` said
+      el.addEventListener("close", () => {
+        if (el.isConnected && !el.open) el.showModal?.();
+      });
+    }
+    if (!el.open) el.showModal?.();
+    el.focus?.();
+    watchHeld(el);
+    const id = ids.get(el);
+    const serial = el.getAttribute(HELD_MARK.SHOWN);
+    afterPaint(() => {
+      if (id === undefined || ids.get(el) !== id) return;
+      measureHeld(el);
+      forward(el, id, EVENT.CHANGE_VALUE, {}, { value: `${serial} ${performance.now()}` });
+    });
+  };
+
   /** @param {number} id @param {number} kind */
   const listen = (id, kind) => {
     const el = /** @type {Element} */ (need(id));
@@ -436,7 +520,11 @@ export function createDom(root, hooks) {
         forward(el, id, kind, ev, { point: true });
       });
     } else if (kind === EVENT.ACTIVATE) {
-      el.addEventListener("click", (ev) => forward(el, id, kind, ev, { point: true }));
+      el.addEventListener("click", (ev) => {
+        // a press the core judges by when it was made
+        const value = el.hasAttribute?.(HELD_MARK.TIMED) ? String(ev.timeStamp) : undefined;
+        forward(el, id, kind, ev, { point: true, value });
+      });
     } else if (kind === EVENT.INPUT) {
       el.addEventListener("input", (ev) => {
         // a range input being dragged is not focused in every browser, so it is theirs from here to its change
@@ -598,6 +686,8 @@ export function createDom(root, hooks) {
     const pinned = new Set();
     /** The nodes whose `REVEAL_MARK` was set in this frame, scrolled to after it. */
     const reveals = new Set();
+    /** The dialogs told in this frame to show a write. */
+    const holding = new Set();
     for (const el of scrollers) if (el.scrollTop + el.clientHeight >= el.scrollHeight - SCROLL_SLACK) pinned.add(el);
     for (let i = 0; i < p.length; ) {
       const op = p[i];
@@ -649,6 +739,7 @@ export function createDom(root, hooks) {
           if (LIVE_PROPS.has(name)) setProp(el, name, name === "value" ? value : "true");
           // a node asked into view (the Book pane's heading a link named) is scrolled to once the frame's patches are in
           if (name === REVEAL_MARK.ATTR) reveals.add(el);
+          if (name === HELD_MARK.SHOWN) holding.add(el);
           if (name === SCROLL_MARK.ATTR) {
             if (value === SCROLL_MARK.END) {
               scrollers.add(el);
@@ -733,6 +824,8 @@ export function createDom(root, hooks) {
     for (const el of fits) if (el.isConnected) fitLayers(el);
     for (const el of reveals) if (el.isConnected !== false) /** @type {any} */ (el).scrollIntoView({ block: "start" });
     reveals.clear();
+    // once the frame has filled them
+    for (const el of holding) showHeld(el);
   }
 
   /** Forgets every node but the root, for a restarted core. */
@@ -779,7 +872,8 @@ export function createDom(root, hooks) {
       const hostId = host ? ids.get(host) : undefined;
       if (hostId === undefined || hostId >= VIEW_NODE_BASE || hostId === ROOT_NODE) continue;
       const h = /** @type {Element} */ (host);
-      if (held && h.contains(held)) continue;
+      // the dialog is drawn whole and waits for the person, not for the run
+      if (isHeldHost(h) || (held && h.contains(held))) continue;
       h.setAttribute("data-wb-updating", "");
       updatingHosts.add(h);
     }

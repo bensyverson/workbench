@@ -139,6 +139,11 @@ fn path_problem(path: &str) -> Option<&'static str> {
     if (0..b.len()).any(|i| b[i] == b'%' && !(hex(i + 1) && hex(i + 2))) {
         return Some("a `%` in a path starts two hex digits");
     }
+    // a browser resolves these before it sends, so the path read would not be the path asked for
+    let dots = |s: &str| matches!(s.to_ascii_lowercase().replace("%2e", ".").as_str(), "." | "..");
+    if path.split('/').any(dots) {
+        return Some("a path has no `.` or `..` segment, `%2e` for a dot too; write the path as it is to be asked");
+    }
     None
 }
 

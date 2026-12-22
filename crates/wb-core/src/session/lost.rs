@@ -5,13 +5,14 @@
 //! person before it runs again.
 
 use super::Session;
+use crate::page::HELD_HOST;
 use crate::session_run::handed::{self, Handed};
 use crate::session_run::log::{allowed_entry, allowed_of, start_of};
 use crate::session_run::log_kind;
 use crate::session_run::writes;
 use std::collections::BTreeMap;
-use wb_abi::Frame;
 use wb_abi::schema::job_kind;
+use wb_abi::{Frame, Patch};
 use wb_abi::{LogEntry, LogTail, RunJob};
 
 /// What a run worker thrown away left to make good, until a log tail says a run is there.
@@ -30,8 +31,17 @@ pub(super) enum Loss {
 
 impl Session {
     /// The page's run worker was thrown away, for whatever reason. A worker's tags start over, so the next one's are
-    /// new to this core.
-    pub fn run_replaced(&mut self) {
+    /// new to this core. With a Program open the answer is a frame, for the page to apply: it takes away what the
+    /// worker drew over the page.
+    pub fn run_replaced(&mut self) -> Option<Frame> {
+        self.forget_worker();
+        self.texts.entry()?;
+        Some(self.frame(0.0, None))
+    }
+
+    fn forget_worker(&mut self) {
+        // a dialog the worker drew would stand over the page with nobody to hear it
+        self.nodes.patches.push(Patch::Clear { id: HELD_HOST });
         self.replaced += 1;
         self.fresh_worker();
         self.unran = match self.loss {
@@ -50,7 +60,7 @@ impl Session {
     pub fn run_dropped(&mut self, job: u32, replaced: u32, now: f64) -> Option<Frame> {
         // a word of a replacement that never arrived: taken now, or every job after it would be dropped too
         if replaced > self.replaced {
-            self.run_replaced();
+            self.forget_worker();
             self.replaced = replaced;
         }
         // a recovery that never ran did not fail
@@ -198,7 +208,7 @@ impl Session {
         self.last_tag = new.tag;
         self.writes.take_notes(&mut tail.entries);
         self.counts.take_notes(&mut tail.entries);
-        if let Some(key) = writes::tallied(&new.request) {
+        if let Some(key) = new.request.as_ref().and_then(writes::tallied) {
             let era = writes::Era {
                 run: new.run,
                 restarts: new.restarts,
