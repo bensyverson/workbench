@@ -32,10 +32,10 @@ pub use headless::{
     parse_instant,
 };
 pub use limit::{Limit, without_limit};
-pub(crate) use net::auth_of;
 pub use net::{
     Scope, auth_header, endpoint_problem, holds_destination, origin_problem, request_problem, response_headers, scopes,
     secret_name_problem, writes,
 };
+pub(crate) use net::{auth_of, sends_secret};
 pub use picture::{MOST_PIXELS, Picture, PictureCodecs, PictureError, PictureFormat, fitted, header_size};
 pub use shown::{json_escaped, line, visible};

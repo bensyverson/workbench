@@ -15,7 +15,9 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
     host.mirror.take_touched(&[]);
     let frame = host.frame;
     host.meter.begin_look();
-    if host.opening && !matches!(cmd.verb, Verb::Respond | Verb::Names) {
+    // what is real waits for the script, whose first line may answer it
+    let waits = host.ahead && host.live.is_some();
+    if host.opening && !waits && !matches!(cmd.verb, Verb::Respond | Verb::Names) {
         host.opening = false;
         host.settle();
     }
@@ -143,7 +145,8 @@ pub(crate) fn finish(host: &mut Host) -> Option<Block> {
     answer_rounds(host);
     // what the run answers itself is a further round each time: what waits goes on, and then what it asked for
     for _ in 0..LAST_ROUNDS {
-        if !host.run.release_answers() {
+        // past a live run's most, what waits is left: a Program that asks again would only be refused again
+        if host.past_most || !host.run.release_answers() {
             break;
         }
         let f = host.run.continue_frame();

@@ -2,8 +2,8 @@
 //! what comes of the reply. Pure: a transport sends. `Request`, `Response` and `Transport` know nothing of a `Fetch`,
 //! so that a model's provider can use them.
 
-use crate::auth_of;
 use crate::secrets::Secrets;
+use crate::{auth_of, sends_secret};
 use wb_base::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,8 +164,15 @@ pub fn request_of(fetch: &Value, body: Vec<u8>, secrets: &Secrets, most: u64) ->
     })
 }
 
-/// Sends a judged `Fetch` and says what came of it. A response that holds a secret's value is failed and nothing of
-/// it is kept.
+/// Whether `headers` say the body is not the bytes the server meant.
+fn encoded(headers: &[(String, String)]) -> bool {
+    headers
+        .iter()
+        .any(|(n, v)| n.trim().eq_ignore_ascii_case("content-encoding") && !v.trim().eq_ignore_ascii_case("identity"))
+}
+
+/// Sends a judged `Fetch` and says what came of it. A response that holds a secret's value, or that cannot be searched
+/// for one the request carried, is failed and nothing of it is kept.
 pub fn perform(transport: &dyn Transport, fetch: &Value, body: Vec<u8>, secrets: &Secrets, most: u64) -> Reply {
     let request = match request_of(fetch, body, secrets, most) {
         Ok(request) => request,
@@ -193,6 +200,12 @@ pub fn perform(transport: &dyn Transport, fetch: &Value, body: Vec<u8>, secrets:
                     .any(|(n, v)| secrets.found_in(n.as_bytes()) || secrets.found_in(v.as_bytes()));
             if echoed {
                 return failed("the response held the secret", "it was sent");
+            }
+            if sends_secret(fetch.get("to").unwrap_or(&Value::Null)) && encoded(&r.headers) {
+                return failed(
+                    "the response was encoded, so it could not be searched for the secret",
+                    "it was sent",
+                );
             }
             Reply::Done {
                 status: r.status,

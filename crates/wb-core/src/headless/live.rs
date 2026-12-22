@@ -12,6 +12,10 @@ use wb_run::{Asked, Outcome, Refusal, blobs::MAX_BLOB_BYTES};
 /// Writes the kept values' text where they are stored; the message when it cannot.
 pub type KeptWriter = Box<dyn FnMut(&str) -> Result<(), String>>;
 
+/// The requests a live run hands to its transport, when it says no other number: a Program that asks again with every
+/// answer would else ask for as long as it is answered.
+pub const MOST_LIVE_REQUESTS: u32 = 100;
+
 /// What a run that calls out is given.
 pub struct Live {
     /// The origins fetched for real.
@@ -21,6 +25,8 @@ pub struct Live {
     pub transport: Box<dyn Transport>,
     /// Called with the store's text before a write leaves.
     pub keep: KeptWriter,
+    /// The most requests handed to `transport` in the run; past it they are `.refused(why: .limited)`.
+    pub most: u32,
 }
 
 fn text<'v>(value: &'v Value, key: &str) -> &'v str {
@@ -62,34 +68,49 @@ impl Host {
         asked.effect.request == "Fetch" && origins.iter().any(|o| o == origin(&asked.request))
     }
 
-    /// Performs the fetch `asked`, a write only once the store's file holds the kept values.
-    pub(super) fn perform_live(&mut self, asked: &Asked) -> Outcome {
+    /// Performs the fetch `asked`, a write only once the store's file holds the kept values. `None` when the run has
+    /// sent its most: nothing is stored or sent, which a note says the first time.
+    pub(super) fn perform_live(&mut self, asked: &Asked) -> Option<Outcome> {
+        if let Some(most) = self.live.as_ref().map(|l| l.most)
+            && self.live_sent >= most
+        {
+            if !std::mem::replace(&mut self.past_most, true) {
+                self.notes.push(format!(
+                    "one run performs at most {most} live requests: this one and those after it are \
+                     `.refused(why: .limited)`; `--live-most <n>` changes it"
+                ));
+            }
+            return None;
+        }
         let kept = self.store.as_ref().map(|s| format!("{}\n", canonical(s)));
         let Some(live) = self.live.as_mut() else {
-            return Outcome::Refused(Refusal::NotOffered);
+            return Some(Outcome::Refused(Refusal::NotOffered));
         };
         if wb_host::writes(&asked.request)
             && let Some(Err(why)) = kept.map(|text| (live.keep)(&text))
         {
-            return Outcome::Failed(format!(
+            return Some(Outcome::Failed(format!(
                 "not performed: the values it may depend on were not stored ({why})"
-            ));
+            )));
         }
         let body = match asked.bytes(&["body"]) {
             Some(bytes) => bytes.to_vec(),
             None if text(&asked.request, "body").is_empty() => Vec::new(),
-            None => return Outcome::Failed("the bytes are not held".to_string()),
+            None => return Some(Outcome::Failed("the bytes are not held".to_string())),
         };
-        match perform(
-            live.transport.as_ref(),
-            &asked.request,
-            body,
-            &live.secrets,
-            MAX_BLOB_BYTES,
-        ) {
-            Reply::Done { status, headers, body } => fetched(asked, status, &headers, body),
-            Reply::TooLarge => Outcome::Refused(Refusal::TooLarge),
-            Reply::Failed(why) => Outcome::Failed(why),
-        }
+        self.live_sent += 1;
+        Some(
+            match perform(
+                live.transport.as_ref(),
+                &asked.request,
+                body,
+                &live.secrets,
+                MAX_BLOB_BYTES,
+            ) {
+                Reply::Done { status, headers, body } => fetched(asked, status, &headers, body),
+                Reply::TooLarge => Outcome::Refused(Refusal::TooLarge),
+                Reply::Failed(why) => Outcome::Failed(why),
+            },
+        )
     }
 }

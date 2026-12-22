@@ -327,6 +327,44 @@ fn a_connection_or_a_handshake_that_fails_sent_nothing() {
     );
 }
 
+/// A server that has read a write whole and answers with no status line: it arrived, so it may have been done.
+#[test]
+fn a_reply_with_no_status_line_is_not_told_as_nothing_sent() {
+    let s = Server::answering(b"done, thanks\r\n");
+    let mut r = get(format!("{}/items", s.origin()));
+    r.method = Method::Post;
+    r.body = b"item".to_vec();
+    let got = send(&r);
+    assert!(s.request().starts_with("POST /items"), "it was sent");
+    assert!(matches!(got, Err(Failure::Unknown(_))), "{got:?}");
+}
+
+#[test]
+fn a_header_value_of_non_ascii_space_is_sent_as_written() {
+    let s = Server::answering(OK);
+    let mut r = get(format!("{}/", s.origin()));
+    header(&mut r, "x-v", "\u{a0}");
+    header(&mut r, "x-blank", " \t");
+    send(&r).expect("sent");
+    let sent = s.request();
+    assert!(sent.contains("x-v: \u{a0}\r\n"), "{sent:?}");
+    assert!(sent.contains("x-blank:\r\n"), "{sent:?}");
+}
+
+/// Long values that double in quoting still arrive whole.
+#[test]
+fn a_long_header_of_quotes_arrives_whole() {
+    let s = Server::answering(OK);
+    let value = "\\\"".repeat(100_000);
+    let mut r = get(format!("{}/x", s.origin()));
+    header(&mut r, "x-long", &value);
+    header(&mut r, "x-at", "@/etc/hosts;\u{e9}");
+    send(&r).expect("sent");
+    let sent = s.request();
+    assert!(sent.contains(&format!("x-long: {value}\r\n")));
+    assert!(sent.contains("x-at: @/etc/hosts;\u{e9}\r\n"));
+}
+
 #[test]
 fn a_request_past_what_is_sent_is_refused_here() {
     let s = Server::answering(OK);
@@ -437,6 +475,16 @@ fn no_curl_is_known_before_anything_is_sent() {
         Err(Failure::NotSent(_))
     ));
     assert!(curl().present());
+}
+
+/// As a shell does: a file called `curl` that cannot be run does not hide one that can.
+#[test]
+fn a_curl_that_cannot_be_run_is_passed_over() {
+    let dir = Dir::new();
+    std::fs::write(dir.0.join("curl"), "notes").expect("write");
+    let path = format!("{}:/usr/bin:/bin", dir.0.display());
+    let c = Curl::new(vec![("PATH".into(), path.into())], &[], SHORT, dir.0.clone());
+    assert!(c.present());
 }
 
 #[test]

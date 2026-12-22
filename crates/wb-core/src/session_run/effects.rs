@@ -738,6 +738,16 @@ impl SessionRun {
         self.effects_frame()
     }
 
+    /// A no to the request under `tag` that a host that performs requests gives with nobody behind it (`wb run`'s most
+    /// live requests): one of the run's own answers, and nothing of the request left.
+    pub(crate) fn effect_refused(&mut self, tag: u32, why: Refusal) -> Frame {
+        if let Some(at) = self.effects.pending.iter().position(|(t, _)| *t == tag) {
+            let (_, asked) = self.effects.pending.remove(at);
+            self.effects.answer(asked, Outcome::Refused(why));
+        }
+        self.effects_frame()
+    }
+
     /// What the page's performer got for the fetch under `tag`: the response, or `why` when there is none. `None` when
     /// the tag is no fetch this run waits on.
     pub fn fetched_frame(&mut self, tag: u32, status: u32, headers: &str, body: Vec<u8>, why: &str) -> Option<Frame> {

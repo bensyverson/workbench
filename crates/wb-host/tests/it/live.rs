@@ -196,6 +196,45 @@ fn the_echo_search_fails_a_response_that_holds_the_secret() {
 }
 
 #[test]
+fn an_encoded_response_cannot_be_searched_so_an_endpoint_with_an_auth_fails_it() {
+    let secrets = bound("https://a.example", KEY);
+    let post = fetch(&format!(
+        r#"{{"to": {{"origin": "https://a.example", "auth": {BEARER}}}, "method": "post", "path": "/"}}"#
+    ));
+    let run = |f: &Value, headers: &[(&str, &str)]| {
+        perform(
+            &Fake::new(Ok(response("", headers, b"x"))),
+            f,
+            Vec::new(),
+            &secrets,
+            100,
+        )
+    };
+    let why = "the response was encoded, so it could not be searched for the secret";
+    for headers in [
+        &[("Content-Encoding", "gzip")][..],
+        &[("content-encoding", "br")],
+        &[("CONTENT-ENCODING", "identity, gzip")],
+        &[("content-encoding", "identity"), ("content-encoding", "zstd")],
+        &[("content-encoding ", "gzip")],
+        &[("content-encoding", "")],
+    ] {
+        let read = run(&get("https://a.example", BEARER), headers);
+        assert_eq!(read, Reply::Failed(why.to_string()), "{headers:?}");
+        assert_eq!(
+            run(&post, headers),
+            Reply::Failed(format!("{why}; it was sent")),
+            "{headers:?}"
+        );
+        // no secret went with it
+        let plain = run(&get("https://b.example", NONE), headers);
+        assert!(matches!(plain, Reply::Done { .. }), "{headers:?} {plain:?}");
+    }
+    let out = run(&get("https://a.example", BEARER), &[("Content-Encoding", "Identity")]);
+    assert!(matches!(out, Reply::Done { .. }), "{out:?}");
+}
+
+#[test]
 fn a_failure_of_a_write_says_whether_it_may_have_been_done() {
     let write = fetch(r#"{"to": {"origin": "https://a.example", "auth": "none"}, "method": "delete", "path": "/"}"#);
     let read = get("https://a.example", NONE);

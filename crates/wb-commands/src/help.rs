@@ -24,7 +24,7 @@ Start here
 ";
 
 pub(crate) const WB_RUN_HELP: &str = "\
-wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>]... [--settings <file>] [--out <dir>] [--engine tree|c]
+wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>]... [--live-most <n>] [--settings <file>] [--out <dir>] [--engine tree|c]
 
 Opens a Program or workbench as the page opens it, with no browser, on a clock that moves only when a command says
 so, and drives it with commands read from stdin, one a line. It prints the `names` of everything addressable first, then
@@ -81,7 +81,10 @@ A terminal: each line runs when typed and a failure does not end the session.
                  for all. An origin the Program has no endpoint for exits 4; no `curl` exits 5. A queued `respond` still comes
                  first; a row of `--responses` answers only other origins. A write needs a `--policy` row (else it is
                  `.refused(why: .declined)` and a note gives the row). With `--store` the kept values are written before a write
-                 leaves. The clock starts at the real time unless `--now`. No redirect is followed
+                 leaves. The clock starts at the real time unless `--now`. No redirect is followed. What the opening asks
+                 for waits for the script's first line (or its end), `--diagnostics` or `--layouts` before it or not
+--live-most <n>  the most requests one run sends for real, reads and writes, 1 or more; 100 without it. Past it a
+                 request is `.refused(why: .limited)` and a note says so once. Goes with `--live`
 --settings <file>  where each secret may be sent and where its value is, for `--live`: `{\"secrets\": {\"<name>\": {\"origin\": \"<origin>\",
                  \"env\": \"<VARIABLE>\"}}}`. Without it, `$XDG_CONFIG_HOME/wb/settings.json`, else `~/.config/wb/settings.json`. A
                  secret with no entry for its origin, or a variable not set to 8 to 8192 visible ASCII characters, exits 4

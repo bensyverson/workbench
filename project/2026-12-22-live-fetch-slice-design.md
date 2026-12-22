@@ -27,6 +27,11 @@ This slice is **`wb run --live`** alone. The plain page's fetch is a leaf of its
 - **The wall clock starts at the real time**, unless `--now` says otherwise. T still moves only by `wait`: a request takes no T, and the command that led to it answers when the reply is in.
 - `--deny host.net.call` wins over `--live`.
 - **The store file is written before a write leaves.** Today `--store` confirms from memory and writes at the end. With `--live`, the kept values are written to the file first, and a file that cannot be written makes the write `.failed`, unperformed ([host.effect-when]).
+> **Added after review (2026-12-22).** One `wait` sent 704 writes, or 12,288 with a fan-out, so one run sends at most
+> 100 requests (`--live-most <n>`), past which each is `.refused(why: .limited)`. With `--live`, what the opening asked
+> for waits for the script's first line though `--diagnostics` or `--layouts` runs before it. The store file is synced
+> before it is renamed into place for a live write.
+
 - The record is as without `--live`: a replay calls nobody, and a recorded live run is a response file.
 
 ## The transport
@@ -57,6 +62,10 @@ One trait in `wb-host`: a request (method, URL, headers, body, the most bytes to
 > `<name>;` too: `<name>:   ` removes it. A TLS handshake that stalls is a time limit (28), not a failed handshake.
 > Settings are asked only of the secrets of origins `--live` names, so a script can still play another service.
 
+> **Changed after review (2026-12-22).** `curl` is found once, in the absolute folders of `PATH` alone, and run by
+> its whole path: by an empty or relative entry, a `curl` beside the workbench was run and given the key. Only spaces
+> and tabs make a header value empty. `curl` adds `accept: */*` to a request that sets no `accept`.
+
 Certificates are always checked. There is no flag to turn that off.
 
 **A redirect is not followed, to any origin.** The response is `.done` with its 3xx status and its `location`, and a Program that wants it asks again. One rule for every origin is easier to rely on than "the same origin only", and a browser cannot follow only those.
@@ -72,6 +81,11 @@ Certificates are always checked. There is no flag to turn that off.
 | a time limit, a broken or empty reply (18, 28, 52, 55, 56), any other exit | `.failed`, in words; for a write, `; it may have been done` |
 | a body past the limit | a read: `.refused(why: .tooLarge)`; a write: `.failed`, saying that it may have been done |
 | the value of the secret anywhere in the response's headers or body | `.failed(why: "the response held the secret")`, for a write with `; it was sent`; nothing of the response is kept |
+
+> **Changed after review (2026-12-22).** Exit 1 is not "nothing was sent": a reply with no status line gives it after
+> a write has left, so it may have been done. 5, 6, 7, 35 and 60 end before the request is written. To an endpoint
+> with an `auth`, a response with a `content-encoding` other than `identity` is `.failed`, since the search cannot read
+> it; `Accept-Encoding` is refused everywhere, and `Range` and `If-Range` with an `auth`.
 
 The words are the kit's own, from the exit code: what `curl` prints is never repeated. The echo search is for the value as it is; a server that sends it back encoded is not caught, and HOST.md says so.
 

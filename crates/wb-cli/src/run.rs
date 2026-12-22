@@ -8,12 +8,13 @@ use bench_lir::session::Backend;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use wb_commands::{Exit, Gathered, Host, check_gathered, gather};
 use wb_core::headless::{
-    Batch, Block, Page, Row, Status, batch_json, batch_text, block_json, block_text, codes, refused_block,
+    Batch, Block, MOST_LIVE_REQUESTS, Page, Row, Status, batch_json, batch_text, block_json, block_text, codes,
+    refused_block,
 };
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>]... [--settings <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>]... [--live-most <n>] [--settings <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -37,6 +38,8 @@ struct Args<'a> {
     policy: Option<&'a str>,
     /// `--live`'s origins.
     live: Vec<&'a str>,
+    /// `--live-most`'s number.
+    live_most: Option<u32>,
     /// `--settings`' file.
     settings: Option<&'a str>,
 }
@@ -58,6 +61,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         responses: None,
         policy: None,
         live: Vec::new(),
+        live_most: None,
         settings: None,
     };
     let mut now_given = false;
@@ -99,6 +103,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
                 },
                 None => return Err(format!("`--live` needs an origin. {USAGE}")),
             },
+            "--live-most" => match it.next().and_then(|n| n.parse().ok()).filter(|n| *n > 0) {
+                Some(n) => a.live_most = Some(n),
+                None => return Err(format!("`--live-most` needs a number, 1 or more. {USAGE}")),
+            },
             "--settings" => match it.next() {
                 Some(f) => a.settings = Some(f),
                 None => return Err(format!("`--settings` needs a file. {USAGE}")),
@@ -131,6 +139,9 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
     }
     if a.settings.is_some() && a.live.is_empty() {
         return Err(format!("`--settings` goes with `--live`. {USAGE}"));
+    }
+    if a.live_most.is_some() && a.live.is_empty() {
+        return Err(format!("`--live-most` goes with `--live`. {USAGE}"));
     }
     // a live call is made now, not on the simulator's fixed day
     if !a.live.is_empty() && !now_given {
@@ -166,9 +177,9 @@ fn open_of(g: &Gathered) -> Open {
     }
 }
 
-/// A shorthand's block: a verb the page does not run yet is a note, never a failure.
+/// A shorthand's block, run ahead of the script: a verb the page does not run yet is a note, never a failure.
 fn shorthand(page: &mut Page, verb: Verb, args: &[(&str, &str)]) -> Result<Block, VerbError> {
-    let mut block = page.exec(&Command::new(verb, args)?);
+    let mut block = page.exec_ahead(&Command::new(verb, args)?);
     if let Status::Error { code, message, .. } = &block.status
         && code == codes::NOT_BUILT
     {
@@ -351,6 +362,8 @@ fn write_beside(dir: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::pat
 struct Store {
     path: String,
     text: String,
+    /// Whether the file is on the disk, as far as this run has to do with it.
+    synced: bool,
 }
 
 impl Store {
@@ -364,17 +377,24 @@ impl Store {
         Ok(Store {
             path: path.to_owned(),
             text,
+            synced: true,
         })
     }
 
     /// Writes `now`, when it is not what the file holds: beside the file first, then in its place. The message when it
     /// cannot.
     fn write(&mut self, now: &str) -> Result<(), String> {
-        if now == self.text {
+        self.replace(now, None)
+    }
+
+    /// [`Store::write`], with `sync` to put the file on the disk before it takes the old one's place: a file that
+    /// holds `now` and was not synced is written again.
+    fn replace(&mut self, now: &str, sync: Option<&SyncFile>) -> Result<(), String> {
+        if now == self.text && (sync.is_none() || self.synced) {
             return Ok(());
         }
         let beside = format!("{}.part", self.path);
-        let written = write_store_temp(&beside, now).and_then(|()| std::fs::rename(&beside, &self.path));
+        let written = write_store_temp(&beside, now, sync).and_then(|()| std::fs::rename(&beside, &self.path));
         if let Err(e) = written {
             return Err(if e.kind() == std::io::ErrorKind::AlreadyExists {
                 // A symlink, FIFO or other non-regular file is planted at the temp's name: the write is
@@ -391,12 +411,30 @@ impl Store {
             });
         }
         self.text = now.to_owned();
+        self.synced = sync.is_some();
         Ok(())
     }
 }
 
 /// `--store`'s file, shared with what writes it before a live write leaves.
 type Shared = Option<std::rc::Rc<std::cell::RefCell<Store>>>;
+
+/// Puts a file's bytes on the disk, not only in the system's memory of them.
+type SyncFile = dyn Fn(&std::fs::File) -> std::io::Result<()>;
+
+/// What writes `store`'s file before a live write leaves: on the disk, so that a machine that stops does not forget
+/// what a write it made depended on.
+fn keeper(
+    store: Shared,
+    sync: impl Fn(&std::fs::File) -> std::io::Result<()> + 'static,
+) -> wb_core::headless::KeptWriter {
+    Box::new(move |text: &str| match &store {
+        Some(store) => {
+            (store.borrow_mut().replace(text, Some(&sync))).map_err(|_| "the store file could not be written".into())
+        }
+        None => Ok(()),
+    })
+}
 
 /// Opens the store's temp for writing, making it new (`create_new`, O_EXCL), so a symlink planted at
 /// its name is refused and never written through, and a FIFO planted there answers at once instead of
@@ -432,9 +470,12 @@ fn keep(store: &Shared, page: &Page) -> bool {
 
 /// Writes `now` into the store's temp at `beside`, removing the temp if the write fails so a half
 /// written file is never renamed over the store.
-fn write_store_temp(beside: &str, now: &str) -> std::io::Result<()> {
+fn write_store_temp(beside: &str, now: &str, sync: Option<&SyncFile>) -> std::io::Result<()> {
     let mut file = open_store_temp(beside)?;
-    if let Err(e) = file.write_all(now.as_bytes()) {
+    if let Err(e) = file
+        .write_all(now.as_bytes())
+        .and_then(|()| sync.map_or(Ok(()), |sync| sync(&file)))
+    {
         let _ = std::fs::remove_file(beside);
         return Err(e);
     }
@@ -552,12 +593,9 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
     let store: Shared = store.map(|s| std::rc::Rc::new(std::cell::RefCell::new(s)));
     // looked for before anything runs: what `--live` needs and lacks
     if !a.live.is_empty() {
-        let file = store.clone();
-        let writer = Box::new(move |text: &str| match &file {
-            Some(store) => (store.borrow_mut().write(text)).map_err(|_| "the store file could not be written".into()),
-            None => Ok(()),
-        });
-        page = match crate::live::live_of(&page, &a.live, a.settings, writer) {
+        let writer = keeper(store.clone(), std::fs::File::sync_all);
+        let most = a.live_most.unwrap_or(MOST_LIVE_REQUESTS);
+        page = match crate::live::live_of(&page, &a.live, a.settings, writer, most) {
             Ok(live) => page.with_live(live),
             Err((exit, why)) => {
                 complain(&format!("{why}. Nothing ran.\n"));
@@ -713,5 +751,45 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         Exit::No as i32
     } else {
         Exit::Ok as i32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[test]
+    fn the_file_is_on_the_disk_before_it_takes_the_stores_place_for_a_live_write() {
+        let dir = std::env::temp_dir().join(format!("wb-run-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join("store.json");
+        let read = |p: &std::path::Path| std::fs::read_to_string(p).unwrap_or_default();
+        let at = path.to_string_lossy().into_owned();
+        let store: Shared = Some(Rc::new(RefCell::new(Store::read(&at).expect("read"))));
+        // what the new file and the store held at each sync
+        let synced: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+        let (into, part, old) = (synced.clone(), dir.join("store.json.part"), path.clone());
+        let mut live = keeper(store.clone(), move |_| {
+            into.borrow_mut().push((read(&part), read(&old)));
+            Ok(())
+        });
+        live("1").expect("written");
+        assert_eq!(*synced.borrow(), [("1".to_string(), String::new())]);
+        // unchanged and already on the disk: nothing to do
+        live("1").expect("written");
+        assert_eq!(synced.borrow().len(), 1);
+        // written after a command, with no sync: a live write that depends on it syncs it
+        store.as_ref().expect("store").borrow_mut().write("2").expect("written");
+        assert_eq!(synced.borrow().len(), 1);
+        live("2").expect("written");
+        assert_eq!(synced.borrow().last(), Some(&("2".to_string(), "2".to_string())));
+        let mut failing = keeper(store, |_| Err(std::io::Error::other("no disk")));
+        assert!(failing("3").is_err());
+        assert_eq!(read(&path), "2");
+        assert!(!dir.join("store.json.part").exists());
+        std::fs::remove_dir_all(&dir).expect("remove");
     }
 }

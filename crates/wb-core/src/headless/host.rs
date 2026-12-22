@@ -81,6 +81,12 @@ pub(crate) struct Host {
     pub(crate) responses: Option<super::responses::Responses>,
     /// What `--live` performs; `None` calls nobody.
     pub(crate) live: Option<super::live::Live>,
+    /// The requests handed to `live`'s transport, over the whole run.
+    pub(crate) live_sent: u32,
+    /// One has been refused for being past `live`'s most.
+    pub(crate) past_most: bool,
+    /// The command being run is ahead of the script (`Page::exec_ahead`).
+    pub(crate) ahead: bool,
     /// The writes `--policy` allows; `None` allows what the responses answer.
     pub(crate) policy: Option<super::policy::Policy>,
     /// The fetches no row answered.
@@ -153,6 +159,9 @@ impl Host {
             responses: None,
             policy: None,
             live: None,
+            live_sent: 0,
+            past_most: false,
+            ahead: false,
             unmatched: Vec::new(),
             opening: true,
             halts_said: Vec::new(),

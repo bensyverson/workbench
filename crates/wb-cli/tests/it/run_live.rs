@@ -112,8 +112,8 @@ fn ok_body(s: &mut std::net::TcpStream, status: u16, headers: &str, body: &str) 
 }
 
 /// Answers by path; `/echo` gives back the request's `Authorization`, in a header and in the body.
-struct Api {
-    server: Server,
+pub(crate) struct Api {
+    pub(crate) server: Server,
     /// What `--store`'s file held when each request had arrived.
     store_then: Arc<Mutex<Vec<String>>>,
 }
@@ -142,11 +142,11 @@ fn api(store: PathBuf) -> Api {
     Api { server, store_then }
 }
 
-struct Dir(PathBuf);
+pub(crate) struct Dir(pub(crate) PathBuf);
 
 impl Dir {
     /// A folder with the Program, a policy that allows its write and settings that bind `a_key` to the server.
-    fn new(name: &str) -> (Dir, Api) {
+    pub(crate) fn new(name: &str) -> (Dir, Api) {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("wb-run-live-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
@@ -160,11 +160,11 @@ impl Dir {
         (d, api)
     }
 
-    fn put(&self, name: &str, text: &str) {
+    pub(crate) fn put(&self, name: &str, text: &str) {
         std::fs::write(self.0.join(name), text).expect("write");
     }
 
-    fn wb_env(&self, args: &[&str], script: &str, env: &[(&str, Option<&str>)]) -> Output {
+    pub(crate) fn wb_env(&self, args: &[&str], script: &str, env: &[(&str, Option<&str>)]) -> Output {
         let mut c = Command::new(WB);
         c.args(args)
             .current_dir(&self.0)
@@ -185,19 +185,19 @@ impl Dir {
         child.wait_with_output().expect("wait")
     }
 
-    fn wb(&self, args: &[&str], script: &str) -> Output {
+    pub(crate) fn wb(&self, args: &[&str], script: &str) -> Output {
         self.wb_env(args, script, &[])
     }
 
     #[track_caller]
-    fn ok(&self, args: &[&str], script: &str) -> String {
+    pub(crate) fn ok(&self, args: &[&str], script: &str) -> String {
         let o = self.wb(args, script);
         assert_eq!(o.status.code(), Some(0), "{args:?}\n{}", out(&o));
         out(&o)
     }
 }
 
-fn out(o: &Output) -> String {
+pub(crate) fn out(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
 }
 
@@ -206,7 +206,7 @@ fn settings(origin: &str) -> String {
 }
 
 /// A value of this run's own, so that finding it means it leaked.
-fn key() -> &'static str {
+pub(crate) fn key() -> &'static str {
     static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
@@ -215,13 +215,13 @@ fn key() -> &'static str {
 }
 
 /// The arguments of a live run of `file` against `api`, then `more`.
-fn live<'a>(origin: &'a str, file: &'a str, more: &[&'a str]) -> Vec<&'a str> {
+pub(crate) fn live<'a>(origin: &'a str, file: &'a str, more: &[&'a str]) -> Vec<&'a str> {
     let mut a = vec!["run", file, "--live", origin, "--settings", "settings.json"];
     a.extend(more);
     a
 }
 
-fn go(kinds: &[u8]) -> String {
+pub(crate) fn go(kinds: &[u8]) -> String {
     kinds
         .iter()
         .map(|k| format!("control name=go kind={k}\n"))

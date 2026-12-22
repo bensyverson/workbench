@@ -77,6 +77,7 @@ mod run_fetch;
 mod run_image;
 mod run_layouts;
 mod run_live;
+mod run_live_hostile;
 mod run_pictures;
 mod run_policy;
 mod run_save;

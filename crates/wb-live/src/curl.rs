@@ -2,7 +2,7 @@
 //! person's configures it and no value is in its command line.
 
 use crate::head;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -55,7 +55,28 @@ impl Default for Limits {
     }
 }
 
+/// The `curl` of the first absolute entry of `path` that has one. A relative or an empty entry names the folder `wb`
+/// runs in, whose files are not the person's.
+fn find(path: &OsStr) -> Option<PathBuf> {
+    let runs = |file: &PathBuf| {
+        let Ok(meta) = std::fs::metadata(file) else {
+            return false;
+        };
+        #[cfg(unix)]
+        if std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o111 == 0 {
+            return false;
+        }
+        meta.is_file()
+    };
+    std::env::split_paths(path)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(format!("curl{}", std::env::consts::EXE_SUFFIX)))
+        .find(runs)
+}
+
 pub struct Curl {
+    /// Found once, and run by its whole path.
+    program: Option<PathBuf>,
     env: Vec<(OsString, OsString)>,
     limits: Limits,
     /// Where a request's body is written, in a folder of its own.
@@ -123,25 +144,33 @@ impl Curl {
         limits: Limits,
         scratch: PathBuf,
     ) -> Curl {
-        let env = vars
+        let env: Vec<(OsString, OsString)> = vars
             .into_iter()
             .filter(|(name, _)| {
                 name.to_str()
                     .is_some_and(|n| PASSED.contains(&n) && !withheld.iter().any(|w| w == n))
             })
             .collect();
-        Curl { env, limits, scratch }
+        let program = env.iter().find(|(n, _)| n == "PATH").and_then(|(_, path)| find(path));
+        Curl {
+            program,
+            env,
+            limits,
+            scratch,
+        }
     }
 
-    fn command(&self) -> Command {
-        let mut c = Command::new("curl");
+    fn command(&self) -> Option<Command> {
+        let mut c = Command::new(self.program.as_ref()?);
         c.env_clear().envs(self.env.iter().map(|(n, v)| (n, v))).arg("-q");
-        c
+        Some(c)
     }
 
     /// Whether there is a `curl` to run.
     pub fn present(&self) -> bool {
-        let mut c = self.command();
+        let Some(mut c) = self.command() else {
+            return false;
+        };
         c.arg("--version")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -182,8 +211,9 @@ impl Curl {
         }
         let has = |name: &str| request.headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
         for (name, value) in &request.headers {
-            // `name:` would remove a header, and `name;` sends it empty
-            let header = if value.trim().is_empty() {
+            // `name:` would remove a header, and `name;` sends it empty. Only HTTP's own blanks: a value of other
+            // spaces is sent as written
+            let header = if value.trim_matches([' ', '\t']).is_empty() {
                 format!("{name};")
             } else {
                 format!("{name}: {value}")
@@ -252,7 +282,8 @@ fn failure(code: Option<i32>) -> Failure {
     let not_sent = |why: &str| Failure::NotSent(why.to_string());
     let unknown = |why: &str| Failure::Unknown(why.to_string());
     match code {
-        Some(1) => not_sent("the URL's scheme is not one that is asked"),
+        // a reply with no status line, after the request left
+        Some(1) => unknown("the reply was not HTTP"),
         Some(5) => not_sent("the proxy was not found"),
         Some(6) => not_sent("the host was not found"),
         Some(7) => not_sent("the connection failed"),
@@ -270,6 +301,12 @@ fn failure(code: Option<i32>) -> Failure {
 
 impl Transport for Curl {
     fn send(&self, request: &Request) -> Result<Response, Failure> {
+        // here, as curl's exit code for it (1) says the same of a reply
+        if !["https://", "http://"].iter().any(|s| request.url.starts_with(s)) {
+            return Err(Failure::NotSent(
+                "the URL's scheme is not one that is asked".to_string(),
+            ));
+        }
         let folder = match request.body.is_empty() {
             true => None,
             false => {
@@ -280,13 +317,13 @@ impl Transport for Curl {
         };
         let body = folder.as_ref().map(|f| f.0.join("body"));
         let config = self.config(request, body.as_deref())?;
-        let mut command = self.command();
+        let unstarted = || Failure::NotSent("curl could not be started".to_string());
+        let mut command = self.command().ok_or_else(unstarted)?;
         command
             .args(["-K", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let unstarted = || Failure::NotSent("curl could not be started".to_string());
         let mut child = command.spawn().map_err(|_| unstarted())?;
         let (Some(mut stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())

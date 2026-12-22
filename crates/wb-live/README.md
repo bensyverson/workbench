@@ -7,16 +7,19 @@ What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`) reads 
 | Item | Does |
 |---|---|
 | `Curl::new(vars, withheld, limits, scratch)` | the transport (`wb_host::live::Transport`): `vars` is this process's environment, filtered here; `withheld` names variables never passed (those that hold secrets); `limits` are the connect and total time; `scratch` is where a request's body is written, in a new `0700` folder removed after it |
-| `Curl::present()` | whether `curl --version` runs |
+| `Curl::present()` | whether there is a `curl` and `curl --version` runs |
 | `load(named, env)`, `settings_path(env)` | the settings: the file named, which must be there, else the default one, which may be missing |
 
 ## Invariants
 
+- `curl` is found once, in the absolute folders of `PATH` alone, and run by its whole path.
 - `-q` is the first argument, and the config is on stdin: no value is in `ps`.
 - Nothing of a response is written to a file: its headers come back on stderr, its body on stdout.
 - `url` is the config's last line, so a config read in part asks nothing.
 - No redirect is followed, no certificate check can be turned off, and `send` returns: `curl`'s own limits, then a kill.
 - No message holds what `curl` printed or a value of the request.
+
+A `wb` that is killed (Ctrl-C included) removes nothing: a request's body stays, in its `0700` folder of the temporary folder.
 
 ## Traps
 

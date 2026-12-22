@@ -11,6 +11,7 @@ pub fn live_of(
     origins: &[&str],
     settings: Option<&str>,
     keep: KeptWriter,
+    most: u32,
 ) -> Result<Live, (Exit, String)> {
     let scopes = wb_host::scopes(&page.destinations());
     for origin in origins {
@@ -39,12 +40,16 @@ pub fn live_of(
     let withheld: Vec<String> = bindings.into_values().map(|b| b.env).collect();
     let curl = Curl::new(std::env::vars_os(), &withheld, Limits::default(), std::env::temp_dir());
     if !curl.present() {
-        return Err((Exit::Env, "`--live` needs `curl` on the PATH, and none ran".to_string()));
+        return Err((
+            Exit::Env,
+            "`--live` needs `curl` in an absolute folder of the PATH, and none ran".to_string(),
+        ));
     }
     Ok(Live {
         origins: origins.iter().map(|o| o.to_string()).collect(),
         secrets,
         transport: Box::new(curl),
         keep,
+        most,
     })
 }

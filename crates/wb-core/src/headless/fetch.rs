@@ -99,7 +99,14 @@ impl Host {
             Some(Outcome::Done) => fetched(&asked, 200, &[], Vec::new()),
             Some(Outcome::Answered(reply)) => answered(&asked, &reply.text, reply.truncated),
             Some(outcome) => outcome,
-            None if live => self.perform_live(&asked),
+            None if live => match self.perform_live(&asked) {
+                Some(outcome) => outcome,
+                // the run's own no: a Program that asks again with it is held, as for any (`[host.outcome]`)
+                None => {
+                    let f = self.run.effect_refused(tag, Refusal::Limited);
+                    return self.carry_run_later(f);
+                }
+            },
             None => match self
                 .responses
                 .as_mut()

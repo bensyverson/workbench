@@ -436,7 +436,7 @@ let <ai>: Model = Model(limit: .(perHour: <n>))
 **[host.fetch-request]** A request a place may not perform is `.failed` with words, and performs nothing:
 
 - `path` starts with exactly one `/` and has no `\`, `?`, `#` or control character; a `%` starts two hex digits. The query goes in `query`. No segment is `.` or `..`, `%2e` in any case standing for a dot: a browser resolves them before it sends, so `/a/../admin` would be asked as `/admin`.
-- A header's name is an HTTP token, and its value has no line break or control character (a tab is fine). The host's own are refused: `Authorization`, `Connection`, `Content-Length`, `Cookie`, `Cookie2`, `Expect`, `Forwarded`, `Host`, `Keep-Alive`, `Origin`, `Referer`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `X-HTTP-Method`, `X-HTTP-Method-Override`, `X-Method-Override`, `X-Original-URL`, `X-Original-URI`, `X-Original-Host`, `X-Rewrite-URL`, `X-Rewrite-URI`, `X-Override-URL`, `X-Host`, `X-HTTP-Host-Override`, `X-Backend-Host` (in any case, and with `_` for `-`), any `Proxy-`, `Sec-` or `X-Forwarded-` name, and the header the endpoint's `auth` fills.
+- A header's name is an HTTP token, and its value has no line break or control character (a tab is fine). The host's own are refused: `Authorization`, `Connection`, `Content-Length`, `Cookie`, `Cookie2`, `Expect`, `Forwarded`, `Host`, `Keep-Alive`, `Origin`, `Referer`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`, `X-HTTP-Method`, `X-HTTP-Method-Override`, `X-Method-Override`, `X-Original-URL`, `X-Original-URI`, `X-Original-Host`, `X-Rewrite-URL`, `X-Rewrite-URI`, `X-Override-URL`, `X-Host`, `X-HTTP-Host-Override`, `X-Backend-Host`, `Accept-Encoding` (a compressed reply could not be searched for a secret) (in any case, and with `_` for `-`), any `Proxy-`, `Sec-` or `X-Forwarded-` name, and the header the endpoint's `auth` fills. An endpoint with an `auth` takes no `Range` and no `If-Range`: part of an echoed secret would pass the search.
 - A `.get` or a `.head` has no body.
 
 **[host.response-headers]** `response.headers` holds, lowercased and in order, at most 32 of: `cache-control`, `content-length`, `content-type`, `date`, `etag`, `last-modified`, `location`, `retry-after`, and the names the request's `want` asks for. Never a credential (`authorization`, `cookie`, `proxy-authorization`, `proxy-authenticate`, `set-cookie`, `set-cookie2`), nor the header the endpoint's `auth` fills.
@@ -445,11 +445,13 @@ let <ai>: Model = Model(limit: .(perHour: <n>))
 
 - **Order.** A request is answered by a queued `respond`; else, for a live origin, by the network; else by a row of `--responses`; else `.notOffered`. `--deny host.net.call` wins over `--live`.
 - **A write needs a `--policy` row** ([host.policy]): with no file, or no row that allows it, a write to a live origin is `.refused(why: .declined)`, and a note gives the row that would allow it.
-- **The store first.** With `--store`, the kept values are in the file before a write leaves; a file that cannot be written makes the write `.failed`, unperformed ([host.effect-when]).
+- **The store first.** With `--store`, the kept values are in the file, and the file synced to the disk, before a write leaves; a file that cannot be written makes the write `.failed`, unperformed ([host.effect-when]).
+- **The opening.** What the Program asked for as the run opened waits for the script's first line, or for its end where it has none, `--diagnostics` or `--layouts` before it or not: a `respond` there answers it.
+- **At most 100 requests** are sent for real in one run, reads and writes, over the opening, every command and the script's end; `--live-most <n>` (1 or more, with `--live`) changes it. Past it a request is `.refused(why: .limited)`, nothing leaves, and one note says so. A request that was never handed to `curl` (declined, a store that failed, a `respond`) does not count. That refusal is one of the run's own ([host.outcome]), so a Program that asks again with it comes to rest; at the script's end what waits is left, and the run fails saying how many.
 - **The clock** starts at the real time (offset 0), unless `--now` says otherwise. A request takes no T.
 - **Secrets.** The settings are `$XDG_CONFIG_HOME/wb/settings.json`, else `~/.config/wb/settings.json`, or the file `--settings <file>` names: `{"secrets": {"<name>": {"origin": "https://<origin>", "env": "<VARIABLE>"}}}`. The file holds no value, and a key it does not know refuses it. A value is 8 to 8,192 visible ASCII characters.
-- **Refused before anything runs**, by exit code: an origin that is none, or `--settings` without `--live` (2); an origin the Program has no endpoint for; settings that do not read; for a live origin's secret, no entry, an entry for another origin, or a variable that holds no value (4); no `curl` (5). A message names the secret, the origin and the variable, never a value.
-- **The request** is the judged one: the origin, the path and query percent-encoded, the Program's headers, the endpoint's `auth`, and `user-agent: wb/<version>` unless the Program sets one. The system's `curl` sends it as a child process (`curl -q -K -`, its config on stdin): no file of the person's configures it, no value is in its command line, and of the environment it gets `PATH`, `HOME`, the `https`, `all` and `no` proxy variables and the certificate ones. An `http` origin goes to no proxy. Certificates are always checked.
+- **Refused before anything runs**, by exit code: an origin that is none, or `--settings` without `--live` (2); an origin the Program has no endpoint for; settings that do not read; for a live origin's secret, no entry, an entry for another origin, or a variable that holds no value (4); no `curl` (5). `curl` is looked for in the absolute folders of `PATH` alone, never the folder `wb` runs in by an empty or relative entry, and run by its whole path. A message names the secret, the origin and the variable, never a value.
+- **The request** is the judged one: the origin, the path and query percent-encoded, the Program's headers, the endpoint's `auth`, `user-agent: wb/<version>` unless the Program sets one, and `accept: */*` where the Program sets no `accept`. The system's `curl` sends it as a child process (`curl -q -K -`, its config on stdin): no file of the person's configures it, no value is in its command line, and of the environment it gets `PATH`, `HOME`, the `https`, `all` and `no` proxy variables and the certificate ones. An `http` origin goes to no proxy. Certificates are always checked.
 - **No redirect is followed**: a 3xx is `.done` with its `location`, and a Program that wants it asks again.
 - **Limits:** 30 s to connect, 120 s for a request, 256 KiB of URL and headers (past it `.refused(why: .tooLarge)`), one blob of response body ([host.blob-cap]).
 
@@ -457,9 +459,10 @@ let <ai>: Model = Model(limit: .(perHour: <n>))
 |---|---|
 | a response, whatever its status | `.done` |
 | a host not found, a connection or a TLS handshake that failed | `.failed`; nothing was sent |
-| a time limit, a broken or empty reply, any other failure | `.failed`; for a write, `; it may have been done` |
+| a time limit, a broken or empty reply, a reply that is not HTTP, any other failure | `.failed`; for a write, `; it may have been done` |
 | a body past the limit | a read: `.refused(why: .tooLarge)`; a write: `.failed`, saying that it may have been done |
 | the value of a secret anywhere in the response's headers or body | `.failed(why: "the response held the secret")`, for a write with `; it was sent`; nothing of the response is kept |
+| a `content-encoding` other than `identity`, to an endpoint with an `auth` | `.failed`, as it cannot be searched, for a write with `; it was sent`; nothing of the response is kept |
 
 The words are the kit's own: what `curl` or a server says is never in them. **The search is for the value whole, as it is**: a server that sends it back encoded, compressed or in part is not caught. A run's record is as without `--live`: a replay calls nobody, and a recorded live run is a response file.
 
@@ -645,6 +648,7 @@ What each place does with each capability, from [the artifact probe](../project/
 | `--responses <file>` | the answers to fetches, asks and tool calls ([host.responses]). **Built** (`wb run --help`) | `wKkFqm` |
 | `--policy <file>` | the writes a place with nobody to ask allows ([host.policy]). **Built** (`wb run --help`) | `ShfozL` |
 | `--live <origin>` | fetches to `<origin>` are performed ([host.live]); repeatable. **Built** (`wb run --help`) | `NOtoh0` |
+| `--live-most <n>` | the most requests one run sends for real, 100 without it ([host.live]). **Built** (`wb run --help`) | `NOtoh0` |
 | `--settings <file>` | the settings `--live` reads secrets' places from ([host.live]). **Built** (`wb run --help`) | `NOtoh0` |
 | `--out <dir>` | where `Save` writes its files. Without it, a save is listed and not written. **Built** (`wb run --help`) | `w84dDN` |
 | `--now <iso>` | the wall clock at the start, as `now at=`. **Built** (`wb run --help`) | `KgLeO2` |

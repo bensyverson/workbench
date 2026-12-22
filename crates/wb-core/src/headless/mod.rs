@@ -444,6 +444,15 @@ impl Page {
         exec::exec(&mut self.host, cmd, None)
     }
 
+    /// [`Page::exec`] for what runs ahead of a script (`--diagnostics`, `--layouts`): where calls are real
+    /// ([`Page::with_live`]), what the opening asked for still waits, so that the script's first line can answer it.
+    pub fn exec_ahead(&mut self, cmd: &Command) -> Block {
+        self.host.ahead = true;
+        let block = self.exec(cmd);
+        self.host.ahead = false;
+        block
+    }
+
     /// Runs a script, a command a line, by the house batch rule: a failed act cascades every later act and assertion
     /// (each reported, not run); a failed assertion or look lets the next lines run. A line that does not parse is a failed
     /// act.
@@ -525,5 +534,5 @@ impl Page {
     }
 }
 
-pub use live::{KeptWriter, Live};
+pub use live::{KeptWriter, Live, MOST_LIVE_REQUESTS};
 pub use render::{batch_json, batch_text, block_json, block_text};

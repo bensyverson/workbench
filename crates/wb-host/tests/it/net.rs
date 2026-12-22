@@ -180,6 +180,8 @@ fn an_ordinary_header_is_sent_and_one_that_reroutes_or_authenticates_is_refused(
         "X-HTTP-Host-Override",
         "x-backend-host",
         "X_Original_URL",
+        "Accept-Encoding",
+        "accept_encoding",
         " Host ",
         "X-Rewrite-URL ",
         "a b",
@@ -194,6 +196,21 @@ fn an_ordinary_header_is_sent_and_one_that_reroutes_or_authenticates_is_refused(
     }
     // the header the endpoint's own auth fills is the host's
     assert!(problem(&header(HEADER, "X-Api-Key", "v")).is_some());
+}
+
+#[test]
+fn a_range_of_a_response_is_not_asked_of_an_endpoint_with_an_auth() {
+    for name in ["Range", "If-Range", "range", "if_range", " Range "] {
+        for to in [BEARER, HEADER] {
+            assert!(problem(&header(to, name, "bytes=0-9")).is_some(), "{name:?} {to}");
+        }
+        if !name.starts_with(' ') {
+            assert_eq!(problem(&header(PLAIN, name, "bytes=0-9")), None, "{name:?}");
+        }
+    }
+    // what only looks like one is sent
+    assert_eq!(problem(&header(BEARER, "x-range", "1")), None);
+    assert_eq!(problem(&header(BEARER, "accept-ranges", "1")), None);
 }
 
 #[test]

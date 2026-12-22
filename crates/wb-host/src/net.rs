@@ -37,7 +37,9 @@ const NEVER_KEPT: [&str; 6] = [
 ];
 
 /// Request headers the host alone sets, or that would change where a request goes or what it does.
-const RESERVED: [&str; 27] = [
+const RESERVED: [&str; 28] = [
+    // a compressed reply would get an echoed secret past the search
+    "accept-encoding",
     "authorization",
     "connection",
     "content-length",
@@ -71,9 +73,16 @@ const RESERVED: [&str; 27] = [
 /// The prefixes of the same.
 const RESERVED_PREFIXES: [&str; 3] = ["proxy-", "sec-", "x-forwarded-"];
 
+/// Request headers refused only where a secret is sent: part of an echoed secret passes the search.
+const PARTIAL: [&str; 2] = ["if-range", "range"];
+
+/// A server behind CGI reads `_` as `-`, and may trim the name.
+fn normal(lower: &str) -> String {
+    lower.trim().replace('_', "-")
+}
+
 fn reserved(lower: &str) -> bool {
-    // a server behind CGI reads `_` as `-`, and may trim the name
-    let name = lower.trim().replace('_', "-");
+    let name = normal(lower);
     RESERVED.contains(&name.as_str()) || RESERVED_PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
@@ -164,6 +173,11 @@ pub(crate) fn auth_of(auth: &Value) -> (Option<&str>, Option<&str>) {
         return (Some(secret_of(case)), Some(header));
     }
     (None, None)
+}
+
+/// Whether `endpoint`'s requests carry a secret.
+pub(crate) fn sends_secret(endpoint: &Value) -> bool {
+    auth_of(endpoint.get("auth").unwrap_or(&Value::Null)).0.is_some()
 }
 
 /// The header of `endpoint`'s auth, lowercase, when it names its own.
@@ -277,6 +291,7 @@ pub fn request_problem(request: &Value, destinations: &[Value], body_len: usize)
         return Some(why.to_string());
     }
     let own = auth_header(to);
+    let secret = sends_secret(to);
     for h in request.get("headers").and_then(Value::as_array).unwrap_or_default() {
         let (name, value) = (text(h, "name"), text(h, "value"));
         let lower = name.to_ascii_lowercase();
@@ -285,6 +300,9 @@ pub fn request_problem(request: &Value, destinations: &[Value], body_len: usize)
         }
         if reserved(&lower) || own.as_deref() == Some(lower.as_str()) {
             return Some("a header the host sets, or that changes where a request goes, is not the Program's".into());
+        }
+        if secret && PARTIAL.contains(&normal(&lower).as_str()) {
+            return Some("an endpoint with an `auth` is asked for no part of a response: leave out `Range`".into());
         }
         if value.chars().any(|c| c.is_control() && c != '\t') {
             return Some("a header's value has no line break or control character".to_string());
