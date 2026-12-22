@@ -13,6 +13,7 @@ The harness for [the ambition ladder](../../../project/2026-12-16-ambition-ladde
 | `derive.js` | re-derives every number below from the formulas |
 | `check-tracer.js`, `tracer-oracle.js` | rung 4's checks (4.2 to 4.9) and the prism's minimum deviation from a glass's Sellmeier index; `smoke/tracer/furnace.bench` is its smoke Program |
 | `check-tracer-gpu.js`, `accum.js`, `gpu-tracer.js` | rung 4c (`tasks/tracer-gpu.md`): rung 4's request with the GPU half scored; `gpu-tracer.js` is the main thread's GPU commands; `smoke/tracer/accum.bench` is its smoke Program |
+| `scenes-gpu.js` | draws any accumulating scene of a leg on the GPU as a PNG, in seconds, with no CPU reference: the pictures to judge by eye (4.6, 4.8, 4.9) |
 | `check-tracer-esp32.js` | rung 6 (`tasks/tracer-esp32.md`): checks 6.1 to 6.5 on a leg's chip folder (below) |
 | `lens3d-oracle.js`, `probe-lens3d.js`, `check-lens3d.js` | rung 3 (`tasks/lens3d.md`): each lens as glass elements from its prescription (membership, the seeded points, element volumes); its adapter spec, prompt and comparison; its checks 3.1 to 3.7 |
 

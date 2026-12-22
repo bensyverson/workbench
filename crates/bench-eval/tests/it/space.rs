@@ -569,15 +569,17 @@ fn main() -> bool {
     );
 }
 
+// Without the renormalizing, this chain ends 0.0016 off. It is short because every corpus suite runs it too, each on
+// a smaller budget than `wb`'s.
 #[test]
 fn a_long_chain_of_placements_does_not_stretch() {
     assert_eq!(
         common::show(
             "use space { Placementf, aboutAxisf, composePlacementsf, turnf }
 fn main() -> bool {
-  let step = Placementf(at: vec3f(0.0, 0.0, 0.0), rotation: aboutAxisf(vec3f(0.3, -1.1, 0.7), 0.0013))
+  let step = Placementf(at: vec3f(0.0, 0.0, 0.0), rotation: aboutAxisf(vec3f(0.3, -1.1, 0.7), 2.1))
   var p = step
-  for _ in 0 ..< 100000 { p = composePlacementsf(step, p) }
+  for _ in 0 ..< 5000 { p = composePlacementsf(step, p) }
   return abs(length(turnf(p.rotation, vec3f(1.0, 0.0, 0.0))) - 1.0) < 1e-4
 }
 "
