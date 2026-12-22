@@ -187,6 +187,21 @@ impl<'a> Parser<'a> {
 
     pub fn unexpected<T>(&mut self, expectation: &str, tip: Option<&str>) -> R<T> {
         let t = self.tok().clone();
+        // "expected a name" alone does not say why this word is not one
+        let wants_name = expectation.contains("a name") || expectation.ends_with(" name");
+        // only the words someone would pick as a name: the rest read as a slip in the syntax around them
+        if t.kind == Kind::Kw && wants_name && matches!(t.text, "record" | "enum" | "union" | "type") {
+            return self.fail(
+                UNEXPECTED,
+                format!(
+                    "`{}` is a keyword, so it cannot be a name; expected {expectation}.",
+                    t.text
+                ),
+                "Write another name.",
+                t.start,
+                t.end,
+            );
+        }
         let tip = tip.map_or_else(|| format!("Write {expectation} here."), str::to_string);
         self.fail(
             UNEXPECTED,

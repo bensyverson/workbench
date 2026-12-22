@@ -42,3 +42,58 @@ return vec4f(f32(r.count), uv.y, 0.0, 1.0)\n  }})\n}}\n"
         assert_eq!(first.span.file.0, 0, "{name}: the first cause is in the caller's file");
     }
 }
+
+fn slot_check(body: &str) -> (String, Vec<bench_ir::ProfileFinding>) {
+    let src = format!(
+        "bench 1\nuse roots {{ solveQuadratic, solveCubic }}\nfn take(f: gpu (vec2f) -> vec4f) -> int {{ return 0 }}\n{body}\n"
+    );
+    let c = check_source(&src);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let found = bench_ir::check_gpu_slots(&c);
+    (src, found)
+}
+
+#[test]
+fn a_cpu_only_kit_function_is_one_finding_at_its_call() {
+    let (src, found) = slot_check(
+        "fn count() -> int {
+  let r = solveCubic(1.0, 0.0, -1.0, 0.0)
+  return r.count
+}
+fn go() -> int {
+  return take((uv) => vec4f(f32(count()), uv.y, 0.0, 1.0))
+}",
+    );
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let f = &found[0];
+    assert_eq!(
+        &src[f.span.range.start..f.span.range.end],
+        "solveCubic(1.0, 0.0, -1.0, 0.0)"
+    );
+    assert_eq!(f.code, "R001", "{f:?}");
+    assert!(
+        f.message.contains("`solveCubic`") && f.message.contains("`roots`"),
+        "{}",
+        f.message
+    );
+    assert!(f.message.contains("`while`"), "it says why: {}", f.message);
+    assert_eq!(f.via, ["count"], "{f:?}");
+}
+
+#[test]
+fn two_kit_functions_are_two_findings_and_the_callers_own_causes_stay() {
+    let (_, found) = slot_check(
+        "fn go() -> int {
+  return take((uv) => {
+    let a = solveQuadratic(1.0, -1.0, 0.0)
+    let b = solveCubic(1.0, 0.0, -1.0, 0.0)
+    var n: int = a.count
+    n += b.count
+    return vec4f(f32(n), uv.y, 0.0, 1.0)
+  })
+}",
+    );
+    let kit = found.iter().filter(|f| f.message.contains("`roots`")).count();
+    assert_eq!(kit, 2, "{found:#?}");
+    assert_eq!(found.len(), 3, "and the caller's own `n += b.count`: {found:#?}");
+}

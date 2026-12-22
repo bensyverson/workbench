@@ -830,7 +830,11 @@ impl<'p> Lowering<'p> {
                     }
                 }
                 bench_ir::Arg::Place(_) => {
-                    self.no_form(span, "an `inout` argument");
+                    self.refuse(
+                        Code::R002,
+                        span,
+                        "an `inout` argument has no form on the GPU: take it by value and return the new value",
+                    );
                     ok = false;
                 }
             }

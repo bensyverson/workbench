@@ -12,6 +12,7 @@ mod emit;
 mod frame;
 mod generated;
 mod guards;
+mod indexed;
 mod lir_interp;
 mod names;
 mod numeric_kit;

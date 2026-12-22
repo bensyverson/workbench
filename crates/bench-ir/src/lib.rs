@@ -5,6 +5,7 @@
 pub mod build;
 pub mod esp32;
 pub mod gpu;
+mod gpu_kit;
 pub mod interp;
 pub mod ir;
 pub mod lower;
@@ -20,6 +21,7 @@ pub mod verify;
 pub use build::FuncBuilder;
 pub use esp32::ESP32_C3;
 pub use gpu::{GPU, check_gpu_slots, is_picture, is_texel};
+pub use gpu_kit::KIT_CALL;
 pub use ir::*;
 pub use lower::{GpuSlot, LowerError, lower, lower_gpu_slots, lower_in, lower_program, lower_program_with};
 pub use needs::{Need, NeedAt, needs_of, needs_with_all_traps};

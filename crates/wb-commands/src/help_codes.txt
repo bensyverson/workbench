@@ -55,7 +55,7 @@ A050 | a `fn` that returns a value but one branch ends without `return` | return
 A051 | `f(&x, x.y)`: a place changed by a call and read again in it | copy the read into a `let` first
 A052 | `let x: T` read before every path has assigned it | assign it on every path before use, or give it a value where declared
 A053 | a `let x: T` assigned twice, or inside a loop | use `var`, or assign once
-A054 | `export` in a file the check treats as outside its package: a package module checked alone, or a lone Program file | check the Program file that uses the package, not the package file; in a one-file Program write `pub`
+A054 | `export` in a file the check treats as outside its package: a package module checked alone, or a lone Program file | check, or `wb bench run`, a Program file that uses the package (with a `pub fn` that calls the export), not the package file; in a one-file Program write `pub`
 A055 | `in <lo>...<hi>` whose bounds are not literals or constants, or are infinite, reversed or fractional for an `int` | use ordered literal bounds of the base type
 A056 | a plain number put where a ranged type (`f64 in 0...1`) is expected | add `.clamped()` at the place, or type a computed value where it is made, `let <x>: f64 in <lo>...<hi> = (<value>).clamped()`
 A057 | `.clamped()` where the place has no range | drop `.clamped()`, or give the place the range: `let <x>: f64 in <lo>...<hi> = (<value>).clamped()`

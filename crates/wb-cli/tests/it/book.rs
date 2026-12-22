@@ -492,3 +492,24 @@ fn a_part_is_read_from_the_workbench_not_from_how_its_call_is_spelled() {
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
     assert!(!out(&o).contains("M002"), "{}", out(&o));
 }
+
+#[test]
+fn a_name_the_book_does_not_find_says_which_file_the_book_was_held_to() {
+    let dir = project("second", GOOD);
+    std::fs::write(dir.join("other.bench"), "bench 1\npub fn a() -> int { return 1 }\n").expect("write");
+    let o = wb(&["bench", "check", &s(&dir.join("other.bench"))]);
+    let t = out(&o);
+    assert!(
+        t.contains("M002") && t.contains("`book/` is checked against `other.bench`"),
+        "{t}"
+    );
+    // a named book is the person's choice: nothing to explain
+    let named = wb(&[
+        "bench",
+        "check",
+        &s(&dir.join("other.bench")),
+        "--book",
+        &s(&dir.join("book")),
+    ]);
+    assert!(!out(&named).contains("is checked against"), "{}", out(&named));
+}

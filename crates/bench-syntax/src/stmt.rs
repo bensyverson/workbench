@@ -281,16 +281,7 @@ impl Parser<'_> {
 
     fn parse_if(&mut self) -> R<StmtId> {
         let kw = self.next();
-        if self.is_kw("let") {
-            let end = self.tok().end;
-            return self.fail(
-                REFUSED_WORD,
-                "`if let` does not exist.".into(),
-                "Test the optional, then use it: `if <x> != none { … }`; inside, `<x>` is plain.",
-                kw.start,
-                end,
-            );
-        }
+        self.refuse_if_let(kw.start)?;
         let cond = self.parse_expr()?;
         let then = self.parse_block()?;
         let mut otherwise = None;
@@ -304,6 +295,21 @@ impl Parser<'_> {
             });
         }
         Ok(self.stmt(kw.start, StmtKind::If { cond, then, otherwise }))
+    }
+
+    /// `if let`, refused alike in a statement and an expression. `start` is the `if`'s.
+    pub(crate) fn refuse_if_let(&mut self, start: usize) -> R<()> {
+        if !self.is_kw("let") {
+            return Ok(());
+        }
+        let end = self.tok().end;
+        self.fail(
+            REFUSED_WORD,
+            "`if let` does not exist.".into(),
+            "Test the optional, then use it: `if <x> != none { … }`; inside, `<x>` is plain.",
+            start,
+            end,
+        )
     }
 
     fn parse_match(&mut self) -> R<StmtId> {

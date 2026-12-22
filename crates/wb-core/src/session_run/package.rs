@@ -11,6 +11,8 @@ pub(super) struct Packages {
     pane: PackagePane,
     /// Each package's files as the last job gave them, and its tests.
     seen: Vec<((String, u32), Vec<RunFile>)>,
+    /// Every package's files as the last job gave them: an example may use any of them.
+    all: Vec<RunFile>,
     tests: Vec<PackageTests>,
     /// The failures the editor core was last sent.
     sent: Vec<RunDiag>,
@@ -47,7 +49,8 @@ impl Packages {
             let kept = self
                 .seen
                 .iter()
-                .position(|((l, k), old)| l == label && *k == pkg && *old == mine);
+                .position(|((l, k), old)| l == label && *k == pkg && *old == mine)
+                .filter(|_| self.all == files);
             match kept.and_then(|_| self.tests.iter().find(|t| t.label() == label && t.pkg() == pkg)) {
                 Some(t) => tests.push(t.clone()),
                 None => {
@@ -60,12 +63,13 @@ impl Packages {
                             )
                         })
                         .collect();
-                    tests.extend(PackageTests::plan(label, &texts).map(|t| t.for_pkg(pkg)));
+                    tests.extend(PackageTests::plan(label, &texts).map(|t| t.for_pkg(pkg).beside(files)));
                 }
             }
             seen.push(((label.to_owned(), pkg), mine));
         }
         self.seen = seen;
+        self.all = files.to_vec();
         self.tests = tests;
     }
 

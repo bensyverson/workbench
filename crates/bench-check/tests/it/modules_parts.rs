@@ -200,6 +200,12 @@ fn export_outside_a_package_has_a_fix_to_pub() {
         .find(|d| d.diagnostic.code == codes::EXPORT_OUTSIDE_PACKAGE)
         .expect("the refusal");
     assert!(d.diagnostic.tip.contains("pub"));
+    // a package's module checked alone keeps `export`: the tip says how to check or run it
+    assert!(
+        d.diagnostic.tip.contains("use <package>") && d.diagnostic.tip.contains("wb bench run"),
+        "{}",
+        d.diagnostic.tip
+    );
     let fixed = apply_edits(&src("export fn f() {}"), &d.diagnostic.edits);
     assert!(check_source(&fixed).ok(), "{fixed}");
 }

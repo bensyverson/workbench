@@ -241,6 +241,11 @@ fn one_word(word: &str, host: &dyn Host) -> Output {
     if VERBS.contains(&word) {
         return run_cli(&[word.to_owned(), "--help".to_owned()], host);
     }
+    if bench_check::is_builtin_package(word) {
+        return Output::usage(format!(
+            "`{word}` is a kit package, not a help topic: run `wb help package {word}`.\n"
+        ));
+    }
     let names: Vec<&str> = PAGES
         .iter()
         .map(|p| p.topic)

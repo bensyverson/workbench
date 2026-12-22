@@ -1095,3 +1095,44 @@ bad!(
     &ui(&format!("{TWO_VIEWS}  page = 3")),
     "Page"
 );
+
+#[test]
+fn a_control_named_for_a_union_ports_case_says_it_is_one() {
+    let src = "use view { Node, View, ControlKind, el }
+union Msg { flip, tune(hz: f64) }
+pub builder B { n: int = 1 }
+record State { n: int = 0 }
+pub language B {
+  fn init(p: B) -> State { return State() }
+  fn step(st: inout State, p: B, msg: [Msg max 4]) { }
+}
+pub ui B {
+  control flip = .record()
+  fn v(st: State, p: B, view: View) -> Node { return el(.div, .(), []) }
+}
+";
+    let c = crate::common::run(src);
+    let d = c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::CONTROL_NAME)
+        .unwrap_or_else(|| panic!("{:?}", c.diagnostics));
+    let m = &d.diagnostic.message;
+    assert!(m.contains("`flip` is a case of `step`'s union input `msg`"), "{m}");
+    assert!(d.diagnostic.tip.contains("[<Rec> max <n>]"), "{}", d.diagnostic.tip);
+}
+
+#[test]
+fn an_int_target_of_a_grip_says_what_takes_an_int() {
+    let c = crate::common::run(&with_controls("grip(.length(to: p.count, axis: vec2(1.0, 0.0)))"));
+    let d = c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::MISMATCH)
+        .unwrap_or_else(|| panic!("{:?}", c.diagnostics));
+    assert!(
+        d.diagnostic.tip.contains("`f64`") && d.diagnostic.tip.contains("`.number`"),
+        "{}",
+        d.diagnostic.tip
+    );
+}

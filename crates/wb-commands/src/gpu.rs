@@ -190,11 +190,24 @@ fn build(a: &Args, text: &str, set: &[(&str, f64)], host: &dyn Host) -> Result<B
         if let Some(at) = a.surface.checked_sub(seen).and_then(|i| canvases.get(i)) {
             let mut surfaces = Surfaces::new();
             let shader = surfaces.shader(&c, at.canvas, a.grid).map_err(|why| {
+                // a kit function the shader cannot run is one finding at its call; lowering lists every line of the kit
+                let kit: Vec<String> = bench_ir::check_gpu_slots(&c)
+                    .iter()
+                    .filter(|f| f.message.contains(bench_ir::KIT_CALL))
+                    .map(|f| {
+                        let before = text.get(..f.span.range.start).unwrap_or("");
+                        let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+                        let line = before.matches('\n').count() + 1;
+                        format!("{} {}:{line}:{column} {}", f.code, a.target, f.message)
+                    })
+                    .collect();
                 failed(
                     Exit::No,
                     format!(
-                        "the GPU did not take surface {} of `{}`: {why}\n",
-                        a.surface, item.entry.name
+                        "the GPU did not take surface {} of `{}`: {}\n",
+                        a.surface,
+                        item.entry.name,
+                        if kit.is_empty() { why } else { kit.join("\n") }
                     ),
                 )
             })?;

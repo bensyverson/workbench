@@ -119,8 +119,9 @@ pub fn sweep(secs: f64, rate: int) -> Bytes fails {
     csv   parse(text) -> [[String]] fails; parseTable(text) -> Table{header, rows} fails; write(rows);
           past about 2 MB keep a Reader in state, one next a step (up to about 5 MB: a step has a 10,000,000 cell budget, and `begin` holds the whole text):
           begin(text), next(&r, <rows>) fails, isDone(r), progress(r)
-    json  parse(text) -> Json fails; field(v, key), at(v, i), asString, asNumber, asBool, asList (all optional);
-          print(v), pretty(v, indent). Build: Json.null, .bool(b:), .number(n:), .string(s:), .array(items:),
+    json  parse(text) -> Json fails; field(v, key) -> Json?, at(v, i) -> Json?, asString(v) -> String?,
+          asNumber(v) -> f64?, asBool(v) -> bool?, asList(v) -> [Json]?: each takes a Json, not a Json?
+          (`?? Json.null` chains them); print(v), pretty(v, indent). Build: Json.null, .bool(b:), .number(n:), .string(s:), .array(items:),
           .object(fields: [Field(key:, value:)])
     png   decode(bytes) -> Image{width, height, rgba} fails; encode(Image) -> Bytes fails; show pixels
           with `image(w, h, rgba)` from `view`.

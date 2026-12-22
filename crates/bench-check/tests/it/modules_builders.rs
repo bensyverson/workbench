@@ -461,3 +461,45 @@ fn the_one_field_label_edit_removes_it() {
     assert!(fixed.contains(".cap(3)"), "{fixed}");
     assert!(check_source(&fixed).ok(), "{}", describe(&check_source(&fixed)));
 }
+
+#[test]
+fn an_optional_builder_field_may_write_its_none_default() {
+    let src = "pub builder B { keep: f64 in 1...6? = none, gain: f64? = none }
+fn f(p: B) -> f64 { return (p.keep ?? 1.0) + (p.gain ?? 1.0) }
+pub let a = B().keep(2.0)
+pub let b = B().keep(none).gain(none)";
+    let c = crate::common::run(src);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    // a field with no `?` still takes no `none`
+    let c = crate::common::run("pub builder B { gain: f64 = none }");
+    assert_eq!(c.diagnostics[0].diagnostic.code, codes::MISMATCH, "{:?}", c.diagnostics);
+}
+
+#[test]
+fn a_narrowed_optional_ranged_value_is_used_as_its_base() {
+    for ty in ["f64", "int"] {
+        let src = format!(
+            "fn takes(v: {ty}) -> {ty} {{ return v }}
+fn f(keep: {ty} in 1...6?, x: {ty}) -> String {{
+  if keep != none {{
+    if keep < x {{ return \"{{keep}}\" }}
+    let sum = keep + x
+    return \"{{takes(keep)}} {{sum}} {{keep == x}}\"
+  }}
+  return \"\"
+}}
+record R {{ at: {ty} in 1...6? }}
+fn g(r: R) -> {ty} in 1...6? {{
+  if r.at != none {{
+    if r.at > 2 {{ return r.at }}
+  }}
+  return r.at
+}}"
+        );
+        let c = crate::common::run(&src);
+        assert!(c.ok(), "{ty}: {:?}", c.diagnostics);
+    }
+    // the test is still needed
+    let c = crate::common::run("fn f(k: f64 in 1...6?, x: f64) -> bool { return k < x }");
+    assert!(!c.ok(), "an untested optional is not compared");
+}

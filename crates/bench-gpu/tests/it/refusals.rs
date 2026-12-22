@@ -378,3 +378,23 @@ fn the_retired_r005_is_never_made() {
     }
     assert!(made.is_empty(), "R005 is retired, but {made:?} make it");
 }
+
+#[test]
+fn an_inout_parameter_says_to_give_the_value_back() {
+    let b = build(
+        "fn next(s: inout u32) -> u32 { s = s *% 5
+  return s }
+fn p(uv: vec2f) -> vec4f {
+  var s: u32 = 1
+  let a = next(&s)
+  return vec4f(uv.x, uv.y, 0.0, 1.0)
+}",
+        &["p"],
+    );
+    let r = b.refusals(b.entry("p", 0));
+    for n in &r {
+        assert_eq!(n.code, Code::R002, "{r:?}");
+        assert!(n.message.contains("return the new value"), "{}", n.message);
+    }
+    assert!(!r.is_empty());
+}

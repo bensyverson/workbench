@@ -319,6 +319,8 @@ impl Cx<'_> {
                     return Some((fields[i].ty, Res::Field(i as u32)));
                 }
             }
+            // its fields were never read, and its file's own findings are the ones to fix
+            TyKind::Record(d) if self.src.is_broken(d.file) => return None,
             TyKind::Record(d) => {
                 let kit = decl_of(self.src, d).head().name.clone();
                 if crate::ctor::opaque_kit(self.sema.is_core(d), &kit).is_some()

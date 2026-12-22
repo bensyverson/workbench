@@ -156,7 +156,9 @@ impl<'p> Lowering<'p> {
                 source,
                 body,
             } => {
-                let src = self.expr(*source);
+                // `<xs>.indexed()` needs no list of pairs: it loops `<xs>`, and each item is (counter, item)
+                let listed = indexed_of(f, *source);
+                let src = self.expr(listed.unwrap_or(*source));
                 let item = self.var_of(*binding, span);
                 self.cur.loops.push(*label);
                 let body = self.block(*body);
@@ -182,7 +184,11 @@ impl<'p> Lowering<'p> {
                 let at = self.var_expr(counter, span);
                 let GType::Array(a) = items.ty else { return };
                 let elem = self.types.arrays[a.0 as usize].elem;
-                let read = self.item_at(items, at, elem, span);
+                let mut read = self.item_at(items, at.clone(), elem, span);
+                if listed.is_some() {
+                    let pair = self.cur.vars[item.0 as usize].ty;
+                    read = self.mk(pair, span, ExprKind::MakeStruct(vec![at, read]));
+                }
                 let mut inner = vec![Stmt {
                     span,
                     kind: StmtKind::Let(item, Some(read)),
@@ -415,6 +421,21 @@ impl<'p> Lowering<'p> {
             }];
         }
         out.extend(tail);
+    }
+}
+
+/// The list of a source that is `<xs>.indexed()`.
+fn indexed_of(f: &bench_ir::Function, source: bench_ir::ExprId) -> Option<bench_ir::ExprId> {
+    match &f.expr(source)?.kind {
+        bench_ir::ExprKind::Prim { op, args } if op.0 == "indexed" => {
+            let list = *args.first()?;
+            // the core takes a list of any `max`; the list itself keeps its own
+            match f.expr(list)?.kind {
+                bench_ir::ExprKind::Retype(inner) => Some(inner),
+                _ => Some(list),
+            }
+        }
+        _ => None,
     }
 }
 

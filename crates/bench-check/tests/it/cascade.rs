@@ -161,3 +161,26 @@ type Row = [Col<T>: T]
 union Step { derive(c: new Col<T>, make: (Row) -> T?), filter((Row) -> bool) }
 pub builder B { num: [new Col<f64>], step: [Step] }
 pub language B {}";
+
+#[test]
+fn a_record_of_a_file_that_did_not_parse_has_no_findings_of_its_own() {
+    let dep = "bench 1\nexport record Cell { on: bool }\nexport fn bad() -> String { return \"\\u0305\" }\n";
+    let sources = MemorySources::new().with_package("m", dep);
+    for entry in [
+        "bench 1\nuse m { Cell }\nfn f(c: Cell) -> bool { return c.on }\n",
+        "bench 1\nuse m\nfn f(c: m.Cell) -> bool { return c.on }\n",
+    ] {
+        let c = check("main.bench", entry, &sources);
+        let codes: Vec<&str> = c.diagnostics.iter().map(|d| d.diagnostic.code.as_str()).collect();
+        assert_eq!(codes, ["E003"], "{entry}: {:?}", c.diagnostics);
+    }
+    // a file that did parse still reports a member it lacks
+    let sources = MemorySources::new().with_package("m", "bench 1\nexport record Cell { on: bool }\n");
+    let c = check(
+        "main.bench",
+        "bench 1\nuse m { Cell }\nfn f(c: Cell) -> bool { return c.off }\n",
+        &sources,
+    );
+    assert_eq!(c.diagnostics.len(), 1, "{:?}", c.diagnostics);
+    assert_eq!(c.diagnostics[0].diagnostic.code, codes::NO_MEMBER);
+}

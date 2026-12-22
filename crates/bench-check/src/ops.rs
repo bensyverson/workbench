@@ -228,11 +228,13 @@ impl Cx<'_> {
         {
             return true;
         }
+        // an optional's inner type keeps its range (`f64 in <lo>...<hi>?`), and compares as its base
         if let Some(x) = ty.optional_inner(a) {
-            return self.comparable(x, b) || ty.optional_inner(b).is_some_and(|y| self.comparable(x, y));
+            let x = ty.decay(x);
+            return self.comparable(x, b) || ty.optional_inner(b).is_some_and(|y| self.comparable(x, ty.decay(y)));
         }
         if let Some(y) = ty.optional_inner(b) {
-            return self.comparable(a, y);
+            return self.comparable(a, ty.decay(y));
         }
         false
     }

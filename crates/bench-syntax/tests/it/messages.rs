@@ -150,3 +150,41 @@ fn a_logic_word_or_a_brace_at_another_site_keeps_its_tip() {
     assert_eq!(d.code, "E001");
     assert_eq!(d.tip, "Write an expression here.");
 }
+
+#[test]
+fn if_let_in_an_expression_gets_the_refusal_the_statement_gets() {
+    for body in [
+        "fn f(x: int?) -> int {\n  if let y = x { return y }\n  return 0\n}",
+        "fn f(x: int?) -> int {\n  let z = if let y = x { y } else { 0 }\n  return z\n}",
+    ] {
+        let p = parse(&format!("bench 1\n{body}\n"));
+        let d = &p.diagnostics[0];
+        assert_eq!(d.code, "E007", "{body:?}: {:?}", p.diagnostics);
+        assert!(d.tip.contains("if <x> != none"), "{}", d.tip);
+    }
+    let p = parse("bench 1\nfn f(x: int?) -> int {\n  return if x != none { x } else { 0 }\n}\n");
+    assert!(p.ok(), "{:?}", p.diagnostics);
+}
+
+#[test]
+fn a_keyword_where_a_name_goes_is_called_a_keyword() {
+    for (body, word) in [
+        ("fn record(x: int) -> int { return x }", "record"),
+        ("fn enum(x: int) -> int { return x }", "enum"),
+        ("fn f() {\n  var record = 1\n}", "record"),
+        ("let type: int = 1", "type"),
+    ] {
+        let p = parse(&format!("bench 1\n{body}\n"));
+        let d = &p.diagnostics[0];
+        assert_eq!(d.code, "E001", "{body:?}");
+        assert!(
+            d.message.contains(&format!("`{word}` is a keyword")),
+            "{body:?}: {}",
+            d.message
+        );
+        assert!(d.tip.contains("another name"), "{}", d.tip);
+    }
+    // a word that is no keyword is named as it was, and a keyword where something else goes is not called a name
+    let (message, _) = refusal("fn f( { }");
+    assert!(!message.contains("keyword"), "{message}");
+}

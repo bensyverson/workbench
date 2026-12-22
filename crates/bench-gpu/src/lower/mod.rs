@@ -421,7 +421,11 @@ impl<'p> Lowering<'p> {
                 continue;
             };
             if p.mode == ParamMode::Inout {
-                self.no_form(local.span, "an `inout` parameter");
+                self.refuse(
+                    Code::R002,
+                    local.span,
+                    "an `inout` parameter has no form on the GPU: take it by value and return the new value",
+                );
                 ok = false;
                 continue;
             }

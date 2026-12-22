@@ -235,3 +235,44 @@ fn a_surface_in_a_workbench_views_view_is_refused_by_check_and_a_plain_one_is_qu
     assert_eq!(code(&o), 0, "{}{}", out(&o), String::from_utf8_lossy(&o.stderr));
     assert!(!out(&o).contains("W017"), "{}", out(&o));
 }
+
+#[test]
+fn a_surface_that_calls_a_cpu_only_kit_function_says_so_once_in_wb_gpu() {
+    let d = dir("kit-surface");
+    let text = "bench 1
+use view { Node, View, el, surface }
+use roots { solveQuartic }
+
+pub builder Bands {
+  shown: bool = true,
+}
+
+record State { shown: bool = true }
+
+pub language Bands {
+  fn init(p: Bands) -> State {
+    return State()
+  }
+}
+
+fn shade(uv: vec2f) -> vec4f {
+  let r = solveQuartic(1.0, 0.0, -1.0, 0.0, 0.0)
+  return vec4f(f32(r.count), uv.y, 0.0, 1.0)
+}
+
+pub let bands = Bands()
+
+pub ui Bands {
+  /// Bands
+  fn picture(st: State, p: Bands, v: View) -> Node {
+    return el(.svg, .(), [surface((uv) => shade(uv), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0))])
+  }
+}
+";
+    std::fs::write(d.join("kit.bench"), text).expect("write");
+    let o = wb(&d, &["gpu", "kit.bench", "--grid", "4"]);
+    let said = out(&o) + &String::from_utf8_lossy(&o.stderr);
+    assert_eq!(code(&o), 1, "{said}");
+    assert!(said.contains("`solveQuartic` of the kit package `roots`"), "{said}");
+    assert!(said.len() < 2000, "one finding, not {} bytes", said.len());
+}

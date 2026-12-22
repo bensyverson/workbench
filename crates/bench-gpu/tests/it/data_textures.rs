@@ -638,3 +638,23 @@ fn the_texture_units_a_spill_fills_are_reported_beside_r008() {
     assert!(r.iter().any(|n| n.code == Code::R008), "{r:?}");
     assert!(r.iter().any(|n| n.code == Code::R012), "{r:?}");
 }
+
+const INDEXED_1000: &str = "fn p(xs: [f32 max 1000], uv: vec2f) -> vec4f {
+  var s: f32 = 0.0
+  var k: int = 0
+  for (i, x) in xs.indexed() {
+    s += x + xs[i]
+    k = k +% i
+  }
+  return vec4f(s, f32(k), f32(xs.count), 1.0)
+}";
+
+#[test]
+fn a_data_texture_list_is_looped_by_indexed() {
+    let b = build(INDEXED_1000, &["p"]);
+    let m = b.module(b.entry("p", 1));
+    assert_eq!(m.data_captures().len(), 1);
+    for n in [0, 1, 5, 999] {
+        agrees(&b, &m, &list_of_f32(&samples(n)));
+    }
+}

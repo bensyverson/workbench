@@ -227,8 +227,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules2/fm-haiku/graph.bench",
-        &["A033"],
-        "cascade of the import cycle with fm.bench ([decide.file-imports])",
+        &[],
+        "nothing of its own: the import cycle with fm.bench ([decide.file-imports]) and fm.bench's parse errors, which leave its records' members unreported",
     ),
     (
         "modules2/fm-sonnet/epiano.bench",

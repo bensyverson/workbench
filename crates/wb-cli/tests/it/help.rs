@@ -102,6 +102,16 @@ fn an_unknown_word_is_a_usage_error_that_names_the_way_on() {
     assert_eq!(c.status.code(), Some(2));
 }
 
+#[test]
+fn a_kit_package_named_alone_points_at_help_package() {
+    let o = wb(&["help", "png"]);
+    assert_eq!(o.status.code(), Some(2));
+    let e = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(e.contains("`wb help package png`"), "{e}");
+    // a topic that shares a package's name is still the topic
+    assert_eq!(wb(&["help", "regex"]).status.code(), Some(0));
+}
+
 /// K3 (project/2026-12-11-stage-3-dogfood-findings.md): the verb help names the C cache where it
 /// offers `--engine c`, and K4: `wb bench run --help` does not say wasm runs only in the page's core.
 #[test]

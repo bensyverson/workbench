@@ -192,12 +192,13 @@ fn a_finding_inside_a_built_in_package_names_its_line_and_column() {
     let entry = dir.join("shader.bench");
     std::fs::write(
         &entry,
-        "bench 1\nuse roots { solveQuadratic }\n\nfn take(f: gpu (vec2f) -> vec4f) -> int { return 0 }\n\n\
-fn go() -> int {\n  return take((uv) => {\n    let r = solveQuadratic(1.0, -1.0, 0.0)\n    \
-return vec4f(f32(r.count), uv.y, 0.0, 1.0)\n  })\n}\n",
+        "bench 1\nuse roots { solveQuadratic }\n\npub builder B { n: int = 1 }\nrecord State { out n: int = 0 }\n\
+pub language B {\n  fn init(p: B) -> State { return State() }\n  fn step(st: inout State, p: B) {\n    \
+let r = solveQuadratic(1.0, -1.0, 0.0)\n    st.n = r.count\n  }\n}\npub let b = B()\n",
     )
     .expect("write");
-    let o = wb(&["bench", "check", entry.to_str().expect("utf-8")]);
+    // a whole-Program target check names each cause where it is, inside the package too
+    let o = wb(&["bench", "check", entry.to_str().expect("utf-8"), "--target", "gpu"]);
     let text = all(&o);
     assert_eq!(o.status.code(), Some(1), "{text}");
     assert!(!text.contains(":@"), "a byte offset where a line belongs:\n{text}");

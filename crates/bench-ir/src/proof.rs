@@ -383,6 +383,9 @@ impl<'a> Analysis<'a> {
         let (Some(l), Some(c)) = (self.local_of(list), self.local_of(index)) else {
             return false;
         };
+        if self.indexes(c, l) {
+            return self.binding_sites(l) <= 1 && !self.assigned(l);
+        }
         let Some(Some((start, end))) = self.counters.get(c.index()) else {
             return false;
         };
@@ -396,6 +399,39 @@ impl<'a> Analysis<'a> {
             _ => false,
         };
         counts_l && self.binding_sites(l) <= 1 && self.binding_sites(c) == 1 && !self.assigned(l) && !self.assigned(c)
+    }
+
+    /// The list under a change of its `max`.
+    fn unretyped(&self, e: ExprId) -> ExprId {
+        match self.f.expr(e).map(|x| &x.kind) {
+            Some(ExprKind::Retype(a)) => *a,
+            _ => e,
+        }
+    }
+
+    /// Whether `i` is the index of `for (<i>, <x>) in <xs>.indexed()`, bound there once and never stored to.
+    fn indexes(&self, i: LocalId, xs: LocalId) -> bool {
+        let Some(ExprKind::Item(pair, 0)) = self
+            .once
+            .get(i.index())
+            .copied()
+            .flatten()
+            .and_then(|init| self.f.expr(init))
+            .map(|e| &e.kind)
+        else {
+            return false;
+        };
+        let Some(pair) = self.local_of(*pair) else {
+            return false;
+        };
+        let looped = self.f.stmts.iter().any(|s| match &s.kind {
+            StmtKind::ForEach { binding, source, .. } if *binding == pair => {
+                matches!(self.f.expr(*source).map(|e| &e.kind), Some(ExprKind::Prim { op, args })
+                    if op.0 == "indexed" && args.len() == 1 && self.local_of(self.unretyped(args[0])) == Some(xs))
+            }
+            _ => false,
+        });
+        looped && self.binding_sites(pair) == 1 && self.binding_sites(i) == 1 && !self.assigned(i)
     }
 
     /// Whether the store `<xs>[<i>] = <v>` is in range: `<i>` is the counter of `for <i> in <a> ..< <xs>.count`

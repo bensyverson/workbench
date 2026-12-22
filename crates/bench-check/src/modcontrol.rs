@@ -262,6 +262,21 @@ pub(crate) fn check_control(
             );
             return (ERROR, None);
         }
+        if let Decl::Ui { head: ui, .. } = decl_of(src, d)
+            && let Some(port) = union_port_of(src, sema, file, &ui.name, &head.name)
+        {
+            sema.err(
+                file,
+                codes::CONTROL_NAME,
+                head.span,
+                format!(
+                    "`control {}` plays a record, and `{}` is a case of `step`'s union input `{port}`, whose cases are no Control names.",
+                    head.name, head.name
+                ),
+                "Give what the Control plays its own record input: `<input>: [<Rec> max <n>]`.",
+            );
+            return (ERROR, None);
+        }
         let names: Vec<String> = inputs.iter().map(|(n, _)| n.clone()).collect();
         sema.err(
             file,
@@ -385,4 +400,18 @@ pub(crate) fn check_control(
         _ => {}
     }
     (rec, None)
+}
+
+/// The union input of `ui`'s `step` that has a case named `case` (`[port.union]`).
+fn union_port_of(src: &Sources, sema: &mut Sema, file: FileId, ui: &str, case: &str) -> Option<String> {
+    list_inputs(src, sema, file, ui).into_iter().find_map(|(port, elem)| {
+        let TyKind::Union(u) = *sema.types.kind(elem) else {
+            return None;
+        };
+        resolve_decl(src, sema, u);
+        match sema.info(u) {
+            Some(DeclInfo::Union { cases }) if cases.iter().any(|c| c.name == case) => Some(port),
+            _ => None,
+        }
+    })
 }

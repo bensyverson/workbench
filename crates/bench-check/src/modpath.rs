@@ -31,6 +31,18 @@ impl Cx<'_> {
         let have = self.sema.types.intern(TyKind::Path(read));
         if !self.assignable(have, to) {
             let span = self.span(e);
+            // only a Grip and its kin take a `Path<f64>`: say what an `int` can do instead
+            let wants_f64 = matches!(self.kind(to), TyKind::Path(t) if *t == F64);
+            if wants_f64 && matches!(self.kind(self.sema.types.decay(read)), TyKind::Int(_)) {
+                let (to, have) = (self.show(to), self.show(have));
+                self.err(
+                    span,
+                    codes::MISMATCH,
+                    format!("Expected `{to}`, found `{have}`."),
+                    "A drag moves an `f64`: make the target an `f64` (`step: 1.0` keeps it whole), or let a `.number` Control write it, which takes an `int`.",
+                );
+                return Some(false);
+            }
             self.mismatch(span, to, have);
             return Some(false);
         }

@@ -725,6 +725,7 @@ impl Parser<'_> {
     /// `if` as an expression: one expression per branch, and an else.
     fn parse_if_expr(&mut self) -> R<ExprId> {
         let start = self.next().start;
+        self.refuse_if_let(start)?;
         let cond = self.parse_expr()?;
         let then = self.parse_branch()?;
         if !self.is_kw("else") {

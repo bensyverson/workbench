@@ -71,7 +71,12 @@ fn limit(src: &Sources, file: FileId, e: Option<ExprId>) -> Option<u64> {
 fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId, StepSig) {
     let ast = &src.files[file.0 as usize].parsed.ast;
     let mut node = f.field_type;
-    let mut optional = f.default.is_some();
+    // `<T>? = none` writes what leaving the step out already holds: no default of its own.
+    let written = matches!(ast[node].kind, TypeKind::Optional(_));
+    let default = f
+        .default
+        .filter(|d| !(written && matches!(ast[*d].kind, ExprKind::None)));
+    let mut optional = default.is_some();
     if let TypeKind::Optional(inner) = &ast[node].kind {
         optional = true;
         node = *inner;
@@ -171,7 +176,7 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
             step.form = StepForm::Lambda;
             step.item = Some(t);
             // A defaulted field always holds a function, so it reads as one (like the other forms).
-            let read = if optional && f.default.is_none() {
+            let read = if optional && default.is_none() {
                 sema.types.intern(TyKind::Optional(t))
             } else {
                 t
@@ -185,7 +190,7 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
             if sema.types.optional_inner(t).is_some() {
                 step.required = false;
             }
-            let read = if f.default.is_none() && optional && t != ERROR {
+            let read = if default.is_none() && optional && t != ERROR {
                 sema.types.optional(t).unwrap_or(t)
             } else {
                 t

@@ -180,3 +180,47 @@ fn a_refusal_by_the_languages_own_check_passes_and_an_example_its_check_refuses_
         rows[1].detail
     );
 }
+
+fn run_file(path: &str, text: &str) -> wb_abi::RunFile {
+    wb_abi::RunFile {
+        pkg: 0,
+        path: path.into(),
+        bytes: text.as_bytes().to_vec(),
+    }
+}
+
+const USES_TWO: &str = "bench 1\nuse lang { pi }\nuse other { one }\nfn main() -> f64 { return pi() + one() }\n";
+
+#[test]
+fn an_example_that_uses_a_second_package_loads_it_from_the_jobs_files() {
+    let own = fixture(USES_TWO, BAD_MODULE);
+    let mut job: Vec<wb_abi::RunFile> = own.iter().map(|(p, t)| run_file(&format!("lang/{p}"), t)).collect();
+    job.push(run_file(
+        "other/other.bench",
+        "bench 1\nexport fn one() -> f64 { return 1.0 }\n",
+    ));
+    let mut t = PackageTests::plan("lang", &own).expect("a plan").beside(&job);
+    run_all(&mut t);
+    assert_eq!(t.rows()[0].pass, Some(true), "{}", t.rows()[0].detail);
+    assert_eq!(t.rows()[1].pass, Some(true), "{}", t.rows()[1].detail);
+}
+
+#[test]
+fn a_case_still_runs_against_the_listed_modules_of_its_own_package_alone() {
+    let own = fixture(
+        "bench 1\nuse lang { stray }\nfn main() -> f64 { return stray() }\n",
+        BAD_MODULE,
+    );
+    let mut job: Vec<wb_abi::RunFile> = own.iter().map(|(p, t)| run_file(&format!("lang/{p}"), t)).collect();
+    job.push(run_file(
+        "lang/stray.bench",
+        "bench 1\nexport fn stray() -> f64 { return 1.0 }\n",
+    ));
+    let mut t = PackageTests::plan("lang", &own).expect("a plan").beside(&job);
+    run_all(&mut t);
+    assert_eq!(
+        t.rows()[0].pass,
+        Some(false),
+        "a file the manifest does not list is no module"
+    );
+}

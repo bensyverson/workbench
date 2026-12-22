@@ -154,6 +154,14 @@ pub(crate) fn check(
     let world = World::new(entry, ck, host, built.program);
     let mut findings = wb_book::check_book(&book, &world.names(), &world);
     findings.extend(skipped);
+    if book_dir_override.is_none() {
+        // a second Bench file beside a `book/` fails on every name the book takes from the first
+        let file = entry.rsplit('/').next().unwrap_or(entry);
+        for f in findings.iter_mut().filter(|f| f.code == wb_book::codes::M002) {
+            f.fix
+                .push_str(&format!(" (the `book/` is checked against `{file}`, the file given)"));
+        }
+    }
     Some(Report::of(&findings))
 }
 

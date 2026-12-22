@@ -2,10 +2,11 @@
 //! entry must be refused with its code. They run one case at a time so the run worker can do them in slices. Logged test
 //! expectations (the retired JS page module's H006 to H008) are not carried (wb-package's README).
 
+use crate::sources::sources_of;
 use bench_check::{Checked, MemorySources, check};
 use bench_eval::{Budget, BuildError, Level, Program, RunError};
-use wb_abi::RunDiag;
 use wb_abi::schema::severity;
+use wb_abi::{RunDiag, RunFile};
 use wb_base::Severity;
 use wb_package::{MANIFEST_PATH, check_manifest};
 
@@ -41,6 +42,8 @@ pub struct PackageTests {
     modules: Vec<String>,
     rows: Vec<Row>,
     next: usize,
+    /// The workbench's other packages, which an example may `use` beside this one.
+    others: MemorySources,
 }
 
 impl PackageTests {
@@ -85,6 +88,7 @@ impl PackageTests {
             modules: manifest.modules.clone(),
             rows,
             next: 0,
+            others: MemorySources::default(),
         })
     }
 
@@ -100,6 +104,15 @@ impl PackageTests {
     /// This plan for package number `pkg`.
     pub fn for_pkg(mut self, pkg: u32) -> PackageTests {
         self.pkg = pkg;
+        self
+    }
+
+    /// This plan beside the other packages of `files` (each `<label>/<path>`), which a case loads as the Program would.
+    /// This package's own files there are left out: a case loads its listed modules alone.
+    pub fn beside(mut self, files: &[RunFile]) -> PackageTests {
+        let own = format!("{}/", self.label);
+        let others: Vec<RunFile> = files.iter().filter(|f| !f.path.starts_with(&own)).cloned().collect();
+        self.others = sources_of(&others);
         self
     }
 
@@ -139,7 +152,7 @@ impl PackageTests {
             .filter(|(p, _)| *p != row.path && self.modules.contains(p))
             .map(|(p, t)| (p.as_str(), t.as_str()))
             .collect();
-        let sources = MemorySources::new().with_package_files(&self.label, &listed);
+        let sources = self.others.clone().with_package_files(&self.label, &listed);
         let checked = check(&row.path, &text, &sources);
         let found: Vec<_> = checked
             .diagnostics

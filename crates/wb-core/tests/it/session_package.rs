@@ -137,3 +137,24 @@ fn a_changed_package_drops_the_old_tests_and_an_unchanged_one_keeps_them() {
     s.pane_patches();
     assert!(!s.package_markup().contains("Tests"), "{}", s.package_markup());
 }
+
+#[test]
+fn an_example_loads_a_second_package_and_reruns_when_that_one_changes() {
+    let example = "bench 1\nuse lang { pi }\nuse other { one }\nfn main() -> f64 { return pi() + one() }\n";
+    let other = |name: &str| RunFile {
+        pkg: 2,
+        path: "other/other.bench".into(),
+        bytes: format!("bench 1\nexport fn {name}() -> f64 {{ return 1.0 }}\n").into(),
+    };
+    let mut s = SessionRun::new();
+    let mut job = job_with(1, &fixture(example, BAD_MODULE));
+    job.files.push(other("one"));
+    s.take(&job, None);
+    finish(&mut s);
+    assert!(!s.package_markup().contains("fail"), "{}", s.package_markup());
+    let mut changed = job_with(2, &fixture(example, BAD_MODULE));
+    changed.files.push(other("renamed"));
+    s.take(&changed, None);
+    finish(&mut s);
+    assert!(s.package_markup().contains("fail"), "{}", s.package_markup());
+}

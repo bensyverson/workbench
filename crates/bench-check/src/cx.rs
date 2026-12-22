@@ -557,7 +557,8 @@ impl<'a> Cx<'a> {
             && self.narrowable(e)
         {
             self.note_narrow(e);
-            return inner;
+            // a ranged value is its base wherever it is used, as a plain one is (`[range.subtype]`)
+            return self.sema.types.decay(inner);
         }
         ty
     }

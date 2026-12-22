@@ -232,9 +232,12 @@ pub(crate) fn check_function_in(
         if n.need == Need::F32 && needs.iter().any(as_f64) {
             continue;
         }
-        out.push(finding(c, p, n, site, profile, subject, emulated));
+        out.push((n, finding(c, p, n, site, profile, subject, emulated)));
     }
-    out
+    if shader {
+        return crate::gpu_kit::collapse(c, p, func, site, subject, out);
+    }
+    out.into_iter().map(|(_, f)| f).collect()
 }
 
 /// The same check over every entry of a lowered Program (its hooks: `lower_program`), each cause once.
@@ -342,7 +345,7 @@ fn finding(
 }
 
 /// A need's refusal code and what it names in a sentence.
-fn describe(n: Need) -> (&'static str, &'static str) {
+pub(crate) fn describe(n: Need) -> (&'static str, &'static str) {
     match n {
         Need::F32 => (R_NO_FORM, "a float"),
         Need::F64 => (R_F64, "an `f64`"),

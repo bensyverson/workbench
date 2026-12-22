@@ -146,7 +146,7 @@ pub(crate) fn collect_own(files: &[SourceFile], core: FileId, diags: &mut Vec<Fi
                         "`export` shares `{}` beyond its package, and this file is not part of one.",
                         head.name
                     ),
-                    "Write `pub`: a `pub` declaration is shared with the other files of the Program.",
+                    "In a one-file Program write `pub`. A package's module keeps `export`: check it, or call it with `wb bench run`, through a Program file that does `use <package>` and, to call it, has a `pub fn` that does.",
                     head.span,
                 );
                 d.edits = vec![wb_base::Edit {
