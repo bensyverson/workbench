@@ -2,6 +2,7 @@
 //! and handed to the writer `wb run --out` gives; a `Decode` or `Encode` is done by the codecs `wb run` gives; either
 //! way `respond` can queue another answer for its port.
 
+use super::ask::Canned;
 use super::codes::UNRESOLVED;
 use super::host::Host;
 use super::{Row, Status};
@@ -21,11 +22,18 @@ pub(super) const MOST_REQUESTS: usize = 64;
 /// Writes a saved file by its name (`wb run --out`); the message when it cannot.
 pub(crate) type FileWriter = Box<dyn Fn(&str, &[u8]) -> Result<(), String>>;
 
+/// An answer `respond` queued.
+pub(super) enum Queued {
+    Outcome(Outcome),
+    /// An ask's `done`, whose request is read when it is asked.
+    Reply(Canned),
+}
+
 #[derive(Default)]
 pub(crate) struct Files {
     pub(crate) writer: Option<FileWriter>,
     /// Answers `respond` queued, by port.
-    pub(super) queued: BTreeMap<String, VecDeque<Outcome>>,
+    pub(super) queued: BTreeMap<String, VecDeque<Queued>>,
     /// The requests pushed on each port since the last `expect effect=` of it, as text.
     pub(crate) asked: BTreeMap<String, Vec<String>>,
     /// Each file saved, by name.
@@ -125,7 +133,12 @@ impl Host {
             }
             return Some(Err(()));
         }
-        Some(Ok(self.files_out.queued.get_mut(&port).and_then(VecDeque::pop_front)))
+        let queued = self.files_out.queued.get_mut(&port).and_then(VecDeque::pop_front);
+        // a port of pictures or saves takes no text, so no model's reply is queued on it
+        Some(Ok(queued.and_then(|q| match q {
+            Queued::Outcome(outcome) => Some(outcome),
+            Queued::Reply(_) => None,
+        })))
     }
 
     pub(super) fn answer_request(&mut self, tag: u32, outcome: Outcome) {
@@ -255,7 +268,8 @@ impl Host {
 }
 
 /// `respond to=<port> outcome=<case> [why=<why>]`, on a fetch's port `[status=<n>] [body=<file>]`, on an ask's
-/// `text=<answer> [truncated=<bool>]` and on a tool call's `text=<answer>`: the answer to the next request on the port.
+/// `text=<answer> [truncated=<bool>] [by=<tier|preferred>] [model=<name>]` and on a tool call's `text=<answer>`: the
+/// answer to the next request on the port.
 pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
     let port = cmd.get("to").unwrap_or_default().to_owned();
     let ports = match (host.run.live(), host.run.bench()) {
@@ -288,10 +302,11 @@ pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
             "leave it out",
         );
     }
-    if cmd.has("truncated") && request != "Ask" {
+    let asks_only = ["truncated", "by", "model"].into_iter().find(|arg| cmd.has(arg));
+    if let Some(arg) = asks_only.filter(|_| request != "Ask") {
         return Status::error(
             UNRESOLVED,
-            format!("`to={port}` takes no `truncated=`: it answers an `Ask`"),
+            format!("`to={port}` takes no `{arg}=`: it answers an `Ask`"),
             "leave it out",
         );
     }
@@ -301,10 +316,14 @@ pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
             None => return Status::error(UNRESOLVED, format!("`why={why}` is no refusal"), "write why=declined"),
         },
         "failed" => Outcome::Failed(why.to_owned()),
-        _ if request == "Ask" => match super::ask::queued(cmd.get("text"), cmd.get("truncated")) {
-            Ok(outcome) => outcome,
-            Err((problem, tip)) => return Status::error(UNRESOLVED, problem, tip),
-        },
+        _ if request == "Ask" => {
+            let args = ["text", "truncated", "by", "model"].map(|arg| cmd.get(arg));
+            let [text, truncated, by, model] = args;
+            return match super::ask::queued(text, truncated, by, model) {
+                Ok(reply) => queue(host, port, Queued::Reply(reply)),
+                Err((problem, tip)) => Status::error(UNRESOLVED, problem, tip),
+            };
+        }
         _ if request == "Invoke" => match cmd.get("text") {
             Some(text) => Outcome::Invoked(ToolResult::new(vec![text.to_owned()], 0)),
             None => {
@@ -342,6 +361,10 @@ pub(crate) fn respond(host: &mut Host, cmd: &Command) -> Status {
         }
         _ => Outcome::Done,
     };
-    host.files_out.queued.entry(port).or_default().push_back(outcome);
+    queue(host, port, Queued::Outcome(outcome))
+}
+
+fn queue(host: &mut Host, port: String, answer: Queued) -> Status {
+    host.files_out.queued.entry(port).or_default().push_back(answer);
     Status::Ok
 }

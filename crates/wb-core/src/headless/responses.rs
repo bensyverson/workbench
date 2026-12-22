@@ -1,11 +1,12 @@
 //! The answers a headless run's fetches, asks and tool calls get (bench/HOST.md `[host.responses]`): the rows of a response file,
 //! or the outcomes an earlier record holds. A request takes the first unused row of its kind that matches it.
 
+use super::ask::Canned;
 use crate::session_run::writes;
 use wb_base::OrderedMap;
 use wb_base::{Value, canonical, parse};
 use wb_host::Destination;
-use wb_host::ask::{self, Tier};
+use wb_host::ask::{self, AnsweredBy, Fallback, Tier};
 use wb_host::tool::ToolResult;
 use wb_run::{Refusal, RunRecord, WorkbenchRecord};
 
@@ -17,11 +18,8 @@ pub(crate) enum Answer {
         headers: Vec<(String, String)>,
         body: Vec<u8>,
     },
-    /// An ask row's `done`: what the model said, before the request's `format` is applied.
-    Reply {
-        text: String,
-        truncated: bool,
-    },
+    /// An ask row's `done`: what the model said, before the request is read.
+    Reply(Canned),
     /// The answer a record holds, as it was.
     Answered(ask::Answer),
     /// A tool call's `done`, from a row or a record.
@@ -194,7 +192,12 @@ fn with_defaults(request: &Value) -> Value {
     let (defaults, to) = match kind_of(request) {
         Some(Destination::Model) => (
             vec![("system", text("")), ("format", text("text")), ("tag", text(""))],
-            vec![("tier", text("balanced")), ("search", Value::Bool(false))],
+            vec![
+                ("tier", text("balanced")),
+                ("search", Value::Bool(false)),
+                ("prefer", Value::Null),
+                ("fallback", text(Fallback::Tier.word())),
+            ],
         ),
         Some(Destination::Tool) => (
             vec![("input", text("{}")), ("tag", text(""))],
@@ -303,7 +306,7 @@ fn row(r: &Value, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Row, String>
     let outcome = text("outcome")?.unwrap_or_default();
     let own: &[&str] = match outcome {
         "done" => match kind {
-            Destination::Model => &["text", "truncated"],
+            Destination::Model => &["text", "truncated", "by", "model"],
             Destination::Endpoint => &["status", "headers", "body"],
             Destination::Tool => &["result", "results", "body"],
         },
@@ -369,8 +372,17 @@ fn row(r: &Value, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Row, String>
                 Some(Value::Bool(b)) => *b,
                 Some(_) => return Err("`truncated` is true or false".to_string()),
             };
+            let by = text("by")?
+                .map(|w| AnsweredBy::parse(w).ok_or("`by` is \"tier\" or \"preferred\""))
+                .transpose()?;
+            let model = text("model")?.map(str::to_string);
             let text = text("text")?.ok_or("an ask's `done` row needs `text`")?.to_string();
-            Answer::Reply { text, truncated }
+            Answer::Reply(Canned {
+                text,
+                truncated,
+                by,
+                model,
+            })
         }
         _ => {
             let status = o

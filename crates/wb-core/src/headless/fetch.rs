@@ -4,7 +4,7 @@
 //! refused `.notOffered`.
 
 use super::ask::answered;
-use super::effects::{MOST_REQUESTS, request_text};
+use super::effects::{MOST_REQUESTS, Queued, request_text};
 use super::host::Host;
 use super::live::policy_row;
 use super::responses::Answer;
@@ -96,9 +96,9 @@ impl Host {
         }
         let queued = self.files_out.queued.get_mut(&asked.port).and_then(|q| q.pop_front());
         let outcome = match queued {
-            Some(Outcome::Done) => fetched(&asked, 200, &[], Vec::new()),
-            Some(Outcome::Answered(reply)) => answered(&asked, &reply.text, reply.truncated),
-            Some(outcome) => outcome,
+            Some(Queued::Reply(reply)) => answered(&asked, &reply),
+            Some(Queued::Outcome(Outcome::Done)) => fetched(&asked, 200, &[], Vec::new()),
+            Some(Queued::Outcome(outcome)) => outcome,
             None if live => match self.perform_live(&asked) {
                 Ok(outcome) => outcome,
                 // the run's own no: a Program that asks again with it is held, as for any (`[host.outcome]`)
@@ -113,7 +113,7 @@ impl Host {
                 .map(|r| r.answer(asked.effect.request, &asked.request))
             {
                 Some(Some(Answer::Done { status, headers, body })) => fetched(&asked, status, &headers, body),
-                Some(Some(Answer::Reply { text, truncated })) => answered(&asked, &text, truncated),
+                Some(Some(Answer::Reply(reply))) => answered(&asked, &reply),
                 Some(Some(Answer::Answered(recorded))) => Outcome::Answered(recorded),
                 Some(Some(Answer::Invoked(result))) => Outcome::Invoked(result),
                 Some(Some(Answer::Refused(why))) => Outcome::Refused(why),

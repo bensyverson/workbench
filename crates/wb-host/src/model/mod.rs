@@ -6,16 +6,16 @@ mod messages;
 mod row;
 mod turns;
 
-use crate::ask::{Answer, Tier, reply_text};
+use crate::Stopped;
+use crate::ask::{Answer, Tier, is_model_name, reply_text};
 use crate::live::{ECHOED, Failure, Method, PAST, Request, Response, Transport, Unanswered, exchange, own_headers};
-use crate::sample::Stopped;
 use crate::secrets::Secrets;
 use std::time::Duration;
 use turns::Turns;
 use wb_base::{Value, canonical, parse};
 
 pub(crate) use row::rows_of;
-pub use row::{Api, Models, Row, is_model_name};
+pub use row::{Api, Models, Row};
 
 /// How long an answer may take.
 pub const ASK_TIME: Duration = Duration::from_secs(600);

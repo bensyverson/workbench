@@ -485,7 +485,7 @@ pub const VERBS: &[VerbSpec] = &[
         "set how the host answers the next request on a port",
         &["to", "outcome"],
         &[],
-        &["why", "status", "body", "text", "truncated"],
+        &["why", "status", "body", "text", "truncated", "by", "model"],
         HEADLESS_ONLY,
         Some(respond_rule),
     ),
@@ -614,6 +614,12 @@ fn respond_rule(c: &Command) -> Result<(), VerbError> {
     if (c.has("status") || c.has("body")) && c.get("outcome") != Some("done") {
         return rule_error(
             "status= and body= go with outcome=done",
+            "leave them out, or write outcome=done",
+        );
+    }
+    if (c.has("by") || c.has("model")) && c.get("outcome") != Some("done") {
+        return rule_error(
+            "by= and model= go with outcome=done",
             "leave them out, or write outcome=done",
         );
     }

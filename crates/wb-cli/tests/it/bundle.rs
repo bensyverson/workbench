@@ -780,3 +780,27 @@ fn a_searching_model_declares_web_search_and_another_declares_sample_alone() {
         assert!(out(&o).contains(&want), "{}", out(&o));
     }
 }
+
+#[test]
+fn a_bundle_names_what_the_places_a_page_runs_in_refuse() {
+    let wasm = scratch("core-places.wasm", &[0, 97, 115, 109]);
+    let program = "bench 1\nuse host { Model, Ask, Answered }\nlet near: Model = Model(prefer: \"near\", fallback: .refuse)\nlet far: Model = Model(prefer: \"far\")\nrecord St { n: int = 0 }\npub builder B { x: int = 0 }\npub language B {\n  fn init(p: B) -> St { return St() }\n  fn step(st: inout St, p: B, asks: inout [Ask max 1], got: [Answered max 1]) {}\n}\npub let b = B()\n";
+    let root = fresh("places");
+    let main = root.join("w.bench");
+    std::fs::write(&main, program).expect("write");
+    let page = root.join("page.html");
+    let o = wb(&[
+        "bundle",
+        main.to_str().expect("path"),
+        "--wasm",
+        &wasm,
+        "--out",
+        page.to_str().expect("path"),
+    ]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let want = "refused on a plain page: host.model\n\
+                refused in a Claude artifact: host.model near only\n\
+                in a Claude artifact its own model answers for far\n";
+    assert!(out(&o).contains(want), "{}", out(&o));
+    assert!(!out(&o).contains("wb run --live`:"), "{}", out(&o));
+}

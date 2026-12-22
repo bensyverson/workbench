@@ -8,7 +8,7 @@ Rule ids are `[host.<name>]`, unique across all the spec files (README.md, "Code
 
 ## A Program declares nothing
 
-**[host.by-use]** A Program never says "I use the host". It uses a type of `host` in `step`'s parameters, a `.file` Control, a `persist` field or a request on an event output, and the kit derives the set from that, as it finds `t: Time` by its type. `wb check` prints the set (`uses: <capability>, …`). A workbench's set is the union of its parts'. Each place compares the set with what it offers before the run starts ([host.refuse-up-front]). A workbench file's `wb check` prints one `uses:` line per workbench (`uses: none` for a set with nothing), and `--json` carries them as `uses`. A capability with a scope is printed with it: `host.net.call <origin>`, once for each origin, and `host.model <tier>` (then ` with search` where the model searches), once for each model, and `host.tool <server>/<name>` (then ` that writes` or ` that reads`), once for each tool ([host.destination]). A Program file's check prints none: `wb check` refuses a file with no workbench in it, and `wb bench check` answers only `ok <file>`, so before running such a file a person sees no origins. `wb run` of one that calls out says its `uses:` line, as a `note:` on stderr, as it starts, before any fetch is answered; `wb bundle` prints what the set of its files means to an artifact host as its `artifact declaration:` line; `sample`, which every page declares, is `{"webSearch": true}` there when a `Model` constant searches. The set is found from the checked tree, per `language` block, by the finders of `crates/wb-host` (its README); a part found by its `let`'s name.
+**[host.by-use]** A Program never says "I use the host". It uses a type of `host` in `step`'s parameters, a `.file` Control, a `persist` field or a request on an event output, and the kit derives the set from that, as it finds `t: Time` by its type. `wb check` prints the set (`uses: <capability>, …`). A workbench's set is the union of its parts'. Each place compares the set with what it offers before the run starts ([host.refuse-up-front]). A workbench file's `wb check` prints one `uses:` line per workbench (`uses: none` for a set with nothing), and `--json` carries them as `uses`. A capability with a scope is printed with it: `host.net.call <origin>`, once for each origin, and `host.model <tier>`, `host.model <tier>, preferring <name>` or `host.model <name> only` ([host.model]; then ` with search` where the model searches), once for each model, and `host.tool <server>/<name>` (then ` that writes` or ` that reads`), once for each tool ([host.destination]). A Program file's check prints none: `wb check` refuses a file with no workbench in it, and `wb bench check` answers only `ok <file>`, so before running such a file a person sees no origins. `wb run` of one that calls out says its `uses:` line, as a `note:` on stderr, as it starts, before any fetch is answered; `wb bundle` prints what the set of its files means to an artifact host as its `artifact declaration:` line; `sample`, which every page declares, is `{"webSearch": true}` there when a `Model` constant searches. After `uses:`, `wb check` prints one line for each place that cannot perform all of it, and nothing where every place can: `refused on a plain page: <what>`, `refused in a Claude artifact: <what>`, ``refused by `wb run --live`: <what>``, and `in a Claude artifact its own model answers for <name>` for a `Model` whose `prefer` may fall back there. `<what>` is a capability's name where the place performs none of it, else each model it refuses (`host.model` and its words above): one with `fallback: .refuse` is refused in an artifact, and one that searches by `wb run --live`. `--json` has them as `places`, by workbench: `{page?, artifact?, live?, artifactModel?}`, each a list. `wb bundle` prints the lines of the plain page and the artifact. The set is found from the checked tree, per `language` block, by the finders of `crates/wb-host` (its README); a part found by its `let`'s name.
 
 | Capability | A Program uses it by | Kind |
 |---|---|---|
@@ -166,8 +166,17 @@ export union Fetched {
 
 export enum Tier { fast, balanced, best }
 
+/// What happens where a preferred model cannot be reached ([host.model]).
+export enum Fallback { tier, refuse }
+
 /// A model a Program may ask ([host.model]). Made by build-time code alone (A070).
-export record Model { tier: Tier = .balanced, search: bool = false, limit: Limit = Limit() }
+export record Model {
+  tier: Tier = .balanced,
+  search: bool = false,
+  prefer: String? = none,
+  fallback: Fallback = .tier,
+  limit: Limit = Limit(),
+}
 
 export enum Speaker { user, assistant }
 
@@ -185,6 +194,9 @@ export record Ask {
 
 export record Source { title: String, url: String }
 
+/// Which of a `Model`'s two answered ([host.ask]).
+export enum AnsweredBy { tier, preferred }
+
 export record Answer {
   text: String,
   truncated: bool,
@@ -193,6 +205,7 @@ export record Answer {
   tokensIn: int? = none,
   tokensOut: int? = none,
   sources: [Source max 16] = [],
+  by: AnsweredBy = .tier,
 }
 
 export union Answered {
@@ -469,7 +482,10 @@ The words are the kit's own: what `curl` or a server says is never in them. **Th
 
 ## Asking a model: `Ask`
 
-**[host.model]** A `Model` says which model an ask goes to: a `tier` (`.fast`, `.balanced` or `.best`), whether it may `search`, and how many asks it takes (`limit`, [host.limit]). It is a destination, as an `Endpoint` is ([host.destination]): made at build time, listed by `wb check` as `host.model <tier>` with ` with search` after it when it searches (then its limit, `host.model fast, at most 20 an hour`; `--json`: `scopes`, `{tier, search, limit?}`), and the run is locked to the models it opened with. An edit that names another, a higher tier, `search: true` or a looser limit included, is held on the card (WB009).
+**[host.model]** A `Model` says which model an ask goes to: a `tier` (`.fast`, `.balanced` or `.best`), whether it may `search`, the name of a model it prefers (`prefer`), what happens where that one cannot be reached (`fallback`), and how many asks it takes (`limit`, [host.limit]). It is a destination, as an `Endpoint` is ([host.destination]): made at build time, listed by `wb check` as `host.model <tier>`, `host.model <tier>, preferring <name>` or `host.model <name> only` (`.refuse`), with ` with search` after it when it searches (then its limit, `host.model fast, at most 20 an hour`; `--json`: `scopes`, `{tier, search, prefer?, fallback?, limit?}`, the two together), and the run is locked to the models it opened with. An edit that names another, a higher tier, another `prefer` or `fallback`, `search: true` or a looser limit included, is held on the card (WB009).
+
+- **`prefer` is a model's name and nothing else**: 1 to 200 visible ASCII characters, and none of `fast`, `balanced` and `best`. No origin, key or protocol is in a Program's text, so no Program chooses where a person's words are sent.
+- **`fallback: .tier`**, the default: where the preferred model cannot be reached, the place's own model for `tier` answers, and `answer.by` says so. **`fallback: .refuse`**: nobody else is asked, for what may be sent to the preferred model alone. It needs a `prefer`. A `Model` that breaks either rule stops the Program (N022).
 
 **[host.ask]** An `Ask` is a request like any other (`[host.effect]`): a step pushes it on an event output, and its `Answered` outcome arrives later as a logged input.
 
@@ -480,7 +496,7 @@ fn step(st: inout <State>, p: <B>, <asks>: inout [Ask max <n>], <answers>: [Answ
   <asks>.push(Ask(to: <ai>, system: "<how to answer>", messages: [.(from: .user, text: <words>)], format: .<text or json>, tag: "<purpose>"))
   for <a> in <answers> {
     match <a> {
-      .done(request, answer) => …        // answer.text, answer.truncated, answer.tier
+      .done(request, answer) => …        // answer.text, answer.truncated, answer.tier, answer.by
       .refused(request, why) => …
       .failed(request, why) => …
     }
@@ -489,14 +505,14 @@ fn step(st: inout <State>, p: <B>, <asks>: inout [Ask max <n>], <answers>: [Answ
 ```
 
 - **The turns** are `messages`, oldest first, the last from `.user`: a Program that holds a conversation keeps them in its state and sends them all. `system` says how to answer. A `push` past 32 traps: before each one, `if <turns>.count == 32 { <turns>.removeFirst() }`, so the last pushed, from `.user`, stays last.
-- **The answer**: `text`; `truncated`, the model was cut short; `tier`, the one that answered, which a place may lower; `model`, its name where the place says it, else empty; `tokensIn` and `tokensOut` where the place gives them; `sources`, at most 16 pages a searching model read, which are outside text. What a place says past these (a seventeenth source, a token count past `int`) is left out.
+- **The answer**: `text`; `truncated`, the model was cut short; `tier`, the one that answered, which a place may lower; `model`, its name where the place says it, else empty; `tokensIn` and `tokensOut` where the place gives them; `sources`, at most 16 pages a searching model read, which are outside text; `by`, `.preferred` where the `Model`'s `prefer` answered and `.tier` where the model for its tier did. `tier` is the one asked for where the preferred model answered. What a place says past these (a seventeenth source, a token count past `int`) is left out.
 - **`format: .json`** asks for one JSON value, and `answer.text` is that value's text when the reply holds one: the whole reply; else from its first `{` or `[` to its last `}` or `]`, unless its one code fence holds a value those are inside; else what that fence holds. Otherwise it is the reply as it came, so the Program's own parse fails as a value.
 - **An ask is limited as a fetch is** ([host.limit]), a workbench part's too; the place is never told the limit.
 - **An ask is a read.** It waits for no store (`[host.effect-when]`) and asks for no approval, and it goes again when an edit restarts the run. One still unanswered when a worker is lost is `.failed(why: "interrupted")` in the recovered run and is not asked again by it: as for a `Fetch`, the side that performs remembers it, outside the run's worker, before it asks ([host.outcome]). **A workbench's run is not recovered**: the lost run's ask is never answered, and the new run starts over and asks again what it pushes, held to the run's list, which is kept outside the worker.
 - **An edit does not spend the person's usage twice.** An artifact can keep a viewer's answer. A new ask is sent with `cache: {gcTime: 3600000, refresh: true}`: it always asks, and stores. An ask equal in every field to one an earlier run of the file made since a person last started one (an edit restarted the run, or a lost workbench run started over) is sent with `cache: {gcTime: 3600000}`, so the stored answer comes back; a state that starts over counts as a restart ([host.outcome]). Equal asks pushed at one instant after it all take the stored answer, and one pushed at a later instant asks afresh, however many came before the restart. No ask is held back. A searching ask is always sent with `cache: false`.
 - **An ask no place may perform** is `.failed` with words: a `to` that is not on the run's list, no messages, a last message not from `.user`, or a message that is empty or only white space. More than 256 KiB of text in `system` and `messages` together is `.refused(why: .tooLarge)`.
 - **A model never calls a tool.** The Program is the loop, and an answer is data it reads.
-- **Where it is asked.** In a Claude artifact, the page calls `claude.use("sample")` for each ask and passes it no tools. Headless `wb run` answers from `respond` or a response file ([host.responses]). A plain page offers no model ([host.refuse-up-front]) and refuses `.notOffered`.
+- **Where it is asked.** In a Claude artifact, the page calls `claude.use("sample")` for each ask and passes it no tools. Headless `wb run` answers from `respond` or a response file ([host.responses]). A plain page offers no model ([host.refuse-up-front]) and refuses `.notOffered`. **An artifact names no model**: an ask of a `Model` with a `prefer` goes to `sample` as any other and is answered `by: .tier`, and one with `fallback: .refuse` is `.refused(why: .notOffered)`, neither sent nor counted against its limit.
 - **What `sample` is given.** `sample` has no system role, so `system` and, for `.json`, the instruction to reply with one JSON value lead as `user` turns; with neither, a list that starts from `.assistant` is led by a user turn saying earlier messages were left out. The tier is `quick`, `default` or `complex` for `fast`, `balanced` or `best`, and a searching model adds `webSearch: true`. The call has no time limit, since the first one may wait for the person's consent. Do not count on that prompt: the first live run (2026-12-22, the page's owner) showed none, so a `limit` ([host.limit]) is what holds a loop.
 - **What it says.** An answer's `tier` is the one `sample` says it applied, else the one asked; `model` is empty and tokens are absent. `not_granted` is `.refused(why: .declined)`; `sampling_disabled`, `not_declared`, `capability_disabled`, `capability_removed`, no `sample` from the host within 10 seconds, and a `search` where `limits()` offers no `webSearch` are `.refused(why: .notOffered)`; `prompt_too_large` is `.refused(why: .tooLarge)`; `rate_limited` is `.refused(why: .limited)`; any other code is `.failed` with that word. Partial text is not kept, and nothing is retried.
 
@@ -571,7 +587,7 @@ A *write* here is a tool that says `.writes`, or a `.reads` the connector does n
 | `host.file.save` | `.done`, the file written into `--out <dir>` when given; `respond` and `--deny` vary it. `--out` writes each save under its name: the first replaces a file of that name from before the run; a second save of one name within the run is numbered (`report-2.csv`, then `report-3.csv`), skipping any number the run has used, so a run's own output is never lost; the run's output then says where the numbered file landed (`wrote files/report-2.csv for "report.csv"`) |
 | `host.image` | `.done`, the work done by `wb`'s own codecs; `respond` and `--deny` vary it |
 | `host.net.call` | `.refused(why: .notOffered)`; `respond` or `--responses` answers ([host.responses]), for the network and the person both; `--live` calls the origins it names ([host.live]); `--policy` declines the writes it does not allow ([host.policy]); `--deny` refuses whatever they say |
-| `host.model` | as `host.net.call` |
+| `host.model` | as `host.net.call`; a canned answer is by the `Model`'s `prefer` where it has one ([host.responses]) |
 | `host.tool` | as `host.net.call` |
 
 The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share them. Built: the fixed clock, `--now` and the `now` verb, and `--deny`; each other capability's leaf adds its simulator. The headless clock starts at `2026-01-01T12:00:00Z` (or `--now`), in a zone, and reads that plus T from then on, so a run is the same however the clock is chunked. Headless never holds a run for *Run anyway* (nobody to ask): a missing input or effect is noted (`WB009`) and the run goes on without it. Fetches made as `wb run` opens a run (on `Started`) are answered at the first command that is neither `respond` nor `names`, so both can answer them. One command answers at most 64 saves and picture requests, and apart from them 64 fetches, asks and tool calls; those past them are answered by the next. When the script ends, all that still waits is answered then, however long the queue (an `end of script` block), before the exit code is chosen. A round that brings new requests is followed by another, so a Program that asks again with every answer is left after a few rounds (or 20,000 new requests), and the run fails saying how many were unanswered. `wb play` and `wb bench play` perform no request, and say so in a `note:` when a run pushed one.
@@ -585,7 +601,7 @@ The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share
   {"request": "fetch", "outcome": "refused", "why": "<notOffered, declined, tooLarge or limited>"},
   {"request": "fetch", "outcome": "failed", "why": "<words>"},
   {"request": "ask", "tier": "<fast, balanced or best>", "contains": "<words>", "tag": "<purpose>",
-   "outcome": "done", "text": "<answer>", "truncated": <bool>},
+   "outcome": "done", "text": "<answer>", "truncated": <bool>, "by": "<tier or preferred>", "model": "<name>"},
   {"request": "invoke", "server": "<server>", "tool": "<name>", "contains": "<words>", "tag": "<purpose>",
    "outcome": "done", "result": <JSON>}
 ]
@@ -593,7 +609,7 @@ The defaults live in the core (`wb_host::Settings`), so `wb run` and tests share
 
 - A fetch to an origin `--live` names takes no row: it goes to the network ([host.live]).
 - A request takes the first unused row of its kind that matches it, and uses it up. `to`, `method`, `path` and `tag` are what a fetch row matches, each optional; the query is not matched. An ask row matches `tier`, `contains` (words in `system` or in any message) and `tag`, each optional.
-- An ask row with `done` needs `text`; `truncated` is `false` when left out. The tier that answers is the one asked for, and `format: .json` reads the value out of `text` ([host.ask]). Refused and failed rows are as a fetch's.
+- An ask row with `done` needs `text`; `truncated` is `false` when left out. The tier that answers is the one asked for, and `format: .json` reads the value out of `text` ([host.ask]). `by` left out is `preferred` for a `Model` with a `prefer` and `tier` for any other; `model` left out is the `prefer` name where `preferred` answers, else empty. A `respond` on an ask's port takes the same two. An effect line shows a `Model`'s `prefer` and `fallback`, and an answer's `by`, where they are not the default. Refused and failed rows are as a fetch's.
 - An invoke row matches `server`, `tool`, `contains` (words in `input`, as the Program wrote it) and `tag`, each optional. A `done` row needs exactly one of `result` (one JSON value, which is one text: a string as it is, anything else as JSON), `results` (an array, a text each) or `body` (a file's text, found as a fetch row's `body`). A tool's own error is a `failed` row. A long id is safe in a row as a string; a `result` with a number that would be rounded is refused (give it as a string).
 - `status` (100 to 599) goes with `done` and is needed there; `body` is a file beside the response file, or a path from its folder, and is empty when left out. `headers` pass [host.response-headers].
 - A request no row matches is `.refused(why: .notOffered)`, listed at the end, and the run exits 1. A file that does not read (a key a row does not have, a body file that is not there) exits 4 before anything runs.
@@ -641,7 +657,7 @@ What each place does with each capability, from [the artifact probe](../project/
 | `pick` (built) | `input=<control>` `path=<file>` (several: `path=<file>,<file>`; a comma in a name is written `\,`); `media=<type>` | plays the `.file` Control as if the person picked the file(s): one `File` record each, `name` the file's name, `media` from `media=` (what a place would report) or else the extension, `blob` its bytes. Held to the Control's `accept` and `multiple`: a file they refuse is an error, and nothing is played. | `ksOMyy` |
 | `drop` (built) | an element (`el=<view>/<key>`, `label=…` or `view=<view> at=<x>,<y>`, as `press` takes); `path=<file>` (as `pick` takes, `\,` for a comma in a name); `media=<type>` | drops the file(s) on the element; it, or an element around it, must carry `drop: drop(<control>)` (the generated form's file row does), and the Control's rules hold as for `pick`. `names` lists the elements that take a drop | `ksOMyy` |
 | `now` | `at=<yyyy>-<mm>-<dd>T<hh>:<mm>:<ss><zone>` (`Z` or `±<hh>:<mm>`) | sets the wall clock: from this instant, `WallTime` is `at` plus the T that has passed since, in `at`'s zone. It changes no state by itself; the next step reads it. The run logs the move (a drift past a second, or a new zone), so a record replays it; it prints `wall <instant>`. **Built**; a place that denies `host.date` ignores it and says so in a note | `KgLeO2` |
-| `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge\|limited`; with `failed`, `why="<text>"`; with `done` on a `Fetch` port, `status=<n>` (200 when left out), `body=<file>`; with `done` on an `Ask` port, `text="<answer>"`, `truncated=true`; with `done` on an `Invoke` port, `text="<answer>"` (one text) | (**built**) sets how the host answers the **next** request on `<port>` (`<part>.<port>` in a workbench file). Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |
+| `respond` | `to=<port>` (an event output of `step`); `outcome=done\|refused\|failed`; with `refused`, `why=notOffered\|declined\|tooLarge\|limited`; with `failed`, `why="<text>"`; with `done` on a `Fetch` port, `status=<n>` (200 when left out), `body=<file>`; with `done` on an `Ask` port, `text="<answer>"`, `truncated=true`, `by=<tier or preferred>`, `model=<name>` ([host.responses]); with `done` on an `Invoke` port, `text="<answer>"` (one text) | (**built**) sets how the host answers the **next** request on `<port>` (`<part>.<port>` in a workbench file). Answers queue up: two `respond` lines answer the next two requests. A request with no answer queued gets the default | `w84dDN` |
 
 | Flag | Does | Leaf |
 |---|---|---|

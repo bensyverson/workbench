@@ -1,7 +1,8 @@
 //! The person's settings `models` (project/2026-12-22-model-providers-slice-design.md, "What the person's settings
 //! say"), and the binding of a row's secret.
 
-use wb_host::model::{Api, Row, is_model_name};
+use wb_host::ask::is_model_name;
+use wb_host::model::{Api, Row};
 use wb_host::secrets::{PersonSettings, Secrets, bind_models, read_settings};
 
 const KEY: &str = "k3y-V4LUE-0123456789";

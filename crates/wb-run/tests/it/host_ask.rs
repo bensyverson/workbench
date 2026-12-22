@@ -1,7 +1,7 @@
 //! HOST.md `[host.ask]`: every field of an `Answer` a place may report reaches the Program, is logged, and replays.
 
 use crate::common::{checked, s};
-use wb_host::ask::{Answer, Source, Tier};
+use wb_host::ask::{Answer, AnsweredBy, Source, Tier};
 use wb_run::{Answered, Input, Outcome, Run, RunOptions, RunRecord, replay};
 
 const NOTES: &str = r#"
@@ -20,7 +20,7 @@ pub language Notes {
     for a in got {
       match a {
         .done(request, answer) => {
-          st.said = "{answer.text} {answer.tier} {answer.model} {answer.tokensIn ?? -1} {answer.tokensOut ?? -1}"
+          st.said = "{answer.text} {answer.tier} {answer.model} {answer.tokensIn ?? -1} {answer.tokensOut ?? -1} {answer.by}"
           for x in answer.sources { st.said = st.said + " " + x.title + " " + x.url }
         }
         .refused(request, why) => st.said = "refused {why}"
@@ -46,11 +46,12 @@ fn what_a_place_says_of_an_answer_reaches_the_program_and_replays() {
             title: "T".into(),
             url: "https://t.example".into(),
         }],
+        by: AnsweredBy::Preferred,
         ..Answer::new("yes".into(), false, Tier::Fast)
     };
     for (answer, said) in [
-        (full, "yes fast m-1 7 9 T https://t.example"),
-        (Answer::new("no".into(), false, Tier::Best), "no best  -1 -1"),
+        (full, "yes fast m-1 7 9 preferred T https://t.example"),
+        (Answer::new("no".into(), false, Tier::Best), "no best  -1 -1 tier"),
     ] {
         let mut run = Run::start(checked(NOTES), "notes", RunOptions::default()).unwrap();
         run.input(Input::event(s(1, 1), "go", crate::common::json(r#"{"n": 1}"#)))

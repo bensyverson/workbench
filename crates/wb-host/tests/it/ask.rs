@@ -2,8 +2,8 @@
 //! card's words. Every refusal sits beside the case that must still work.
 
 use wb_base::Value;
-use wb_host::ask::{Answer, MOST_TEXT, Source, Stop, Tier, json_reply, problem, reply_text};
-use wb_host::{Capability, CapabilitySet, Offers, Place, scope_texts, scopes};
+use wb_host::ask::{Answer, AnsweredBy, MOST_TEXT, Source, Stop, Tier, json_reply, problem, reply_text};
+use wb_host::{Capability, CapabilitySet, Offers, Place, holds_destination, model_problem, scope_texts, scopes};
 
 fn json(text: &str) -> Value {
     wb_base::parse(text).expect("json")
@@ -160,6 +160,7 @@ fn an_answer_reads_back_as_it_was_written() {
             title: "T".into(),
             url: "u".into(),
         }],
+        by: AnsweredBy::Preferred,
     };
     assert_eq!(Answer::from_json(&full.to_json()), Some(full));
     let bare = Answer::new("x".into(), false, Tier::Best);
@@ -200,4 +201,68 @@ fn a_model_is_offered_headless_and_in_an_artifact_and_prints_once_a_scope() {
         assert!(Offers::new(place).decide(&set).anyway.is_empty(), "{place:?}");
     }
     assert_eq!(Offers::new(Place::Page).decide(&set).anyway, [Capability::Model]);
+}
+
+fn preferring(name: &str, more: &str) -> Value {
+    json(&format!(
+        r#"{{"tier": "fast", "search": false, "prefer": "{name}"{more}}}"#
+    ))
+}
+
+#[test]
+fn a_prefer_is_a_models_name_and_a_refusal_needs_one() {
+    let edge = "x".repeat(200);
+    for fine in ["a", "vendor/model:7b", edge.as_str()] {
+        assert_eq!(model_problem(&preferring(fine, "")), None, "{fine}");
+    }
+    let long = "x".repeat(201);
+    for bad in ["", "two words", "caf\u{e9}", "a\\tb", long.as_str()] {
+        let why = model_problem(&preferring(bad, "")).expect(bad);
+        assert!(why.contains("1 to 200 visible ASCII"), "{why}");
+    }
+    for tier in ["fast", "balanced", "best"] {
+        assert!(model_problem(&preferring(tier, "")).expect(tier).contains("are tiers"));
+    }
+    let alone = json(r#"{"tier": "fast", "prefer": null, "fallback": "refuse"}"#);
+    assert!(model_problem(&alone).expect("no name").contains("needs a `prefer`"));
+    assert_eq!(
+        model_problem(&json(r#"{"tier": "fast", "prefer": null, "fallback": "tier"}"#)),
+        None
+    );
+    assert_eq!(model_problem(&preferring("m", r#", "fallback": "refuse""#)), None);
+}
+
+#[test]
+fn a_card_names_what_a_model_prefers_and_a_change_to_it_is_another_destination() {
+    let falls = preferring("small-local", r#", "fallback": "tier""#);
+    let refuses = preferring("small-local", r#", "fallback": "refuse""#);
+    let other = preferring("other", r#", "fallback": "tier""#);
+    let limited = preferring(
+        "m",
+        r#", "fallback": "refuse", "limit": {"perHour": 2, "perDay": null}"#,
+    );
+    let words = |m: &Value| scope_texts(std::slice::from_ref(m))[0].1.clone();
+    assert_eq!(words(&falls), "fast, preferring small-local");
+    assert_eq!(words(&refuses), "small-local only");
+    assert_eq!(words(&limited), "m only, at most 2 an hour");
+    for changed in [&refuses, &other, &json(FAST)] {
+        assert!(!holds_destination(std::slice::from_ref(&falls), changed), "{changed:?}");
+    }
+    assert!(holds_destination(std::slice::from_ref(&falls), &falls));
+    // a name no model may have is not repeated
+    assert!(scope_texts(&[preferring("two words", "")]).is_empty());
+}
+
+#[test]
+fn an_answer_says_who_gave_it_and_one_that_does_not_is_the_tiers() {
+    let mut answer = Answer::new("x".into(), false, Tier::Best);
+    assert_eq!(answer.by, AnsweredBy::Tier);
+    answer.by = AnsweredBy::Preferred;
+    let written = answer.to_json();
+    assert_eq!(written.get("by").and_then(Value::as_str), Some("preferred"));
+    assert_eq!(Answer::from_json(&written), Some(answer));
+    let old = json(r#"{"text": "x", "truncated": false, "tier": "best"}"#);
+    assert_eq!(Answer::from_json(&old).map(|a| a.by), Some(AnsweredBy::Tier));
+    let bad = json(r#"{"text": "x", "truncated": false, "tier": "best", "by": "guess"}"#);
+    assert_eq!(Answer::from_json(&bad), None);
 }

@@ -10,7 +10,7 @@ use super::counts::Counts;
 use super::frames::patches_frame;
 use super::handed::{self, Handed};
 use super::store::Stored;
-use super::tools::{Judged, Tools};
+use super::tools::{Judged, Tools, refusal};
 use super::writes::{self, Writes};
 use crate::downloads::Downloads;
 use crate::live::Live;
@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
 use wb_abi::{Frame, LogEntry, LogTail, Patch, Performer, Request};
 use wb_base::{Value, parse};
-use wb_host::sample::{Reply, Stopped};
+use wb_host::asker::{ModelAsker, Reply, model_asker};
 use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, auth_header, header_size, response_headers};
 use wb_run::{Answered, Asked, Outcome, Refusal, Seconds};
 
@@ -419,8 +419,13 @@ impl SessionRun {
         }
     }
 
-    /// An `Ask` the run judged. It is a read, so it waits for no store. The headless host answers it, or in an artifact
-    /// a performer outside the worker does.
+    /// Who answers this session's asks: the place's asker, where something outside carries for it.
+    fn model_asker(&self) -> Option<&'static dyn ModelAsker> {
+        self.asker.then(|| model_asker(self.host.place())).flatten()
+    }
+
+    /// An `Ask` the run judged. It is a read, so it waits for no store. The headless host answers it, or else a
+    /// performer outside the worker does, as the place's asker says.
     fn ask(&mut self, asked: Asked) {
         if let Some(why) = asked.problem() {
             let why = why.to_owned();
@@ -429,9 +434,13 @@ impl SessionRun {
         if asked.too_large() {
             return self.effects.answer(asked, Outcome::Refused(Refusal::TooLarge));
         }
-        let performed = self.asker && self.host.place() == Place::Artifact;
-        if self.host.place() != Place::Headless && !performed {
-            return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+        if self.host.place() != Place::Headless {
+            let Some(asker) = self.model_asker() else {
+                return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
+            };
+            if let Some(why) = asker.refused(&asked.request) {
+                return self.effects.answer(asked, refusal(why));
+            }
         }
         let t = asked.t;
         self.pass_on(asked, Judged::Passes, t);
@@ -475,9 +484,11 @@ impl SessionRun {
                 run: self.run_id,
                 restarts: asked.restarts,
             };
-            if asked.effect.request == "Ask" && self.host.place() != Place::Headless {
+            if asked.effect.request == "Ask"
+                && let Some(asker) = self.model_asker()
+            {
                 let stored = self.effects.writes.made_before(&self.name, era, &key, asked.t);
-                call = wb_host::sample::call(&asked.request, stored);
+                call = asker.call(&asked.request, stored);
             }
             self.effects.writes.written(&self.name, opens, era, &key, asked.t);
         }
@@ -762,8 +773,8 @@ impl SessionRun {
         Some(self.effect_answered(tag, outcome))
     }
 
-    /// What the page's performer got for the ask or the tool call under `tag`, as text: `sample`'s word as
-    /// `wb_host::sample::read` reads it, a tool's as the place's caller does. `None` when the tag is neither's.
+    /// What the page's performer got for the ask or the tool call under `tag`, as text, read as the place's asker or
+    /// caller does. `None` when the tag is neither's.
     pub fn performed_frame(&mut self, tag: u32, reply: &str) -> Option<Frame> {
         let asked = self
             .effect_of(tag)
@@ -772,12 +783,9 @@ impl SessionRun {
         let outcome = if asked.effect.request == "Invoke" {
             self.called(tag, &asked, reply)
         } else {
-            match wb_host::sample::read(&asked.request, reply) {
+            match self.model_asker()?.read(&asked.request, reply) {
                 Reply::Answered(answer) => Outcome::Answered(answer),
-                Reply::Refused(Stopped::NotOffered) => Outcome::Refused(Refusal::NotOffered),
-                Reply::Refused(Stopped::Declined) => Outcome::Refused(Refusal::Declined),
-                Reply::Refused(Stopped::TooLarge) => Outcome::Refused(Refusal::TooLarge),
-                Reply::Refused(Stopped::Limited) => Outcome::Refused(Refusal::Limited),
+                Reply::Refused(why) => refusal(why),
                 Reply::Failed(why) => Outcome::Failed(why),
             }
         };

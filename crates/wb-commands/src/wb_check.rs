@@ -53,6 +53,8 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     let tools = wb_host::tool::tool_scopes(&composed.destinations);
     let reached = wb_host::scope_texts(&composed.destinations);
     let mut scopes: Vec<(String, Value)> = Vec::new();
+    // What each workbench uses that some place cannot perform.
+    let mut places: Vec<(String, Value)> = Vec::new();
     let mut diagnostics: Vec<Value> = Vec::new();
     let mut lines = String::new();
     // What each workbench uses of its place (`[host.by-use]`): the union of its parts', found from the checked file.
@@ -113,6 +115,14 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             let set = wb_host::uses_of_parts(c, r.parts.iter().map(|p| p.name.as_str()));
             lines.push_str(&set.uses_line_scoped(&reached));
             lines.push('\n');
+            let refused = wb_host::places(&set, &composed.destinations);
+            for line in refused.lines() {
+                lines.push_str(&line);
+                lines.push('\n');
+            }
+            if refused != wb_host::Places::default() {
+                places.push((name.clone(), places_json(&refused)));
+            }
             // The profile check over what the parts run: findings once each, then the `needs:` line.
             let part_names: Vec<&str> = r.parts.iter().map(|p| p.name.as_str()).collect();
             let t = crate::target_check::check_parts(c, host, &part_names, &a.targets);
@@ -215,6 +225,9 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         if let (Value::Object(o), false) = (&mut doc, scopes.is_empty()) {
             o.insert("scopes".to_string(), Value::object(scopes));
         }
+        if let (Value::Object(o), false) = (&mut doc, places.is_empty()) {
+            o.insert("places".to_string(), Value::object(places));
+        }
         return Output {
             stdout: crate::book_check::with_book_json(canonical(&doc) + "\n", book.as_ref()),
             stderr: String::new(),
@@ -249,12 +262,32 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
+/// A workbench's `places` in `--json`: the places that refuse something, and no other.
+fn places_json(p: &wb_host::Places) -> Value {
+    let lists = [
+        ("page", &p.page),
+        ("artifact", &p.artifact),
+        ("live", &p.live),
+        ("artifactModel", &p.artifact_model),
+    ];
+    Value::object(
+        lists
+            .into_iter()
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(key, names)| (key, Value::Array(names.iter().cloned().map(Value::string).collect()))),
+    )
+}
+
 /// A model in `--json`'s `scopes`.
 fn model_json(m: &wb_host::ask::ModelScope) -> Value {
     let mut fields = vec![
         ("tier", Value::string(m.tier.word())),
         ("search", Value::Bool(m.search)),
     ];
+    if let Some(name) = &m.prefer {
+        fields.push(("prefer", Value::string(name.clone())));
+        fields.push(("fallback", Value::string(m.fallback.word())));
+    }
     if !m.limit.is_none() {
         fields.push(("limit", m.limit.to_json()));
     }

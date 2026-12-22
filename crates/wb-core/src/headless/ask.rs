@@ -3,11 +3,21 @@
 //! text.
 
 use wb_base::{Value, canonical};
-use wb_host::ask::{Answer, Tier, reply_text};
+use wb_host::ask::{Answer, AnsweredBy, Fallback, Tier, preferred, reply_text};
 use wb_run::{Asked, Outcome};
 
 fn quoted(text: &str) -> String {
     canonical(&Value::string(text))
+}
+
+/// What `respond` or a row says a model answered, before the request is read.
+#[derive(Clone, Debug)]
+pub(crate) struct Canned {
+    pub(crate) text: String,
+    pub(crate) truncated: bool,
+    /// `by=`, and `model=`: left out, the request says who answers.
+    pub(crate) by: Option<AnsweredBy>,
+    pub(crate) model: Option<String>,
 }
 
 /// An `Ask` as Bench text.
@@ -21,8 +31,13 @@ pub(super) fn ask_text(request: &Value) -> String {
         .iter()
         .map(|m| format!(".{}: {}", text(m, "from"), quoted(&text(m, "text"))))
         .collect();
+    let prefer = preferred(to).map_or(String::new(), |name| format!(", prefer: {}", quoted(name)));
+    let fallback = match Fallback::of(to) {
+        Fallback::Tier => "",
+        Fallback::Refuse => ", fallback: .refuse",
+    };
     format!(
-        "Ask(to: Model(tier: .{}{}){}, messages: [{}], format: .{}, tag: {})",
+        "Ask(to: Model(tier: .{}{}{prefer}{fallback}){}, messages: [{}], format: .{}, tag: {})",
         text(to, "tier"),
         if search { ", search: true" } else { "" },
         if system.is_empty() {
@@ -38,8 +53,12 @@ pub(super) fn ask_text(request: &Value) -> String {
 
 /// An `Answer` as Bench text: what a place says beside these is left out.
 pub(super) fn answer_text(answer: &Answer) -> String {
+    let by = match answer.by {
+        AnsweredBy::Tier => "",
+        AnsweredBy::Preferred => ", by: .preferred",
+    };
     format!(
-        "Answer(text: {}, truncated: {}, tier: .{})",
+        "Answer(text: {}, truncated: {}, tier: .{}{by})",
         quoted(&answer.text),
         answer.truncated,
         answer.tier.word()
@@ -47,15 +66,33 @@ pub(super) fn answer_text(answer: &Answer) -> String {
 }
 
 /// The outcome of the canned `reply` to `asked`: the tier asked for answered, and `.json` is read out of the reply.
-pub(super) fn answered(asked: &Asked, reply: &str, truncated: bool) -> Outcome {
-    let tier = asked.request.get("to").and_then(|to| to.get("tier"));
-    let tier = tier.and_then(Value::as_str).and_then(Tier::parse);
-    let text = reply_text(&asked.request, reply);
-    Outcome::Answered(Answer::new(text, truncated, tier.unwrap_or(Tier::Balanced)))
+/// Where it does not say who answered, a model that prefers one is answered by that one.
+pub(super) fn answered(asked: &Asked, reply: &Canned) -> Outcome {
+    let to = asked.request.get("to").unwrap_or(&Value::Null);
+    let tier = to.get("tier").and_then(Value::as_str).and_then(Tier::parse);
+    let prefer = preferred(to);
+    let by = reply.by.unwrap_or(match prefer {
+        Some(_) => AnsweredBy::Preferred,
+        None => AnsweredBy::Tier,
+    });
+    let text = reply_text(&asked.request, &reply.text);
+    let mut answer = Answer::new(text, reply.truncated, tier.unwrap_or(Tier::Balanced));
+    let named = prefer.filter(|_| by == AnsweredBy::Preferred);
+    answer.model = reply
+        .model
+        .clone()
+        .unwrap_or_else(|| named.unwrap_or_default().to_owned());
+    answer.by = by;
+    Outcome::Answered(answer)
 }
 
-/// What `respond outcome=done` queues on an ask's port: its tier and format are the request's, read when it is asked.
-pub(super) fn queued(text: Option<&str>, truncated: Option<&str>) -> Result<Outcome, (&'static str, &'static str)> {
+/// What `respond outcome=done` queues on an ask's port.
+pub(super) fn queued(
+    text: Option<&str>,
+    truncated: Option<&str>,
+    by: Option<&str>,
+    model: Option<&str>,
+) -> Result<Canned, (&'static str, &'static str)> {
     let Some(text) = text else {
         return Err(("an `Ask`'s `done` needs `text=`", "write text=\"<answer>\""));
     };
@@ -64,9 +101,14 @@ pub(super) fn queued(text: Option<&str>, truncated: Option<&str>) -> Result<Outc
         Some("true") => true,
         Some(_) => return Err(("`truncated=` is `true` or `false`", "write truncated=true")),
     };
-    Ok(Outcome::Answered(Answer::new(
-        text.to_string(),
+    let by = match by.map(AnsweredBy::parse) {
+        Some(None) => return Err(("`by=` is `tier` or `preferred`", "write by=tier")),
+        by => by.flatten(),
+    };
+    Ok(Canned {
+        text: text.to_string(),
         truncated,
-        Tier::Balanced,
-    )))
+        by,
+        model: model.map(str::to_string),
+    })
 }

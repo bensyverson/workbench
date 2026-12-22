@@ -36,6 +36,78 @@ impl Tier {
     }
 }
 
+/// The most bytes of a model's name, each a visible ASCII character.
+pub const MOST_NAME: usize = 200;
+
+/// What happens where the preferred model cannot be reached: `host`'s `Fallback`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Fallback {
+    /// The place's model for the tier answers.
+    #[default]
+    Tier,
+    /// Nobody else is asked.
+    Refuse,
+}
+
+impl Fallback {
+    /// The `Fallback` member's name.
+    pub fn word(self) -> &'static str {
+        match self {
+            Fallback::Tier => "tier",
+            Fallback::Refuse => "refuse",
+        }
+    }
+
+    /// The fallback of the `Model` `to` as a log writes it. One written before a model had one falls to its tier.
+    pub fn of(to: &Value) -> Fallback {
+        match to.get("fallback").and_then(Value::as_str) {
+            Some("refuse") => Fallback::Refuse,
+            _ => Fallback::Tier,
+        }
+    }
+}
+
+/// The name of the model that the `Model` `to` prefers, as it is written: `model_problem` says whether it is one.
+pub fn preferred(to: &Value) -> Option<&str> {
+    to.get("prefer").and_then(Value::as_str)
+}
+
+/// Whether `name` is a model's name: 1 to [`MOST_NAME`] visible ASCII characters.
+pub fn is_model_name(name: &str) -> bool {
+    (1..=MOST_NAME).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_graphic())
+}
+
+fn name_problem(name: &str) -> Option<&'static str> {
+    if !is_model_name(name) {
+        return Some("`prefer` is a model's name: 1 to 200 visible ASCII characters");
+    }
+    Tier::parse(name).map(|_| "`prefer` is a model's name, and `fast`, `balanced` and `best` are tiers")
+}
+
+/// Which of a `Model`'s two answered: `host`'s `AnsweredBy`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AnsweredBy {
+    #[default]
+    Tier,
+    Preferred,
+}
+
+impl AnsweredBy {
+    /// The `AnsweredBy` member's name.
+    pub fn word(self) -> &'static str {
+        match self {
+            AnsweredBy::Tier => "tier",
+            AnsweredBy::Preferred => "preferred",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<AnsweredBy> {
+        [AnsweredBy::Tier, AnsweredBy::Preferred]
+            .into_iter()
+            .find(|b| b.word() == word)
+    }
+}
+
 /// Why no place may perform an ask: the outcome it gets instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stop {
@@ -49,9 +121,13 @@ fn text_of<'v>(v: &'v Value, key: &str) -> &'v str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-/// Why no place would ask the model `to`: its limit.
+/// Why no place would ask the model `to`: what it prefers, or its limit.
 pub fn model_problem(to: &Value) -> Option<&'static str> {
-    Limit::of(to).problem()
+    let of_name = match preferred(to) {
+        Some(name) => name_problem(name),
+        None => (Fallback::of(to) == Fallback::Refuse).then_some("`fallback: .refuse` needs a `prefer`"),
+    };
+    of_name.or_else(|| Limit::of(to).problem())
 }
 
 /// Why no place may perform `request` (an `Ask` as the log writes it), when `destinations` are what the run may call.
@@ -151,6 +227,8 @@ pub struct Answer {
     pub tokens_in: Option<u32>,
     pub tokens_out: Option<u32>,
     pub sources: Vec<Source>,
+    /// Which of the `Model`'s two answered.
+    pub by: AnsweredBy,
 }
 
 impl Answer {
@@ -164,6 +242,7 @@ impl Answer {
             tokens_in: None,
             tokens_out: None,
             sources: Vec::new(),
+            by: AnsweredBy::Tier,
         }
     }
 
@@ -188,6 +267,7 @@ impl Answer {
             ("tokensIn", count(self.tokens_in)),
             ("tokensOut", count(self.tokens_out)),
             ("sources", Value::Array(sources.collect())),
+            ("by", Value::string(self.by.word())),
         ])
     }
 
@@ -222,21 +302,31 @@ impl Answer {
                     })
                 })
                 .collect::<Option<_>>()?,
+            by: match j.get("by") {
+                Some(word) => AnsweredBy::parse(word.as_str()?)?,
+                None => AnsweredBy::Tier,
+            },
         })
     }
 }
 
 /// A model a Program may ask: what a person reads before running it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelScope {
     pub tier: Tier,
+    pub prefer: Option<String>,
+    pub fallback: Fallback,
     pub search: bool,
     pub limit: Limit,
 }
 
 impl std::fmt::Display for ModelScope {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.tier.word())?;
+        match (&self.prefer, self.fallback) {
+            (None, _) => f.write_str(self.tier.word())?,
+            (Some(name), Fallback::Tier) => write!(f, "{}, preferring {name}", self.tier.word())?,
+            (Some(name), Fallback::Refuse) => write!(f, "{name} only")?,
+        }
         if self.search {
             f.write_str(" with search")?;
         }
@@ -247,18 +337,26 @@ impl std::fmt::Display for ModelScope {
     }
 }
 
-/// The scopes of the models among `destinations`, sorted by their words, each once.
+/// The scopes of the models among `destinations`, sorted by their words, each once. One that prefers a name no model
+/// may have is left out: a refused value is not repeated.
 pub fn model_scopes(destinations: &[Value]) -> Vec<ModelScope> {
     let mut out: Vec<ModelScope> = destinations
         .iter()
+        .filter(|m| preferred(m).is_none_or(|name| name_problem(name).is_none()))
         .filter_map(|m| {
-            let tier = Tier::parse(m.get("tier")?.as_str()?)?;
-            let search = matches!(m.get("search"), Some(Value::Bool(true)));
-            let limit = Limit::of(m);
-            Some(ModelScope { tier, search, limit })
+            Some(ModelScope {
+                tier: Tier::parse(m.get("tier")?.as_str()?)?,
+                prefer: preferred(m).map(str::to_string),
+                fallback: Fallback::of(m),
+                search: matches!(m.get("search"), Some(Value::Bool(true))),
+                limit: Limit::of(m),
+            })
         })
         .collect();
-    out.sort_by_key(|s| (s.tier.word(), s.search, s.limit));
+    out.sort_by(|a, b| {
+        let key = |s: &ModelScope| (s.tier.word(), s.prefer.clone(), s.fallback, s.search, s.limit);
+        key(a).cmp(&key(b))
+    });
     out.dedup();
     out
 }

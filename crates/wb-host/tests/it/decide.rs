@@ -22,6 +22,7 @@ fn table() -> [Def; 3] {
         cap,
         kind,
         offered,
+        live: true,
         artifact: &[],
         without: "it does less",
         headless_default: "",

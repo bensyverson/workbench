@@ -7,7 +7,7 @@ use crate::mcp_artifact::McpArtifact;
 use crate::tool::{ToolEffect, ToolResult};
 use wb_base::Value;
 
-pub use crate::sample::Stopped;
+pub use crate::Stopped;
 
 /// What a server's listing says of a call's tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

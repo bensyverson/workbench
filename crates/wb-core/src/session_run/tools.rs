@@ -90,7 +90,7 @@ fn server_and_tool(request: &Value) -> (String, String) {
     (named(request, "server").to_owned(), named(request, "name").to_owned())
 }
 
-fn refusal(why: Stopped) -> Outcome {
+pub(super) fn refusal(why: Stopped) -> Outcome {
     Outcome::Refused(match why {
         Stopped::NotOffered => Refusal::NotOffered,
         Stopped::Declined => Refusal::Declined,

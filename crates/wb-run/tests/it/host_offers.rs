@@ -31,6 +31,7 @@ fn table(kind: Kind) -> [Def; 1] {
             artifact: false,
             headless: false,
         },
+        live: false,
         artifact: &[],
         without: "it does less",
         headless_default: "",

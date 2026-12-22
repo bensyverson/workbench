@@ -2,7 +2,8 @@
 
 use wb_base::{Value, canonical, parse};
 use wb_host::ask::Tier;
-use wb_host::sample::{Reply, Stopped, call, read};
+use wb_host::asker::{Reply, model_asker};
+use wb_host::{Place, Stopped};
 
 fn request(extra: &str) -> Value {
     let base = r#"{"to":{"tier":"fast","search":false},"system":"","messages":[{"from":"user","text":"hi"}],"format":"text","tag":""}"#;
@@ -13,6 +14,14 @@ fn request(extra: &str) -> Value {
         }
     }
     out
+}
+
+fn call(request: &Value, stored: bool) -> String {
+    model_asker(Place::Artifact).expect("sample").call(request, stored)
+}
+
+fn read(request: &Value, reply: &str) -> Reply {
+    model_asker(Place::Artifact).expect("sample").read(request, reply)
 }
 
 fn called(request: &Value, stored: bool) -> Value {

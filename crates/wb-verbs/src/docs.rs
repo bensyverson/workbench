@@ -245,6 +245,16 @@ pub const ARG_DOCS: &[ArgDoc] = &[
         "with done on an `Ask` port, `true` when the answer was cut short (`false` when left out)",
     ),
     arg(
+        &[Verb::Respond],
+        "by",
+        "with done on an `Ask` port, `tier` or `preferred`: which of the `Model`'s two answered (left out, `preferred` where it has a `prefer`)",
+    ),
+    arg(
+        &[Verb::Respond],
+        "model",
+        "with done on an `Ask` port, the model's name (left out, the `prefer` name where `preferred` answered, else empty)",
+    ),
+    arg(
         &[Verb::Expect],
         "path",
         "the number a bound input would show at a literal, named as `set path=` names it: `<let>.<key path>`",

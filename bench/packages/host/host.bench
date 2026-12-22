@@ -161,8 +161,19 @@ export union Fetched {
 
 export enum Tier { fast, balanced, best }
 
-/// A model a Program may ask ([host.model]): how strong, and whether it may search. Made only at build time (A070).
-export record Model { tier: Tier = .balanced, search: bool = false, limit: Limit = Limit() }
+/// What happens where a preferred model cannot be reached ([host.model]): the place's model for the tier answers,
+/// or nobody does.
+export enum Fallback { tier, refuse }
+
+/// A model a Program may ask ([host.model]): how strong, whether it may search, and the name of one it prefers.
+/// Made only at build time (A070).
+export record Model {
+  tier: Tier = .balanced,
+  search: bool = false,
+  prefer: String? = none,
+  fallback: Fallback = .tier,
+  limit: Limit = Limit(),
+}
 
 /// Who said a `Message`.
 export enum Speaker { user, assistant }
@@ -184,6 +195,9 @@ export record Ask {
 /// A page a searching model read. Outside text.
 export record Source { title: String, url: String }
 
+/// Which of a `Model`'s two answered: the one it prefers, or the place's model for its tier.
+export enum AnsweredBy { tier, preferred }
+
 /// What a model answered. `tier` is the tier that answered, which a place may lower; `model` is its name where the
 /// place says it, else empty; the token counts are there where the place gives them. `truncated`: cut short.
 export record Answer {
@@ -194,6 +208,7 @@ export record Answer {
   tokensIn: int? = none,
   tokensOut: int? = none,
   sources: [Source max 16] = [],
+  by: AnsweredBy = .tier,
 }
 
 /// What became of an `Ask`.

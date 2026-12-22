@@ -62,7 +62,7 @@ A terminal: each line runs when typed and a failure does not end the session.
                  {\"request\": \"fetch\", \"to\": \"<origin>\", \"method\": \"<method>\", \"path\": \"<path>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
                  \"status\": <n>, \"headers\": {..}, \"body\": \"<file beside it>\"}, or
                  {\"request\": \"ask\", \"tier\": \"<tier>\", \"contains\": \"<words in system or a message>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
-                 \"text\": \"<answer>\", \"truncated\": <bool>}, or
+                 \"text\": \"<answer>\", \"truncated\": <bool>, \"by\": \"<tier or preferred>\", \"model\": \"<name>\"}, or
                  {\"request\": \"invoke\", \"server\": \"<server>\", \"tool\": \"<name>\", \"contains\": \"<words in input>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
                  \"result\": <JSON>} (or \"results\": an array, a text each, or \"body\": a file's text); for each kind, \"outcome\": \"refused\" or \"failed\" with \"why\".
                  `to`, `method`, `path` (the query is not matched), `tier`, `server`, `tool`, `contains` and `tag` are optional. Or a run record. A request takes the
@@ -143,6 +143,9 @@ no workbench, 2 usage (`--workbench` names none of the file's), 4 when the file 
                   part whose least memory is past a hard limit (R011).
                   A package whose manifest says \"targets\": [<profile>] is held to those the same way.
                   Every check prints a `needs:` line (what the Program asks of its target) beside `uses:`
+                  After `uses:`, a line for each place that cannot perform all of it (a plain page, a
+                  Claude artifact, `wb run --live`), and one naming the preferred models for which an
+                  artifact's own model answers. `--json` has them as `places`, when there are any.
 --json            {\"ok\", \"workbenches\", \"diagnostics\", \"problems\", \"uses\", \"needs\", \"limits\"}; a diagnostic has
                   wb-base's shape, a `file` and its `workbench` (none for a warning of the file itself); `problems`
                   are the build's warnings; `uses` and `needs` are lists by workbench (`needs` is `null` for a

@@ -2,7 +2,9 @@
 //! is read. The page's JavaScript calls it and hands back what it said; everything else is decided here. What comes
 //! back is outside text, so nothing in it is trusted to have the shape it should.
 
-use crate::ask::{Answer, Source, Tier, reply_text};
+use crate::Stopped;
+use crate::ask::{Answer, Fallback, Source, Tier, reply_text};
+use crate::asker::{ModelAsker, Reply};
 use wb_base::{Value, canonical, parse};
 
 /// How long a place may keep a stored answer, in milliseconds: an hour.
@@ -19,21 +21,23 @@ const MOST_CODE: usize = 64;
 /// What the outcome says where the place's answer cannot be read.
 const UNREADABLE: &str = "the place's answer did not read";
 
-/// Why the place refuses, for `.refused(why: …)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stopped {
-    NotOffered,
-    Declined,
-    TooLarge,
-    Limited,
-}
+/// The artifact's `sample`.
+pub(crate) struct Sample;
 
-/// What came of a call.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Reply {
-    Answered(Answer),
-    Refused(Stopped),
-    Failed(String),
+impl ModelAsker for Sample {
+    /// `sample` names no model, so one that must not fall back has nobody to ask here.
+    fn refused(&self, request: &Value) -> Option<Stopped> {
+        let to = request.get("to").unwrap_or(&Value::Null);
+        (Fallback::of(to) == Fallback::Refuse).then_some(Stopped::NotOffered)
+    }
+
+    fn call(&self, request: &Value, stored: bool) -> String {
+        call(request, stored)
+    }
+
+    fn read(&self, request: &Value, reply: &str) -> Reply {
+        read(request, reply)
+    }
 }
 
 fn tier_word(tier: Tier) -> &'static str {
@@ -60,7 +64,7 @@ fn turn(role: &str, content: &str) -> Value {
 /// The `input`, `options` and `requires` of the call for `request` (an `Ask` the run judged), as JSON. `stored` says an
 /// equal ask was made before by a run an edit has restarted, so the answer kept for it will do. `requires` names what
 /// `limits()` must say the place has.
-pub fn call(request: &Value, stored: bool) -> String {
+fn call(request: &Value, stored: bool) -> String {
     let messages = request.get("messages").and_then(Value::as_array).unwrap_or_default();
     let mut input = Vec::new();
     let system = str_of(request, "system");
@@ -156,7 +160,7 @@ fn result(request: &Value, result: &Value) -> Option<Answer> {
 
 /// What the page said came of the call for `request`: `{"result": …}` as `sample` gave it, `{"error": …}` as it was
 /// rejected, or `{"missing": …}` where the page had no `sample`, or one without what the call requires.
-pub fn read(request: &Value, reply: &str) -> Reply {
+fn read(request: &Value, reply: &str) -> Reply {
     let unreadable = || Reply::Failed(UNREADABLE.to_owned());
     let Ok(said) = parse(reply) else {
         return unreadable();

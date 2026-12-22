@@ -127,6 +127,7 @@ fn row(cap: Capability, find: fn(&Checked, &LanguageInfo) -> bool) -> Def {
         cap,
         kind: Kind::Input,
         offered: Offered::EVERYWHERE,
+        live: true,
         artifact: &[],
         without: "",
         headless_default: "",

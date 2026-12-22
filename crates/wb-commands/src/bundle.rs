@@ -274,6 +274,8 @@ struct Uses {
     set: wb_host::CapabilitySet,
     /// A `Model` constant asks for web search, which an artifact host must be told beside `sample`.
     searches: bool,
+    /// The destinations of the built files, for what a `Model` is refused in.
+    destinations: Vec<wb_base::Value>,
     /// The tools an artifact host must be told the page calls: each server's, by name.
     tools: BTreeMap<String, BTreeSet<String>>,
     /// The tools a page's caller always refuses, `server name` each: none is declared.
@@ -303,12 +305,13 @@ impl Uses {
                     }
                 }
             }
+            self.destinations.extend(destinations);
         }
         self.set.extend(&found);
     }
 }
 
-/// The `artifact declaration:` line: the JSON an artifact host's `declare_capabilities` needs for a page whose Programs
+/// What the places a page runs in refuse of `uses`, then the `artifact declaration:` line: the JSON an artifact host's `declare_capabilities` needs for a page whose Programs
 /// use `uses` (bench/HOST.md `[host.by-use]`).
 fn declaration_line(uses: Option<&Uses>) -> String {
     let Some(uses) = uses else {
@@ -318,8 +321,13 @@ fn declaration_line(uses: Option<&Uses>) -> String {
     let undeclared: String = undeclared
         .map(|tool| format!("not declared, as no page may call it: {tool}\n"))
         .collect();
+    let refused: String = wb_host::places(&uses.set, &uses.destinations)
+        .page_lines()
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect();
     format!(
-        "{undeclared}artifact declaration: {}\n",
+        "{refused}{undeclared}artifact declaration: {}\n",
         wb_host::json_escaped(&wb_bundle::declaration_with_tools(
             &wb_bundle::capabilities(&uses.set, uses.searches),
             &uses.tools

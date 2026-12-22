@@ -1,7 +1,7 @@
 //! The rows of the person's settings `models` (bench/HOST.md `[host.live]`): where a model is served.
 
 use super::{Format, chat, messages};
-use crate::ask::Tier;
+use crate::ask::{MOST_NAME, Tier, is_model_name};
 use crate::{origin_problem, secret_name_problem};
 use std::collections::BTreeMap;
 use wb_base::Value;
@@ -41,19 +41,11 @@ pub struct Row {
 
 pub type Models = BTreeMap<String, Row>;
 
-/// The longest name of a model.
-const LONGEST_NAME: usize = 200;
-
 /// The keys a tier's row has.
 const TIERS: [Tier; 3] = [Tier::Fast, Tier::Balanced, Tier::Best];
 
 /// The members of a row.
 const MEMBERS: [&str; 4] = ["api", "url", "model", "secret"];
-
-/// Whether `name` is a model's name: 1 to 200 visible ASCII characters.
-pub fn is_model_name(name: &str) -> bool {
-    (1..=LONGEST_NAME).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_graphic())
-}
 
 /// `url` as a base and its origin, if a path can be added to it.
 fn base_of(url: &str) -> Result<(&str, &str), &'static str> {
@@ -92,7 +84,7 @@ fn row_of(key: &str, entry: &Value) -> Result<Row, String> {
         Some(model) if is_model_name(model) => model,
         Some(_) => {
             return Err(format!(
-                "`model` is the provider's name for it, 1 to {LONGEST_NAME} visible ASCII characters"
+                "`model` is the provider's name for it, 1 to {MOST_NAME} visible ASCII characters"
             ));
         }
         None if TIERS.iter().any(|t| t.word() == key) => {
@@ -124,7 +116,7 @@ pub(crate) fn rows_of(models: &Value) -> Result<Models, String> {
         .map(|(key, entry)| {
             if !is_model_name(key) {
                 return Err(format!(
-                    "`models` has a key that is no name: a tier's word, or 1 to {LONGEST_NAME} visible ASCII characters"
+                    "`models` has a key that is no name: a tier's word, or 1 to {MOST_NAME} visible ASCII characters"
                 ));
             }
             let row = row_of(key, entry).map_err(|why| format!("model `{key}`: {why}"))?;

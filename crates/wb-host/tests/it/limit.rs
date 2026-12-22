@@ -2,8 +2,9 @@
 //! place refuses, and the words a card names it by.
 
 use wb_base::{Value, parse};
-use wb_host::sample::{Reply, Stopped, call, read};
+use wb_host::asker::{Reply, model_asker};
 use wb_host::{Limit, holds_destination, request_problem, scope_texts, without_limit};
+use wb_host::{Place, Stopped};
 
 fn value(text: &str) -> Value {
     parse(text).expect("json")
@@ -130,13 +131,16 @@ fn sample_is_never_given_the_limit() {
     let request = value(
         r#"{"to":{"tier":"fast","search":false,"limit":{"perHour":7,"perDay":9}},"messages":[{"from":"user","text":"hi"}]}"#,
     );
-    let call = call(&request, false);
+    let asker = model_asker(Place::Artifact).expect("sample");
+    let call = asker.call(&request, false);
     assert!(!call.contains("limit") && !call.contains("perHour"), "{call}");
 }
 
 #[test]
 fn a_place_that_says_rate_limited_is_past_a_limit() {
     let request = value(r#"{"to":{"tier":"fast","search":false}}"#);
-    let reply = read(&request, r#"{"error":{"code":"rate_limited"}}"#);
+    let reply = model_asker(Place::Artifact)
+        .expect("sample")
+        .read(&request, r#"{"error":{"code":"rate_limited"}}"#);
     assert_eq!(reply, Reply::Refused(Stopped::Limited));
 }

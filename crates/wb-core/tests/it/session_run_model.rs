@@ -494,3 +494,53 @@ fn equal_asks_at_one_instant_after_a_restart_take_the_stored_answer_and_a_later_
     let refreshed: Vec<bool> = p.calls[3..].iter().map(|c| c.1.contains("refresh")).collect();
     assert_eq!(refreshed, [false, false, true]);
 }
+
+fn preferring(more: &str) -> String {
+    once().replace(
+        "Model(tier: .fast)",
+        &format!("Model(tier: .fast, prefer: \"small-local\"{more})"),
+    )
+}
+
+#[test]
+fn an_ask_of_a_preferring_model_goes_to_sample_as_any_other_and_comes_back_by_its_tier() {
+    let mut plain = open(&once());
+    plain.frames(1.5);
+    let text = preferring("").replace("answer.text", "answer.text + \" {answer.by}\"");
+    let mut p = open(&text);
+    p.frames(1.5);
+    assert_eq!(p.performed.len(), 1, "{}", p.said());
+    assert_eq!(call(&p, 0), call(&plain, 0));
+    answer(&mut p, 0, YES);
+    assert_eq!(p.said(), "|done one yo tier");
+}
+
+#[test]
+fn an_ask_of_a_model_that_must_not_fall_back_is_refused_in_an_artifact_and_never_sent() {
+    let mut p = open(&preferring(", fallback: .refuse"));
+    p.frames(2.0);
+    assert!(p.performed.is_empty(), "{:?}", p.calls);
+    assert!(!card(&p), "{}", p.run.pane_markup());
+    assert_eq!(p.said(), "|refused notOffered");
+}
+
+#[test]
+fn an_edit_that_changes_what_a_model_prefers_or_whether_it_falls_back_is_held_on_the_card() {
+    let was = preferring("");
+    for (to, named) in [
+        (
+            preferring("").replace("small-local", "other-model"),
+            "host.model fast, preferring other-model",
+        ),
+        (preferring(", fallback: .refuse"), "host.model small-local only"),
+        (once(), "host.model fast"),
+    ] {
+        let mut p = open(&was);
+        p.frames(1.5);
+        assert_eq!(p.edit(&titled(&to, "Two"), 10_000.0), Taken::Kept, "{named}");
+        assert!(card(&p), "{named}");
+        assert!(p.run.pane_markup().contains(named), "{}", p.run.pane_markup());
+        p.frames(1.0);
+        assert_eq!(p.performed.len(), 1, "{named}: asked a model nobody approved");
+    }
+}

@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod ask;
+pub mod asker;
 pub mod caller;
 mod capability;
 mod decide;
@@ -14,9 +15,11 @@ mod mcp_artifact;
 pub mod model;
 mod net;
 mod picture;
-pub mod sample;
+mod places;
+mod sample;
 pub mod secrets;
 mod shown;
+mod stopped;
 pub mod tool;
 
 pub use ask::model_problem;
@@ -39,4 +42,6 @@ pub use net::{
 };
 pub(crate) use net::{auth_of, sends_secret};
 pub use picture::{MOST_PIXELS, Picture, PictureCodecs, PictureError, PictureFormat, fitted, header_size};
+pub use places::{Places, places};
 pub use shown::{json_escaped, line, visible};
+pub use stopped::Stopped;
