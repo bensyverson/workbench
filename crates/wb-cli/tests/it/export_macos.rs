@@ -427,8 +427,8 @@ fn a_window_opens_and_shows_frames_or_the_session_has_no_window_server() {
 
 // ---- the founding readers (prerelease: each builds and replays on three engines) ----
 
-/// The tree walks 65,536 cells a step, close to a second each here, so it replays a record of the first 60 frames
-/// (all 300 under `WB_SWEEP=full`); wasm and c replay all 300. The same suite's `macos.prerelease.js` replays a
+/// The tree takes 0.6 s a step over the 65,536 cells, so it replays a record of the first 60 frames (all 300 under
+/// `WB_SWEEP=full`); wasm and c replay all 300. In a debug `wb` wasm is about as slow as the tree. The same suite's `macos.prerelease.js` replays a
 /// 300-frame painted dish on the tree with a release `wb`.
 #[test]
 #[ignore = "prerelease"]
