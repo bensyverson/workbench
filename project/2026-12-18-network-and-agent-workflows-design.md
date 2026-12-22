@@ -356,6 +356,8 @@ Slices 1 to 5 give Ben's assistant in an artifact with no key and no new depende
 | 7 | Schedule | **Un-park 8a now; paper at once; slices 1 to 5 as review allows, likely after GPU slices 1 and 2; 8b stays parked** | Waiting for stage 6 to close costs nothing technically and delays the one use you named |
 | 7b | The HTTP client in `wb` | **the system's `curl` as a child process** (needed only at slice 6) | a crate is a dependency to approve; none means no `wb job` for the watcher |
 
+> **Ruled, 2026-12-21 (Ben), row 7b:** the system's `curl` as a child process, "fine for now". It covers outgoing calls only; listening for incoming ones is decided with the server design (leaf `U11m15`).
+
 > **Ruling (Ben, 2026-12-21):** "I'm not sure. We can start with calling out, but I want the ability to create a little server in Bench as well at some point." So row 1 is ruled: **8a is un-parked, 8b stays parked, and a server becomes a third part, 8c, wanted but not scheduled.** Ben has not ruled on rows 2 to 7b one by one. They go into the paper dogfood as working defaults, and 3d (a type for outside text) and 4b (sequential syntax) come back to Ben with its evidence before slice 1 freezes a name.
 >
 > **What the server asks of 8a now.** A server is the same exchange reversed: a request arrives as a logged input and the Program pushes the response on an output, so a replay needs no network. The draft must therefore not name or shape a request, a response, a status, headers or a body so that only a caller could use them. Nothing of the server is built in 8a.
