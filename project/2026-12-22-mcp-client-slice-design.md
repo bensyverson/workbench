@@ -29,6 +29,12 @@ One more key in the settings file:
 
 `wb run <file> --live server:<name>` calls that server's tools for real. It is repeatable, and there is no word for all of them, for the reason `--live <origin>` has none: the Program's text names the server, so a Program edited to read from one more does not reach it until the person names it.
 
+> **Changed after review (2026-12-22).** The run is told as it opens which servers are live and what their listings
+> vouch for, and judges each call once, before the store's gate: an unvouched `.reads` waits for the store, leaves in
+> order among writes and is held back after an edit restarts the run, as any write. The live host has no judgment of its
+> own. `wb run` therefore opens the page a second time once the servers are listed. A page's memory of what it handed
+> over still goes by the Program's word.
+
 - **What answers a call, in order:** a queued `respond`; for a live server, the server; else a row of `--responses`; else `.notOffered`. `--deny host.tool` wins, and then no server is started.
 - **Before the run opens**, each live server is started or reached and its tools are listed, whole. So these stop the run before anything of the Program's is sent: a server the Program has no `Tool` of, or with no row (exit 4); a tool the server does not list (4, with the names it lists that a `Tool` may hold); a variable or a secret that does not bind (4); a server that does not start, answer or read (5).
 - **A `.reads` goes unasked only where that listing has `readOnlyHint: true`** for the tool. Else it is held as a write is, and with nobody to ask it needs a `--policy` row; the note says that the Program calls it a read and the server does not. The judgment is made once, from the listing, and the order, the store, the policy and the reading of the reply all use it.
@@ -43,6 +49,9 @@ One more key in the settings file:
 - **Its folder is the person's home**, never the workbench's: a package runner looks in the folder it starts in, and would run a program planted beside a downloaded workbench.
 - **Its environment** is `PATH` (absolute folders alone), `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LC_ALL`, `TMPDIR`, the proxy and certificate variables `curl` gets, and the row's `env`. A variable that holds another secret of the settings is never passed.
 - Its stderr is read and dropped. Where it does not start, the message says to run the command by hand to see why.
+> **Changed after review (2026-12-22).** A row naming one of the variables every server is given takes it from no other
+> server. An interrupted `wb` runs no destructor: a remote session is not ended, and a local server is left to end by
+> its closed input ("Whatever ends the run ends the child" holds only where `wb` returns).
 > **Corrected in the build (2026-12-22).** Only the child itself is killed. A server that a package runner or a shell
 > started for us, and that goes on when its input closes, survives: the standard library can end no group of processes.
 > HOST.md says so.
@@ -70,6 +79,10 @@ One more key in the settings file:
 > call is `.failed` and is not sent again, and the next call opens a session first (the listing is not asked again). A
 > legacy call past its time sends `notifications/cancelled`, within the end limit. A 400, 404 or 405 after a good
 > `initialize` is said as that status.
+
+> **Changed after use (2026-12-22).** A legacy server built on an old SDK sample answers a session it does not know
+> with 400 and an error whose id is null: that drops the session as a 404 does. The JSON-RPC error -32021 is said in the
+> words for `input_required`.
 
 - `x-mcp-header`: as the spec requires, a tool whose marks are wrong is not listed, and the marked arguments are sent as `Mcp-Param-…` headers too.
 - 401 or 403: the server refused the key, or wants a person to sign in, which `wb` does not do. No OAuth in this slice.

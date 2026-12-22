@@ -84,6 +84,16 @@ fn error_code(response: &Response) -> Option<i64> {
     }
 }
 
+/// Whether a legacy server's answer says that it does not know the session: 404, as the spec has it, or 400 with an
+/// error under no request's id, as servers built on an old sample answer.
+fn forgot(response: &Response) -> bool {
+    let unaddressed = || {
+        json(&response.body)
+            .is_some_and(|body| body.get("error").is_some() && body.get("id").is_none_or(|id| *id == Value::Null))
+    };
+    response.status == 404 || response.status == 400 && unaddressed()
+}
+
 /// Which messages the server is sent.
 #[derive(Clone, Copy)]
 enum Speaking {
@@ -351,7 +361,7 @@ impl Remote {
         if matches!(self.speaking, Speaking::Legacy(_)) {
             match &posted {
                 Err(Unanswered::Failure(Failure::TimedOut)) => self.cancel(self.ids),
-                Ok(response) if response.status == 404 && self.session.is_some() => {
+                Ok(response) if self.session.is_some() && forgot(response) => {
                     self.session = None;
                     self.dropped = true;
                 }

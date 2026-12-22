@@ -25,6 +25,11 @@ const PASSED: [&str; 9] = [
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LC_ALL", "TMPDIR",
 ];
 
+/// Whether every server is given the variable `name`, where this process has it, whatever any row says.
+pub fn every_server_is_given(name: &str) -> bool {
+    PASSED.contains(&name) || process::PROXY_AND_CERTIFICATES.contains(&name)
+}
+
 /// What a variable of a row may hold, as a secret may (`[host.secret]`).
 const VALUE_BYTES: std::ops::RangeInclusive<usize> = 8..=8192;
 

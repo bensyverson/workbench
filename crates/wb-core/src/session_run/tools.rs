@@ -51,6 +51,11 @@ impl Judged {
     }
 }
 
+/// The servers a headless host calls for real, each with the tools its listing says only read: what the run is told
+/// as it opens, and judges their calls by.
+#[derive(Clone, Debug, Default)]
+pub struct LiveReads(pub BTreeMap<String, BTreeSet<String>>);
+
 /// A listing asked of the page and not answered, with the calls that wait for it in push order.
 struct Out {
     tag: u32,
@@ -68,6 +73,8 @@ pub(super) struct Tools {
     vouched: BTreeSet<(String, String)>,
     /// What the reply of each call handed over is read as, by the call's tag.
     pub(super) read_as: BTreeMap<u32, ToolEffect>,
+    /// What each request a headless host was handed was judged, by its tag.
+    pub(super) handed_as: BTreeMap<u32, Judged>,
 }
 
 impl Tools {
@@ -75,6 +82,7 @@ impl Tools {
         self.out.clear();
         self.vouched.clear();
         self.read_as.clear();
+        self.handed_as.clear();
     }
 }
 
@@ -100,13 +108,39 @@ pub(super) fn refusal(why: Stopped) -> Outcome {
 }
 
 impl SessionRun {
+    /// Says which servers are called for real, before the run opens and so before anything is judged.
+    pub(crate) fn with_live_reads(mut self, reads: LiveReads) -> SessionRun {
+        self.live_reads = reads;
+        self
+    }
+
+    /// Whether calls to the server `server` are judged by a listing.
+    pub(crate) fn judges_live(&self, server: &str) -> bool {
+        self.live_reads.0.contains_key(server)
+    }
+
+    /// What `request` is held for, where nobody has a listing to ask for: its own word, but that a tool of a server
+    /// called for real is not taken to only read where that server's listing does not say so.
+    pub(super) fn judged(&self, request: &Value) -> Judged {
+        match (Judged::of(request), self.live_reads.0.get(named(request, "server"))) {
+            (Judged::Passes, Some(reads)) if !reads.contains(named(request, "name")) => Judged::UnvouchedRead,
+            (judged, _) => judged,
+        }
+    }
+
+    /// The judgment the request under `tag` was handed to a headless host with.
+    pub(crate) fn judged_of(&self, tag: u32) -> Judged {
+        let judged = self.effects.tools.handed_as.get(&tag).copied();
+        judged.unwrap_or(Judged::Write)
+    }
+
     /// Who calls this session's tools: the place's caller, where something outside carries for it.
     pub(super) fn caller(&self) -> Option<&'static dyn ToolCaller> {
         self.tool_performer.then(|| tool_caller(self.host.place())).flatten()
     }
 
-    /// An `Invoke` the run judged (`Asked::problem`). The headless host answers it and takes the Program's word for
-    /// what it changes. A page first has its server listed.
+    /// An `Invoke` the run judged (`Asked::problem`). The headless host answers it, and takes the Program's word for
+    /// what it changes but for a server it calls for real. A page first has its server listed.
     pub(super) fn invoke(&mut self, asked: Asked) {
         if let Some(why) = asked.problem() {
             let why = why.to_owned();
@@ -115,7 +149,7 @@ impl SessionRun {
         if asked.too_large() {
             return self.effects.answer(asked, Outcome::Refused(Refusal::TooLarge));
         }
-        let judged = Judged::of(&asked.request);
+        let judged = self.judged(&asked.request);
         let t = asked.t;
         if self.host.place() == Place::Headless {
             return self.once_stored(asked, judged, t);

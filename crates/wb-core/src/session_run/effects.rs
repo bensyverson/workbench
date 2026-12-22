@@ -363,7 +363,7 @@ impl SessionRun {
         // held back here; a person is told so as it is shown (`approval.rs`)
         if matches!(cap, Capability::NetCall | Capability::Tool)
             && self.host.place() == Place::Headless
-            && wb_host::writes(&asked.request)
+            && self.judged(&asked.request) != Judged::Passes
             && self.effects.holds_back(&asked, &self.name, self.run_id)
         {
             return self.effects.answer(asked, interrupted());
@@ -522,6 +522,7 @@ impl SessionRun {
             (None, None) => None,
         };
         if self.host.place() == Place::Headless {
+            self.effects.tools.handed_as.insert(tag, judged);
             self.effects.fetches.push(tag);
         } else if let Some((destinations, workbench)) = of {
             let mut handed = Handed::of(&asked, self.run_id, opens, &self.name, tag, destinations);

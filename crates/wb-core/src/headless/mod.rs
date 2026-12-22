@@ -350,7 +350,7 @@ impl Page {
     /// that uses it runs without it (`[host.headless]`).
     pub fn open_with(open: Open, settings: &wb_host::Settings) -> Page {
         Page {
-            host: host::Host::open_with(open, settings, None, None),
+            host: host::Host::open_with(open, settings, None, None, LiveReads::default()),
         }
     }
 
@@ -361,13 +361,25 @@ impl Page {
         store: Option<&str>,
         c: Option<&'static dyn bench_lir::session::Backend>,
     ) -> Result<Page, String> {
+        Page::open_live(open, settings, store, c, LiveReads::default())
+    }
+
+    /// [`Page::open_on`] for a run whose tool calls are performed for real by the servers of `reads`
+    /// ([`Live::reads`]): the run judges their calls by it from the opening on, so it is told here and not later.
+    pub fn open_live(
+        open: Open,
+        settings: &wb_host::Settings,
+        store: Option<&str>,
+        c: Option<&'static dyn bench_lir::session::Backend>,
+        reads: LiveReads,
+    ) -> Result<Page, String> {
         let document = match store.map(wb_base::parse) {
             None => None,
             Some(Ok(document @ wb_base::Value::Object(_))) => Some(document),
             Some(_) => return Err("not a JSON object".to_owned()),
         };
         Ok(Page {
-            host: host::Host::open_with(open, settings, document, c),
+            host: host::Host::open_with(open, settings, document, c, reads),
         })
     }
 
@@ -536,5 +548,6 @@ impl Page {
     }
 }
 
+pub use crate::session_run::LiveReads;
 pub use live::{KeptWriter, Live, MOST_LIVE_REQUESTS};
 pub use render::{batch_json, batch_text, block_json, block_text};

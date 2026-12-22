@@ -84,6 +84,7 @@ mod run_live;
 mod run_live_hostile;
 mod run_live_models;
 mod run_live_tools;
+mod run_live_tools_store;
 mod run_pictures;
 mod run_policy;
 mod run_save;

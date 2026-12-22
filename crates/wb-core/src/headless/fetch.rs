@@ -65,8 +65,8 @@ impl Host {
             self.files_out.held.push(tag);
             return;
         }
-        // taken once: everything below that treats a write apart goes by it
-        let judged = self.judged(&asked);
+        // the run's judgment, made once: everything below that treats a write apart goes by it
+        let judged = self.run.judged_of(tag);
         let write = judged != Judged::Passes;
         // what was kept before this write was performed is said before its answer
         if write {

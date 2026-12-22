@@ -12,7 +12,7 @@ use wb_host::mcp::{self, OpenError, Remote, RemoteRow, ServerRow, Servers};
 use wb_host::model::{Models, Row};
 use wb_host::secrets::{PersonSettings, Secrets};
 use wb_host::tool::ToolScope;
-use wb_live::{Curl, Limits, Local, Spawn};
+use wb_live::{Curl, Limits, Local, Spawn, every_server_is_given};
 
 /// What the person asked to be performed.
 pub struct Asked<'a> {
@@ -98,11 +98,12 @@ pub fn live_of(page: &Page, asked: &Asked, keep: KeptWriter) -> Result<(Live, Ve
             "`--live` needs `curl` in an absolute folder of the PATH, and none ran".to_string(),
         ));
     }
-    // and no server is given a variable that another server's row names
+    // and no server is given a variable that another server's row names, but what every server is given anyway
     let theirs = servers.values().flat_map(|row| match row {
         ServerRow::Command { env, .. } => env.as_slice(),
         ServerRow::Url { .. } => &[],
     });
+    let theirs = theirs.filter(|name| !every_server_is_given(name));
     let not_passed: Vec<String> = withheld.iter().chain(theirs).cloned().collect();
     let mut opened: BTreeMap<String, Box<dyn ToolServer>> = BTreeMap::new();
     // a server opened before one that fails is dropped with `opened`, which ends it

@@ -32,6 +32,7 @@ pub(crate) use effects::fetched;
 pub use frames::MOST_BLOCKS_A_PULL;
 pub use log::log_kind;
 pub(crate) use tools::Judged;
+pub use tools::LiveReads;
 pub use wall::WallSource;
 
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
@@ -143,6 +144,8 @@ pub struct SessionRun {
     performer: bool,
     /// A performer outside this worker performs `Ask`s (`with_model_performer`).
     asker: bool,
+    /// The servers a headless host calls for real (`with_live_reads`).
+    live_reads: LiveReads,
     /// Something outside this worker carries tool calls and listings (`with_tool_performer`).
     tool_performer: bool,
     /// A recovered run has yet to offer the store what it holds (`store.rs`).

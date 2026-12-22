@@ -530,3 +530,14 @@ fn any_other_line_that_does_not_read_is_a_banner() {
 fn why_of(steps: Vec<Step<Result<Opened, OpenError>>>) -> String {
     why(done(steps))
 }
+
+#[test]
+fn a_tool_that_needs_a_capability_the_client_lacks_wants_what_this_place_cannot_give() {
+    let lacks = r#"{"jsonrpc":"2.0","id":{id},"error":{"code":-32021,"message":"SERVER WORDS"}}"#;
+    let wants = "the tool wants input that this place cannot give";
+    assert_eq!(replied(Reads, lacks), failed(wants));
+    assert_eq!(
+        replied(Writes, lacks),
+        failed(&format!("{wants}; it may have been done"))
+    );
+}

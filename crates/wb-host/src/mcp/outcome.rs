@@ -10,6 +10,9 @@ use wb_base::Value;
 
 const PAST: &str = "the reply passed the most this place takes";
 const UNREADABLE: &str = "the server's reply did not read";
+const WANTS: &str = "the tool wants input that this place cannot give";
+/// The error of a modern server whose tool needs a capability the client does not declare.
+const LACKS_CAPABILITY: i64 = -32021;
 
 /// What happened to a call.
 pub(crate) enum Came {
@@ -47,11 +50,10 @@ pub(crate) fn reply(came: Came, effect: ToolEffect, server: &str) -> Reply {
                 Some(ToolSaid::TooLarge) => too_large(),
                 None => doubtful(UNREADABLE),
             },
-            Some(Some("input_required")) => {
-                Reply::Failed("the tool wants input that this place cannot give".to_string())
-            }
+            Some(Some("input_required")) => Reply::Failed(WANTS.to_string()),
             Some(_) => doubtful(UNREADABLE),
         },
+        Came::Error(Some(LACKS_CAPABILITY)) => doubtful(WANTS),
         Came::Error(Some(code)) => doubtful(&format!("the server answered with the JSON-RPC error {code}")),
         Came::Error(None) => doubtful("the server answered with a JSON-RPC error that has no code"),
         Came::Status(401 | 403) => Reply::Failed(format!(

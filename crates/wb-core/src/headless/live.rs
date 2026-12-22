@@ -4,7 +4,7 @@
 
 use super::Page;
 use super::host::Host;
-use crate::session_run::{Judged, fetched};
+use crate::session_run::{Judged, LiveReads, fetched};
 use std::collections::BTreeMap;
 use wb_base::{Value, canonical};
 use wb_host::ask::{AnsweredBy, Fallback, preferred};
@@ -38,6 +38,23 @@ pub struct Live {
     pub keep: KeptWriter,
     /// The most requests handed to `transport` in the run; past it they are `.refused(why: .limited)`.
     pub most: u32,
+}
+
+impl Live {
+    /// Which tools of the servers their listings say only read, to open the page with ([`Page::open_live`]).
+    pub fn reads(&self) -> LiveReads {
+        let reads = |server: &dyn ToolServer| {
+            let names = server.names().into_iter();
+            let vouched = names.filter(|name| server.listing(name) == Some(Listing::ReadsOnly));
+            vouched.map(str::to_string).collect()
+        };
+        let servers = self.servers.iter();
+        LiveReads(
+            servers
+                .map(|(name, server)| (name.clone(), reads(server.as_ref())))
+                .collect(),
+        )
+    }
 }
 
 fn text<'v>(value: &'v Value, key: &str) -> &'v str {
@@ -82,8 +99,10 @@ impl Page {
         self.host.run.destinations()
     }
 
-    /// Performs the fetches to `live.origins` for real.
-    pub fn with_live(mut self, live: Live) -> Page {
+    /// Performs what `live` names for real. Its servers are those the page was opened with ([`Page::open_live`]): any
+    /// other is left out, as its calls were judged by the Program's word.
+    pub fn with_live(mut self, mut live: Live) -> Page {
+        live.servers.retain(|name, _| self.host.run.judges_live(name));
         self.host.live = Some(live);
         self
     }
@@ -141,23 +160,6 @@ impl Host {
             "Ask" => live.models.is_some(),
             "Invoke" => live.servers.contains_key(text(to(&asked.request), "server")),
             _ => false,
-        }
-    }
-
-    /// Whether `asked` may change something. A live tool call that says `.reads` passes only where its server's listing
-    /// says the tool only reads. Taken once for an answer: the order, the store, the policy, the note and the reading of
-    /// the reply go by it.
-    pub(super) fn judged(&self, asked: &Asked) -> Judged {
-        let to = to(&asked.request);
-        let server = match &self.live {
-            Some(live) if asked.effect.request == "Invoke" => live.servers.get(text(to, "server")),
-            _ => None,
-        };
-        match (Judged::of(&asked.request), server) {
-            (Judged::Passes, Some(server)) if server.listing(text(to, "name")) != Some(Listing::ReadsOnly) => {
-                Judged::UnvouchedRead
-            }
-            (judged, _) => judged,
         }
     }
 

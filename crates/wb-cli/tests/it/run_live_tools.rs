@@ -12,7 +12,7 @@ use wb_base::{Value, canonical};
 
 /// `kind` picks the call: 0 a read the server vouches for, 1 a write, 2 a `.reads` with no hint, 3 a `.reads` the
 /// server says writes, 4 and 5 the environment of two servers.
-const PROGRAM: &str = r#"bench 1
+pub(crate) const PROGRAM: &str = r#"bench 1
 use host { Tool, Invoke, Invoked }
 use view { Node, View, el, text }
 
@@ -123,7 +123,7 @@ pub ui Mixed {
 }
 "#;
 
-const ALLOW: &str = r#"{"allow": [{"request": "invoke", "server": "desk", "tool": "write"}, {"request": "invoke", "server": "desk", "tool": "plain"}]}"#;
+pub(crate) const ALLOW: &str = r#"{"allow": [{"request": "invoke", "server": "desk", "tool": "write"}, {"request": "invoke", "server": "desk", "tool": "plain"}]}"#;
 
 const TOOL_KEY: &str = "WB_TOOL_KEY";
 
@@ -136,7 +136,7 @@ fn list(items: &[String]) -> String {
 }
 
 /// A row that runs `command`, given the variables `env`.
-fn program_row(name: &str, command: &[String], env: &[&str]) -> String {
+pub(crate) fn program_row(name: &str, command: &[String], env: &[&str]) -> String {
     let env: Vec<String> = env.iter().map(|e| e.to_string()).collect();
     format!(
         r#"{}: {{"command": {}, "env": {}}}"#,
@@ -147,28 +147,28 @@ fn program_row(name: &str, command: &[String], env: &[&str]) -> String {
 }
 
 /// A row that runs the tests' server in the ways `modes` name.
-fn child(name: &str, modes: &[&str], env: &[&str]) -> String {
+pub(crate) fn child(name: &str, modes: &[&str], env: &[&str]) -> String {
     program_row(name, &command(modes), env)
 }
 
-fn settings(secrets: &str, servers: &[String]) -> String {
+pub(crate) fn settings(secrets: &str, servers: &[String]) -> String {
     format!(r#"{{"secrets": {{{secrets}}}, "servers": {{{}}}}}"#, servers.join(", "))
 }
 
 /// A folder with the Program, a policy that allows its writes and no settings yet.
-fn dir(name: &str) -> Dir {
+pub(crate) fn dir(name: &str) -> Dir {
     let (d, _) = Dir::new(&format!("tools-{name}"));
     d.put("desk.bench", PROGRAM);
     d.put("allow.json", ALLOW);
     d
 }
 
-fn at(d: &Dir, name: &str) -> String {
+pub(crate) fn at(d: &Dir, name: &str) -> String {
     d.0.join(name).to_str().expect("a UTF-8 path").to_string()
 }
 
 /// The mode that logs what the server is sent into `d`'s `name`.
-fn log(d: &Dir, name: &str) -> String {
+pub(crate) fn log(d: &Dir, name: &str) -> String {
     format!("log={}", at(d, name))
 }
 
@@ -176,12 +176,12 @@ fn pid(d: &Dir, name: &str) -> String {
     format!("pid={}", at(d, name))
 }
 
-fn read(d: &Dir, name: &str) -> String {
+pub(crate) fn read(d: &Dir, name: &str) -> String {
     std::fs::read_to_string(d.0.join(name)).unwrap_or_default()
 }
 
 /// The `tools/call` messages a server's log holds.
-fn calls(d: &Dir, name: &str) -> Vec<String> {
+pub(crate) fn calls(d: &Dir, name: &str) -> Vec<String> {
     read(d, name)
         .lines()
         .filter(|l| l.contains("\"tools/call\""))
@@ -203,7 +203,7 @@ fn gone(d: &Dir, name: &str) -> bool {
 }
 
 /// `wb run desk.bench --live server:<each>`, then `more`.
-fn live<'a>(servers: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
+pub(crate) fn live<'a>(servers: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
     let mut a = vec!["run", "desk.bench", "--settings", "s.json"];
     for server in servers {
         a.extend(["--live", server]);
@@ -212,9 +212,9 @@ fn live<'a>(servers: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
     a
 }
 
-const DESK: &[&str] = &["server:desk"];
+pub(crate) const DESK: &[&str] = &["server:desk"];
 
-fn go(kinds: &[u8]) -> String {
+pub(crate) fn go(kinds: &[u8]) -> String {
     kinds
         .iter()
         .map(|k| format!("control name=go kind={k} q=\"{{\\\"region\\\": \\\"n{k}\\\"}}\"\n"))

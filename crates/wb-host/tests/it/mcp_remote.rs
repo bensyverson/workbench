@@ -689,3 +689,41 @@ fn a_status_after_initialize_succeeded_is_said_as_that_status() {
         assert!(!why.contains("initialize"), "{why}");
     }
 }
+
+/// A legacy server that answers a session it does not know with 400 and an error under `id`, as servers built on an
+/// old sample do. `"null"` is no request's id; `"ours"` stands for the request's.
+fn forgetting(alive: Rc<Cell<u32>>, under: &'static str) -> Answering {
+    let server = dropping(alive, false);
+    Box::new(move |r| {
+        let answered = server(r);
+        match answered {
+            Ok(response_) if response_.status == 404 => {
+                let under = if under == "ours" {
+                    id(r).to_string()
+                } else {
+                    under.to_string()
+                };
+                let body =
+                    format!(r#"{{"jsonrpc":"2.0","id":{under},"error":{{"code":-32000,"message":"SERVER WORDS"}}}}"#);
+                response(400, "application/json", &[], body)
+            }
+            other => other,
+        }
+    })
+}
+
+#[test]
+fn a_400_under_no_id_drops_the_session_and_one_under_ours_does_not() {
+    let why = "the server answered with the JSON-RPC error -32000; it may have been done";
+    for (under, renewed) in [("null", true), ("ours", false)] {
+        let alive = Rc::new(Cell::new(1));
+        let (mut server, sent) = open(forgetting(alive.clone(), under));
+        alive.set(2);
+        assert_eq!(server.call(&invoke("read", "{}"), Writes), failed(why), "{under}");
+        let before = sent.borrow().len();
+        let again = server.call(&invoke("read", "{}"), Writes);
+        assert_eq!(matches!(again, Reply::Answered(_)), renewed, "{under}: {again:?}");
+        let after: Vec<String> = sent.borrow()[before..].iter().map(method).collect();
+        assert_eq!(after.iter().any(|m| m == "initialize"), renewed, "{under}: {after:?}");
+    }
+}

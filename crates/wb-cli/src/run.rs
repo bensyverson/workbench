@@ -8,8 +8,8 @@ use bench_lir::session::Backend;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use wb_commands::{Exit, Gathered, Host, check_gathered, gather};
 use wb_core::headless::{
-    Batch, Block, MOST_LIVE_REQUESTS, Page, Row, Status, batch_json, batch_text, block_json, block_text, codes,
-    refused_block,
+    Batch, Block, LiveReads, MOST_LIVE_REQUESTS, Page, Row, Status, batch_json, batch_text, block_json, block_text,
+    codes, refused_block,
 };
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
@@ -524,6 +524,60 @@ fn with_responses(page: Page, file: &str) -> Result<Page, String> {
     })
 }
 
+/// The page of `a`'s file with what the command line gives it, but what is live: `kept` is the store's text, or why
+/// it could not be read, and `reads` what live servers' listings vouch for. The exit code when it cannot be opened,
+/// which has been said.
+fn open_page(
+    a: &Args,
+    gathered: &Gathered,
+    c: Option<&'static dyn Backend>,
+    kept: Option<&Result<String, String>>,
+    reads: LiveReads,
+    landed: &Landed,
+) -> Result<Page, Exit> {
+    // `pick` reads the disk, as `wb run` is the one place with a file system
+    let page = match kept {
+        Some(Ok(text)) => Page::open_live(open_of(gathered), &a.host, Some(text), c, reads),
+        Some(Err(why)) => Err(why.clone()),
+        None => Page::open_live(open_of(gathered), &a.host, None, c, reads),
+    };
+    let mut page = page
+        .map_err(|why| {
+            complain(&format!(
+                "`--store {}`: {why}. It was not changed; fix it or name another file.\n",
+                a.store.unwrap_or_default()
+            ));
+            Exit::Target
+        })?
+        .with_files(wb_core::files::read_capped)
+        .with_codecs(crate::pictures::Codecs);
+    if let Some(file) = a.responses {
+        page = with_responses(page, file).map_err(|why| {
+            complain(&format!(
+                "`--responses {file}`: {why}. Nothing ran; fix it or name another file.\n"
+            ));
+            Exit::Target
+        })?;
+    }
+    if let Some(file) = a.policy {
+        let read = std::fs::read_to_string(file).map_err(|e| format!("cannot be read: {e}"));
+        page = read.and_then(|text| page.with_policy(&text)).map_err(|why| {
+            complain(&format!(
+                "`--policy {file}`: {why}. Nothing ran; fix it or name another file.\n"
+            ));
+            Exit::Target
+        })?;
+    }
+    if let Some(dir) = a.out {
+        let dir = std::path::PathBuf::from(dir);
+        // the names this run has written, so a second save of one name is numbered (see `numbered`)
+        let taken = std::cell::RefCell::new(std::collections::HashSet::new());
+        let written = landed.clone();
+        page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes, &taken, &written));
+    }
+    Ok(page)
+}
+
 /// Runs `wb run <args>` and answers the exit code.
 pub fn run(args: &[String], host: &dyn Host) -> i32 {
     let a = match parse_args(args) {
@@ -564,58 +618,19 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         None => None,
     };
     // a store that cannot be read is refused before anything runs, and is not written over
-    let mut store = a.store.map(Store::read);
-    // `pick` reads the disk, as `wb run` is the one place with a file system
-    let page = match &mut store {
-        Some(Ok(s)) => Page::open_on(open_of(&gathered), &a.host, Some(&s.text), c),
-        Some(Err(why)) => Err(why.clone()),
-        None => Page::open_on(open_of(&gathered), &a.host, None, c),
-    };
-    let mut page = match page {
-        Ok(p) => p,
-        Err(why) => {
-            complain(&format!(
-                "`--store {}`: {why}. It was not changed; fix it or name another file.\n",
-                a.store.unwrap_or_default()
-            ));
-            return Exit::Target as i32;
-        }
-    }
-    .with_files(wb_core::files::read_capped)
-    .with_codecs(crate::pictures::Codecs);
-    if let Some(file) = a.responses {
-        page = match with_responses(page, file) {
-            Ok(p) => p,
-            Err(why) => {
-                complain(&format!(
-                    "`--responses {file}`: {why}. Nothing ran; fix it or name another file.\n"
-                ));
-                return Exit::Target as i32;
-            }
-        };
-    }
-    if let Some(file) = a.policy {
-        let read = std::fs::read_to_string(file).map_err(|e| format!("cannot be read: {e}"));
-        page = match read.and_then(|text| page.with_policy(&text)) {
-            Ok(p) => p,
-            Err(why) => {
-                complain(&format!(
-                    "`--policy {file}`: {why}. Nothing ran; fix it or name another file.\n"
-                ));
-                return Exit::Target as i32;
-            }
-        };
-    }
-    let out_dir = a.out.map(std::path::PathBuf::from);
+    let store = a.store.map(Store::read);
+    // as it is now: the page may be opened again
+    let kept = store
+        .as_ref()
+        .map(|s| s.as_ref().map(|s| s.text.clone()).map_err(String::clone));
     // where the numbered saves land, for the output to name them (see `say_landed`)
     let landed: Landed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    if let Some(dir) = a.out {
-        let dir = std::path::PathBuf::from(dir);
-        // the names this run has written, so a second save of one name is numbered (see `numbered`)
-        let taken = std::cell::RefCell::new(std::collections::HashSet::new());
-        let written = landed.clone();
-        page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes, &taken, &written));
-    }
+    let open = |reads| open_page(&a, &gathered, c, kept.as_ref(), reads, &landed);
+    let mut page = match open(LiveReads::default()) {
+        Ok(page) => page,
+        Err(exit) => return exit as i32,
+    };
+    let out_dir = a.out.map(std::path::PathBuf::from);
     let mut store = store.and_then(Result::ok);
     // the file is written when what the page keeps differs from what the file held, not from what the page holds
     // now: a run's first instant may have kept a value as it opened
@@ -639,6 +654,14 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             Ok((live, notes)) => {
                 for note in notes {
                     complain(&format!("note: {note}\n"));
+                }
+                // the run judges a server's tools from its opening on, and only now are they listed
+                let reads = live.reads();
+                if !reads.0.is_empty() {
+                    page = match open(reads) {
+                        Ok(page) => page,
+                        Err(exit) => return exit as i32,
+                    };
                 }
                 page.with_live(live)
             }

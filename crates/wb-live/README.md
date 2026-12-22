@@ -9,6 +9,7 @@ What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`, `[host
 | `Curl::new(vars, withheld, limits, scratch)` | the transport (`wb_host::live::Transport`): `vars` is this process's environment, filtered here; `withheld` names variables never passed (those that hold secrets); `limits` is the connect time (the time of the whole exchange is each request's `time`); `scratch` is where a request's body is written, in a new `0700` folder removed after it |
 | `Curl::present()` | whether there is a `curl` and `curl --version` runs |
 | `load(named, env)`, `settings_path(env)` | the settings, `secrets`, `models` and `servers`: the file named, which must be there, else the default one, which may be missing |
+| `every_server_is_given(name)` | whether a variable is one every server gets, so that no row's `env` takes it from another |
 | `Local::open(Spawn)` | a local MCP server (`wb_host::mcp::Server`): started and its tools listed. `Spawn` is the row's name, command and variables with their values, this process's environment, the variables withheld, the run's secrets and `mcp::Limits` |
 
 ## Invariants
