@@ -12,6 +12,7 @@ Rust: each worktree builds into its own `target/` (gitignored, so a fresh worktr
 
 ## Traps
 
+- **A squash commit lands with docs only, and the hook passes** → `git merge --squash` refused because edits were already staged; commit or unstage those first, never pipe the merge, and compare `git show --name-only` with the branch's files. (confirmed 2026-12-22)
 - **A commit's hook is still running and the next `merge --squash` stages files** → that commit takes them under its own message; wait for its exit first. (confirmed 2026-12-14)
 - **A squash merges clean but main fails to compile (two agents changed one type in different files)** → read the backgrounded commit's `exit` line and `git log -1` before `job done` or removing the worktree; the staged squash survives a failed hook. (confirmed 2026-12-08)
 
