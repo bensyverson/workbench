@@ -9,9 +9,9 @@ use wb_base::{Value, canonical, parse};
 const STORED_MS: u32 = 3_600_000;
 
 /// Led with where a list of turns would start from the assistant, which `sample` refuses.
-const LEFT_OUT: &str = "Earlier messages of this conversation were left out.";
+pub(crate) const LEFT_OUT: &str = "Earlier messages of this conversation were left out.";
 
-const JSON_ONLY: &str = "Reply with one JSON value and nothing else.";
+pub(crate) const JSON_ONLY: &str = "Reply with one JSON value and nothing else.";
 
 /// The most bytes of an error's code an outcome repeats.
 const MOST_CODE: usize = 64;

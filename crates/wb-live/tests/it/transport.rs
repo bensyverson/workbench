@@ -8,13 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use wb_host::live::{Failure, Method, Request, Response, Transport};
+use wb_host::live::{FETCH_TIME, Failure, Method, Request, Response, Transport};
 use wb_live::{Curl, Limits};
 
 const OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi";
 const SHORT: Limits = Limits {
     connect: Duration::from_secs(1),
-    total: Duration::from_secs(1),
 };
 
 /// A folder of the test's own, removed with it.
@@ -62,6 +61,15 @@ fn get(url: String) -> Request {
         headers: Vec::new(),
         body: Vec::new(),
         most: 1 << 20,
+        time: FETCH_TIME,
+    }
+}
+
+/// A GET that has a second for the whole exchange.
+fn hurried(url: String) -> Request {
+    Request {
+        time: Duration::from_secs(1),
+        ..get(url)
     }
 }
 
@@ -278,7 +286,7 @@ fn a_body_past_the_most_is_too_large_and_an_endless_one_ends() {
 fn a_server_that_never_answers_is_given_up_on() {
     let s = Server::new(|_| std::thread::sleep(Duration::from_secs(20)));
     let start = Instant::now();
-    let got = curl_with(&[], SHORT, &std::env::temp_dir()).send(&get(format!("{}/", s.origin())));
+    let got = curl_with(&[], SHORT, &std::env::temp_dir()).send(&hurried(format!("{}/", s.origin())));
     assert!(
         matches!(&got, Err(Failure::Unknown(why)) if why.contains("in time")),
         "{got:?}"
@@ -425,12 +433,13 @@ fn the_config_asks_curl_for_its_limits_and_puts_the_url_last() {
     let env = stand_in(&dir.0, &format!("cat > {}; exit 7", out.display()));
     let mut r = get("https://a.example/".to_string());
     r.most = 123;
+    r.time = Duration::from_secs(600);
     let _ = Curl::new(env, &[], Limits::default(), dir.0.clone()).send(&r);
     let config = std::fs::read_to_string(&out).expect("ran");
     for line in [
         "proto = \"=https\"",
         "connect-timeout = \"30\"",
-        "max-time = \"120\"",
+        "max-time = \"600\"",
         "max-filesize = \"123\"",
         "dump-header = \"/dev/stderr\"",
     ] {
@@ -459,7 +468,7 @@ fn a_child_that_does_not_end_is_stopped() {
     let env = stand_in(&dir.0, "exec sleep 30");
     let c = Curl::new(env, &[], SHORT, dir.0.clone());
     let start = Instant::now();
-    let got = c.send(&get("http://127.0.0.1:1/".to_string()));
+    let got = c.send(&hurried("http://127.0.0.1:1/".to_string()));
     assert!(matches!(got, Err(Failure::Unknown(_))), "{got:?}");
     assert!(start.elapsed() < Duration::from_secs(15));
 }

@@ -1,6 +1,7 @@
 //! The person's settings and the rule that binds a secret to an origin (bench/HOST.md `[host.secret]`). Pure: the
 //! file's text and the environment are given. No message repeats a value.
 
+use crate::model::{Models, Row, rows_of};
 use crate::{Scope, origin_problem, secret_name_problem};
 use std::collections::BTreeMap;
 use wb_base::{Value, parse};
@@ -20,19 +21,29 @@ fn is_variable(name: &str) -> bool {
     name.bytes().next().is_some_and(|b| !b.is_ascii_digit()) && name.bytes().all(plain)
 }
 
-/// Reads the settings' text, `{"secrets": {"<name>": {"origin": …, "env": …}}}`, whole: a key it does not know
-/// refuses it.
-pub fn read_settings(text: &str) -> Result<BTreeMap<String, Binding>, String> {
+/// The person's settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PersonSettings {
+    pub secrets: BTreeMap<String, Binding>,
+    pub models: Models,
+}
+
+/// Reads the settings' text, `{"secrets": {…}, "models": {…}}`, whole: a key it does not know refuses it.
+pub fn read_settings(text: &str) -> Result<PersonSettings, String> {
     let j = parse(text).map_err(|_| "it is not JSON".to_string())?;
     let Value::Object(top) = &j else {
-        return Err("it is an object, `{\"secrets\": {...}}`".to_string());
+        return Err("it is an object, `{\"secrets\": {...}, \"models\": {...}}`".to_string());
     };
-    if let Some((key, _)) = top.iter().find(|(k, _)| *k != "secrets") {
-        return Err(format!("it has no `{key}`: only `secrets`"));
+    if let Some((key, _)) = top.iter().find(|(k, _)| !matches!(k.as_str(), "secrets" | "models")) {
+        return Err(format!("it has no `{key}`: only `secrets` and `models`"));
     }
-    let Some(secrets) = j.get("secrets") else {
-        return Ok(BTreeMap::new());
-    };
+    Ok(PersonSettings {
+        secrets: j.get("secrets").map(secrets_of).transpose()?.unwrap_or_default(),
+        models: j.get("models").map(rows_of).transpose()?.unwrap_or_default(),
+    })
+}
+
+fn secrets_of(secrets: &Value) -> Result<BTreeMap<String, Binding>, String> {
     let Value::Object(secrets) = secrets else {
         return Err("`secrets` is an object, by the secret's name".to_string());
     };
@@ -95,6 +106,11 @@ impl std::fmt::Debug for Secrets {
 }
 
 impl Secrets {
+    /// Holds what `other` holds too: a run's echo search covers every value it has.
+    pub fn extend(&mut self, other: Secrets) {
+        self.held.extend(other.held);
+    }
+
     /// The value of `name`, for a request to `origin` alone.
     pub fn value_for(&self, name: &str, origin: &str) -> Option<&str> {
         let held = self.held.iter().find(|h| h.name == name && h.origin == origin);
@@ -122,6 +138,54 @@ fn holds(bytes: &[u8], value: &[u8]) -> bool {
     false
 }
 
+/// The values of the secrets the rows `rows` name, each bound to its row's origin, as [`bind`] does for endpoints.
+pub fn bind_models(
+    bindings: &BTreeMap<String, Binding>,
+    rows: &[&Row],
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Secrets, String> {
+    let mut out = Secrets::default();
+    for row in rows {
+        let Some(name) = &row.secret else { continue };
+        let (key, origin) = (&row.key, &row.origin);
+        let Some(binding) = bindings.get(name) else {
+            return Err(format!(
+                "settings row `{key}` names secret `{name}`, which has no entry: add `\"{name}\": {{\"origin\": \
+                 \"{origin}\", \"env\": \"<VARIABLE>\"}}` under `secrets`"
+            ));
+        };
+        if binding.origin != *origin {
+            return Err(format!(
+                "settings row `{key}` sends secret `{name}` to {origin}, and `secrets` gives it to another origin \
+                 (its variable is {}): it is not sent",
+                binding.env
+            ));
+        }
+        let held = held(name, binding, env).map_err(|why| format!("settings row `{key}`: {why}"))?;
+        out.held.push(held);
+    }
+    Ok(out)
+}
+
+/// The value of `binding`'s variable, if it holds a usable one.
+fn held(name: &str, binding: &Binding, env: &dyn Fn(&str) -> Option<String>) -> Result<Held, String> {
+    let (origin, variable) = (&binding.origin, &binding.env);
+    let value = env(variable).unwrap_or_default();
+    if !VALUE_BYTES.contains(&value.len()) || !value.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(format!(
+            "secret `{name}` for {origin}: the variable {variable} is not set to a value of {} to {} visible \
+             ASCII characters",
+            VALUE_BYTES.start(),
+            VALUE_BYTES.end()
+        ));
+    }
+    Ok(Held {
+        name: name.to_string(),
+        origin: origin.clone(),
+        value,
+    })
+}
+
 /// The values of the secrets `needs` names, each bound to the origin that needs it: an error when the settings give a
 /// secret no entry for that origin, or its variable holds no usable value. `env` answers a variable's value.
 pub fn bind(
@@ -146,20 +210,7 @@ pub fn bind(
                  variable is {variable}): it is not sent"
             ));
         }
-        let value = env(variable).unwrap_or_default();
-        if !VALUE_BYTES.contains(&value.len()) || !value.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(format!(
-                "secret `{name}` for {origin}: the variable {variable} is not set to a value of {} to {} visible \
-                 ASCII characters",
-                VALUE_BYTES.start(),
-                VALUE_BYTES.end()
-            ));
-        }
-        out.held.push(Held {
-            name: name.clone(),
-            origin: origin.clone(),
-            value,
-        });
+        out.held.push(held(name, binding, env)?);
     }
     Ok(out)
 }

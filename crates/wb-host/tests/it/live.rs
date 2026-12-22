@@ -25,7 +25,7 @@ const BEARER: &str = r#"{"bearer": {"key": {"name": "a_key"}}}"#;
 const NONE: &str = r#""none""#;
 
 fn settings(text: &str) -> BTreeMap<String, Binding> {
-    read_settings(text).expect("settings")
+    read_settings(text).expect("settings").secrets
 }
 
 fn bound(origin: &str, value: &str) -> Secrets {

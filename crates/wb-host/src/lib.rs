@@ -11,6 +11,7 @@ mod limit;
 pub mod live;
 pub mod mcp;
 mod mcp_artifact;
+pub mod model;
 mod net;
 mod picture;
 pub mod sample;

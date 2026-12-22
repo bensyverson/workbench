@@ -40,17 +40,14 @@ const DRAIN: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// To connect.
+    /// To connect. The time for the whole exchange is the request's own.
     pub connect: Duration,
-    /// For the whole request.
-    pub total: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
         Limits {
             connect: Duration::from_secs(30),
-            total: Duration::from_secs(120),
         }
     }
 }
@@ -198,7 +195,7 @@ impl Curl {
         }
         let seconds = |d: Duration| format!("{}", d.as_secs_f64());
         line(&mut c, "connect-timeout", &seconds(self.limits.connect));
-        line(&mut c, "max-time", &seconds(self.limits.total));
+        line(&mut c, "max-time", &seconds(request.time));
         line(&mut c, "dump-header", "/dev/stderr");
         if request.method == Method::Head {
             // no `max-filesize`: it would refuse the length a HEAD only tells
@@ -342,7 +339,7 @@ impl Transport for Curl {
         std::thread::spawn(move || {
             let _ = stdin.write_all(config.as_bytes());
         });
-        let status = wait(&mut child, Instant::now() + self.limits.total + GRACE, &over);
+        let status = wait(&mut child, Instant::now() + request.time + GRACE, &over);
         let out = out.recv_timeout(DRAIN);
         let dumped = dumped.recv_timeout(DRAIN);
         if over.load(Ordering::Relaxed) {

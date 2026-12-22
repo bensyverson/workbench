@@ -6,9 +6,9 @@ What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`) reads 
 
 | Item | Does |
 |---|---|
-| `Curl::new(vars, withheld, limits, scratch)` | the transport (`wb_host::live::Transport`): `vars` is this process's environment, filtered here; `withheld` names variables never passed (those that hold secrets); `limits` are the connect and total time; `scratch` is where a request's body is written, in a new `0700` folder removed after it |
+| `Curl::new(vars, withheld, limits, scratch)` | the transport (`wb_host::live::Transport`): `vars` is this process's environment, filtered here; `withheld` names variables never passed (those that hold secrets); `limits` is the connect time (the time of the whole exchange is each request's `time`); `scratch` is where a request's body is written, in a new `0700` folder removed after it |
 | `Curl::present()` | whether there is a `curl` and `curl --version` runs |
-| `load(named, env)`, `settings_path(env)` | the settings: the file named, which must be there, else the default one, which may be missing |
+| `load_settings(named, env)`, `load(named, env)`, `settings_path(env)` | the settings (`secrets` and `models`), or their secrets alone: the file named, which must be there, else the default one, which may be missing |
 
 ## Invariants
 
@@ -16,7 +16,7 @@ What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`) reads 
 - `-q` is the first argument, and the config is on stdin: no value is in `ps`.
 - Nothing of a response is written to a file: its headers come back on stderr, its body on stdout.
 - `url` is the config's last line, so a config read in part asks nothing.
-- No redirect is followed, no certificate check can be turned off, and `send` returns: `curl`'s own limits, then a kill.
+- No redirect is followed, no certificate check can be turned off, and `send` returns: `curl`'s own limits (`max-time` is the request's `time`), then a kill.
 - No message holds what `curl` printed or a value of the request.
 
 A `wb` that is killed (Ctrl-C included) removes nothing: a request's body stays, in its `0700` folder of the temporary folder.

@@ -4,6 +4,7 @@
 
 use crate::secrets::Secrets;
 use crate::{auth_of, sends_secret};
+use std::time::Duration;
 use wb_base::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +58,12 @@ pub struct Request {
     pub body: Vec<u8>,
     /// The most bytes of a response body to take.
     pub most: u64,
+    /// The longest the whole exchange may take.
+    pub time: Duration,
 }
+
+/// The time a `Fetch` has.
+pub const FETCH_TIME: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Response {
@@ -151,21 +157,27 @@ pub fn request_of(fetch: &Value, body: Vec<u8>, secrets: &Secrets, most: u64) ->
             None => ("Authorization".to_string(), format!("Bearer {value}")),
         });
     }
-    // a reply encoded unasked could not be searched for the secret
-    if secret.is_some() {
-        headers.push(("accept-encoding".to_string(), "identity".to_string()));
-    }
-    if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("user-agent")) {
-        let ua = concat!("wb/", env!("CARGO_PKG_VERSION"));
-        headers.push(("user-agent".to_string(), ua.to_string()));
-    }
+    own_headers(&mut headers, secret.is_some());
     Ok(Request {
         method,
         url: url_of(fetch),
         headers,
         body,
         most,
+        time: FETCH_TIME,
     })
+}
+
+/// The headers every request has, whatever sends it.
+pub(crate) fn own_headers(headers: &mut Vec<(String, String)>, carries_secret: bool) {
+    // a reply encoded unasked could not be searched for the secret
+    if carries_secret {
+        headers.push(("accept-encoding".to_string(), "identity".to_string()));
+    }
+    if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("user-agent")) {
+        let ua = concat!("wb/", env!("CARGO_PKG_VERSION"));
+        headers.push(("user-agent".to_string(), ua.to_string()));
+    }
 }
 
 /// Whether `headers` say the body is not the bytes the server meant.
@@ -173,6 +185,45 @@ fn encoded(headers: &[(String, String)]) -> bool {
     headers
         .iter()
         .any(|(n, v)| n.trim().eq_ignore_ascii_case("content-encoding") && !v.trim().eq_ignore_ascii_case("identity"))
+}
+
+pub(crate) const PAST: &str = "the response body passed the most this place takes";
+
+/// Why nothing of a response came to be read.
+pub(crate) enum Unanswered {
+    Failure(Failure),
+    /// A response came and nothing of it is kept, for this reason.
+    Held(&'static str),
+}
+
+pub(crate) const ECHOED: &str = "the response held the secret";
+
+/// Sends `request` once and gives back a response that may be read: one within `most`, that holds no secret's value
+/// and, where the request carried one, that could be searched for it.
+pub(crate) fn exchange(
+    transport: &dyn Transport,
+    request: &Request,
+    secrets: &Secrets,
+    carries_secret: bool,
+) -> Result<Response, Unanswered> {
+    let r = transport.send(request).map_err(Unanswered::Failure)?;
+    if r.body.len() as u64 > request.most {
+        return Err(Unanswered::Failure(Failure::TooLarge));
+    }
+    let echoed = secrets.found_in(&r.head)
+        || secrets.found_in(&r.body)
+        || r.headers
+            .iter()
+            .any(|(n, v)| secrets.found_in(n.as_bytes()) || secrets.found_in(v.as_bytes()));
+    if echoed {
+        return Err(Unanswered::Held(ECHOED));
+    }
+    if carries_secret && !r.body.is_empty() && encoded(&r.headers) {
+        return Err(Unanswered::Held(
+            "the response was encoded, so it could not be searched for the secret",
+        ));
+    }
+    Ok(r)
 }
 
 /// Sends a judged `Fetch` and says what came of it. A response that holds a secret's value, or that cannot be searched
@@ -190,36 +241,17 @@ pub fn perform(transport: &dyn Transport, fetch: &Value, body: Vec<u8>, secrets:
             why.to_string()
         })
     };
-    const PAST: &str = "the response body passed the most this place takes";
-    let response = match transport.send(&request) {
-        Ok(r) if r.body.len() as u64 > most => Err(Failure::TooLarge),
-        other => other,
-    };
-    match response {
-        Ok(r) => {
-            let echoed = secrets.found_in(&r.head)
-                || secrets.found_in(&r.body)
-                || r.headers
-                    .iter()
-                    .any(|(n, v)| secrets.found_in(n.as_bytes()) || secrets.found_in(v.as_bytes()));
-            if echoed {
-                return failed("the response held the secret", "it was sent");
-            }
-            if sends_secret(fetch.get("to").unwrap_or(&Value::Null)) && !r.body.is_empty() && encoded(&r.headers) {
-                return failed(
-                    "the response was encoded, so it could not be searched for the secret",
-                    "it was sent",
-                );
-            }
-            Reply::Done {
-                status: r.status,
-                headers: r.headers,
-                body: r.body,
-            }
-        }
-        Err(Failure::NotSent(why)) => Reply::Failed(why),
-        Err(Failure::Unknown(why)) => failed(&why, "it may have been done"),
-        Err(Failure::TooLarge) if write => failed(PAST, "it may have been done"),
-        Err(Failure::TooLarge | Failure::RequestTooLarge) => Reply::TooLarge,
+    let carries_secret = sends_secret(fetch.get("to").unwrap_or(&Value::Null));
+    match exchange(transport, &request, secrets, carries_secret) {
+        Ok(r) => Reply::Done {
+            status: r.status,
+            headers: r.headers,
+            body: r.body,
+        },
+        Err(Unanswered::Held(why)) => failed(why, "it was sent"),
+        Err(Unanswered::Failure(Failure::NotSent(why))) => Reply::Failed(why),
+        Err(Unanswered::Failure(Failure::Unknown(why))) => failed(&why, "it may have been done"),
+        Err(Unanswered::Failure(Failure::TooLarge)) if write => failed(PAST, "it may have been done"),
+        Err(Unanswered::Failure(Failure::TooLarge | Failure::RequestTooLarge)) => Reply::TooLarge,
     }
 }
