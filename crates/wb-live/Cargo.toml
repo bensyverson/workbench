@@ -1,0 +1,12 @@
+[package]
+name = "wb-live"
+description = "What `wb run --live` needs of this machine: the person's settings and environment, and the system's `curl` as the transport."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+wb-host = { path = "../wb-host" }
+
+[lints]
+workspace = true

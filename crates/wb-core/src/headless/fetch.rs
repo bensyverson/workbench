@@ -1,9 +1,12 @@
 //! The headless host's fetches, asks and tool calls (bench/HOST.md `[host.headless]`, `[host.responses]`): there is
-//! no network, no model and no server of tools, so each is answered by what `respond` queued for its port, else by a row of the response file, else refused `.notOffered`.
+//! no model and no server of tools, and no network but the origins `wb run --live` names, so each is answered by what
+//! `respond` queued for its port, else for a live origin by the network, else by a row of the response file, else
+//! refused `.notOffered`.
 
 use super::ask::answered;
 use super::effects::{MOST_REQUESTS, request_text};
 use super::host::Host;
+use super::live::policy_row;
 use super::responses::Answer;
 use crate::session_run::fetched;
 use wb_base::{Value, canonical};
@@ -77,10 +80,18 @@ impl Host {
             self.files_out.held.push(tag);
             return;
         }
-        // a write the policy does not allow is told no before anything answers it, and uses up no answer
-        if writes(&asked.request) && self.policy.as_ref().is_some_and(|p| !p.allows(&asked.request)) {
+        // a write the policy does not allow is told no before anything answers it, and uses up no answer. A write that
+        // would be performed needs a row: there is nobody else to ask
+        let live = self.is_live(&asked);
+        let allowed = self.policy.as_ref().map_or(!live, |p| p.allows(&asked.request));
+        if writes(&asked.request) && !allowed {
             let text = request_text(&asked);
-            self.notes.push(format!("the policy allows no {text}: it is declined"));
+            let row = match live {
+                true => format!("; a `--policy` row that allows it: {}", policy_row(&asked.request)),
+                false => String::new(),
+            };
+            self.notes
+                .push(format!("the policy allows no {text}: it is declined{row}"));
             return self.answer_request(tag, Outcome::Refused(Refusal::Declined));
         }
         let queued = self.files_out.queued.get_mut(&asked.port).and_then(|q| q.pop_front());
@@ -88,6 +99,7 @@ impl Host {
             Some(Outcome::Done) => fetched(&asked, 200, &[], Vec::new()),
             Some(Outcome::Answered(reply)) => answered(&asked, &reply.text, reply.truncated),
             Some(outcome) => outcome,
+            None if live => self.perform_live(&asked),
             None => match self
                 .responses
                 .as_mut()

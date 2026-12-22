@@ -265,6 +265,15 @@ impl SessionRun {
         one.chain(parts).collect()
     }
 
+    /// The destinations of the build the run in force opened with.
+    pub(crate) fn destinations(&self) -> Vec<wb_base::Value> {
+        match (&self.live, &self.bench) {
+            (Some(l), _) => l.destinations(),
+            (None, Some(b)) => b.destinations(),
+            (None, None) => Vec::new(),
+        }
+    }
+
     /// `Live::uses_note` of the run in force; `None` for a workbench's, which `wb check` lists.
     pub fn uses_note(&self) -> Option<String> {
         self.live.as_ref().and_then(Live::uses_note)

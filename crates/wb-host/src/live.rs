@@ -1,0 +1,208 @@
+//! A live fetch (bench/HOST.md `[host.live]`): the transport's trait, the URL and headers of a judged `Fetch`, and
+//! what comes of the reply. Pure: a transport sends. `Request`, `Response` and `Transport` know nothing of a `Fetch`,
+//! so that a model's provider can use them.
+
+use crate::auth_of;
+use crate::secrets::Secrets;
+use wb_base::Value;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Method {
+    Get,
+    Head,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl Method {
+    /// The method as the request line says it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Head => "HEAD",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Patch => "PATCH",
+            Method::Delete => "DELETE",
+        }
+    }
+
+    /// Whether it asks for no change.
+    pub fn reads(self) -> bool {
+        matches!(self, Method::Get | Method::Head)
+    }
+
+    fn of(case: &str) -> Option<Method> {
+        Some(match case {
+            "get" => Method::Get,
+            "head" => Method::Head,
+            "post" => Method::Post,
+            "put" => Method::Put,
+            "patch" => Method::Patch,
+            "delete" => Method::Delete,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub method: Method,
+    /// Encoded: sent as it is written here.
+    pub url: String,
+    /// Sent in order. A secret may be among the values.
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    /// The most bytes of a response body to take.
+    pub most: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Response {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    /// Every byte the server said before and after the body, for the echo search.
+    pub head: Vec<u8>,
+    pub body: Vec<u8>,
+}
+
+/// Why there is no response. The words are the kit's: what a server or a child says is never in them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// Nothing was sent.
+    NotSent(String),
+    /// It may have been sent, and done.
+    Unknown(String),
+    /// The response's body passed `most`: it was sent.
+    TooLarge,
+    /// The request is past what this transport sends: nothing was sent.
+    RequestTooLarge,
+}
+
+pub trait Transport {
+    /// Sends `request` once, following no redirect. It returns: a transport has its own time limits.
+    fn send(&self, request: &Request) -> Result<Response, Failure>;
+}
+
+/// What came of a live `Fetch`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reply {
+    Done {
+        status: u16,
+        /// All of them: `[host.response-headers]` is applied to the outcome.
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    },
+    /// `.refused(why: .tooLarge)`: a read's response, or a request that never left.
+    TooLarge,
+    Failed(String),
+}
+
+/// `text` with every byte but the unreserved ones and `keep` as `%XX`.
+fn encode(text: &str, keep: &[u8], out: &mut String) {
+    for &b in text.as_bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) || keep.contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+}
+
+fn text<'v>(value: &'v Value, key: &str) -> &'v str {
+    value.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn pairs<'v>(fetch: &'v Value, key: &str) -> impl Iterator<Item = (&'v str, &'v str)> {
+    let list = fetch.get(key).and_then(Value::as_array).unwrap_or_default();
+    list.iter().map(|p| (text(p, "name"), text(p, "value")))
+}
+
+/// The URL: the endpoint's origin, the path and the query. A `%` of the path was judged to start two hex digits and is
+/// kept; `/` and the characters a path may hold as they are stay, everything else is encoded.
+fn url_of(fetch: &Value) -> String {
+    let mut url = text(fetch.get("to").unwrap_or(&Value::Null), "origin").to_string();
+    encode(text(fetch, "path"), b"/%!$&'()*+,;=:@", &mut url);
+    for (i, (name, value)) in pairs(fetch, "query").enumerate() {
+        url.push(if i == 0 { '?' } else { '&' });
+        encode(name, b"", &mut url);
+        url.push('=');
+        encode(value, b"", &mut url);
+    }
+    url
+}
+
+/// The request of a `Fetch` the run judged, its endpoint's secret attached: `Err` with why nothing may be sent.
+pub fn request_of(fetch: &Value, body: Vec<u8>, secrets: &Secrets, most: u64) -> Result<Request, &'static str> {
+    let method = Method::of(text(fetch, "method")).ok_or("the method is none; nothing was sent")?;
+    let to = fetch.get("to").unwrap_or(&Value::Null);
+    let mut headers: Vec<(String, String)> = pairs(fetch, "headers")
+        .map(|(n, v)| (n.to_string(), v.to_string()))
+        .collect();
+    let (secret, header) = auth_of(to.get("auth").unwrap_or(&Value::Null));
+    if let Some(name) = secret {
+        let value = secrets
+            .value_for(name, text(to, "origin"))
+            .ok_or("no secret is bound to this origin; nothing was sent")?;
+        headers.push(match header {
+            Some(header) => (header.to_string(), value.to_string()),
+            None => ("Authorization".to_string(), format!("Bearer {value}")),
+        });
+    }
+    if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("user-agent")) {
+        let ua = concat!("wb/", env!("CARGO_PKG_VERSION"));
+        headers.push(("user-agent".to_string(), ua.to_string()));
+    }
+    Ok(Request {
+        method,
+        url: url_of(fetch),
+        headers,
+        body,
+        most,
+    })
+}
+
+/// Sends a judged `Fetch` and says what came of it. A response that holds a secret's value is failed and nothing of
+/// it is kept.
+pub fn perform(transport: &dyn Transport, fetch: &Value, body: Vec<u8>, secrets: &Secrets, most: u64) -> Reply {
+    let request = match request_of(fetch, body, secrets, most) {
+        Ok(request) => request,
+        Err(why) => return Reply::Failed(why.to_string()),
+    };
+    let write = !request.method.reads();
+    let failed = |why: &str, then: &str| {
+        Reply::Failed(if write {
+            format!("{why}; {then}")
+        } else {
+            why.to_string()
+        })
+    };
+    const PAST: &str = "the response body passed the most this place takes";
+    let response = match transport.send(&request) {
+        Ok(r) if r.body.len() as u64 > most => Err(Failure::TooLarge),
+        other => other,
+    };
+    match response {
+        Ok(r) => {
+            let echoed = secrets.found_in(&r.head)
+                || secrets.found_in(&r.body)
+                || r.headers
+                    .iter()
+                    .any(|(n, v)| secrets.found_in(n.as_bytes()) || secrets.found_in(v.as_bytes()));
+            if echoed {
+                return failed("the response held the secret", "it was sent");
+            }
+            Reply::Done {
+                status: r.status,
+                headers: r.headers,
+                body: r.body,
+            }
+        }
+        Err(Failure::NotSent(why)) => Reply::Failed(why),
+        Err(Failure::Unknown(why)) => failed(&why, "it may have been done"),
+        Err(Failure::TooLarge) if write => failed(PAST, "it may have been done"),
+        Err(Failure::TooLarge | Failure::RequestTooLarge) => Reply::TooLarge,
+    }
+}

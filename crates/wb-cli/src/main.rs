@@ -12,6 +12,7 @@ use wb_commands::{CoreWasm, Host, Link, PathKind, run_cli};
 
 mod book_run;
 mod export;
+mod live;
 mod pictures;
 mod run;
 

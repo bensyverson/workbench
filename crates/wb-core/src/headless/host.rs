@@ -79,6 +79,8 @@ pub(crate) struct Host {
     pub(crate) files_out: super::effects::Files,
     /// The response file's rows, when there is one.
     pub(crate) responses: Option<super::responses::Responses>,
+    /// What `--live` performs; `None` calls nobody.
+    pub(crate) live: Option<super::live::Live>,
     /// The writes `--policy` allows; `None` allows what the responses answer.
     pub(crate) policy: Option<super::policy::Policy>,
     /// The fetches no row answered.
@@ -150,6 +152,7 @@ impl Host {
             files_out: Default::default(),
             responses: None,
             policy: None,
+            live: None,
             unmatched: Vec::new(),
             opening: true,
             halts_said: Vec::new(),

@@ -13,7 +13,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>]... [--settings <file>] [--out <dir>] [--engine tree|c] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -35,6 +35,10 @@ struct Args<'a> {
     responses: Option<&'a str>,
     /// `--policy`'s file.
     policy: Option<&'a str>,
+    /// `--live`'s origins.
+    live: Vec<&'a str>,
+    /// `--settings`' file.
+    settings: Option<&'a str>,
 }
 
 fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
@@ -53,7 +57,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         out: None,
         responses: None,
         policy: None,
+        live: Vec::new(),
+        settings: None,
     };
+    let mut now_given = false;
     let mut it = args.iter().map(String::as_str);
     while let Some(w) = it.next() {
         match w {
@@ -67,7 +74,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
                 _ => return Err(format!("`--engine` takes `tree` or `c`. {USAGE}")),
             },
             "--now" => match it.next() {
-                Some(at) => a.host.set_now(at).map_err(|e| format!("`--now`: {e} {USAGE}"))?,
+                Some(at) => {
+                    a.host.set_now(at).map_err(|e| format!("`--now`: {e} {USAGE}"))?;
+                    now_given = true;
+                }
                 None => return Err(format!("`--now` needs an instant. {USAGE}")),
             },
             "--store" => match it.next() {
@@ -81,6 +91,17 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             "--policy" => match it.next() {
                 Some(f) => a.policy = Some(f),
                 None => return Err(format!("`--policy` needs a file. {USAGE}")),
+            },
+            "--live" => match it.next() {
+                Some(origin) => match wb_host::origin_problem(origin) {
+                    None => a.live.push(origin),
+                    Some(why) => return Err(format!("`--live` takes an origin: {why}. {USAGE}")),
+                },
+                None => return Err(format!("`--live` needs an origin. {USAGE}")),
+            },
+            "--settings" => match it.next() {
+                Some(f) => a.settings = Some(f),
+                None => return Err(format!("`--settings` needs a file. {USAGE}")),
             },
             "--out" => match it.next() {
                 Some(d) => a.out = Some(d),
@@ -107,6 +128,15 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
     a.file = file.ok_or_else(|| format!("`wb run` needs a file. {USAGE}"))?;
     if !a.sizes.is_empty() && !a.layouts {
         return Err(format!("`--size` goes with `--layouts`. {USAGE}"));
+    }
+    if a.settings.is_some() && a.live.is_empty() {
+        return Err(format!("`--settings` goes with `--live`. {USAGE}"));
+    }
+    // a live call is made now, not on the simulator's fixed day
+    if !a.live.is_empty() && !now_given {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        a.host.now_epoch_ms = since.map_or(a.host.now_epoch_ms, |d| d.as_millis() as i64);
+        a.host.now_offset_minutes = 0;
     }
     Ok(a)
 }
@@ -318,22 +348,55 @@ fn write_beside(dir: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::pat
 }
 
 /// `--store`'s file and the text it holds.
-struct Store<'a> {
-    path: &'a str,
+struct Store {
+    path: String,
     text: String,
 }
 
-impl<'a> Store<'a> {
+impl Store {
     /// What the file holds, an empty object for a file that is not there.
-    fn read(path: &'a str) -> Result<Store<'a>, String> {
+    fn read(path: &str) -> Result<Store, String> {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".to_owned(),
             Err(e) => return Err(format!("cannot be read: {e}")),
         };
-        Ok(Store { path, text })
+        Ok(Store {
+            path: path.to_owned(),
+            text,
+        })
+    }
+
+    /// Writes `now`, when it is not what the file holds: beside the file first, then in its place. The message when it
+    /// cannot.
+    fn write(&mut self, now: &str) -> Result<(), String> {
+        if now == self.text {
+            return Ok(());
+        }
+        let beside = format!("{}.part", self.path);
+        let written = write_store_temp(&beside, now).and_then(|()| std::fs::rename(&beside, &self.path));
+        if let Err(e) = written {
+            return Err(if e.kind() == std::io::ErrorKind::AlreadyExists {
+                // A symlink, FIFO or other non-regular file is planted at the temp's name: the write is
+                // refused rather than written through a link or hung on a pipe, and the store is left alone.
+                format!(
+                    "cannot write `{}`: the temp `{beside}` is not a regular file, so the store was not written. Remove it, then run `wb run` again.\n",
+                    self.path
+                )
+            } else {
+                format!(
+                    "cannot write `{}`: {e}. Name a file in a folder that exists.\n",
+                    self.path
+                )
+            });
+        }
+        self.text = now.to_owned();
+        Ok(())
     }
 }
+
+/// `--store`'s file, shared with what writes it before a live write leaves.
+type Shared = Option<std::rc::Rc<std::cell::RefCell<Store>>>;
 
 /// Opens the store's temp for writing, making it new (`create_new`, O_EXCL), so a symlink planted at
 /// its name is refused and never written through, and a FIFO planted there answers at once instead of
@@ -358,34 +421,13 @@ fn open_store_temp(beside: &str) -> std::io::Result<std::fs::File> {
     }
 }
 
-/// Writes what the page now keeps, when it changed: beside the file first, then in its place.
-fn keep(store: &mut Option<Store<'_>>, page: &Page) -> bool {
-    let (Some(store), Some(now)) = (store.as_mut(), page.store_text()) else {
+/// Writes what the page now keeps, when it changed.
+fn keep(store: &Shared, page: &Page) -> bool {
+    let (Some(store), Some(now)) = (store.as_ref(), page.store_text()) else {
         return true;
     };
-    if now == store.text {
-        return true;
-    }
-    let beside = format!("{}.part", store.path);
-    let written = write_store_temp(&beside, &now).and_then(|()| std::fs::rename(&beside, store.path));
-    if let Err(e) = written {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            // A symlink, FIFO or other non-regular file is planted at the temp's name: the write is
-            // refused rather than written through a link or hung on a pipe, and the store is left alone.
-            complain(&format!(
-                "cannot write `{}`: the temp `{}` is not a regular file, so the store was not written. Remove it, then run `wb run` again.\n",
-                store.path, beside
-            ));
-        } else {
-            complain(&format!(
-                "cannot write `{}`: {e}. Name a file in a folder that exists.\n",
-                store.path
-            ));
-        }
-        return false;
-    }
-    store.text = now;
-    true
+    let written = store.borrow_mut().write(&now);
+    written.inspect_err(|why| complain(why)).is_ok()
 }
 
 /// Writes `now` into the store's temp at `beside`, removing the temp if the write fails so a half
@@ -507,6 +549,22 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
     if let Some(s) = store.as_mut() {
         s.text = wb_base::parse(&s.text).map_or_else(|_| s.text.clone(), |v| format!("{}\n", wb_base::canonical(&v)));
     }
+    let store: Shared = store.map(|s| std::rc::Rc::new(std::cell::RefCell::new(s)));
+    // looked for before anything runs: what `--live` needs and lacks
+    if !a.live.is_empty() {
+        let file = store.clone();
+        let writer = Box::new(move |text: &str| match &file {
+            Some(store) => (store.borrow_mut().write(text)).map_err(|_| "the store file could not be written".into()),
+            None => Ok(()),
+        });
+        page = match crate::live::live_of(&page, &a.live, a.settings, writer) {
+            Ok(live) => page.with_live(live),
+            Err((exit, why)) => {
+                complain(&format!("{why}. Nothing ran.\n"));
+                return exit as i32;
+            }
+        };
+    }
     let out = Out { json: a.json };
     // said before anything is performed: what the opening asked for waits for the first command
     if let Some(uses) = page.uses_note() {
@@ -591,7 +649,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
                     let mut b = page.exec(&cmd);
                     failed_any |= b.status.failed();
                     unwritten |= !write_files(std::slice::from_mut(&mut b), out_dir.as_deref());
-                    unwritten |= !keep(&mut store, &page);
+                    unwritten |= !keep(&store, &page);
                     say(&out.block(&b));
                     say_landed(a.json, &landed);
                     note_engines(&page);
@@ -610,7 +668,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         if let Some(mut b) = page.finish() {
             failed_any |= b.status.failed();
             unwritten |= !write_files(std::slice::from_mut(&mut b), out_dir.as_deref());
-            unwritten |= !keep(&mut store, &page);
+            unwritten |= !keep(&store, &page);
             say(&out.block(&b));
             say_landed(a.json, &landed);
         }
@@ -635,7 +693,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         let mut batch = Batch { blocks };
         failed_any |= batch.failed();
         unwritten |= !write_files(&mut batch.blocks, out_dir.as_deref());
-        unwritten |= !keep(&mut store, &page);
+        unwritten |= !keep(&store, &page);
         say(&out.batch(&batch));
         say_landed(a.json, &landed);
     }

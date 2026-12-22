@@ -8,11 +8,13 @@ mod destination;
 mod find;
 mod headless;
 mod limit;
+pub mod live;
 pub mod mcp;
 mod mcp_artifact;
 mod net;
 mod picture;
 pub mod sample;
+pub mod secrets;
 mod shown;
 pub mod tool;
 
@@ -30,6 +32,7 @@ pub use headless::{
     parse_instant,
 };
 pub use limit::{Limit, without_limit};
+pub(crate) use net::auth_of;
 pub use net::{
     Scope, auth_header, endpoint_problem, holds_destination, origin_problem, request_problem, response_headers, scopes,
     secret_name_problem, writes,

@@ -1,0 +1,165 @@
+//! The person's settings and the rule that binds a secret to an origin (bench/HOST.md `[host.secret]`). Pure: the
+//! file's text and the environment are given. No message repeats a value.
+
+use crate::{Scope, origin_problem, secret_name_problem};
+use std::collections::BTreeMap;
+use wb_base::{Value, parse};
+
+/// A value's length: at least 8, so that the echo search does not match by chance.
+const VALUE_BYTES: std::ops::RangeInclusive<usize> = 8..=8192;
+
+/// What the settings say of one secret: the one origin it may be sent to and the variable that holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub origin: String,
+    pub env: String,
+}
+
+fn is_variable(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    name.bytes().next().is_some_and(|b| !b.is_ascii_digit()) && name.bytes().all(plain)
+}
+
+/// Reads the settings' text, `{"secrets": {"<name>": {"origin": …, "env": …}}}`, whole: a key it does not know
+/// refuses it.
+pub fn read_settings(text: &str) -> Result<BTreeMap<String, Binding>, String> {
+    let j = parse(text).map_err(|_| "it is not JSON".to_string())?;
+    let Value::Object(top) = &j else {
+        return Err("it is an object, `{\"secrets\": {...}}`".to_string());
+    };
+    if let Some((key, _)) = top.iter().find(|(k, _)| *k != "secrets") {
+        return Err(format!("it has no `{key}`: only `secrets`"));
+    }
+    let Some(secrets) = j.get("secrets") else {
+        return Ok(BTreeMap::new());
+    };
+    let Value::Object(secrets) = secrets else {
+        return Err("`secrets` is an object, by the secret's name".to_string());
+    };
+    secrets
+        .iter()
+        .map(|(name, entry)| {
+            if let Some(why) = secret_name_problem(name) {
+                return Err(format!("`secrets` has a key that is no name: {why}"));
+            }
+            let binding = binding_of(entry).map_err(|why| format!("secret `{name}`: {why}"))?;
+            Ok((name.clone(), binding))
+        })
+        .collect()
+}
+
+fn binding_of(entry: &Value) -> Result<Binding, String> {
+    let Value::Object(o) = entry else {
+        return Err("it is an object, `{\"origin\": …, \"env\": …}`".to_string());
+    };
+    if let Some((key, _)) = o.iter().find(|(k, _)| !matches!(k.as_str(), "origin" | "env")) {
+        return Err(format!("it has no `{key}`: only `origin` and `env`"));
+    }
+    let text = |key: &str| {
+        let value = entry.get(key).and_then(Value::as_str);
+        value.ok_or_else(|| format!("it needs `{key}`, a string"))
+    };
+    let origin = text("origin")?;
+    if let Some(why) = origin_problem(origin) {
+        return Err(format!("`origin` is no origin: {why}"));
+    }
+    let env = text("env")?;
+    if !is_variable(env) {
+        return Err("`env` is the name of an environment variable (letters, digits and `_`), never the value".into());
+    }
+    Ok(Binding {
+        origin: origin.to_string(),
+        env: env.to_string(),
+    })
+}
+
+/// The values a run holds, each with the origin it is bound to. `Debug` shows no value.
+#[derive(Clone, Default)]
+pub struct Secrets {
+    held: Vec<Held>,
+}
+
+#[derive(Clone)]
+struct Held {
+    name: String,
+    origin: String,
+    value: String,
+}
+
+impl std::fmt::Debug for Secrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list()
+            .entries(self.held.iter().map(|h| (&h.name, &h.origin)))
+            .finish()
+    }
+}
+
+impl Secrets {
+    /// The value of `name`, for a request to `origin` alone.
+    pub fn value_for(&self, name: &str, origin: &str) -> Option<&str> {
+        let held = self.held.iter().find(|h| h.name == name && h.origin == origin);
+        held.map(|h| h.value.as_str())
+    }
+
+    /// Whether `bytes` hold the value of any secret, as it is.
+    pub fn found_in(&self, bytes: &[u8]) -> bool {
+        self.held.iter().any(|h| holds(bytes, h.value.as_bytes()))
+    }
+}
+
+fn holds(bytes: &[u8], value: &[u8]) -> bool {
+    let Some((&first, _)) = value.split_first() else {
+        return false;
+    };
+    let mut at = 0;
+    while let Some(i) = bytes[at..].iter().position(|&b| b == first) {
+        at += i;
+        if bytes[at..].starts_with(value) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// The values of the secrets `needs` names, each bound to the origin that needs it: an error when the settings give a
+/// secret no entry for that origin, or its variable holds no usable value. `env` answers a variable's value.
+pub fn bind(
+    bindings: &BTreeMap<String, Binding>,
+    needs: &[Scope],
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Secrets, String> {
+    let mut out = Secrets::default();
+    for scope in needs {
+        let Some(name) = &scope.secret else { continue };
+        let origin = &scope.origin;
+        let Some(binding) = bindings.get(name) else {
+            return Err(format!(
+                "the settings give secret `{name}` no entry, and {origin} is sent it: add `\"{name}\": {{\"origin\": \
+                 \"{origin}\", \"env\": \"<VARIABLE>\"}}` under `secrets`"
+            ));
+        };
+        let variable = &binding.env;
+        if binding.origin != *origin {
+            return Err(format!(
+                "the Program sends secret `{name}` to {origin}, and the settings give it to another origin (its \
+                 variable is {variable}): it is not sent"
+            ));
+        }
+        let value = env(variable).unwrap_or_default();
+        if !VALUE_BYTES.contains(&value.len()) || !value.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(format!(
+                "secret `{name}` for {origin}: the variable {variable} is not set to a value of {} to {} visible \
+                 ASCII characters",
+                VALUE_BYTES.start(),
+                VALUE_BYTES.end()
+            ));
+        }
+        out.held.push(Held {
+            name: name.clone(),
+            origin: origin.clone(),
+            value,
+        });
+    }
+    Ok(out)
+}

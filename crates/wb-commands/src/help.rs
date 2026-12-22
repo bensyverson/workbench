@@ -24,7 +24,7 @@ Start here
 ";
 
 pub(crate) const WB_RUN_HELP: &str = "\
-wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--out <dir>] [--engine tree|c]
+wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--responses <file>] [--policy <file>] [--live <origin>]... [--settings <file>] [--out <dir>] [--engine tree|c]
 
 Opens a Program or workbench as the page opens it, with no browser, on a clock that moves only when a command says
 so, and drives it with commands read from stdin, one a line. It prints the `names` of everything addressable first, then
@@ -58,7 +58,7 @@ A terminal: each line runs when typed and a failure does not end the session.
 --store <file>   what a Program's `persist` fields keep between runs: a JSON object by field, read at the start (a missing
                  file is empty; one that is not an object is refused) and written when a command changes one (a `store` row
                  says which). `expect store=<field>` reads it. Without it nothing is kept
---responses <file>  answers to `Fetch`, `Ask` and `Invoke` requests (simulated: nothing reaches the network, a model or a tool): a JSON array of rows
+--responses <file>  answers to `Fetch`, `Ask` and `Invoke` requests (simulated: a model and a tool are never reached, and the network only by `--live`): a JSON array of rows
                  {\"request\": \"fetch\", \"to\": \"<origin>\", \"method\": \"<method>\", \"path\": \"<path>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
                  \"status\": <n>, \"headers\": {..}, \"body\": \"<file beside it>\"}, or
                  {\"request\": \"ask\", \"tier\": \"<tier>\", \"contains\": \"<words in system or a message>\", \"tag\": \"<tag>\", \"outcome\": \"done\",
@@ -77,6 +77,14 @@ A terminal: each line runs when typed and a failure does not end the session.
                  (a fetch that is not `get` or `head`, a tool that does not say it `.reads`) no row allows is refused `declined`, whatever `--responses` or `respond` would
                  answer, and a note lists it; one a row allows is answered as without this flag. A file that does not read
                  exits 4. Without this flag, the responses answer for the person too
+--live <origin>  the Program's fetches to <origin> are performed for real, by the system's `curl`; repeatable, and there is no word
+                 for all. An origin the Program has no endpoint for exits 4; no `curl` exits 5. A queued `respond` still comes
+                 first; a row of `--responses` answers only other origins. A write needs a `--policy` row (else it is
+                 `.refused(why: .declined)` and a note gives the row). With `--store` the kept values are written before a write
+                 leaves. The clock starts at the real time unless `--now`. No redirect is followed
+--settings <file>  where each secret may be sent and where its value is, for `--live`: `{\"secrets\": {\"<name>\": {\"origin\": \"<origin>\",
+                 \"env\": \"<VARIABLE>\"}}}`. Without it, `$XDG_CONFIG_HOME/wb/settings.json`, else `~/.config/wb/settings.json`. A
+                 secret with no entry for its origin, or a variable not set to 8 to 8192 visible ASCII characters, exits 4
 --out <dir>      where a `Save` writes its files (the folder is made; the first save of a name replaces a file of that name from before the run, and a second save of one name within the run is numbered —
                  `report-2.csv`, then `report-3.csv`, skipping a number the run has used — so a run's own output is never lost), and where the files a command makes (`record file=`, `shot file=`) land. Without it a save
                  is listed (an `effect` row) and answered `done`, and nothing is written. `respond` answers otherwise;

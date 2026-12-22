@@ -155,7 +155,7 @@ fn secret_of(case: &Value) -> &str {
 }
 
 /// What an endpoint's `auth` says: the secret's name, and the header that carries it.
-fn auth_of(auth: &Value) -> (Option<&str>, Option<&str>) {
+pub(crate) fn auth_of(auth: &Value) -> (Option<&str>, Option<&str>) {
     if let Some(case) = auth.get("bearer") {
         return (Some(secret_of(case)), None);
     }

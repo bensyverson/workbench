@@ -517,6 +517,7 @@ dependencies = [
  "wb-commands",
  "wb-core",
  "wb-host",
+ "wb-live",
  "wb-package",
  "wb-run",
  "wb-sweep",
@@ -583,6 +584,13 @@ version = "0.2.0"
 dependencies = [
  "bench-check",
  "wb-base",
+]
+
+[[package]]
+name = "wb-live"
+version = "0.2.0"
+dependencies = [
+ "wb-host",
 ]
 
 [[package]]

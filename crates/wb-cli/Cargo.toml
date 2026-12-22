@@ -23,6 +23,7 @@ wb-commands = { path = "../wb-commands" }
 wb-base = { path = "../wb-base" }
 wb-core = { path = "../wb-core" }
 wb-host = { path = "../wb-host" }
+wb-live = { path = "../wb-live" }
 wb-verbs = { path = "../wb-verbs" }
 wb-package = { path = "../wb-package" }
 wb-run = { path = "../wb-run" }

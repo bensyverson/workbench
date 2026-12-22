@@ -25,6 +25,7 @@ mod gestures;
 mod hit;
 mod host;
 mod layouts;
+mod live;
 mod meter;
 mod mirror;
 mod names;
@@ -524,4 +525,5 @@ impl Page {
     }
 }
 
+pub use live::{KeptWriter, Live};
 pub use render::{batch_json, batch_text, block_json, block_text};
