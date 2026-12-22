@@ -1,0 +1,161 @@
+bench 1
+
+use march
+use space
+
+// Problems the package's own tests do not use: a Kepler orbit (e = the start's eccentricity), the
+// logistic equation on a bare number, y' = y cos t on a list state, and a tumbling rigid body.
+
+record K { x: f64, y: f64, u: f64, v: f64 }
+
+fn krate(s: K) -> K {
+  let r = hypot(s.x, s.y)
+  let k = -1.0 / (r * r * r)
+  return K(x: s.u, y: s.v, u: k * s.x, v: k * s.y)
+}
+
+fn kadd(s: K, d: K, h: f64) -> K {
+  return K(x: s.x + d.x * h, y: s.y + d.y * h, u: s.u + d.u * h, v: s.v + d.v * h)
+}
+
+fn kkick(s: K, h: f64) -> K {
+  let r = hypot(s.x, s.y)
+  let k = -h / (r * r * r)
+  return K(x: s.x, y: s.y, u: s.u + k * s.x, v: s.v + k * s.y)
+}
+
+fn kdrift(s: K, h: f64) -> K {
+  return K(x: s.x + s.u * h, y: s.y + s.v * h, u: s.u, v: s.v)
+}
+
+// method 0 euler, 1 verlet, 2 rk4: the state, then the worst energy error on the way
+fn kepler(method: int, e: f64, h: f64, n: int) -> [f64] {
+  var s = K(x: 1.0 - e, y: 0.0, u: 0.0, v: sqrt((1.0 + e) / (1.0 - e)))
+  var worst = 0.0
+  for _ in 0 ..< n {
+    if method == 0 { s = march.eulerStep(s, h, kkick, kdrift) }
+    if method == 1 { s = march.verletStep(s, h, kkick, kdrift) }
+    if method == 2 { s = march.rk4Step(s, h, krate, kadd) }
+    let en = 0.5 * (s.u * s.u + s.v * s.v) - 1.0 / hypot(s.x, s.y)
+    worst = max(worst, abs(en + 0.5))
+  }
+  return [s.x, s.y, s.u, s.v, worst]
+}
+
+record Kf { x: f32, y: f32, u: f32, v: f32 }
+
+fn krf(s: Kf) -> Kf {
+  let r = sqrt(s.x * s.x + s.y * s.y)
+  let k = f32(-1.0) / (r * r * r)
+  return Kf(x: s.u, y: s.v, u: k * s.x, v: k * s.y)
+}
+
+fn kaf(s: Kf, d: Kf, h: f32) -> Kf {
+  return Kf(x: s.x + d.x * h, y: s.y + d.y * h, u: s.u + d.u * h, v: s.v + d.v * h)
+}
+
+fn kkf(s: Kf, h: f32) -> Kf {
+  let r = sqrt(s.x * s.x + s.y * s.y)
+  let k = -h / (r * r * r)
+  return Kf(x: s.x, y: s.y, u: s.u + k * s.x, v: s.v + k * s.y)
+}
+
+fn kdf(s: Kf, h: f32) -> Kf {
+  return Kf(x: s.x + s.u * h, y: s.y + s.v * h, u: s.u, v: s.v)
+}
+
+fn keplerf(method: int, e: f64, h: f64, n: int) -> [f64] {
+  var s = Kf(x: f32(1.0 - e), y: 0.0, u: 0.0, v: f32(sqrt((1.0 + e) / (1.0 - e))))
+  let dt = f32(h)
+  for _ in 0 ..< n {
+    if method == 0 { s = march.eulerStepf(s, dt, kkf, kdf) }
+    if method == 1 { s = march.verletStepf(s, dt, kkf, kdf) }
+    if method == 2 { s = march.rk4Stepf(s, dt, krf, kaf) }
+  }
+  return [f64(s.x), f64(s.y), f64(s.u), f64(s.v), 0.0]
+}
+
+fn lrate(y: f64) -> f64 {
+  return y * (1.0 - y)
+}
+
+fn ladd(y: f64, d: f64, h: f64) -> f64 {
+  return y + d * h
+}
+
+fn logistic(y0: f64, h: f64, n: int) -> [f64] {
+  var y = y0
+  for _ in 0 ..< n {
+    y = march.rk4Step(y, h, lrate, ladd)
+  }
+  return [y]
+}
+
+fn srate(s: [f64]) -> [f64] {
+  return [1.0, s[1] * cos(s[0])]
+}
+
+fn sadd(s: [f64], d: [f64], h: f64) -> [f64] {
+  var o = s
+  for i in 0 ..< o.count {
+    o[i] += d[i] * h
+  }
+  return o
+}
+
+fn listState(h: f64, n: int) -> [f64] {
+  var s: [f64] = [0.0, 1.0]
+  for _ in 0 ..< n {
+    s = march.rk4Step(s, h, srate, sadd)
+  }
+  return s
+}
+
+// Verlet with a force that reads the velocity: x'' = -x - x'
+record P { x: f64, v: f64 }
+
+fn pkick(s: P, h: f64) -> P {
+  return P(x: s.x, v: s.v - (s.x + s.v) * h)
+}
+
+fn pdrift(s: P, h: f64) -> P {
+  return P(x: s.x + s.v * h, v: s.v)
+}
+
+fn damped(h: f64, n: int) -> [f64] {
+  var s = P(x: 1.0, v: 0.0)
+  for _ in 0 ..< n {
+    s = march.verletStep(s, h, pkick, pdrift)
+  }
+  return [s.x, s.v]
+}
+
+// A free rigid body, inertia (1, 2, 3), its turn advanced with space's rate and addScaled.
+record B { q: space.Quat, w: vec3 }
+
+fn brate(s: B) -> B {
+  let w = s.w
+  let dw = vec3((2.0 - 3.0) * w.y * w.z / 1.0, (3.0 - 1.0) * w.z * w.x / 2.0, (1.0 - 2.0) * w.x * w.y / 3.0)
+  return B(q: space.rateLocal(s.q, w), w: dw)
+}
+
+fn badd(s: B, d: B, h: f64) -> B {
+  return B(q: space.addScaled(s.q, d.q, h), w: s.w + d.w * h)
+}
+
+fn bnorm(s: B, d: B, h: f64) -> B {
+  return B(q: space.renormalized(space.addScaled(s.q, d.q, h)), w: s.w + d.w * h)
+}
+
+fn tumble(inside: int, h: f64, n: int) -> [f64] {
+  var s = B(q: space.noTurn(), w: vec3(0.3, 2.0, 0.2))
+  for _ in 0 ..< n {
+    if inside == 1 {
+      s = march.rk4Step(s, h, brate, bnorm)
+    } else {
+      s = march.rk4Step(s, h, brate, badd)
+    }
+    s = B(q: space.renormalized(s.q), w: s.w)
+  }
+  return [s.q.w, s.q.xyz.x, s.q.xyz.y, s.q.xyz.z, s.w.x, s.w.y, s.w.z]
+}

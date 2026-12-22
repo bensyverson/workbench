@@ -1,0 +1,232 @@
+bench 1
+
+use space
+
+// Batch drivers over every `space` function, in f64 and f32: flat numbers in, flat numbers out.
+// The reference lives in stress.py and shares no formula with the package.
+
+fn put3(out: [f64], v: vec3) -> [f64] {
+  var o = out
+  o.push(v.x)
+  o.push(v.y)
+  o.push(v.z)
+  return o
+}
+
+fn putQ(out: [f64], q: space.Quat) -> [f64] {
+  var o = out
+  o.push(q.w)
+  return put3(o, q.xyz)
+}
+
+fn putM(out: [f64], m: space.Mat3) -> [f64] {
+  return put3(put3(put3(out, m.col0), m.col1), m.col2)
+}
+
+fn putB(out: [f64], b: space.Basis) -> [f64] {
+  return put3(put3(put3(out, b.right), b.up), b.forward)
+}
+
+fn put3f(out: [f64], v: vec3f) -> [f64] {
+  return put3(out, vec3(v))
+}
+
+fn putQf(out: [f64], q: space.Quatf) -> [f64] {
+  var o = out
+  o.push(f64(q.w))
+  return put3f(o, q.xyz)
+}
+
+fn putMf(out: [f64], m: space.Mat3f) -> [f64] {
+  return put3f(put3f(put3f(out, m.col0), m.col1), m.col2)
+}
+
+fn putBf(out: [f64], b: space.Basisf) -> [f64] {
+  return put3f(put3f(put3f(out, b.right), b.up), b.forward)
+}
+
+fn at3(a: [f64], i: int) -> vec3 {
+  return vec3(a[i], a[i + 1], a[i + 2])
+}
+
+// 18 in (A's columns, B's columns); 32 out
+fn mats(a: [f64]) -> [f64] {
+  var out: [f64] = []
+  var i = 0
+  while i + 18 <= a.count {
+    let m = space.Mat3(col0: at3(a, i), col1: at3(a, i + 3), col2: at3(a, i + 6))
+    let n = space.Mat3(col0: at3(a, i + 9), col1: at3(a, i + 12), col2: at3(a, i + 15))
+    out = putM(out, space.compose(m, n))
+    out = put3(out, space.apply(m, n.col0))
+    out = putM(out, space.transpose(m))
+    out.push(space.determinant(m))
+    let inv = space.inverse(m)
+    if inv != none {
+      out.push(1.0)
+      out = putM(out, inv)
+    } else {
+      out.push(0.0)
+      out = putM(out, space.identityMat3())
+    }
+    i += 18
+  }
+  return out
+}
+
+fn matsf(a: [f64]) -> [f64] {
+  var out: [f64] = []
+  var i = 0
+  while i + 18 <= a.count {
+    let m = space.Mat3f(col0: vec3f(at3(a, i)), col1: vec3f(at3(a, i + 3)), col2: vec3f(at3(a, i + 6)))
+    let n = space.Mat3f(col0: vec3f(at3(a, i + 9)), col1: vec3f(at3(a, i + 12)), col2: vec3f(at3(a, i + 15)))
+    out = putMf(out, space.composef(m, n))
+    out = put3f(out, space.applyf(m, n.col0))
+    out = putMf(out, space.transposef(m))
+    out.push(f64(space.determinantf(m)))
+    let inv = space.inversef(m)
+    if inv != none {
+      out.push(1.0)
+      out = putMf(out, inv)
+    } else {
+      out.push(0.0)
+      out = putMf(out, space.identityMat3f())
+    }
+    i += 18
+  }
+  return out
+}
+
+// 22 in: axis1 angle1 axis2 angle2 v at1 at2 omega dt t; 72 out
+fn rots(a: [f64]) -> [f64] {
+  var out: [f64] = []
+  var i = 0
+  while i + 22 <= a.count {
+    let q1 = space.aboutAxis(at3(a, i), a[i + 3])
+    let q2 = space.aboutAxis(at3(a, i + 4), a[i + 7])
+    let v = at3(a, i + 8)
+    let p1 = space.Placement(at: at3(a, i + 11), rotation: q1)
+    let p2 = space.Placement(at: at3(a, i + 14), rotation: q2)
+    let w = at3(a, i + 17)
+    let dt = a[i + 20]
+    let t = a[i + 21]
+    out = putQ(out, q1)
+    out = putQ(out, q2)
+    out = putM(out, space.toMat3(q1))
+    out = put3(out, space.turn(q1, v))
+    out = put3(out, space.turnBack(q1, v))
+    out = putQ(out, space.composeTurns(q1, q2))
+    out = put3(out, space.toWorld(space.composePlacements(p1, p2), v))
+    out = put3(out, space.toLocal(p1, v))
+    out = put3(out, space.toWorld(space.inversePlacement(p1), v))
+    out = putQ(out, space.advanceWorld(q1, w, dt))
+    out = putQ(out, space.advanceLocal(q1, w, dt))
+    out = putQ(out, space.rateWorld(q1, w))
+    out = putQ(out, space.rateLocal(q1, w))
+    out = putQ(out, space.addScaled(q1, q2, dt))
+    out = putQ(out, space.slerp(q1, q2, t))
+    out = putQ(out, space.renormalized(space.addScaled(q1, q2, dt)))
+    out = putQ(out, space.reversed(q1))
+    i += 22
+  }
+  return out
+}
+
+fn rotsf(a: [f64]) -> [f64] {
+  var out: [f64] = []
+  var i = 0
+  while i + 22 <= a.count {
+    let q1 = space.aboutAxisf(vec3f(at3(a, i)), f32(a[i + 3]))
+    let q2 = space.aboutAxisf(vec3f(at3(a, i + 4)), f32(a[i + 7]))
+    let v = vec3f(at3(a, i + 8))
+    let p1 = space.Placementf(at: vec3f(at3(a, i + 11)), rotation: q1)
+    let p2 = space.Placementf(at: vec3f(at3(a, i + 14)), rotation: q2)
+    let w = vec3f(at3(a, i + 17))
+    let dt = f32(a[i + 20])
+    let t = f32(a[i + 21])
+    out = putQf(out, q1)
+    out = putQf(out, q2)
+    out = putMf(out, space.toMat3f(q1))
+    out = put3f(out, space.turnf(q1, v))
+    out = put3f(out, space.turnBackf(q1, v))
+    out = putQf(out, space.composeTurnsf(q1, q2))
+    out = put3f(out, space.toWorldf(space.composePlacementsf(p1, p2), v))
+    out = put3f(out, space.toLocalf(p1, v))
+    out = put3f(out, space.toWorldf(space.inversePlacementf(p1), v))
+    out = putQf(out, space.advanceWorldf(q1, w, dt))
+    out = putQf(out, space.advanceLocalf(q1, w, dt))
+    out = putQf(out, space.rateWorldf(q1, w))
+    out = putQf(out, space.rateLocalf(q1, w))
+    out = putQf(out, space.addScaledf(q1, q2, dt))
+    out = putQf(out, space.slerpf(q1, q2, t))
+    out = putQf(out, space.renormalizedf(space.addScaledf(q1, q2, dt)))
+    out = putQf(out, space.reversedf(q1))
+    i += 22
+  }
+  return out
+}
+
+// 12 in: eye target up v; 21 out
+fn bases(a: [f64]) -> [f64] {
+  var out: [f64] = []
+  var i = 0
+  while i + 12 <= a.count {
+    let b = space.lookAt(at3(a, i), at3(a, i + 3), at3(a, i + 6))
+    out = putB(out, b)
+    out = putB(out, space.basisAlong(at3(a, i + 3) - at3(a, i)))
+    out = put3(out, space.inBasis(b, at3(a, i + 9)))
+    i += 12
+  }
+  return out
+}
+
+fn basesf(a: [f64]) -> [f64] {
+  var out: [f64] = []
+  var i = 0
+  while i + 12 <= a.count {
+    let b = space.lookAtf(vec3f(at3(a, i)), vec3f(at3(a, i + 3)), vec3f(at3(a, i + 6)))
+    out = putBf(out, b)
+    out = putBf(out, space.basisAlongf(vec3f(at3(a, i + 3)) - vec3f(at3(a, i))))
+    out = put3f(out, space.inBasisf(b, vec3f(at3(a, i + 9))))
+    i += 12
+  }
+  return out
+}
+
+// `n` turns at a constant angular velocity: advanceWorld, advanceLocal, composeTurns with no
+// renormalization, and composeTurns then renormalized; in f64 then in f32.
+fn long(wx: f64, wy: f64, wz: f64, dt: f64, n: int) -> [f64] {
+  let w = vec3(wx, wy, wz)
+  let step = space.aboutAxis(w, length(w) * dt)
+  var a = space.noTurn()
+  var b = space.noTurn()
+  var c = space.noTurn()
+  var d = space.noTurn()
+  for _ in 0 ..< n {
+    a = space.advanceWorld(a, w, dt)
+    b = space.advanceLocal(b, w, dt)
+    c = space.composeTurns(step, c)
+    d = space.renormalized(space.composeTurns(step, d))
+  }
+  var out: [f64] = []
+  out = putQ(out, a)
+  out = putQ(out, b)
+  out = putQ(out, c)
+  out = putQ(out, d)
+  let wf = vec3f(w)
+  let stepf = space.aboutAxisf(wf, length(wf) * f32(dt))
+  var af = space.noTurnf()
+  var bf = space.noTurnf()
+  var cf = space.noTurnf()
+  var df = space.noTurnf()
+  for _ in 0 ..< n {
+    af = space.advanceWorldf(af, wf, f32(dt))
+    bf = space.advanceLocalf(bf, wf, f32(dt))
+    cf = space.composeTurnsf(stepf, cf)
+    df = space.renormalizedf(space.composeTurnsf(stepf, df))
+  }
+  out = putQf(out, af)
+  out = putQf(out, bf)
+  out = putQf(out, cf)
+  out = putQf(out, df)
+  return out
+}

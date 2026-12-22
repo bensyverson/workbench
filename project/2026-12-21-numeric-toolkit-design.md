@@ -1,6 +1,6 @@
 # A small numeric toolkit: a design (2026-12-21, leaf MboBdT)
 
-**The answer:** no numpy, no matrix type and no language change. Five small kit packages written in Bench, each a page or two, starting with `space` (frames, rotations and placements). **Ben accepted every recommendation in section 7 on 2026-12-21**; nothing here is built yet.
+**The answer:** no numpy, no matrix type and no language change. Five small kit packages written in Bench, each a page or two, starting with `space` (frames, rotations and placements). **Ben accepted every recommendation in section 7 on 2026-12-21**. `space`, `march` and `chance` are built (2026-12-21), from the signatures in [the paper findings](2026-12-21-numeric-toolkit-paper-findings.md); `solve` and `curves` wait.
 
 Ben's request (2026-12-18): "a baby version of numpy (the 80/20 on what is often needed). Or forgetting numpy, just what you would need to implement a 3D graphics or physics simulation paper."
 

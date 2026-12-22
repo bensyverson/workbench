@@ -1,13 +1,14 @@
 bench 1
 // Checks the kit's own Bench packages, which live in this folder (bench/README.md):
 // `wb bench check --deny-warnings bench/packages/check.bench`. After editing one, refill its
-// manifest's hashes with `wb package hash bench/packages/<package>`. All thirteen are built in (`use <name>` needs no folder;
-// `png` is five files, `json` and `text` several, the others one), so this file checks the text the checker holds.
+// manifest's hashes with `wb package hash bench/packages/<package>`. All sixteen are built in (`use <name>` needs no folder;
+// `png` is five files, `json`, `space` and `text` several, the others one), so this file checks the text the checker holds.
 use workbench
 use units
 use view
 use shade
 use roots
+use space
 use host
 use png
 use csv
@@ -16,3 +17,5 @@ use json
 use regex
 use text
 use wav
+use march
+use chance

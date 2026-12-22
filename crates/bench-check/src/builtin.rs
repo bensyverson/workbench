@@ -1,7 +1,7 @@
 //! The kit's own packages, built in (WORKBENCH.md `[wb.kit-package]`): `use workbench`,
-//! `use view`, `use units`, `use shade`, `use roots`, `use host`, and the standard library's `png`, `csv`, `date`, `json`, `regex`, `text` and `wav` resolve to these before any package a host holds, so a
+//! `use view`, `use units`, `use shade`, `use roots`, `use space`, `use march`, `use chance`, `use host`, and the standard library's `png`, `csv`, `date`, `json`, `regex`, `text` and `wav` resolve to these before any package a host holds, so a
 //! program needs no folder for them. The text is the kit's, `bench/packages/<package>/`: `<package>.bench` for a package
-//! of one file, and for one of several (`png`, `json`, `text`) the files its manifest's `modules` list, in that order.
+//! of one file, and for one of several (`png`, `json`, `space`, `text`) the files its manifest's `modules` list, in that order.
 
 /// A file of a built-in package: its path in the package and its text.
 pub(crate) type File = (&'static str, &'static str);
@@ -9,6 +9,10 @@ pub(crate) type File = (&'static str, &'static str);
 /// Every built-in package and its files, sorted by name: the one list of the kit's packages (help, docs and tests read
 /// the names from here).
 const KIT: &[(&str, &[File])] = &[
+    (
+        "chance",
+        &[("chance", include_str!("../../../bench/packages/chance/chance.bench"))],
+    ),
     ("csv", &[("csv", include_str!("../../../bench/packages/csv/csv.bench"))]),
     (
         "date",
@@ -25,6 +29,10 @@ const KIT: &[(&str, &[File])] = &[
             ("parse.bench", include_str!("../../../bench/packages/json/parse.bench")),
             ("print.bench", include_str!("../../../bench/packages/json/print.bench")),
         ],
+    ),
+    (
+        "march",
+        &[("march", include_str!("../../../bench/packages/march/march.bench"))],
     ),
     (
         "png",
@@ -56,6 +64,16 @@ const KIT: &[(&str, &[File])] = &[
     (
         "shade",
         &[("shade", include_str!("../../../bench/packages/shade/shade.bench"))],
+    ),
+    (
+        "space",
+        &[
+            ("space.bench", include_str!("../../../bench/packages/space/space.bench")),
+            (
+                "spacef.bench",
+                include_str!("../../../bench/packages/space/spacef.bench"),
+            ),
+        ],
     ),
     (
         "text",

@@ -1,0 +1,70 @@
+bench 1
+
+// The kit's `march` package: one time step of semi-implicit Euler, velocity Verlet and RK4 over
+// any state — a record, a number or a list. You write the functions that know your state; these
+// call them in the method's order, so one step serves any state with no per-state code. None of
+// the three picks a step size: `<dt>` is yours, and a stiff spring blows up under any fixed step
+// that is too long. With forces that depend only on positions and a step short enough to be
+// stable, semi-implicit Euler and velocity Verlet keep energy bounded over long runs; RK4 is the
+// accurate one for smooth motion. Names ending in f take an f32 step size, for `gpu` functions.
+// Import by name (`use march { rk4Step }`).
+
+/// One semi-implicit Euler step: `<kick>(<s>, <h>)` gives `<s>` with its velocities advanced by
+/// `<h>`, then `<drift>(<s>, <h>)` advances its positions by `<h>` at those new velocities.
+/// First order: halving the step halves the error. With forces that read only positions, and a step
+/// short enough to be stable, it keeps energy bounded over long runs.
+export fn eulerStep<S>(s: S, dt: f64, kick: (S, f64) -> S, drift: (S, f64) -> S) -> S {
+  return drift(kick(s, dt), dt)
+}
+
+/// One velocity Verlet step, with `<kick>` and `<drift>` as `eulerStep` takes them: half a
+/// kick, a drift, half a kick. Note `<kick>` runs twice a step, so your force function costs
+/// twice. Second order: halving the step divides the error by about 4. A force that reads
+/// velocities (damping, drag, a magnetic force) makes it first order; use
+/// `rk4Step` where that matters. With forces that read only positions, and a step short enough
+/// to be stable, it keeps energy bounded over long runs.
+export fn verletStep<S>(s: S, dt: f64, kick: (S, f64) -> S, drift: (S, f64) -> S) -> S {
+  return kick(drift(kick(s, dt * 0.5), dt), dt * 0.5)
+}
+
+/// One classical RK4 step. `<rate>(<s>)` gives the derivative of `<s>`, of any type `<D>`;
+/// `<addScaled>(<s>, <d>, <h>)` gives EXACTLY `<s> + <h> <d>` — plain addition and
+/// multiplication, no other operation. This body chains `<addScaled>` over the four stages, so
+/// any extra operation inside it (a renormalization, a pin, a clamp) is applied between stages
+/// and silently drops RK4 from fourth order to second: the error then divides by 4 per halving
+/// of the step, not 16. Renormalize, pin or clamp AFTER the step, on its result.
+/// Fourth order: halving the step divides the error by about 16, and it is the accurate one for
+/// smooth motion.
+export fn rk4Step<S, D>(s: S, dt: f64, rate: (S) -> D, addScaled: (S, D, f64) -> S) -> S {
+  let k1 = rate(s)
+  let k2 = rate(addScaled(s, k1, dt * 0.5))
+  let k3 = rate(addScaled(s, k2, dt * 0.5))
+  let k4 = rate(addScaled(s, k3, dt))
+  let a = addScaled(s, k1, dt / 6.0)
+  let b = addScaled(a, k2, dt / 3.0)
+  let c = addScaled(b, k3, dt / 3.0)
+  return addScaled(c, k4, dt / 6.0)
+}
+
+/// `eulerStep` with an f32 step size, for `gpu` functions.
+export fn eulerStepf<S>(s: S, dt: f32, kick: (S, f32) -> S, drift: (S, f32) -> S) -> S {
+  return drift(kick(s, dt), dt)
+}
+
+/// `verletStep` with an f32 step size, for `gpu` functions. `<kick>` runs twice a step.
+export fn verletStepf<S>(s: S, dt: f32, kick: (S, f32) -> S, drift: (S, f32) -> S) -> S {
+  return kick(drift(kick(s, dt * 0.5), dt), dt * 0.5)
+}
+
+/// `rk4Step` with an f32 step size, for `gpu` functions. `<addScaled>` must be exactly
+/// `<s> + <h> <d>`; see `rk4Step`.
+export fn rk4Stepf<S, D>(s: S, dt: f32, rate: (S) -> D, addScaled: (S, D, f32) -> S) -> S {
+  let k1 = rate(s)
+  let k2 = rate(addScaled(s, k1, dt * 0.5))
+  let k3 = rate(addScaled(s, k2, dt * 0.5))
+  let k4 = rate(addScaled(s, k3, dt))
+  let a = addScaled(s, k1, dt / 6.0)
+  let b = addScaled(a, k2, dt / 3.0)
+  let c = addScaled(b, k3, dt / 3.0)
+  return addScaled(c, k4, dt / 6.0)
+}

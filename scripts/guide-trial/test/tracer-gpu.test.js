@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, figures, ignoresPass, shaderSha, unusable } from "../ladder/accum.js";
-import { speedRecord } from "../ladder/gpu-tracer.js";
+import { comparisonSize, speedRecord } from "../ladder/gpu-tracer.js";
 import { scan } from "../ladder/leak.js";
 import { decodePng } from "../native/png.js";
 
@@ -371,4 +371,16 @@ test("a saved readback picture is a PNG the main thread can look at, top row fir
   const img = decodePng(pngOf(picture(2, (x, y) => [y, x, 0]), 2, 2));
   assert.deepEqual([img.width, img.height, img.channels], [2, 2, 3]);
   assert.deepEqual(Array.from(img.data.slice(0, 3)), [255, 0, 0], "row 0 of the file is GL's top row (y = 1)");
+});
+
+test("the CPU comparison shrinks to what the interpreter can finish, and never past the surface's own passes", () => {
+  // Cheap shader: the full readback.
+  assert.deepEqual(comparisonSize(1e-5, 256), { side: 64, passes: 64 });
+  assert.deepEqual(comparisonSize(1e-5, 8), { side: 64, passes: 8 });
+  // A path tracer at 13 ms a sample (measured 2026-12-21): 64x64 at 64 passes would take 57 minutes.
+  const heavy = comparisonSize(0.013, 256);
+  assert.ok(heavy.side ** 2 * heavy.passes * 0.013 <= 240, JSON.stringify(heavy));
+  assert.ok(heavy.passes >= 2 && heavy.side >= 8);
+  // However slow, it still compares something, over more than one pass.
+  assert.deepEqual(comparisonSize(100, 256), { side: 8, passes: 2 });
 });

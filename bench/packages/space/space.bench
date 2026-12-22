@@ -1,0 +1,336 @@
+bench 1
+
+// The kit's `space` package: camera bases, 3 by 3 matrices, unit quaternions and placements in
+// 3D, in f64 here and in f32 (names ending in f, records ending in f) in spacef.bench. Plain
+// Bench, so it lowers to every backend. Angles are radians and rotations follow the right hand.
+// `compose...(<outer>, <inner>)` applies <inner> first, as the product <outer> <inner> does.
+//
+// No function here has a hole: a zero vector has a stated answer, and `inverse` gives an
+// optional. That is for finite inputs whose sums and products stay finite; past that the plain
+// arithmetic overflows to inf or nan. The order of operations is the one written
+// (`[vec.order]`), so every CPU engine agrees bit for bit (a GPU agrees within `[gpu.agree]`).
+// spacef.bench is this file in f32; keep the two alike.
+//
+// Import by name (`use space { lookAt, aboutAxis, turn }`).
+
+/// A 3 by 3 matrix held as its three COLUMNS.
+export record Mat3 { col0: vec3, col1: vec3, col2: vec3 }
+
+/// A quaternion, scalar part `w` and vector part `xyz`. A rotation when of unit length, which
+/// `turn`, `toMat3` and the functions of a `Placement` assume and do not check.
+export record Quat { w: f64, xyz: vec3 }
+
+/// A rigid placement of a body: its point `<local>` is in the world at
+/// `<at> + turn(<rotation>, <local>)`.
+export record Placement { at: vec3, rotation: Quat }
+
+/// A camera basis: unit vectors at right angles, with `right` cross `up` equal to `-forward`.
+export record Basis { right: vec3, up: vec3, forward: vec3 }
+
+// Directions
+
+/// The sine of the angle below which `lookAt` takes `<up>` to lie along the view.
+let parallelSine: f64 = 1e-5
+
+/// How far below zero two turns' dot product must be before `slerp` takes the other way round.
+let slerpTie: f64 = 1e-6
+
+/// The determinant's rounding error, as a fraction of the sum of its six terms' sizes.
+let singularBound: f64 = 1.8e-15
+
+/// The largest finite value.
+let largestFinite: f64 = 1.7976931348623157e308
+
+fn largest(v: vec3) -> f64 {
+  return max(abs(v.x), max(abs(v.y), abs(v.z)))
+}
+
+/// `<v>` at length 1, or `<otherwise>` when `<v>` is zero. Scaled by the largest part first, so
+/// that no square overflows or underflows.
+fn unitOr(v: vec3, otherwise: vec3) -> vec3 {
+  let s = largest(v)
+  if s == 0.0 {
+    return otherwise
+  }
+  let w = v / s
+  return w / length(w)
+}
+
+/// What `inverse` divides a column by: 1, so that the arithmetic on a column of ordinary size is
+/// exact where it can be, and the largest entry only for one far from 1, whose products could
+/// overflow or underflow.
+fn columnScale(v: vec3) -> f64 {
+  let s = largest(v)
+  if s > 1e-4 && s < 1e4 {
+    return 1.0
+  }
+  return s
+}
+
+fn finite(v: vec3) -> bool {
+  return largest(v) <= largestFinite && v.x == v.x && v.y == v.y && v.z == v.z
+}
+
+// Matrices
+
+/// The identity matrix.
+export fn identityMat3() -> Mat3 {
+  return Mat3(col0: vec3(1.0, 0.0, 0.0), col1: vec3(0.0, 1.0, 0.0), col2: vec3(0.0, 0.0, 1.0))
+}
+
+/// The matrix with `<d>` on its diagonal and zero elsewhere.
+export fn diagonal(d: vec3) -> Mat3 {
+  return Mat3(col0: vec3(d.x, 0.0, 0.0), col1: vec3(0.0, d.y, 0.0), col2: vec3(0.0, 0.0, d.z))
+}
+
+/// The matrix whose ROWS are `<row0>`, `<row1>` and `<row2>`.
+export fn fromRows(row0: vec3, row1: vec3, row2: vec3) -> Mat3 {
+  return Mat3(
+    col0: vec3(row0.x, row1.x, row2.x),
+    col1: vec3(row0.y, row1.y, row2.y),
+    col2: vec3(row0.z, row1.z, row2.z),
+  )
+}
+
+/// The product `<m> <v>`: `col0 * v.x + col1 * v.y + col2 * v.z`.
+export fn apply(m: Mat3, v: vec3) -> vec3 {
+  return m.col0 * v.x + m.col1 * v.y + m.col2 * v.z
+}
+
+/// The product `<outer> <inner>`: `<inner>` acts first. Its columns are `<outer>` applied to
+/// those of `<inner>`.
+export fn compose(outer: Mat3, inner: Mat3) -> Mat3 {
+  return Mat3(
+    col0: apply(outer, inner.col0),
+    col1: apply(outer, inner.col1),
+    col2: apply(outer, inner.col2),
+  )
+}
+
+/// The transpose of `<m>`.
+export fn transpose(m: Mat3) -> Mat3 {
+  return fromRows(m.col0, m.col1, m.col2)
+}
+
+/// The determinant of `<m>`: `dot(col0, cross(col1, col2))`, rounded, so that of a singular
+/// matrix need not be exactly 0. Large enough entries overflow it to inf or nan.
+export fn determinant(m: Mat3) -> f64 {
+  return dot(m.col0, cross(m.col1, m.col2))
+}
+
+/// The inverse of `<m>`, or none when `<m>` cannot be told from a singular matrix (its
+/// determinant is within its own rounding error of 0) or an entry of the inverse would not be
+/// finite. It is the cofactors over the determinant; a column whose largest entry is outside
+/// 1e-4 ... 1e4 is first divided by it, and its row of the inverse afterwards.
+export fn inverse(m: Mat3) -> Mat3? {
+  let s0 = columnScale(m.col0)
+  let s1 = columnScale(m.col1)
+  let s2 = columnScale(m.col2)
+  if s0 == 0.0 || s1 == 0.0 || s2 == 0.0 {
+    return none
+  }
+  let a = m.col0 / s0
+  let b = m.col1 / s1
+  let c = m.col2 / s2
+  let bc = cross(b, c)
+  let d = dot(a, bc)
+  let terms = abs(a.x) * (abs(b.y * c.z) + abs(b.z * c.y)) +
+    abs(a.y) * (abs(b.z * c.x) + abs(b.x * c.z)) +
+    abs(a.z) * (abs(b.x * c.y) + abs(b.y * c.x))
+  if abs(d) <= singularBound * terms {
+    return none
+  }
+  let row0 = bc / d / s0
+  let row1 = cross(c, a) / d / s1
+  let row2 = cross(a, b) / d / s2
+  if !finite(row0) || !finite(row1) || !finite(row2) {
+    return none
+  }
+  return fromRows(row0, row1, row2)
+}
+
+// Quaternions
+
+/// The turn that turns nothing.
+export fn noTurn() -> Quat {
+  return Quat(w: 1.0, xyz: vec3(0.0, 0.0, 0.0))
+}
+
+/// The turn by `<angle>` radians about `<axis>`, of any length, by the right hand rule.
+/// A zero axis turns nothing.
+export fn aboutAxis(axis: vec3, angle: f64) -> Quat {
+  if largest(axis) == 0.0 {
+    return noTurn()
+  }
+  return Quat(w: cos(angle * 0.5), xyz: unitOr(axis, axis) * sin(angle * 0.5))
+}
+
+/// The turn that applies `<inner>` first and then `<outer>`: the plain Hamilton product, NOT
+/// renormalized, so renormalize a turn that you keep composing. `w` is
+/// `o.w * i.w - dot(o.xyz, i.xyz)`; `xyz` is `i.xyz * o.w + o.xyz * i.w + cross(o.xyz, i.xyz)`.
+export fn composeTurns(outer: Quat, inner: Quat) -> Quat {
+  return Quat(
+    w: outer.w * inner.w - dot(outer.xyz, inner.xyz),
+    xyz: inner.xyz * outer.w + outer.xyz * inner.w + cross(outer.xyz, inner.xyz),
+  )
+}
+
+/// The opposite turn of `<q>`: `xyz` negated.
+export fn reversed(q: Quat) -> Quat {
+  return Quat(w: q.w, xyz: -q.xyz)
+}
+
+/// `<q>` scaled to length 1; a zero quaternion gives `noTurn()`.
+export fn renormalized(q: Quat) -> Quat {
+  let s = max(abs(q.w), largest(q.xyz))
+  if s == 0.0 {
+    return noTurn()
+  }
+  let w = q.w / s
+  let xyz = q.xyz / s
+  let n = sqrt(w * w + dot(xyz, xyz))
+  return Quat(w: w / n, xyz: xyz / n)
+}
+
+/// `<v>` turned by `<q>`, from the body's frame to the world's: with `t = 2 cross(q.xyz, v)`,
+/// `v + t * q.w + cross(q.xyz, t)`.
+export fn turn(q: Quat, v: vec3) -> vec3 {
+  let t = cross(q.xyz, v) * 2.0
+  return v + t * q.w + cross(q.xyz, t)
+}
+
+/// `<v>` turned by the opposite of `<q>`, from the world's frame to the body's.
+export fn turnBack(q: Quat, v: vec3) -> vec3 {
+  return turn(reversed(q), v)
+}
+
+/// The matrix of `<q>`: its columns are `turn(<q>, ...)` of x, y and z, the body's axes in the
+/// world.
+export fn toMat3(q: Quat) -> Mat3 {
+  return Mat3(
+    col0: turn(q, vec3(1.0, 0.0, 0.0)),
+    col1: turn(q, vec3(0.0, 1.0, 0.0)),
+    col2: turn(q, vec3(0.0, 0.0, 1.0)),
+  )
+}
+
+/// The turn a fraction `<t>` of the way from `<from>` to `<to>`, the short way round at a
+/// constant rate; a `<t>` outside 0 ... 1 carries on. Both are renormalized first, and so is the
+/// result. `<q>` and its negation are one turn. Two turns half a circle apart have two short
+/// ways, and the sign `<to>` is given with picks one. The angle between them is
+/// `2 atan2(|from - to|, |from + to|)`.
+export fn slerp(from: Quat, to: Quat, t: f64) -> Quat {
+  let a = renormalized(from)
+  let b = renormalized(to)
+  let c = a.w * b.w + dot(a.xyz, b.xyz)
+  let s = if c < -slerpTie { -1.0 } else { 1.0 }
+  let w = b.w * s
+  let xyz = b.xyz * s
+  let dw = a.w - w
+  let dv = a.xyz - xyz
+  let mw = a.w + w
+  let mv = a.xyz + xyz
+  let angle = 2.0 * atan2(sqrt(dw * dw + dot(dv, dv)), sqrt(mw * mw + dot(mv, mv)))
+  let sine = sin(angle)
+  var u = 1.0 - t
+  var v = t
+  if sine > 1e-6 {
+    u = sin((1.0 - t) * angle) / sine
+    v = sin(t * angle) / sine
+  }
+  return renormalized(Quat(w: a.w * u + w * v, xyz: a.xyz * u + xyz * v))
+}
+
+/// `<q>` after `<dt>` seconds at the angular velocity `<omega>`, radians per second, given in the
+/// WORLD's frame: `aboutAxis(<omega>, |<omega>| <dt>)` composed outside `<q>`, renormalized.
+export fn advanceWorld(q: Quat, omega: vec3, dt: f64) -> Quat {
+  return renormalized(composeTurns(aboutAxis(omega, length(omega) * dt), q))
+}
+
+/// `<q>` after `<dt>` seconds at the angular velocity `<omega>`, radians per second, given in the
+/// BODY's frame: the same turn composed inside `<q>`, renormalized.
+export fn advanceLocal(q: Quat, omega: vec3, dt: f64) -> Quat {
+  return renormalized(composeTurns(q, aboutAxis(omega, length(omega) * dt)))
+}
+
+/// The time derivative of `<q>` at the angular velocity `<omega>` in the WORLD's frame:
+/// `composeTurns(Quat(w: 0, xyz: <omega> * 0.5), <q>)`. Not of unit length, not a turn.
+export fn rateWorld(q: Quat, omega: vec3) -> Quat {
+  return composeTurns(Quat(w: 0.0, xyz: omega * 0.5), q)
+}
+
+/// The time derivative of `<q>` at the angular velocity `<omega>` in the BODY's frame:
+/// `composeTurns(<q>, Quat(w: 0, xyz: <omega> * 0.5))`. Not of unit length, not a turn.
+export fn rateLocal(q: Quat, omega: vec3) -> Quat {
+  return composeTurns(q, Quat(w: 0.0, xyz: omega * 0.5))
+}
+
+/// Exactly `<q> + <h> <rate>`, part by part, NEVER renormalized: what an integrator's stages
+/// need. Renormalize once, after the whole step.
+export fn addScaled(q: Quat, rate: Quat, h: f64) -> Quat {
+  return Quat(w: q.w + rate.w * h, xyz: q.xyz + rate.xyz * h)
+}
+
+// Placements
+
+/// The body point `<local>` in the world: `<p>.at + turn(<p>.rotation, <local>)`.
+export fn toWorld(p: Placement, local: vec3) -> vec3 {
+  return p.at + turn(p.rotation, local)
+}
+
+/// The world point `<world>` in the body's frame: `turnBack(<p>.rotation, <world> - <p>.at)`.
+export fn toLocal(p: Placement, world: vec3) -> vec3 {
+  return turnBack(p.rotation, world - p.at)
+}
+
+/// The placement that applies `<inner>` first and then `<outer>`, its rotation renormalized, so
+/// that a long chain does not stretch what it places.
+export fn composePlacements(outer: Placement, inner: Placement) -> Placement {
+  return Placement(
+    at: toWorld(outer, inner.at),
+    rotation: renormalized(composeTurns(outer.rotation, inner.rotation)),
+  )
+}
+
+/// The placement that undoes `<p>`.
+export fn inversePlacement(p: Placement) -> Placement {
+  let back = reversed(p.rotation)
+  return Placement(at: turn(back, -p.at), rotation: back)
+}
+
+// Bases
+
+/// A basis looking along `<forward>`, of any length; a zero `<forward>` counts as (0, 0, -1),
+/// which gives right x, up y. The roll is chosen for you and jumps where `<forward>.z` changes
+/// sign (Duff et al., 2017): use `lookAt` for a picture that must stay upright.
+export fn basisAlong(forward: vec3) -> Basis {
+  let f = unitOr(forward, vec3(0.0, 0.0, -1.0))
+  let s = if f.z < 0.0 { -1.0 } else { 1.0 }
+  let a = -1.0 / (s + f.z)
+  let right = vec3(1.0 + s * f.x * f.x * a, s * (f.x * f.y * a), -s * f.x)
+  return Basis(right: right, up: cross(right, f), forward: f)
+}
+
+/// A camera at `<eye>` looking at `<target>`, `<up>` toward the top of the picture. Where
+/// `<eye>` is `<target>` it looks toward (0, 0, -1). Where `<up>` is zero, or within 1e-5
+/// radians of the view or its opposite, the roll is `basisAlong`'s. `right` is
+/// `cross(forward, up)`, made a unit vector at right angles to `forward`; `up` is
+/// `cross(right, forward)`.
+export fn lookAt(eye: vec3, target: vec3, up: vec3) -> Basis {
+  let f = unitOr(target - eye, vec3(0.0, 0.0, -1.0))
+  let side = cross(f, unitOr(up, vec3(0.0, 0.0, 0.0)))
+  let w = length(side)
+  if w <= parallelSine {
+    return basisAlong(f)
+  }
+  let first = side / w
+  let square = first - f * dot(first, f)
+  let right = square / length(square)
+  return Basis(right: right, up: cross(right, f), forward: f)
+}
+
+/// `<v>` read in `<basis>`: its parts along right, up and forward. For a point, pass
+/// `<point> - <eye>`.
+export fn inBasis(basis: Basis, v: vec3) -> vec3 {
+  return vec3(dot(v, basis.right), dot(v, basis.up), dot(v, basis.forward))
+}

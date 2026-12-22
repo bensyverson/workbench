@@ -58,6 +58,7 @@ pub ui Bands {
 - A `host.Picture` capture is read with `texel(<pic>, <i>, <j>)` or `sample(<pic>, <uv>)` from `"shade"` (`[gpu.types]`).
 - No `while`, no recursion, no text or map functions (R002, R003, R004). A loop's count must be known: a constant, a ranged `int`, or a list's `.count` with a `max` (`[gpu.loop-bound]`). No float `%` (R006): use `pmod` from `"shade"`.
 - An operation that can trap (`int(<x>)` of a float, an index) must be proven safe (R007). Float to int: `let <c>: f32 in <lo>...<hi> = floor(<x>).clamped()`, then `int(<c>)` (`[gpu.whole]`).
+- `use space` has camera bases (`lookAtf`) and turns: a hand-made `cross` basis is `nan` along its up (`wb help package space`).
 - `use shade` gives `fract`, `clamp`, `smoothstep`, `pmod` (and `2`, `3`, `4` forms for vectors), `ihash`, `vnoise`, `fbm` (reference/MODULES.md "The `shade` package"). `mix` is the core's.
 
 ## A picture that builds up

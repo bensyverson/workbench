@@ -1,0 +1,11 @@
+{
+  "name": "space",
+  "version": "0.1.0",
+  "description": "Frames in 3D: camera bases, 3 by 3 matrices of columns, unit quaternions and placements, in f64 and in f32 (names ending in f). No silent nan: a zero direction has a stated answer and inverse gives an optional.",
+  "modules": ["space.bench", "spacef.bench"],
+  "files": {
+    "README.md": "sha256-zYi67N4i4Xbuj4AIsYaGNTHyzwp9MDcrz1yn3518Op4=",
+    "space.bench": "sha256-oJbqu0v9Z/urn+8W8VVGlF801RmwC0UIoWi38E8g8CI=",
+    "spacef.bench": "sha256-Gr/Mq9K2i6pvzErj4UXVmSkTI2uiDNPnle1sEfuxQIQ="
+  }
+}

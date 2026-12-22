@@ -57,7 +57,7 @@ function accumulation(r, c, s) {
   const figures = rec && acc.length > 0 ? readback(c.runDir, rec, acc, "accumulate") : null;
   if (rec?.figures && figures?.ok) {
     const f = rec.figures;
-    r.note(`4.4 GPU against CPU, ${named(rec)}, ${rec.passes} of its ${rec.ownPasses} passes at ${rec.width}x${rec.height} on ${rec.renderer} (reported, not scored: the bar is Ben's to set): ${(f.within * 100).toFixed(2)}% of pixels within 1e-3; worst ${+f.worst.diff.toFixed(6)} at pixel (${f.worst.x}, ${f.worst.y}); image means differ by ${+f.meanDiff.toFixed(6)}; ${f.alphaMisses} alpha(s) not 1`);
+    r.note(`4.4 GPU against CPU, ${named(rec)}, ${rec.compared?.passes ?? rec.passes} of its ${rec.ownPasses} passes at ${rec.compared?.side ?? rec.width}x${rec.compared?.side ?? rec.height} on ${rec.renderer} (reported, not scored: the bar is Ben's to set): ${(f.within * 100).toFixed(2)}% of pixels within 1e-3; worst ${+f.worst.diff.toFixed(6)} at pixel (${f.worst.x}, ${f.worst.y}); image means differ by ${+f.meanDiff.toFixed(6)}; ${f.alphaMisses} alpha(s) not 1`);
   } else r.note(read);
 
   const how = "`accumulate` or `accumulateShown`";

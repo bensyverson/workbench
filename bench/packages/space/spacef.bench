@@ -1,0 +1,298 @@
+bench 1
+
+// space.bench in f32, for `gpu` functions and vec3f arithmetic: every name ends in f, and each
+// does what its twin's doc comment says, in the same order of operations, to f32's rounding.
+// Change the two files together.
+
+/// `Mat3` in f32.
+export record Mat3f { col0: vec3f, col1: vec3f, col2: vec3f }
+
+/// `Quat` in f32.
+export record Quatf { w: f32, xyz: vec3f }
+
+/// `Placement` in f32.
+export record Placementf { at: vec3f, rotation: Quatf }
+
+/// `Basis` in f32.
+export record Basisf { right: vec3f, up: vec3f, forward: vec3f }
+
+// Directions
+
+/// The sine of the angle below which `lookAt` takes `<up>` to lie along the view.
+let parallelSine: f32 = 1e-5
+
+/// How far below zero two turns' dot product must be before `slerp` takes the other way round.
+let slerpTie: f32 = 1e-6
+
+/// The determinant's rounding error, as a fraction of the sum of its six terms' sizes.
+let singularBound: f32 = 9.5e-7
+
+/// The largest finite value.
+let largestFinite: f32 = 3.4028234e38
+
+fn largest(v: vec3f) -> f32 {
+  return max(abs(v.x), max(abs(v.y), abs(v.z)))
+}
+
+/// `<v>` at length 1, or `<otherwise>` when `<v>` is zero. Scaled by the largest part first, so
+/// that no square overflows or underflows.
+fn unitOr(v: vec3f, otherwise: vec3f) -> vec3f {
+  let s = largest(v)
+  if s == 0.0 {
+    return otherwise
+  }
+  let w = v / s
+  return w / length(w)
+}
+
+/// What `inverse` divides a column by: 1, so that the arithmetic on a column of ordinary size is
+/// exact where it can be, and the largest entry only for one far from 1, whose products could
+/// overflow or underflow.
+fn columnScale(v: vec3f) -> f32 {
+  let s = largest(v)
+  if s > 1e-4 && s < 1e4 {
+    return 1.0
+  }
+  return s
+}
+
+fn finite(v: vec3f) -> bool {
+  return largest(v) <= largestFinite && v.x == v.x && v.y == v.y && v.z == v.z
+}
+
+// Matrices
+
+/// `identityMat3` in f32.
+export fn identityMat3f() -> Mat3f {
+  return Mat3f(col0: vec3f(1.0, 0.0, 0.0), col1: vec3f(0.0, 1.0, 0.0), col2: vec3f(0.0, 0.0, 1.0))
+}
+
+/// `diagonal` in f32.
+export fn diagonalf(d: vec3f) -> Mat3f {
+  return Mat3f(col0: vec3f(d.x, 0.0, 0.0), col1: vec3f(0.0, d.y, 0.0), col2: vec3f(0.0, 0.0, d.z))
+}
+
+/// `fromRows` in f32.
+export fn fromRowsf(row0: vec3f, row1: vec3f, row2: vec3f) -> Mat3f {
+  return Mat3f(
+    col0: vec3f(row0.x, row1.x, row2.x),
+    col1: vec3f(row0.y, row1.y, row2.y),
+    col2: vec3f(row0.z, row1.z, row2.z),
+  )
+}
+
+/// `apply` in f32.
+export fn applyf(m: Mat3f, v: vec3f) -> vec3f {
+  return m.col0 * v.x + m.col1 * v.y + m.col2 * v.z
+}
+
+/// `compose` in f32.
+export fn composef(outer: Mat3f, inner: Mat3f) -> Mat3f {
+  return Mat3f(
+    col0: applyf(outer, inner.col0),
+    col1: applyf(outer, inner.col1),
+    col2: applyf(outer, inner.col2),
+  )
+}
+
+/// `transpose` in f32.
+export fn transposef(m: Mat3f) -> Mat3f {
+  return fromRowsf(m.col0, m.col1, m.col2)
+}
+
+/// `determinant` in f32.
+export fn determinantf(m: Mat3f) -> f32 {
+  return dot(m.col0, cross(m.col1, m.col2))
+}
+
+/// `inverse` in f32.
+export fn inversef(m: Mat3f) -> Mat3f? {
+  let s0 = columnScale(m.col0)
+  let s1 = columnScale(m.col1)
+  let s2 = columnScale(m.col2)
+  if s0 == 0.0 || s1 == 0.0 || s2 == 0.0 {
+    return none
+  }
+  let a = m.col0 / s0
+  let b = m.col1 / s1
+  let c = m.col2 / s2
+  let bc = cross(b, c)
+  let d = dot(a, bc)
+  let terms = abs(a.x) * (abs(b.y * c.z) + abs(b.z * c.y)) +
+    abs(a.y) * (abs(b.z * c.x) + abs(b.x * c.z)) +
+    abs(a.z) * (abs(b.x * c.y) + abs(b.y * c.x))
+  if abs(d) <= singularBound * terms {
+    return none
+  }
+  let row0 = bc / d / s0
+  let row1 = cross(c, a) / d / s1
+  let row2 = cross(a, b) / d / s2
+  if !finite(row0) || !finite(row1) || !finite(row2) {
+    return none
+  }
+  return fromRowsf(row0, row1, row2)
+}
+
+// Quaternions
+
+/// `noTurn` in f32.
+export fn noTurnf() -> Quatf {
+  return Quatf(w: 1.0, xyz: vec3f(0.0, 0.0, 0.0))
+}
+
+/// `aboutAxis` in f32.
+export fn aboutAxisf(axis: vec3f, angle: f32) -> Quatf {
+  if largest(axis) == 0.0 {
+    return noTurnf()
+  }
+  return Quatf(w: cos(angle * 0.5), xyz: unitOr(axis, axis) * sin(angle * 0.5))
+}
+
+/// `composeTurns` in f32.
+export fn composeTurnsf(outer: Quatf, inner: Quatf) -> Quatf {
+  return Quatf(
+    w: outer.w * inner.w - dot(outer.xyz, inner.xyz),
+    xyz: inner.xyz * outer.w + outer.xyz * inner.w + cross(outer.xyz, inner.xyz),
+  )
+}
+
+/// `reversed` in f32.
+export fn reversedf(q: Quatf) -> Quatf {
+  return Quatf(w: q.w, xyz: -q.xyz)
+}
+
+/// `renormalized` in f32.
+export fn renormalizedf(q: Quatf) -> Quatf {
+  let s = max(abs(q.w), largest(q.xyz))
+  if s == 0.0 {
+    return noTurnf()
+  }
+  let w = q.w / s
+  let xyz = q.xyz / s
+  let n = sqrt(w * w + dot(xyz, xyz))
+  return Quatf(w: w / n, xyz: xyz / n)
+}
+
+/// `turn` in f32.
+export fn turnf(q: Quatf, v: vec3f) -> vec3f {
+  let t = cross(q.xyz, v) * 2.0
+  return v + t * q.w + cross(q.xyz, t)
+}
+
+/// `turnBack` in f32.
+export fn turnBackf(q: Quatf, v: vec3f) -> vec3f {
+  return turnf(reversedf(q), v)
+}
+
+/// `toMat3` in f32.
+export fn toMat3f(q: Quatf) -> Mat3f {
+  return Mat3f(
+    col0: turnf(q, vec3f(1.0, 0.0, 0.0)),
+    col1: turnf(q, vec3f(0.0, 1.0, 0.0)),
+    col2: turnf(q, vec3f(0.0, 0.0, 1.0)),
+  )
+}
+
+/// `slerp` in f32.
+export fn slerpf(from: Quatf, to: Quatf, t: f32) -> Quatf {
+  let a = renormalizedf(from)
+  let b = renormalizedf(to)
+  let c = a.w * b.w + dot(a.xyz, b.xyz)
+  let s: f32 = if c < -slerpTie { -1.0 } else { 1.0 }
+  let w = b.w * s
+  let xyz = b.xyz * s
+  let dw = a.w - w
+  let dv = a.xyz - xyz
+  let mw = a.w + w
+  let mv = a.xyz + xyz
+  let angle = 2.0 * atan2(sqrt(dw * dw + dot(dv, dv)), sqrt(mw * mw + dot(mv, mv)))
+  let sine = sin(angle)
+  var u = 1.0 - t
+  var v = t
+  if sine > 1e-6 {
+    u = sin((1.0 - t) * angle) / sine
+    v = sin(t * angle) / sine
+  }
+  return renormalizedf(Quatf(w: a.w * u + w * v, xyz: a.xyz * u + xyz * v))
+}
+
+/// `advanceWorld` in f32.
+export fn advanceWorldf(q: Quatf, omega: vec3f, dt: f32) -> Quatf {
+  return renormalizedf(composeTurnsf(aboutAxisf(omega, length(omega) * dt), q))
+}
+
+/// `advanceLocal` in f32.
+export fn advanceLocalf(q: Quatf, omega: vec3f, dt: f32) -> Quatf {
+  return renormalizedf(composeTurnsf(q, aboutAxisf(omega, length(omega) * dt)))
+}
+
+/// `rateWorld` in f32.
+export fn rateWorldf(q: Quatf, omega: vec3f) -> Quatf {
+  return composeTurnsf(Quatf(w: 0.0, xyz: omega * 0.5), q)
+}
+
+/// `rateLocal` in f32.
+export fn rateLocalf(q: Quatf, omega: vec3f) -> Quatf {
+  return composeTurnsf(q, Quatf(w: 0.0, xyz: omega * 0.5))
+}
+
+/// `addScaled` in f32.
+export fn addScaledf(q: Quatf, rate: Quatf, h: f32) -> Quatf {
+  return Quatf(w: q.w + rate.w * h, xyz: q.xyz + rate.xyz * h)
+}
+
+// Placements
+
+/// `toWorld` in f32.
+export fn toWorldf(p: Placementf, local: vec3f) -> vec3f {
+  return p.at + turnf(p.rotation, local)
+}
+
+/// `toLocal` in f32.
+export fn toLocalf(p: Placementf, world: vec3f) -> vec3f {
+  return turnBackf(p.rotation, world - p.at)
+}
+
+/// `composePlacements` in f32.
+export fn composePlacementsf(outer: Placementf, inner: Placementf) -> Placementf {
+  return Placementf(
+    at: toWorldf(outer, inner.at),
+    rotation: renormalizedf(composeTurnsf(outer.rotation, inner.rotation)),
+  )
+}
+
+/// `inversePlacement` in f32.
+export fn inversePlacementf(p: Placementf) -> Placementf {
+  let back = reversedf(p.rotation)
+  return Placementf(at: turnf(back, -p.at), rotation: back)
+}
+
+// Bases
+
+/// `basisAlong` in f32.
+export fn basisAlongf(forward: vec3f) -> Basisf {
+  let f = unitOr(forward, vec3f(0.0, 0.0, -1.0))
+  let s: f32 = if f.z < 0.0 { -1.0 } else { 1.0 }
+  let a = -1.0 / (s + f.z)
+  let right = vec3f(1.0 + s * f.x * f.x * a, s * (f.x * f.y * a), -s * f.x)
+  return Basisf(right: right, up: cross(right, f), forward: f)
+}
+
+/// `lookAt` in f32.
+export fn lookAtf(eye: vec3f, target: vec3f, up: vec3f) -> Basisf {
+  let f = unitOr(target - eye, vec3f(0.0, 0.0, -1.0))
+  let side = cross(f, unitOr(up, vec3f(0.0, 0.0, 0.0)))
+  let w = length(side)
+  if w <= parallelSine {
+    return basisAlongf(f)
+  }
+  let first = side / w
+  let square = first - f * dot(first, f)
+  let right = square / length(square)
+  return Basisf(right: right, up: cross(right, f), forward: f)
+}
+
+/// `inBasis` in f32.
+export fn inBasisf(basis: Basisf, v: vec3f) -> vec3f {
+  return vec3f(dot(v, basis.right), dot(v, basis.up), dot(v, basis.forward))
+}

@@ -18,3 +18,4 @@ Blind legs write a workbench against **draft** packages, so their names and argu
 ## Traps
 
 - **A leg is slow to check and run** → `setup.sh` copies `target/debug/wb` by default; set `WB_BIN` to a release build when there is one. (confirmed 2026-12-21)
+- **The probes and drafts are refused with A078 once the kit has packages of those names** → run them with a `wb` built at 9cc31d7d. (confirmed 2026-12-21)

@@ -1,0 +1,157 @@
+bench 1
+
+// The kit's `chance` package: shapes of randomness from uniform numbers YOU supply, each in
+// 0 ..< 1 — a Program passes `<rng>.next()`, a `gpu` function a hash of the pixel. This package
+// never holds an `Rng`: one function must give the same picture on both the CPU and the GPU.
+// Angles are radians. Names ending in f take and give f32 and `vec3f`, for `gpu` functions.
+// Import by name (`use chance { normalPair }`).
+
+/// The largest uniform in 0 ..< 1 as an f64, so a logarithm never sees 0.
+let nearOne: f64 = 0.9999999999999999
+
+/// The largest uniform in 0 ..< 1 as an f32: NOT the f64 one, which rounds to 1.0 here.
+let nearOneF: f32 = 0.99999994
+
+/// Two independent standard normals (mean 0, variance 1) from `<u1>` and `<u2>`, uniforms in
+/// 0 ..< 1, by Box-Muller. `<u1>` at exactly 0 gives (0, 0): the logarithm sees 1, not 0. A `<u1>` of 1
+/// or more is taken as the largest value below 1, so the radius stays finite.
+export fn normalPair(u1: f64, u2: f64) -> vec2 {
+  let r = sqrt(-2.0 * log(1.0 - min(u1, nearOne)))
+  let a = 2.0 * pi * u2
+  return vec2(r * cos(a), r * sin(a))
+}
+
+/// A point uniform over the unit disk, from `<u1>` and `<u2>`, uniforms in 0 ..< 1.
+export fn inDisk(u1: f64, u2: f64) -> vec2 {
+  let r = sqrt(u1)
+  let a = 2.0 * pi * u2
+  return vec2(r * cos(a), r * sin(a))
+}
+
+/// A point uniform over the unit sphere, from `<u1>` and `<u2>`, uniforms in 0 ..< 1: the height
+/// `z` falls from 1 at a `<u1>` of 0 toward -1, the angle around it is uniform.
+export fn onSphere(u1: f64, u2: f64) -> vec3 {
+  let z = 1.0 - 2.0 * u1
+  let r = sqrt(max(0.0, 1.0 - z * z))
+  let a = 2.0 * pi * u2
+  return vec3(r * cos(a), r * sin(a), z)
+}
+
+/// A unit direction in the hemisphere around the unit vector `<normal>`, likelier near it in
+/// proportion to the cosine of the angle from it (`<u1>` and `<u2>`, uniforms in
+/// 0 ..< 1, supply the point in the disk).
+/// `<normal>` must be of unit length (`normalize` it first): the result is then of unit length
+/// for every direction of it, straight down (0, 0, -1) included.
+export fn cosineDirection(normal: vec3, u1: f64, u2: f64) -> vec3 {
+  let d = inDisk(u1, u2)
+  let z = sqrt(max(0.0, 1.0 - u1))
+  let s = if normal.z < 0.0 { -1.0 } else { 1.0 }
+  let a = -1.0 / (s + normal.z)
+  let b = normal.x * normal.y * a
+  let t = vec3(1.0 + s * normal.x * normal.x * a, s * b, -s * normal.x)
+  let w = vec3(b, s + normal.y * normal.y * a, -normal.y)
+  return t * d.x + w * d.y + normal * z
+}
+
+/// One round of the mixer every hash goes through: xor-shifts and wrapping multiplies by odd
+/// constants, so each output bit depends on every input bit.
+fn mix(x: int) -> int {
+  var h = x
+  h = (h ^ ((h >> 16) & 65535)) *% 1540483477
+  h = (h ^ ((h >> 13) & 524287)) *% 1540483477
+  return h ^ ((h >> 16) & 65535)
+}
+
+/// A uniform in 0 ..< 1 that depends only on `<key>` and `<stream>`: the same on every run and
+/// every engine. Different `<stream>` values at one `<key>` give independent-looking values, so take one
+/// stream for each number a sample needs.
+// The key and the stream are each scrambled by `mix` BEFORE they meet, and the combination is
+// mixed again: a sum or product of the two before the first mixing step makes one stream another
+// one shifted by a fixed key offset. The constant added to the key keeps (0, 0) from hashing
+// to 0, which every step of `mix` leaves at 0.
+export fn hashUniform(key: int, stream: int = 0) -> f64 {
+  let ks = mix(key *% 747796405 +% 1013904223)
+  let ss = mix(stream *% 289133645)
+  let h = mix(ks ^ ss)
+  return f64(h & 1073741823) / 1073741824.0
+}
+
+/// A uniform integer in 0 ..< `<count>`, from the uniform `<u>`. A `<count>` of 0 or less has no
+/// such integer: the run stops (an `index` trap), as taking an item from an empty list does.
+export fn intBelow(u: f64, count: int) -> int {
+  if count <= 0 {
+    let empty: [int] = []
+    return empty[0]
+  }
+  let n = int(floor(u * f64(count)))
+  if n < 0 {
+    return 0
+  }
+  if n >= count {
+    return count - 1
+  }
+  return n
+}
+
+/// `normalPair` with f32 uniforms, for `gpu` functions.
+export fn normalPairf(u1: f32, u2: f32) -> vec2f {
+  // A GPU may give log(1.0) as a hair above 0, whose square root here would be nan.
+  let r = sqrt(max(f32(0.0), f32(-2.0) * log(f32(1.0) - min(u1, nearOneF))))
+  let a = f32(2.0) * f32(pi) * u2
+  return vec2f(r * cos(a), r * sin(a))
+}
+
+/// `inDisk` with f32 uniforms, for `gpu` functions.
+export fn inDiskf(u1: f32, u2: f32) -> vec2f {
+  let r = sqrt(u1)
+  let a = f32(2.0) * f32(pi) * u2
+  return vec2f(r * cos(a), r * sin(a))
+}
+
+/// `onSphere` with f32 uniforms, for `gpu` functions.
+export fn onSpheref(u1: f32, u2: f32) -> vec3f {
+  let z = f32(1.0) - f32(2.0) * u1
+  let r = sqrt(max(f32(0.0), f32(1.0) - z * z))
+  let a = f32(2.0) * f32(pi) * u2
+  return vec3f(r * cos(a), r * sin(a), z)
+}
+
+/// `cosineDirection` with f32 uniforms, for `gpu` functions.
+export fn cosineDirectionf(normal: vec3f, u1: f32, u2: f32) -> vec3f {
+  let d = inDiskf(u1, u2)
+  let z = sqrt(max(f32(0.0), f32(1.0) - u1))
+  let s = if normal.z < f32(0.0) { f32(-1.0) } else { f32(1.0) }
+  let a = f32(-1.0) / (s + normal.z)
+  let b = normal.x * normal.y * a
+  let t = vec3f(f32(1.0) + s * normal.x * normal.x * a, s * b, -s * normal.x)
+  let w = vec3f(b, s + normal.y * normal.y * a, -normal.y)
+  return t * d.x + w * d.y + normal * z
+}
+
+/// `hashUniform` cut to the 24 bits an f32 holds, so it stays below 1, for `gpu` functions.
+export fn hashUniformf(key: int, stream: int = 0) -> f32 {
+  let ks = mix(key *% 747796405 +% 1013904223)
+  let ss = mix(stream *% 289133645)
+  let h = mix(ks ^ ss)
+  return f32((h >> 6) & 16777215) / f32(16777216.0)
+}
+
+/// `intBelow` with an f32 uniform, for `gpu` functions. A shader cannot stop, so here a
+/// `<count>` of 0 or less gives 0: test `<count>` yourself where that can happen. An f32 uniform
+/// carries 24 bits: the integers are even for a small `<count>`, but as it nears 16777216 some
+/// come out twice as often as others, and past it not every one can.
+// `[gpu.whole]`: clamped into a statically ranged f32, floored, then converted. `f32(count)` can
+// round up past `count`, so the integer is held below `count` again.
+export fn intBelowf(u: f32, count: int) -> int {
+  if count <= 0 {
+    return 0
+  }
+  let n = f32(count)
+  let x = min(max(u * n, f32(0.0)), n - f32(1.0))
+  let fx: f32 in 0.0...2147483520.0 = x.clamped()
+  let i = int(floor(fx))
+  if i >= count {
+    return count -% 1
+  }
+  return i
+}

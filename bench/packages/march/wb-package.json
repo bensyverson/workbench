@@ -1,0 +1,10 @@
+{
+  "name": "march",
+  "version": "0.1.0",
+  "description": "The kit's time steps in Bench: eulerStep (semi-implicit Euler), verletStep (velocity Verlet) and rk4Step (classical RK4), generic over the state, f64 and f32 steps; none picks a step size.",
+  "modules": ["march.bench"],
+  "files": {
+    "README.md": "sha256-Qo3fP3OcsY9bf2qqJWU55lvZ/ci1LZxkKLiJL6hqEKg=",
+    "march.bench": "sha256-z8YZaKSPQHnluStMUxVY17eGo2UlEpj8yRion5auzu0="
+  }
+}

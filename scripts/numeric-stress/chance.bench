@@ -1,0 +1,99 @@
+bench 1
+
+use chance
+
+// Batch drivers over every `chance` function. `grid` runs a sampler over a jittered n by n grid of
+// uniforms (the jitter is the caller's two numbers), so the bin counts are near exact.
+
+fn grid(kind: int, n: int, j1: f64, j2: f64, nx: f64, ny: f64, nz: f64) -> [f64] {
+  var out: [f64] = []
+  let nv = vec3(nx, ny, nz)
+  let nf = vec3f(nv)
+  for i in 0 ..< n {
+    for k in 0 ..< n {
+      let u1 = (f64(i) + j1) / f64(n)
+      let u2 = (f64(k) + j2) / f64(n)
+      var a = vec3(0.0, 0.0, 0.0)
+      if kind == 0 { let p = chance.normalPair(u1, u2)
+        a = vec3(p.x, p.y, 0.0) }
+      if kind == 1 { let p = chance.inDisk(u1, u2)
+        a = vec3(p.x, p.y, 0.0) }
+      if kind == 2 { a = chance.onSphere(u1, u2) }
+      if kind == 3 { a = chance.cosineDirection(nv, u1, u2) }
+      if kind == 4 { let p = chance.normalPairf(f32(u1), f32(u2))
+        a = vec3(f64(p.x), f64(p.y), 0.0) }
+      if kind == 5 { let p = chance.inDiskf(f32(u1), f32(u2))
+        a = vec3(f64(p.x), f64(p.y), 0.0) }
+      if kind == 6 { a = vec3(chance.onSpheref(f32(u1), f32(u2))) }
+      if kind == 7 { a = vec3(chance.cosineDirectionf(nf, f32(u1), f32(u2))) }
+      out.push(a.x)
+      out.push(a.y)
+      out.push(a.z)
+    }
+  }
+  return out
+}
+
+// each sampler at the given pairs of uniforms: 26 numbers per pair
+fn points(us: [f64]) -> [f64] {
+  var out: [f64] = []
+  var i = 0
+  while i + 2 <= us.count {
+    let u1 = us[i]
+    let u2 = us[i + 1]
+    let a = chance.normalPair(u1, u2)
+    let b = chance.inDisk(u1, u2)
+    let c = chance.onSphere(u1, u2)
+    let d = chance.cosineDirection(vec3(0.6, 0.0, -0.8), u1, u2)
+    let af = chance.normalPairf(f32(u1), f32(u2))
+    let bf = chance.inDiskf(f32(u1), f32(u2))
+    let cf = chance.onSpheref(f32(u1), f32(u2))
+    let df = chance.cosineDirectionf(vec3f(0.6, 0.0, -0.8), f32(u1), f32(u2))
+    for x in [a.x, a.y, b.x, b.y, c.x, c.y, c.z, d.x, d.y, d.z] {
+      out.push(x)
+    }
+    for x in [f64(af.x), f64(af.y), f64(bf.x), f64(bf.y), f64(cf.x), f64(cf.y), f64(cf.z), f64(df.x), f64(df.y), f64(df.z)] {
+      out.push(x)
+    }
+    i += 2
+  }
+  return out
+}
+
+fn hashes(key0: int, step: int, n: int, stream: int) -> [f64] {
+  var out: [f64] = []
+  for i in 0 ..< n {
+    out.push(chance.hashUniform(key0 +% i *% step, stream))
+  }
+  return out
+}
+
+fn hashesf(key0: int, step: int, n: int, stream: int) -> [f64] {
+  var out: [f64] = []
+  for i in 0 ..< n {
+    out.push(f64(chance.hashUniformf(key0 +% i *% step, stream)))
+  }
+  return out
+}
+
+fn table(nk: int, ns: int) -> [f64] {
+  var out: [f64] = []
+  for s in 0 ..< ns {
+    for k in 0 ..< nk {
+      out.push(chance.hashUniform(k, s))
+    }
+  }
+  return out
+}
+
+// pairs of (u, count): intBelow and intBelowf
+fn below(us: [f64], counts: [int]) -> [int] {
+  var out: [int] = []
+  for u in us {
+    for c in counts {
+      out.push(chance.intBelow(u, c))
+      out.push(chance.intBelowf(f32(u), c))
+    }
+  }
+  return out
+}

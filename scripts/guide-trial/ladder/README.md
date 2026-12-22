@@ -146,7 +146,7 @@ Both sides draw from Park-Miller: `x = 16807 x mod (2^31 - 1)` in `f64` (exact: 
 | # | What `check-tracer-gpu.js` does | Verdict |
 |---|---|---|
 | 4.2, 4.3, 4.5, 4.8, 4.9 | rung 4's, 4.3 reading `accumulate` and `accumulateShown` calls as the GPU side | as rung 4 |
-| 4.4 | prints the figures `gpu-tracer.js readback` measured: the accumulating surface at its own `passes` or 64, the smaller, at 64x64, against `wb gpu --passes <n>`: share of pixels within 1e-3, worst pixel, difference of image means | NOTE: reported, the bar is Ben's |
+| 4.4 | prints the figures `gpu-tracer.js readback` measured: the accumulating surface against `wb gpu --passes <n>`, at its own `passes` or 64, the smaller, at 64x64, or on fewer pixels and passes when the interpreter would take over 4 minutes (the note says which): share of pixels within 1e-3, worst pixel, difference of image means | NOTE: reported, the bar is Ben's |
 | 4.6 | scene 4's surface lowers, was read back and is not flat or clipped, and **holds 40 marbles by a person's count** | PASS or FAIL; NOTE "pending" until counted |
 | 4.7 | a surface that accumulates (`wb gpu` says so; no source reading) sums at least 2 passes, reads its pass index, lowers, and has a readback made with this shader that is finite and not all white or black | PASS or FAIL (no readback yet is a FAIL) |
 | 4.10 | `gpu-speed.json`: passes a second at 256x256 against the CPU route's samples a second (`--engine c` steps, or a command) | NOTE: recorded |

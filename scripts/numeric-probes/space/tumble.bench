@@ -1,0 +1,200 @@
+bench 1
+
+// A box tumbling with no torque, spun about its middle axis with a small wobble: it flips over
+// again and again. The integrator is the few lines of RK4 below, on `rateLocal` and
+// `addScaled`, renormalizing only after the whole step.
+
+use view { Node, Box, View, Extent, Color, el, text, hex, surface, col, label }
+use space { Quat, noTurn, renormalized, turn, rateLocal, addScaled, Quatf, turnBackf, lookAtf, Basisf }
+
+/// A box of mass 1 with side lengths along its own x, y and z, and its spin at the start.
+pub builder Tumbler {
+  lengthX: f64 in 0.2...4 = 3.0,
+  lengthY: f64 in 0.2...4 = 2.0,
+  lengthZ: f64 in 0.2...4 = 0.8,
+  spinX: f64 in -10...10 = 0.04,
+  spinY: f64 in -10...10 = 4.0,
+  spinZ: f64 in -10...10 = 0.04,
+}
+
+record Body { q: Quat, w: vec3 }
+
+record Sample { t: f64, w: vec3 }
+
+record State {
+  body: Body,
+  time: f64 = 0.0,
+  ticks: int = 0,
+  history: [Sample] = [],
+  out energy0: f64 = 0.0,
+  out energy: f64 = 0.0,
+  out momentum0: f64 = 0.0,
+  out momentum: f64 = 0.0,
+  /// Times the spin about the middle axis has changed sign.
+  out flips: int = 0,
+  side: int = 1,
+}
+
+fn inertia(p: Tumbler) -> vec3 {
+  let x = p.lengthX * p.lengthX
+  let y = p.lengthY * p.lengthY
+  let z = p.lengthZ * p.lengthZ
+  return vec3(y + z, x + z, x + y) / 12.0
+}
+
+/// Euler's equations with no torque, and the turn's rate from the spin in the body's frame.
+fn rate(b: Body, i: vec3) -> Body {
+  let l = vec3(i.x * b.w.x, i.y * b.w.y, i.z * b.w.z)
+  let t = cross(l, b.w)
+  return Body(q: rateLocal(b.q, b.w), w: vec3(t.x / i.x, t.y / i.y, t.z / i.z))
+}
+
+fn along(b: Body, r: Body, h: f64) -> Body {
+  return Body(q: addScaled(b.q, r.q, h), w: b.w + r.w * h)
+}
+
+fn rk4(b: Body, i: vec3, h: f64) -> Body {
+  let k1 = rate(b, i)
+  let k2 = rate(along(b, k1, h / 2.0), i)
+  let k3 = rate(along(b, k2, h / 2.0), i)
+  let k4 = rate(along(b, k3, h), i)
+  let sum = along(along(along(k1, k2, 2.0), k3, 2.0), k4, 1.0)
+  var next = along(b, sum, h / 6.0)
+  next.q = renormalized(next.q)
+  return next
+}
+
+fn energyOf(b: Body, i: vec3) -> f64 {
+  return 0.5 * (i.x * b.w.x * b.w.x + i.y * b.w.y * b.w.y + i.z * b.w.z * b.w.z)
+}
+
+fn momentumOf(b: Body, i: vec3) -> vec3 {
+  return turn(b.q, vec3(i.x * b.w.x, i.y * b.w.y, i.z * b.w.z))
+}
+
+pub language Tumbler {
+  fn clock(p: Tumbler) -> Clock {
+    return .tick(seconds: 1 / 60)
+  }
+  fn init(p: Tumbler) -> State {
+    let b = Body(q: noTurn(), w: vec3(p.spinX, p.spinY, p.spinZ))
+    let i = inertia(p)
+    return State(body: b, energy0: energyOf(b, i), energy: energyOf(b, i),
+      momentum0: length(momentumOf(b, i)), momentum: length(momentumOf(b, i)))
+  }
+  fn step(st: inout State, p: Tumbler, t: Time) {
+    let i = inertia(p)
+    for n in 0 ..< 8 {
+      st.body = rk4(st.body, i, t.dt / 8.0)
+      st.time += t.dt / 8.0
+    }
+    st.ticks += 1
+    st.energy = energyOf(st.body, i)
+    st.momentum = length(momentumOf(st.body, i))
+    if st.body.w.y * f64(st.side) < -2.0 {
+      st.side = -st.side
+      st.flips += 1
+    }
+    if st.ticks % 3 == 0 {
+      st.history.push(Sample(t: st.time, w: st.body.w))
+      if st.history.count > 400 {
+        st.history.removeFirst()
+      }
+    }
+  }
+  fn text(st: State, p: Tumbler) -> String {
+    return "t {st.time:.1}, flips {st.flips}, energy {st.energy:.9} from {st.energy0:.9}, momentum {st.momentum:.9} from {st.momentum0:.9}"
+  }
+}
+
+pub let tumble = Tumbler()
+
+/// The box seen by a camera whose up is the starting angular momentum's axis, one ray a pixel.
+fn pixel(uv: vec2f, q: Quatf, half: vec3f, eye: vec3f, cam: Basisf) -> vec4f {
+  let dir = normalize(cam.forward * 2.4 + cam.right * uv.x + cam.up * uv.y)
+  let o = turnBackf(q, eye)
+  let d = turnBackf(q, dir)
+  let dx = if abs(d.x) < 1e-6 { 1e-6 } else { d.x }
+  let dy = if abs(d.y) < 1e-6 { 1e-6 } else { d.y }
+  let dz = if abs(d.z) < 1e-6 { 1e-6 } else { d.z }
+  let ax = (-half.x - o.x) / dx
+  let bx = (half.x - o.x) / dx
+  let ay = (-half.y - o.y) / dy
+  let by = (half.y - o.y) / dy
+  let az = (-half.z - o.z) / dz
+  let bz = (half.z - o.z) / dz
+  let near = max(min(ax, bx), max(min(ay, by), min(az, bz)))
+  let far = min(max(ax, bx), min(max(ay, by), max(az, bz)))
+  if near > far || near < 0.0 {
+    return vec4f(0.1, 0.11, 0.13, 1.0)
+  }
+  // Red faces are +x and -x, green +y and -y, blue +z and -z; the minus side is pale.
+  let hit = o + d * near
+  var c = vec3f(0.0, 0.0, 0.0)
+  if near == min(ax, bx) {
+    c = if hit.x > 0.0 { vec3f(0.85, 0.2, 0.2) } else { vec3f(0.95, 0.7, 0.7) }
+  } else if near == min(ay, by) {
+    c = if hit.y > 0.0 { vec3f(0.2, 0.65, 0.3) } else { vec3f(0.7, 0.9, 0.75) }
+  } else {
+    c = if hit.z > 0.0 { vec3f(0.2, 0.4, 0.85) } else { vec3f(0.7, 0.78, 0.95) }
+  }
+  return vec4f(c.x, c.y, c.z, 1.0)
+}
+
+frame picture: unit
+frame square: 2 in picture
+frame plot: 2
+
+pub ui Tumbler {
+  page = .row(items: [
+    (3, .pane(view: box)),
+    (2, .column(items: [(2, .pane(view: spin)), (1, .pane(view: readout)), (2, .editor)])),
+  ])
+
+  frame square(st: State, p: Tumbler) -> Extent {
+    return Extent(min: vec2(-1.0, -1.0), max: vec2(1.0, 1.0), y: .up)
+  }
+
+  /// The box
+  fn box(st: State, p: Tumbler, v: View) -> Node @ square {
+    let q = Quatf(w: f32(st.body.q.w), xyz: vec3f(st.body.q.xyz))
+    let half = vec3f(vec3(p.lengthX, p.lengthY, p.lengthZ) * 0.5)
+    let eye = vec3f(3.0, 2.5, 6.5)
+    let cam = lookAtf(eye, vec3f(0.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0))
+    return el(.svg, .(), [
+      surface((uv) => pixel(uv, q, half, eye, cam), .(x: -1.0, y: -1.0, width: 2.0, height: 2.0)),
+    ])
+  }
+
+  frame plot(st: State, p: Tumbler) -> Extent {
+    let first = st.history.get(0)?.t ?? 0.0
+    let last = st.history.last?.t ?? 0.0
+    return Extent(min: vec2(first, -5.5), max: vec2(max(last, first + 4.0), 5.5), y: .up)
+  }
+
+  /// Spin in the box's frame: x red, y (the middle axis) green, z blue
+  fn spin(st: State, p: Tumbler, v: View) -> Node @ plot {
+    var x: [vec2] = []
+    var y: [vec2] = []
+    var z: [vec2] = []
+    for s in st.history {
+      x.push(vec2(s.t, s.w.x))
+      y.push(vec2(s.t, s.w.y))
+      z.push(vec2(s.t, s.w.z))
+    }
+    return el(.svg, .(), [
+      el(.polyline, .(points: x, stroke: hex(0xd93333), strokeWidth: 2.0, fill: .noPaint), []),
+      el(.polyline, .(points: y, stroke: hex(0x33a64d), strokeWidth: 2.0, fill: .noPaint), []),
+      el(.polyline, .(points: z, stroke: hex(0x3366d9), strokeWidth: 2.0, fill: .noPaint), []),
+    ])
+  }
+
+  /// Readout
+  fn readout(st: State, p: Tumbler, v: View) -> Box {
+    return col(.(gap: 4.0, pad: 8.0), [
+      label("t {st.time:.1} s, flips {st.flips}", .(bold: true)),
+      label("energy {st.energy:.9} (started {st.energy0:.9})", .()),
+      label("momentum {st.momentum:.9} (started {st.momentum0:.9})", .()),
+    ])
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "chance",
+  "version": "0.1.0",
+  "description": "The kit's sampling shapes in Bench: normalPair, inDisk, onSphere, cosineDirection, hashUniform and intBelow, from uniform numbers the caller supplies (never an Rng), f64 and f32 forms.",
+  "modules": ["chance.bench"],
+  "files": {
+    "README.md": "sha256-38bqK4YAqIcG19EN+JHz0joSwhe0FWM6nt9hQpP9LE0=",
+    "chance.bench": "sha256-xHjPEb1Z+A59U2v3VdTVc4ApByl6zFM6BBe8RvR1770="
+  }
+}

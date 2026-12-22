@@ -56,6 +56,8 @@ What worked: all three 3D legs used `lookAt` and none wrote the basis that gives
 1. **Renormalizing in RK4's combine function drops it to second order.** `rk4Step` chains that function over its own stages. The drift of angular momentum after 10 s divides by 16 per halving of the step with a plain function and by 4 with a renormalizing one. A form that sums the stages and applies the function once keeps 16 either way. `wb bench run scripts/numeric-trial/probes/along-order.bench drift '[<n>,<true or false>]'` and `single '[<n>]'`, `<n>` = 600, 1200, 2400.
 2. **`hashUniform`'s streams are one stream shifted.** Stream 1 at `<key>` is stream 0 at `<key>` - 213,608,135, for every key (`wb bench run scripts/numeric-trial/probes/hash-streams.bench shared '[1000]'` gives 1000). The dice leg found it and limited its seeds. The draft's own smoke run passed, as `roots`' tests did: the real package's oracle must test independence across streams, not only within one.
 
+> **Since the packages shipped (2026-12-21):** the two probes above import the draft packages, so a current `wb` refuses them (A078: a built-in has the name). `scripts/numeric-stress/stress.py` now measures both properties on the shipped packages: `--only march` and `--only hash`.
+
 ## Recommended signatures
 
 `f` forms mirror each `space` and `chance` function with `f32`, `vec2f`, `vec3f` and `…f` records; `march` takes an `f32` step under `…f`. (Writing them: `pi` is `f64`, so an `f` form needs `f32(pi)`.)

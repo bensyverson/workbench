@@ -2,7 +2,8 @@
 // shaders with the real web/gpu.js in a headless browser (`sleepy`) and leaves what it measured in `<leg>.run/`, which
 // check-tracer-gpu.js reads.
 //   node gpu-tracer.js readback <leg>   4.4, 4.6, 4.7: the accumulating surface at its own passes or 64, and scene 4,
-//                                       each at 64x64, against `wb gpu`'s reference; writes gpu-readback.json, *.bin and *.png
+//                                       each at 64x64; the first is compared with `wb gpu`'s reference, on fewer pixels and
+//                                       passes when the interpreter is slow; writes gpu-readback.json, *.bin and *.png
 //   node gpu-tracer.js speed <leg> --samples-per-step <n> [--program <name>] [--file <f>]
 //                                       4.10: passes a second at 256x256 against the CPU route's samples a second, the CPU
 //                                       route being the Program's clocked step (`wb bench play --engine c`)
@@ -24,6 +25,10 @@ export const READ_SIDE = 64;
 export const SPEED_SIDE = 256;
 /** The most passes a readback sums. */
 export const READ_PASSES = 64;
+/** The longest the interpreter's reference may take, seconds by estimate: a path tracer takes about 13 ms a sample. */
+const REFERENCE_SECONDS = 240;
+/** The comparisons to try, largest first. */
+const COMPARISONS = [[64, 64], [32, 64], [32, 16], [16, 16], [16, 4], [8, 4], [8, 2]];
 /** A speed measure wants at least this long, seconds. */
 const MEASURE = 4;
 
@@ -34,6 +39,15 @@ const MEASURE = 4;
 export function speedRecord(m) {
   const gpuSamplesPerSecond = m.passesPerSecond * SPEED_SIDE * SPEED_SIDE;
   return { ...m, gpuSamplesPerSecond, ratio: gpuSamplesPerSecond / m.cpuSamplesPerSecond };
+}
+
+/**
+ * The grid and passes of the GPU against CPU comparison: the largest the interpreter can finish.
+ * @param {number} secondsPerSample one pixel of one pass on the interpreter @param {number} ownPasses the surface's own
+ */
+export function comparisonSize(secondsPerSample, ownPasses) {
+  const sizes = COMPARISONS.map(([side, passes]) => ({ side, passes: Math.min(passes, ownPasses) }));
+  return sizes.find((c) => c.side * c.side * c.passes * secondsPerSample <= REFERENCE_SECONDS) ?? sizes[sizes.length - 1];
 }
 
 /** @param {string} why @returns {never} */
@@ -55,6 +69,7 @@ function legWb(leg) {
  */
 function shaderAt(wb, leg, s, side, passes) {
   const r = wbGpu(wb, leg, s, ["--grid", String(side), "--json", ...(passes === undefined ? [] : ["--passes", String(passes)])]);
+  if (r.signal) die(`wb gpu was stopped by ${r.signal} on ${named(s)} (its time limit is 10 minutes) at a grid of ${side}, ${passes ?? "no"} passes`);
   if (r.status !== 0) die(`wb gpu failed on ${named(s)}: ${(r.stderr || r.stdout).slice(0, 500)}`);
   return JSON.parse(r.stdout);
 }
@@ -78,6 +93,16 @@ function accumulating(/** @type {string} */ wb, /** @type {string} */ leg, /** @
     const ref = j.sets[0].reference;
     return ref.some((/** @type {number} */ v, /** @type {number} */ i) => i % 4 !== 3 && Math.abs(v - ref[i % 4]) > 0.02);
   }) ?? acc[0] ?? null;
+}
+
+/** Seconds the interpreter takes for one pixel of one pass, without the cost of starting. */
+function secondsPerSample(/** @type {string} */ wb, /** @type {string} */ leg, /** @type {import("./accum.js").Found} */ s) {
+  const timed = (/** @type {number} */ side) => {
+    const t = performance.now();
+    shaderAt(wb, leg, s, side, 1);
+    return (performance.now() - t) / 1000;
+  };
+  return Math.max(0, timed(12) - timed(1)) / (12 * 12 - 1);
 }
 
 /** The `<name> = <count>` of each list capture the shader reads, from `wb gpu`'s text (evidence for a person's count). */
@@ -112,11 +137,14 @@ function readbackVerb(leg) {
 
   const shaders = targets.map((t) => {
     const passes = t.at.passes === undefined ? undefined : Math.min(t.at.passes, READ_PASSES);
-    // the reference is wanted only for the accumulating surface; scene 4's needs no more than one pass of the interpreter
-    const j = shaderAt(wb, leg, t.at, READ_SIDE, passes === undefined ? undefined : t.what === "accumulate" ? passes : 1);
-    return { ...t, passes: passes ?? 1, j };
+    // the picture needs only the words of a draw, which do not depend on the passes: one pass of the interpreter
+    const j = shaderAt(wb, leg, t.at, READ_SIDE, passes === undefined ? undefined : 1);
+    if (t.what !== "accumulate") return { ...t, passes: passes ?? 1, j };
+    const size = comparisonSize(secondsPerSample(wb, leg, t.at), t.at.passes ?? 1);
+    return { ...t, passes: passes ?? 1, j, compared: { ...size, j: shaderAt(wb, leg, t.at, size.side, size.passes) } };
   });
-  const out = draw(sleepy, shaders.map((t) => jobOf(t.j, t.passes)));
+  const comparisons = shaders.flatMap((t) => ("compared" in t && t.compared ? [t.compared] : []));
+  const out = draw(sleepy, [...shaders.map((t) => jobOf(t.j, t.passes)), ...comparisons.map((c) => jobOf(c.j, c.passes))]);
   console.log(rendererLine(/** @type {any} */ (out.renderer)));
   /** @type {Record<string, unknown>} */
   const records = {};
@@ -127,11 +155,14 @@ function readbackVerb(leg) {
     const bin = `gpu-${t.what}.bin`;
     writeFileSync(join(runDir, bin), Buffer.from(data.buffer));
     writeFileSync(join(runDir, `gpu-${t.what}.png`), pngOf(data, READ_SIDE, READ_SIDE));
+    const compared = "compared" in t ? t.compared : undefined;
+    const small = compared && out.jobs[shaders.length + comparisons.indexOf(compared)];
+    if (small?.error) return console.log(`${t.what}: the GPU refused the comparison of ${named(t.at)}: ${small.error}`);
     const rec = {
       file: t.at.file, program: t.at.program, surface: t.at.surface, set: t.at.set ?? "",
       passes: t.passes, ownPasses: t.at.passes ?? 1, width: READ_SIDE, height: READ_SIDE,
       shader: t.at.sha, bin, renderer: out.renderer?.renderer,
-      ...(t.what === "accumulate" ? { figures: figures(data, t.j.sets[0].reference, READ_SIDE) } : { lists: listCounts(wb, leg, t.at) }),
+      ...(compared && small ? { compared: { side: compared.side, passes: compared.passes }, figures: figures(floats(small.sets[0]), compared.j.sets[0].reference, compared.side) } : { lists: listCounts(wb, leg, t.at) }),
     };
     records[t.what] = rec;
     console.log(`${t.what}: ${named(t.at)}, ${t.passes} pass(es) read into ${join(runDir, `gpu-${t.what}.png`)}${"figures" in rec ? `; ${JSON.stringify(rec.figures)}` : `; lists: ${rec.lists?.join(", ") || "none"}`}`);
