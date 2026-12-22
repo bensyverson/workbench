@@ -35,7 +35,7 @@ pub use wall::WallSource;
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
 use crate::chrome::status_run::{RunStatus, StatusRun};
 use crate::live::{Commit, Live, OPEN_FAILED, Reply, Timeline};
-use crate::live_bench::{LiveBench, UNSETTLED_LOOP, Unsettled};
+use crate::live_bench::{LiveBench, UNSETTLED_LOOP, Unsettled, is_workbench_file};
 use crate::run::run_job;
 use crate::sources::sources_of;
 use bench_wasm::engine::Compiler;
@@ -429,6 +429,15 @@ impl SessionRun {
         let job = if clean && opened_since(job) {
             plain = without_log(job, job_kind::TEXT);
             &plain
+        } else {
+            job
+        };
+        // A workbench's run keeps no log to replay: it is opened as after a trap, composed, with a new number and the
+        // writes handed over beside it, so that a repeat is said to have been sent.
+        let composed;
+        let job = if matches!(job.kind, job_kind::RECOVER | job_kind::RECOVER_THEN_TEXT) && is_workbench_file(job) {
+            composed = without_log(job, job_kind::TEXT);
+            &composed
         } else {
             job
         };

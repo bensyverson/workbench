@@ -102,6 +102,11 @@ impl<'a> Run<'a> {
         self.effects.is_open(asked)
     }
 
+    /// Whether the state has started over since it pushed `asked`: the one in force has never heard of it.
+    pub fn started_over(&self, asked: &Asked) -> bool {
+        self.restarts.len() > asked.restarts as usize
+    }
+
     /// A `Fetch`, an `Ask` or an `Invoke` an earlier worker of this run handed over and this run has not asked again: it takes an
     /// outcome as any other. Which it is, is read from where it goes, as the run may no longer declare its port.
     pub fn adopt(&mut self, t: Seconds, port: String, answers: String, request: Value) -> Option<Asked> {

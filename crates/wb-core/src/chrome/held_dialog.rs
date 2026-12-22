@@ -38,6 +38,12 @@ impl HeldAct {
 /// The attribute that says which button a node is.
 const ACT: &str = "data-wb-act";
 
+/// Whose request it is: a workbench file has no one Program to name.
+pub enum Asker {
+    Program(String),
+    File(String),
+}
+
 /// The write on the dialog.
 pub struct Card {
     /// Tells this write from every other the dialog has shown.
@@ -46,8 +52,8 @@ pub struct Card {
     pub waiting: usize,
     /// An equal write was already sent, by an earlier run of the file.
     pub again: bool,
-    /// Who asks: the Program, and the port the request left by.
-    pub program: String,
+    /// Who asks, and the port the request left by.
+    pub from: Asker,
     pub port: String,
     pub what: Written,
 }
@@ -167,9 +173,13 @@ fn dialog(card: &Card) -> DomNode {
         1 => String::new(),
         n => format!(" {n} wait; this is the oldest."),
     };
+    let (kind, name) = match &card.from {
+        Asker::Program(name) => ("Program", name),
+        Asker::File(name) => ("file", name),
+    };
     let who = format!(
-        "From the Program \u{201c}{}\u{201d}, port \u{201c}{}\u{201d}.{waiting}",
-        card.program, card.port
+        "From the {kind} \u{201c}{name}\u{201d}, port \u{201c}{}\u{201d}.{waiting}",
+        card.port
     );
     let mut kids = vec![
         said("h2", "wb-held-title", "Send this request?"),
@@ -245,7 +255,7 @@ mod tests {
             serial: 1,
             waiting: 1,
             again: false,
-            program: "p".to_owned(),
+            from: Asker::Program("p".to_owned()),
             port: "out".to_owned(),
             what: Written {
                 warning,

@@ -25,7 +25,9 @@ use crate::live_bench_views::PartControls;
 use crate::live_host::Cache;
 use crate::nodes::Nodes;
 use crate::page;
+use crate::session_run::log_kind;
 use crate::slider_row::{Drawn, Slider};
+use crate::sources::sources_of;
 use crate::tab_title::{readable, title_of, told_apart};
 use bench_check::{FileId, SourceProvider, UiEntryKind, check};
 use bench_eval::{Budget, Program};
@@ -36,7 +38,7 @@ use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use version::Version;
 use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
-use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFile, Seen};
+use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFile, RunJob, Seen};
 use wb_base::{Severity, Value};
 use wb_run::composed::{Cell, Hits, WireRec};
 use wb_run::{
@@ -453,6 +455,20 @@ struct Composition {
     first: wb_run::FirstStates,
 }
 
+/// Whether `job`'s text is a workbench file. One that does not check is taken at its word: it uses `workbench`, and the
+/// kept log opens no Program's run.
+pub(crate) fn is_workbench_file(job: &RunJob) -> bool {
+    let provider = sources_of(&job.files);
+    let ck = check(&job.name, &job.text, &provider);
+    if ck.ok() {
+        let built = Program::build(&ck, Budget::default());
+        return built.is_ok_and(|b| !wb_workbench::workbenches(&ck, &b.program).is_empty());
+    }
+    let uses = bench_syntax::parse(&job.text).file.uses;
+    uses.iter().any(|u| !u.is_file && u.path == "workbench")
+        && !job.log.entries.iter().any(|e| e.kind == log_kind::START)
+}
+
 /// Composes the first workbench of `text`. `Ok(None)` when it holds none; the message when it holds one that does not
 /// compose (the composition's first error).
 fn compose_text(provider: &dyn SourceProvider, name: &str, text: &str) -> Result<Option<Composition>, String> {
@@ -859,6 +875,11 @@ impl LiveBench {
     /// The requests the parts' committed steps pushed since the last call.
     pub fn take_requests(&mut self) -> Vec<wb_run::Asked> {
         self.inner.run.take_requests()
+    }
+
+    /// `WorkbenchRun::started_over`.
+    pub fn started_over(&self, asked: &wb_run::Asked) -> bool {
+        self.inner.run.started_over(asked)
     }
 
     /// `WorkbenchRun::awaits`.

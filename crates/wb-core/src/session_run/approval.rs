@@ -4,8 +4,9 @@
 //! `wb run`'s responses and its policy file stand for the person (`headless/policy.rs`).
 
 use super::SessionRun;
+use super::effects::wanted;
 use super::tools::Judged;
-use crate::chrome::held_dialog::{Card, HeldAct, HeldDialog};
+use crate::chrome::held_dialog::{Asker, Card, HeldAct, HeldDialog};
 use crate::chrome::held_text::{HeldFor, line, written};
 use std::collections::{BTreeMap, VecDeque};
 use wb_abi::schema::event;
@@ -68,6 +69,12 @@ impl Approvals {
         self.grants.clear();
     }
 
+    /// Whether the person has said *Send none* of the tool `asked` calls, which holds though the tool has since been
+    /// vouched for. An endpoint's covers what was held, its writes, and not its reads.
+    pub(super) fn said_none(&self, asked: &Asked) -> bool {
+        asked.effect.request == "Invoke" && self.grants.get(&grant_of(asked)) == Some(&false)
+    }
+
     fn next_serial(&mut self) -> u32 {
         self.last_serial += 1;
         self.last_serial
@@ -106,14 +113,11 @@ impl SessionRun {
         self.effects.sent_before(asked, &self.name, self.run_id)
     }
 
-    /// A branch left some of what waits behind: nobody awaits it, so it leaves the dialog unperformed.
+    /// A branch left some of what waits behind, or an edit started its state over: nobody waits for it, so it leaves
+    /// the dialog unperformed.
     pub(super) fn drop_gone_writes(&mut self) {
-        let (live, bench) = (&self.live, &self.bench);
-        self.effects.approvals.queue.retain(|h| match (live, bench) {
-            (Some(l), _) => l.awaits(&h.asked),
-            (None, Some(b)) => b.awaits(&h.asked),
-            (None, None) => false,
-        });
+        let (live, bench) = (self.live.as_ref(), self.bench.as_ref());
+        self.effects.approvals.queue.retain(|h| wanted(live, bench, &h.asked));
     }
 
     /// An event on a node of the dialog's: the page's word that the write was painted, or a press. False when the node
@@ -155,6 +159,7 @@ impl SessionRun {
         let shown = self.effects.approvals.dialog.serial();
         // a branch not yet heard of may have left the write behind: `hand` would hear of it too late for this one
         self.note_branch();
+        self.drop_gone_writes();
         if self.effects.approvals.queue.front().map(|h| h.serial) != shown {
             return;
         }
@@ -203,7 +208,11 @@ impl SessionRun {
 
     /// The patches that bring the dialog up to date.
     pub(super) fn held_patches(&mut self) -> Vec<Patch> {
-        let program = self.live.as_ref().map_or("", |l| l.program()).to_owned();
+        let from = match &self.live {
+            Some(l) => Asker::Program(line(l.program())),
+            None => Asker::File(line(&self.name)),
+        };
+        self.drop_gone_writes();
         self.judge_front();
         let approvals = &mut self.effects.approvals;
         let state = approvals.state();
@@ -217,7 +226,7 @@ impl SessionRun {
                 serial: held.serial,
                 waiting: state?.1,
                 again: held.again,
-                program: line(&program),
+                from,
                 port: line(&held.asked.port),
                 what: written(
                     held.asked.effect.request,

@@ -232,14 +232,20 @@ impl Session {
         }
         self.writes.take_notes(&mut tail.entries);
         self.counts.take_notes(&mut tail.entries);
+        let mut listed = false;
         tail.entries.retain(|e| {
             let list = allowed_of(e);
             let kept = list.is_none();
             if let Some(list) = list {
                 self.allowed.insert(e.name.clone(), list);
+                listed = true;
             }
             kept
         });
+        // only a workbench's run sends its list by itself, and it sends no log: the list says it is up
+        if listed {
+            self.loss = Loss::None;
+        }
         // a tail of those alone says nothing of the log
         if tail.cut_to == 0 && tail.entries.is_empty() {
             return;

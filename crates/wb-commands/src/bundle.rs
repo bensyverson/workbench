@@ -276,6 +276,8 @@ struct Uses {
     searches: bool,
     /// The tools an artifact host must be told the page calls: each server's, by name.
     tools: BTreeMap<String, BTreeSet<String>>,
+    /// The tools a page's caller always refuses, `server name` each: none is declared.
+    undeclared: BTreeSet<String>,
 }
 
 impl Uses {
@@ -293,7 +295,12 @@ impl Uses {
             self.searches |= wb_host::ask::model_scopes(&destinations).iter().any(|m| m.search);
             if calls {
                 for tool in wb_host::tool::tool_scopes(&destinations) {
-                    self.tools.entry(tool.server).or_default().insert(tool.name);
+                    if wb_host::caller::refuses(wb_host::Place::Artifact, &tool.server, &tool.name) {
+                        let named = format!("{} {}", tool.server, tool.name);
+                        self.undeclared.insert(wb_host::line(&named));
+                    } else {
+                        self.tools.entry(tool.server).or_default().insert(tool.name);
+                    }
                 }
             }
         }
@@ -307,8 +314,12 @@ fn declaration_line(uses: Option<&Uses>) -> String {
     let Some(uses) = uses else {
         return String::new();
     };
+    let undeclared = uses.undeclared.iter();
+    let undeclared: String = undeclared
+        .map(|tool| format!("not declared, as no page may call it: {tool}\n"))
+        .collect();
     format!(
-        "artifact declaration: {}\n",
+        "{undeclared}artifact declaration: {}\n",
         wb_host::json_escaped(&wb_bundle::declaration_with_tools(
             &wb_bundle::capabilities(&uses.set, uses.searches),
             &uses.tools

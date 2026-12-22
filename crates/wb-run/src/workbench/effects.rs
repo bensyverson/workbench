@@ -76,6 +76,13 @@ impl<'a> WorkbenchRun<'a> {
         grid.or_else(|| now.plus(Seconds::MILLI)).unwrap_or(now)
     }
 
+    /// `Run::started_over`, of the part that asked.
+    pub fn started_over(&self, asked: &Asked) -> bool {
+        let part = asked.port.split_once('.').map(|(part, _)| part);
+        let at = self.names.iter().position(|n| Some(n.as_str()) == part);
+        at.is_some_and(|at| self.parts[at].started_over(asked))
+    }
+
     /// `Run::awaits`.
     pub fn awaits(&self, asked: &Asked) -> bool {
         self.effects.is_open(asked)

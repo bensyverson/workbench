@@ -35,6 +35,11 @@ impl Live {
         self.inner.run.awaits(asked)
     }
 
+    /// `Run::started_over`.
+    pub fn started_over(&self, asked: &Asked) -> bool {
+        self.inner.run.started_over(asked)
+    }
+
     pub fn adopt(&mut self, t: Seconds, port: String, answers: String, request: wb_base::Value) -> Option<Asked> {
         self.inner.run.adopt(t, port, answers, request)
     }

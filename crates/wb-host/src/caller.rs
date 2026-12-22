@@ -46,6 +46,14 @@ pub trait ToolCaller: Sync {
     fn read(&self, request: &Value, effect: ToolEffect, reply: &str) -> Reply;
 }
 
+/// Whether the caller of `place` refuses the tool `name` of `server` whatever a listing says, so that a page there
+/// has no call of it to declare.
+pub fn refuses(place: Place, server: &str, name: &str) -> bool {
+    let to = Value::object([("server", Value::string(server)), ("name", Value::string(name))]);
+    let request = Value::object([("to", to)]);
+    tool_caller(place).is_some_and(|c| c.refused(&request).is_some())
+}
+
 /// The caller of `place`; `None` where nobody calls tools for a run.
 pub fn tool_caller(place: Place) -> Option<&'static dyn ToolCaller> {
     match place {

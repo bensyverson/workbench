@@ -179,6 +179,8 @@ mod rev_b_restart_probes;
 mod rev_d_ask_probes;
 mod rev_e_model_probes;
 mod rev_f_model_probes;
+mod rev_g_tool_probes;
+mod rev_h_tool_probes;
 mod reva81_head_releases;
 mod reva81_refused_version;
 mod revc81_button_sources;

@@ -13,6 +13,8 @@ use super::store::Stored;
 use super::tools::{Judged, Tools};
 use super::writes::{self, Writes};
 use crate::downloads::Downloads;
+use crate::live::Live;
+use crate::live_bench::LiveBench;
 use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
 use wb_abi::{Frame, LogEntry, LogTail, Patch, Performer, Request};
@@ -226,6 +228,16 @@ impl Effects {
     }
 }
 
+/// Whether anybody still waits for `asked`: its outcome is awaited (no branch has left it behind) and the state that
+/// asked is the one in force, not one an edit has since started over.
+pub(super) fn wanted(live: Option<&Live>, bench: Option<&LiveBench>, asked: &Asked) -> bool {
+    match (live, bench) {
+        (Some(l), _) => l.awaits(asked) && !l.started_over(asked),
+        (None, Some(b)) => b.awaits(asked) && !b.started_over(asked),
+        (None, None) => false,
+    }
+}
+
 /// The outcome of `asked` for a response: the headers kept are those `[host.response-headers]` names.
 pub(crate) fn fetched(asked: &Asked, status: u16, headers: &[(String, String)], body: Vec<u8>) -> Outcome {
     let want: Vec<String> = asked
@@ -432,8 +444,8 @@ impl SessionRun {
             return;
         };
         match judged {
-            Judged::Passes => self.hand(asked, judged),
-            Judged::Write | Judged::UnvouchedRead => self.put_to_person(asked, judged),
+            Judged::Passes if !self.effects.approvals.said_none(&asked) => self.hand(asked, judged),
+            _ => self.put_to_person(asked, judged),
         }
     }
 
@@ -513,8 +525,7 @@ impl SessionRun {
             self.effects.in_a_row.heard();
         }
         for (_, asked, judged) in ready {
-            // a branch from before the request left it behind: nobody waits for it, so it is not performed
-            if !self.awaits(&asked) {
+            if !self.wanted(&asked) {
                 continue;
             }
             match outcome {
@@ -530,13 +541,9 @@ impl SessionRun {
         }
     }
 
-    /// Whether `asked` still waits for its outcome.
-    pub(super) fn awaits(&self, asked: &Asked) -> bool {
-        match (&self.live, &self.bench) {
-            (Some(l), _) => l.awaits(asked),
-            (None, Some(b)) => b.awaits(asked),
-            (None, None) => false,
-        }
+    /// Whether `asked`, not handed over yet, is still to be performed (`wanted`).
+    pub(super) fn wanted(&self, asked: &Asked) -> bool {
+        wanted(self.live.as_ref(), self.bench.as_ref(), asked)
     }
 
     /// A branch leaves what was asked after it behind, here and in the editor core's memory of what was handed over.

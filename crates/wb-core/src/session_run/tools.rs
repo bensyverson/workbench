@@ -151,8 +151,7 @@ impl SessionRun {
         let at = self.effects.tools.out.iter().position(|o| o.tag == tag)?;
         let out = self.effects.tools.out.remove(at);
         for asked in out.calls {
-            // a branch from before it left it behind: nobody waits for it
-            if self.awaits(&asked) {
+            if self.wanted(&asked) {
                 self.listed(asked, reply);
             }
         }

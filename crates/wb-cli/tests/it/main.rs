@@ -65,6 +65,7 @@ mod replay_picks;
 mod rev60a_probes;
 mod rev_c_ask_probes;
 mod rev_d_ask_probes;
+mod rev_h_decl_probe;
 mod review51c_probes;
 mod review52_probes;
 mod review53d_play;
