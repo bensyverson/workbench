@@ -12236,3 +12236,7 @@
 {"v":1,"rep":"OddpJO","seq":12236,"ts":1797977806344,"actor":"claude","type":"released","task":"r6A3zO","data":{"was_claimed_by":"claude","was_expires_at":1797990796}}
 {"v":1,"rep":"OddpJO","seq":12237,"ts":1797977806380,"actor":"claude","type":"labeled","task":"MoXT4z","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":12238,"ts":1797977809987,"actor":"claude","type":"unlabeled","task":"MoXT4z","data":{"names":["reviewed"],"absent":[]}}
+{"v":1,"rep":"OddpJO","seq":12239,"ts":1797979478681,"actor":"claude","type":"claimed","task":"MoXT4z","data":{"duration":"4h","expires_at":1797993878}}
+{"v":1,"rep":"OddpJO","seq":12240,"ts":1797979675510,"actor":"claude","type":"claimed","task":"dy7Hf0","data":{"duration":"4h","expires_at":1797994075}}
+{"v":1,"rep":"OddpJO","seq":12241,"ts":1797979675546,"actor":"claude","type":"noted","task":"dy7Hf0","data":{"text":"Session 120, 2026-12-22. Designed: project/2026-12-22-page-fetch-slice-design.md (it wins over this leaf). Claimed though r6A3zO blocks it: only r6A3zO's live run with Ben is open. Settled: a typed key is held for the visit by one JS module and never enters wasm; it is bound to file, origin and name; a page asks no grant for the origins it was opened with. Built by s120-page-fetch (Sonnet), beside s120-mcp-run on MoXT4z; shared files are bench/HOST.md and crates/wb-host/src/capability.rs, different rows."}}
+{"v":1,"rep":"OddpJO","seq":12242,"ts":1797979675570,"actor":"claude","type":"labeled","task":"dy7Hf0","data":{"names":["dual-review","tier-sonnet"],"existing":[]}}
