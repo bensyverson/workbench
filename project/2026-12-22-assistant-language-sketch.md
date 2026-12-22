@@ -97,6 +97,16 @@ What keeps that safe is the same in both, and none of it depends on the model be
 
 **What this asks of the parts, which come first.** A step must be a value with a name, what it needs and what it gives, and running one must be apart from choosing one. Then "as written" and "chosen" are two small choosers over one runner. If the parts are built as a fixed loop, the second chooser means building them again. Not checked: whether Bench can hold steps of different types in one list, as its records are not generic (the same doubt as in leaf `r6A3zO`'s first note). That is the first thing to try on paper.
 
+> **Tried, 2026-12-22 (session 119): yes, with one limit.** Steps of different kinds are cases of one `union`, held in
+> one list, each with its name, what it needs and what it gives. A function over that list says which steps are ready,
+> and it was run (`wb bench run`): with nothing done `threads`, then `who`, then `reply`. So "as written" and "chosen"
+> can be two choosers over it. A step may also carry the author's own function and give a result with a type
+> (`[case.type-var]`, `[builder.lambda]` in bench/MODULES.md), but only in a `language`'s builder: a plain record or
+> list may hold no function (A032). **The limit:** a result's type is one of a list the package writes
+> (`[decide.case-type-var]`), so an author's own record cannot be one, by the rule as read; that part was not run.
+> Results as text, a choice among names, numbers and lists of those fit; a job with records of its own passes them as
+> JSON, or the language needs a new rule. Try that on the first real job.
+
 ## Still open
 
 Is mail the right first job? It is the plan unless Ben names another.

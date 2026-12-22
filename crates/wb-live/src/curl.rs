@@ -2,29 +2,18 @@
 //! person's configures it and no value is in its command line.
 
 use crate::head;
-use std::ffi::{OsStr, OsString};
+use crate::process;
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use wb_host::live::{Failure, Method, Request, Response, Transport};
 
-/// The variables the child is given, and no other.
-const PASSED: [&str; 11] = [
-    "PATH",
-    "HOME",
-    "https_proxy",
-    "HTTPS_PROXY",
-    "all_proxy",
-    "ALL_PROXY",
-    "no_proxy",
-    "NO_PROXY",
-    "SSL_CERT_FILE",
-    "SSL_CERT_DIR",
-    "CURL_CA_BUNDLE",
-];
+/// The variables the child is given beside the proxy's and the certificates'.
+const PASSED: [&str; 2] = ["PATH", "HOME"];
 
 /// The most bytes of a request's URL and headers. `curl` refuses a config line near a megabyte.
 const MOST_ASKED: usize = 256 * 1024;
@@ -50,25 +39,6 @@ impl Default for Limits {
             connect: Duration::from_secs(30),
         }
     }
-}
-
-/// The `curl` of the first absolute entry of `path` that has one. A relative or an empty entry names the folder `wb`
-/// runs in, whose files are not the person's.
-fn find(path: &OsStr) -> Option<PathBuf> {
-    let runs = |file: &PathBuf| {
-        let Ok(meta) = std::fs::metadata(file) else {
-            return false;
-        };
-        #[cfg(unix)]
-        if std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o111 == 0 {
-            return false;
-        }
-        meta.is_file()
-    };
-    std::env::split_paths(path)
-        .filter(|folder| folder.is_absolute())
-        .map(|folder| folder.join(format!("curl{}", std::env::consts::EXE_SUFFIX)))
-        .find(runs)
 }
 
 pub struct Curl {
@@ -141,14 +111,9 @@ impl Curl {
         limits: Limits,
         scratch: PathBuf,
     ) -> Curl {
-        let env: Vec<(OsString, OsString)> = vars
-            .into_iter()
-            .filter(|(name, _)| {
-                name.to_str()
-                    .is_some_and(|n| PASSED.contains(&n) && !withheld.iter().any(|w| w == n))
-            })
-            .collect();
-        let program = env.iter().find(|(n, _)| n == "PATH").and_then(|(_, path)| find(path));
+        let env = process::environment(vars, &PASSED, withheld);
+        let path = env.iter().find(|(n, _)| n == "PATH");
+        let program = path.and_then(|(_, path)| process::find("curl", path));
         Curl {
             program,
             env,
@@ -255,25 +220,6 @@ fn drain(from: impl Read + Send + 'static, most: u64, over: Arc<AtomicBool>) -> 
     receive
 }
 
-/// Waits for `child`, ending it at `deadline` or when `over` is set. `None`: it was ended here.
-fn wait(child: &mut Child, deadline: Instant, over: &AtomicBool) -> Option<ExitStatus> {
-    let mut pause = Duration::from_micros(200);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if !over.load(Ordering::Relaxed) && Instant::now() < deadline => {
-                std::thread::sleep(pause);
-                pause = (pause * 2).min(Duration::from_millis(10));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-}
-
 /// What an exit code says, in the kit's words: nothing `curl` prints is repeated.
 fn failure(code: Option<i32>) -> Failure {
     let not_sent = |why: &str| Failure::NotSent(why.to_string());
@@ -339,7 +285,7 @@ impl Transport for Curl {
         std::thread::spawn(move || {
             let _ = stdin.write_all(config.as_bytes());
         });
-        let status = wait(&mut child, Instant::now() + request.time + GRACE, &over);
+        let status = process::wait(&mut child, Instant::now() + request.time + GRACE, &over);
         let out = out.recv_timeout(DRAIN);
         let dumped = dumped.recv_timeout(DRAIN);
         if over.load(Ordering::Relaxed) {

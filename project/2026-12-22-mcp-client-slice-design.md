@@ -43,6 +43,10 @@ One more key in the settings file:
 - **Its folder is the person's home**, never the workbench's: a package runner looks in the folder it starts in, and would run a program planted beside a downloaded workbench.
 - **Its environment** is `PATH` (absolute folders alone), `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LC_ALL`, `TMPDIR`, the proxy and certificate variables `curl` gets, and the row's `env`. A variable that holds another secret of the settings is never passed.
 - Its stderr is read and dropped. Where it does not start, the message says to run the command by hand to see why.
+> **Corrected in the build (2026-12-22).** Only the child itself is killed. A server that a package runner or a shell
+> started for us, and that goes on when its input closes, survives: the standard library can end no group of processes.
+> HOST.md says so.
+
 - One message a line. A line that is no JSON-RPC message is passed over, as servers print banners. A line past 4 MiB ends the server.
 - **Which kind it is:** `server/discover` first. A result, or an error of the modern kind (-32022, -32021, -32020), means modern. Any other error, or 5 s with no answer, means legacy, and `initialize` goes to the same process; whichever is answered first from then on decides, as a slow modern server may answer late. A process that ends at the probe is started once more and sent `initialize` alone.
 - From a legacy server, a `ping` is answered and every other request gets -32601. Notifications are passed over.
@@ -53,6 +57,11 @@ One more key in the settings file:
 
 - Each message is one POST by the slice 6 transport, its reply read whole: JSON, or an event stream whose message with the request's id is the answer. A server that never closes its stream ends at the time limit; HOST.md says so. No standing stream is opened, nothing is resumed and nothing is sent twice.
 - **Modern first:** `tools/list` with the modern headers (`MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` for a call, encoded as the spec says). A 400 whose body is an error of the modern kind is that error. Any other 400, 404 or 405 means legacy: `initialize`, the session's id kept and sent back, and a DELETE at the end, whose answer nobody reads.
+> **Changed in the build (2026-12-22).** A 200 whose first answer is an error of no modern kind means legacy too, and over
+> lines so does a result with no `supportedVersions`. A legacy server may close an event stream before its answer and
+> expect to be asked to resume: such a call reads as "did not read", which for a write may have been done. A legacy
+> `ping` is answered over lines alone. An `initialize` answered 2025-03-26 is accepted, its batches are not read.
+
 - `x-mcp-header`: as the spec requires, a tool whose marks are wrong is not listed, and the marked arguments are sent as `Mcp-Param-…` headers too.
 - 401 or 403: the server refused the key, or wants a person to sign in, which `wb` does not do. No OAuth in this slice.
 

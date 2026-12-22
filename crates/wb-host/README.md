@@ -29,6 +29,9 @@ let d = wb_host::Offers::new(Place::Artifact).decide(&set);  // d.refused: calls
 | `asker::{ModelAsker, model_asker, Reply}` | who answers asks in a place (`None`: nobody), and all the core needs of it: what is refused unsent, the call as text, what its reply comes to. The artifact's `sample` (`sample.rs`, private) is the first; it gives the turns, tier word, cache and what `limits()` must offer, and refuses a `fallback: .refuse` (`[host.ask]`). The page's JavaScript only carries the two texts |
 | `Stopped` | why a place refuses a request, shared by the askers and tool callers |
 | `mcp::{hint, result, tool_failed}` | MCP itself, whichever client calls: what `readOnlyHint` says, and a tool result as its texts, `left`, its own error or too large |
+| `mcp::{Server, Limits, OpenError}` | a local or remote MCP server, its tools listed: `listing(tool)` (`None`: not listed), `names()`, `call(invoke, effect) -> caller::Reply`. `OpenError::Binds` (the settings; exit 4) or `Server` (exit 5) |
+| `mcp::Remote::open(RemoteRow, transport, secrets, limits, elapsed)` | a server over HTTP, both kinds; `elapsed` is the time since the call, so that the start has one time. Dropping it ends a legacy session |
+| `mcp::{Opening, Opened, Call, Talk, Came, Step, Echoes}` | the conversation over lines, told what came in and saying what to write; [wb-live](../wb-live/README.md)'s `Local` carries it |
 | `caller::{ToolCaller, tool_caller, Listing, Reply, refuses}` | who calls tools in a place (`None`: nobody), and all the core needs of it: what is refused unasked, what a listing says of the tool, the call as text, what its reply comes to. The Claude artifact's `mcp` (`mcp_artifact.rs`, private) is the first; a second client implements the same trait. `refuses` asks it of a tool by name, for `wb bundle`'s declaration |
 | `line`, `visible`, `json_escaped` | a text a person is shown, with what would not be seen written out; the last keeps a JSON text's value |
 | `Limit` (`of(destination)`, `no_looser_than`, its words and `--json`), `without_limit`, `model_problem` (`prefer`, `fallback` and the limit) | a destination's `limit` (`[host.limit]`): left out of what is counted, tallied and compared, save that the run's list takes no looser one |
@@ -36,6 +39,16 @@ let d = wb_host::Offers::new(Place::Artifact).decide(&set);  // d.refused: calls
 | `Destination::of(record)` (`Endpoint`, `Model`, `Tool`) | the kind of a request's `to` or of a built constant, the one place that tells them apart (`[host.destination]`) |
 | `tool::{tool_problem, problem, input, MOST_INPUT}`, `tool::{ToolEffect, ToolResult, MOST_TEXTS}`, `tool::{tool_scopes, ToolScope}` | what a `Tool` constant may be, whether an `Invoke` may go, the one JSON object it sends (a place sends and shows what `input` returns, written again), what a tool's answer is to a Program, and a tool as a card names it (`[host.tool]`, `[host.invoke]`) |
 | `parse_instant(text) -> Result<WallInstant, String>`, `WallInstant { epoch_ms, offset_minutes }`, `WallInstant::text()` | the text of `now at=` and `--now`: `yyyy-mm-ddThh:mm:ss` and `Z`, `+hh:mm` or `-hh:mm`, whole seconds, no looser (the error names the shape). `text()` writes one back in its own zone. The calendar math is Hinnant's civil-days algorithm, in Rust: the Bench `date` package's is its own |
+
+## MCP (`src/mcp/`)
+
+Settled in [the slice's design](../../project/2026-12-22-mcp-client-slice-design.md). Invariants:
+
+- No I/O, thread or clock: time passed is told (`Came::ProbeOver`, `Came::Late`, `elapsed`).
+- A call's `arguments` are `tool::input`'s value. No id is used twice, and only a reply with the call's own id answers it.
+- A secret is searched for in the bytes and in every decoded text of a reply, errors included.
+- A server's words are repeated only as `tool_failed`; its tool names only where a `Tool` may hold them.
+- A listing has at most 100 pages and 4 MiB; `x-mcp-header` is read over HTTP alone.
 
 ## Who calls it
 

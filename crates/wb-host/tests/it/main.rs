@@ -8,6 +8,8 @@ mod find;
 mod headless;
 mod limit;
 mod live;
+mod mcp_lines;
+mod mcp_remote;
 mod model;
 mod model_chat;
 mod model_messages;

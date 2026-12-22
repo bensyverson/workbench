@@ -48,6 +48,12 @@ fn text_of<'v>(v: &'v Value, key: &str) -> &'v str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
+/// Whether a `Tool` may hold `name`.
+pub(crate) fn is_tool_name(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-');
+    !name.is_empty() && name.len() <= LONGEST_NAME && name.bytes().all(plain)
+}
+
 /// Why a `Tool` constant cannot be called by any place.
 pub fn tool_problem(to: &Value) -> Option<&'static str> {
     let server = text_of(to, "server");
@@ -55,11 +61,7 @@ pub fn tool_problem(to: &Value) -> Option<&'static str> {
     if server.is_empty() || server.chars().count() > LONGEST_SERVER || server.chars().any(char::is_control) || spaced {
         return Some("a `server` is 1 to 100 characters, with no control character and no space at an end");
     }
-    let name = text_of(to, "name");
-    let plain = name
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
-    if name.is_empty() || name.len() > LONGEST_NAME || !plain {
+    if !is_tool_name(text_of(to, "name")) {
         return Some("a tool's `name` is 1 to 128 letters, digits, `_`, `.` or `-`");
     }
     Limit::of(to).problem()
