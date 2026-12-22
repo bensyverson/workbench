@@ -475,6 +475,7 @@ impl Page {
                     batch.blocks.push(refused_block(n, raw, &e));
                     // an `expect` refused for its arguments is an assertion that failed, and changes no state
                     if !e.is_assertion_refusal() {
+                        self.host.script_failed = true;
                         failed_act.get_or_insert(n);
                     }
                     continue;
@@ -493,6 +494,7 @@ impl Page {
             }
             let block = exec::exec(&mut self.host, &cmd, Some(n));
             if block.status.failed() && kind == Effect::Act && failed_act.is_none() {
+                self.host.script_failed = true;
                 failed_act = Some(n);
                 by_halt = self.host.halted;
             }

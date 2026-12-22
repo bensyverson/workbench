@@ -68,9 +68,17 @@ impl Host {
         asked.effect.request == "Fetch" && origins.iter().any(|o| o == origin(&asked.request))
     }
 
-    /// Performs the fetch `asked`, a write only once the store's file holds the kept values. `None` when the run has
-    /// sent its most: nothing is stored or sent, which a note says the first time.
-    pub(super) fn perform_live(&mut self, asked: &Asked) -> Option<Outcome> {
+    /// Performs the fetch `asked`, a write only once the store's file holds the kept values. `Err` when nothing is
+    /// stored or sent, which a note says: an act of the script failed, or the run has sent its most.
+    pub(super) fn perform_live(&mut self, asked: &Asked) -> Result<Outcome, Refusal> {
+        if self.script_failed {
+            const SAID: &str = "a line of the script failed, so nothing is sent from there on: this request and those \
+                                after it are `.refused(why: .notOffered)`";
+            if !self.notes.iter().any(|n| n == SAID) {
+                self.notes.push(SAID.to_string());
+            }
+            return Err(Refusal::NotOffered);
+        }
         if let Some(most) = self.live.as_ref().map(|l| l.most)
             && self.live_sent >= most
         {
@@ -80,26 +88,26 @@ impl Host {
                      `.refused(why: .limited)`; `--live-most <n>` changes it"
                 ));
             }
-            return None;
+            return Err(Refusal::Limited);
         }
         let kept = self.store.as_ref().map(|s| format!("{}\n", canonical(s)));
         let Some(live) = self.live.as_mut() else {
-            return Some(Outcome::Refused(Refusal::NotOffered));
+            return Ok(Outcome::Refused(Refusal::NotOffered));
         };
         if wb_host::writes(&asked.request)
             && let Some(Err(why)) = kept.map(|text| (live.keep)(&text))
         {
-            return Some(Outcome::Failed(format!(
+            return Ok(Outcome::Failed(format!(
                 "not performed: the values it may depend on were not stored ({why})"
             )));
         }
         let body = match asked.bytes(&["body"]) {
             Some(bytes) => bytes.to_vec(),
             None if text(&asked.request, "body").is_empty() => Vec::new(),
-            None => return Some(Outcome::Failed("the bytes are not held".to_string())),
+            None => return Ok(Outcome::Failed("the bytes are not held".to_string())),
         };
         self.live_sent += 1;
-        Some(
+        Ok(
             match perform(
                 live.transport.as_ref(),
                 &asked.request,

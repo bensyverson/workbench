@@ -85,6 +85,8 @@ pub(crate) struct Host {
     pub(crate) live_sent: u32,
     /// One has been refused for being past `live`'s most.
     pub(crate) past_most: bool,
+    /// An act of the script failed: what it was to do about a request may be undone, so nothing is sent from there on.
+    pub(crate) script_failed: bool,
     /// The command being run is ahead of the script (`Page::exec_ahead`).
     pub(crate) ahead: bool,
     /// The writes `--policy` allows; `None` allows what the responses answer.
@@ -161,6 +163,7 @@ impl Host {
             live: None,
             live_sent: 0,
             past_most: false,
+            script_failed: false,
             ahead: false,
             unmatched: Vec::new(),
             opening: true,

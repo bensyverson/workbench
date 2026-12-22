@@ -100,10 +100,10 @@ impl Host {
             Some(Outcome::Answered(reply)) => answered(&asked, &reply.text, reply.truncated),
             Some(outcome) => outcome,
             None if live => match self.perform_live(&asked) {
-                Some(outcome) => outcome,
+                Ok(outcome) => outcome,
                 // the run's own no: a Program that asks again with it is held, as for any (`[host.outcome]`)
-                None => {
-                    let f = self.run.effect_refused(tag, Refusal::Limited);
+                Err(why) => {
+                    let f = self.run.effect_refused(tag, why);
                     return self.carry_run_later(f);
                 }
             },

@@ -101,6 +101,7 @@ fn headers_are_the_programs_then_the_endpoints_auth_and_a_user_agent_unless_set(
             ("Accept", "a/b"),
             ("X-E", ""),
             ("Authorization", bearer.as_str()),
+            ("accept-encoding", "identity"),
             ("user-agent", ua.as_str())
         ]
     );
@@ -111,7 +112,13 @@ fn headers_are_the_programs_then_the_endpoints_auth_and_a_user_agent_unless_set(
     );
     let r = request_of(&own, Vec::new(), &bound("https://a.example", KEY), 10).expect("request");
     let h: Vec<(&str, &str)> = r.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
-    assert_eq!(h, [("User-Agent", "me"), ("X-Key", KEY)]);
+    assert_eq!(
+        h,
+        [("User-Agent", "me"), ("X-Key", KEY), ("accept-encoding", "identity")]
+    );
+    // with no secret to search for, how a reply is encoded is the server's to choose
+    let r = request_of(&get("https://a.example", NONE), Vec::new(), &Secrets::default(), 10).expect("request");
+    assert!(!r.headers.iter().any(|(n, _)| n == "accept-encoding"));
 }
 
 #[test]

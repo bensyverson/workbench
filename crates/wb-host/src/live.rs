@@ -151,6 +151,10 @@ pub fn request_of(fetch: &Value, body: Vec<u8>, secrets: &Secrets, most: u64) ->
             None => ("Authorization".to_string(), format!("Bearer {value}")),
         });
     }
+    // a reply encoded unasked could not be searched for the secret
+    if secret.is_some() {
+        headers.push(("accept-encoding".to_string(), "identity".to_string()));
+    }
     if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("user-agent")) {
         let ua = concat!("wb/", env!("CARGO_PKG_VERSION"));
         headers.push(("user-agent".to_string(), ua.to_string()));
@@ -201,7 +205,7 @@ pub fn perform(transport: &dyn Transport, fetch: &Value, body: Vec<u8>, secrets:
             if echoed {
                 return failed("the response held the secret", "it was sent");
             }
-            if sends_secret(fetch.get("to").unwrap_or(&Value::Null)) && encoded(&r.headers) {
+            if sends_secret(fetch.get("to").unwrap_or(&Value::Null)) && !r.body.is_empty() && encoded(&r.headers) {
                 return failed(
                     "the response was encoded, so it could not be searched for the secret",
                     "it was sent",
