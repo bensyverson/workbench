@@ -1,0 +1,26 @@
+# Search, send one mail, then meet a refusal, a send whose end is not known, and an answer that is not the form expected.
+control name=find value="from:ana"
+control name=search
+expect state=lookup value=found
+expect state=threads[1].snippet value="The photos are up."
+expect pane=desk has="(no subject)"
+control name=to value="me@example.com"
+control name=subject value="Hello"
+control name=body value="A test."
+control name=mail
+expect state=sending value=sent
+respond to=calls outcome=refused why=declined
+control name=mail
+expect state=sending value=declined
+respond to=calls outcome=failed why="server_unavailable; it may have been done"
+control name=mail
+expect state=sending value=unsure
+control name=to value="not an address"
+control name=mail
+expect state=sending value=noAddress
+respond to=calls outcome=done text="Sorry."
+control name=search
+expect state=lookup value=unreadable
+respond to=calls outcome=refused why=notOffered
+control name=search
+expect state=lookup value=failed

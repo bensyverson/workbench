@@ -44,6 +44,7 @@ mod kit_packages;
 mod limits;
 mod lowering_all;
 mod macos_robustness;
+mod mail_desk;
 mod metronome;
 mod package_add;
 mod package_hash;

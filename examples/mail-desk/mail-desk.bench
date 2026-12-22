@@ -1,0 +1,218 @@
+bench 1
+use host { Tool, Invoke, Invoked, Refusal }
+use json { Json, Field, parse, print, field, at, asString, asList }
+use view { Node, View, el, text, send, play }
+
+// A small mail desk: search your mail, and send one message. In a Claude artifact the viewer's own Gmail connector does
+// both; headless, `answers.json` stands in. The tools' inputs are as Google documents them for gmailmcp.googleapis.com.
+
+let searcher: Tool = Tool(server: "Gmail", name: "search_threads", effect: .reads, limit: .(perHour: 60))
+let mailer: Tool = Tool(server: "Gmail", name: "send_message", effect: .writes, limit: .(perHour: 10, perDay: 30))
+
+record Write { value: String = "" }
+record Go {}
+
+enum Lookup { ready, asking, found, unreadable, failed }
+
+/// `unsure`: the send failed in a way that may have sent it.
+enum Sending { ready, noAddress, asking, sent, declined, unsure, refused }
+
+record Thread { subject: String, sender: String, date: String, snippet: String }
+
+record State {
+  query: String = "",
+  lookup: Lookup = .ready,
+  threads: [Thread max 10] = [],
+  lookupNote: String = "",
+  address: String = "",
+  subject: String = "",
+  body: String = "",
+  sending: Sending = .ready,
+  sendNote: String = "",
+}
+
+pub builder MailDesk {}
+
+pub language MailDesk {
+  fn clock(p: MailDesk) -> Clock { return .demand }
+
+  fn init(p: MailDesk) -> State { return State() }
+
+  fn step(st: inout State, p: MailDesk, find: [Write last 1], search: [Go max 1], to: [Write last 1], subject: [Write last 1], body: [Write last 1], mail: [Go max 1], calls: inout [Invoke max 2], answers: [Invoked max 4]) {
+    for w in find { st.query = w.value }
+    for w in to { st.address = w.value }
+    for w in subject { st.subject = w.value }
+    for w in body { st.body = w.value }
+    for g in search {
+      if st.lookup == .asking { continue }
+      st.lookup = .asking
+      calls.push(Invoke(to: searcher, input: searchInput(st.query), tag: "search"))
+    }
+    for g in mail {
+      if st.sending == .asking { continue }
+      if !st.address.contains("@") {
+        st.sending = .noAddress
+        continue
+      }
+      st.sending = .asking
+      calls.push(Invoke(to: mailer, input: mailInput(st), tag: "mail"))
+    }
+    for a in answers {
+      match a {
+        .done(request, result) => {
+          if request.tag == "mail" { st.sending = .sent } else { takeThreads(&st, result.texts) }
+        }
+        .refused(request, why) => {
+          if request.tag == "mail" {
+            st.sending = if why == .declined { .declined } else { .refused }
+            st.sendNote = refusal(why)
+          } else {
+            st.lookup = .failed
+            st.lookupNote = refusal(why)
+          }
+        }
+        .failed(request, why) => {
+          if request.tag == "mail" {
+            st.sending = .unsure
+            st.sendNote = why
+          } else {
+            st.lookup = .failed
+            st.lookupNote = why
+          }
+        }
+      }
+    }
+  }
+
+  fn text(st: State, p: MailDesk) -> String {
+    return "search {st.lookup}, {st.threads.count} threads; mail {st.sending}"
+  }
+}
+
+fn searchInput(query: String) -> String {
+  return print(Json.object(fields: [
+    Field(key: "query", value: Json.string(s: query)),
+    Field(key: "pageSize", value: Json.number(n: 10.0)),
+  ]))
+}
+
+fn mailInput(st: State) -> String {
+  return print(Json.object(fields: [
+    Field(key: "to", value: Json.array(items: [Json.string(s: st.address.trim())])),
+    Field(key: "subject", value: Json.string(s: st.subject)),
+    Field(key: "body", value: Json.string(s: st.body)),
+  ]))
+}
+
+fn refusal(why: Refusal) -> String {
+  return match why {
+    .notOffered => "Gmail cannot be reached from here. Open this page as a Claude artifact, with Gmail connected."
+    .declined => "You said no, so nothing was done."
+    .tooLarge => "That is too large."
+    .limited => "This page has done that as often as it may for now. Try again later."
+  }
+}
+
+/// The text under `key` of an object, or nothing.
+fn textOf(value: Json, key: String) -> String {
+  return asString(field(value, key) ?? .null) ?? ""
+}
+
+/// Reads the threads out of what the search answered. An answer of another form is shown as it came, not guessed at.
+fn takeThreads(st: inout State, texts: [String max 64]) {
+  st.threads = []
+  st.lookup = .unreadable
+  st.lookupNote = (texts.get(0) ?? "").slice(0, 400)
+  for t in texts {
+    match parse(t) {
+      .ok(value) => {
+        // no `threads` in an object that reads is a search that found nothing
+        if value is .object { st.lookup = .found }
+        for thread in asList(field(value, "threads") ?? .null) ?? [] {
+          let first = at(field(thread, "messages") ?? .null, 0) ?? .null
+          if st.threads.count < 10 {
+            st.threads.push(Thread(subject: textOf(first, "subject"), sender: textOf(first, "sender"), date: textOf(first, "date"), snippet: textOf(first, "snippet")))
+          }
+        }
+      }
+      .failed(e) => {}
+    }
+  }
+}
+
+pub let mailDesk = MailDesk()
+
+pub ui MailDesk {
+  /// Search
+  control find = .text(max: 500, lines: 1)
+  /// Search mail
+  control search = .record()
+  /// To
+  control to = .text(max: 320, lines: 1)
+  /// Subject
+  control subject = .text(max: 500, lines: 1)
+  /// Message
+  control body = .text(max: 8000, lines: 8)
+  /// Send
+  control mail = .record()
+
+  page = .pane(view: desk)
+
+  preview ready() -> (State, MailDesk) { return (State(), MailDesk()) }
+  preview found() -> (State, MailDesk) { return (State(query: "from:ana", lookup: .found, threads: sample), MailDesk()) }
+  preview nothing() -> (State, MailDesk) { return (State(query: "from:nobody", lookup: .found), MailDesk()) }
+  preview unreadable() -> (State, MailDesk) { return (State(lookup: .unreadable, lookupNote: "Sorry."), MailDesk()) }
+  preview asking() -> (State, MailDesk) { return (State(lookup: .asking, address: "me@example.com", sending: .asking), MailDesk()) }
+  preview sent() -> (State, MailDesk) { return (State(address: "me@example.com", subject: "Hello", sending: .sent), MailDesk()) }
+  preview unsure() -> (State, MailDesk) { return (State(address: "me@example.com", sending: .unsure, sendNote: "the connection was lost"), MailDesk()) }
+
+  /// Desk
+  fn desk(st: State, p: MailDesk, v: View) -> Node {
+    return el(.div, .(style: "max-width:640px;margin:0 auto;padding:16px;font:15px/1.5 system-ui,sans-serif"), [
+      el(.h2, .(), [text("Search your mail")]),
+      el(.input, .(style: field_, on: play(find, st.query)), []),
+      el(.p, .(), [el(.button, .(on: send(search, Go()), disabled: st.lookup == .asking), [text(if st.lookup == .asking { "Searching…" } else { "Search" })])]),
+      el(.div, .(), results(st)),
+      el(.h2, .(), [text("Send one message")]),
+      el(.p, .(), [text("To"), el(.input, .(style: field_, on: play(to, st.address)), [])]),
+      el(.p, .(), [text("Subject"), el(.input, .(style: field_, on: play(subject, st.subject)), [])]),
+      el(.p, .(), [text("Message"), el(.textarea, .(rows: 5, style: field_, on: play(body, st.body)), [])]),
+      el(.p, .(), [el(.button, .(on: send(mail, Go()), disabled: st.sending == .asking), [text(if st.sending == .asking { "Waiting…" } else { "Send" })])]),
+      el(.p, .(), [text(sendWords(st))]),
+    ])
+  }
+}
+
+let field_: String = "display:block;width:100%;box-sizing:border-box;font:inherit;padding:8px"
+
+let sample: [Thread max 10] = [Thread(subject: "Saturday", sender: "ana@example.com", date: "2026-12-20", snippet: "Are you coming?")]
+
+fn sendWords(st: State) -> String {
+  return match st.sending {
+    .ready => "You are asked before anything is sent."
+    .noAddress => "Give an address to send to."
+    .asking => "Waiting for your yes, then for Gmail."
+    .sent => "Sent."
+    .declined => st.sendNote
+    .refused => st.sendNote
+    .unsure => "It may have been sent: look in your sent mail before you try again. ({st.sendNote})"
+  }
+}
+
+fn results(st: State) -> [Node] {
+  return match st.lookup {
+    .ready => []
+    .asking => [el(.p, .(), [text("Asking Gmail…")])]
+    .failed => [el(.p, .(), [text(st.lookupNote)])]
+    .unreadable => [el(.p, .(), [text("Gmail's answer could not be read. It began: {st.lookupNote}")])]
+    .found => if st.threads.count == 0 { [el(.p, .(), [text("Nothing found.")])] } else { st.threads.map((t) => row(t)) }
+  }
+}
+
+fn row(t: Thread) -> Node {
+  return el(.div, .(style: "padding:8px 0;border-top:1px solid #8884"), [
+    el(.div, .(style: "font-weight:600"), [text(if t.subject == "" { "(no subject)" } else { t.subject })]),
+    el(.div, .(style: "opacity:0.7"), [text("{t.sender}  {t.date}")]),
+    el(.div, .(), [text(t.snippet)]),
+  ])
+}
