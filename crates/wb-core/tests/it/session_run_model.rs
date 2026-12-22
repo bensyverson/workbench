@@ -132,7 +132,7 @@ fn a_second_answer_and_a_tag_that_is_no_ask_say_nothing() {
 fn what_sample_says_becomes_the_one_outcome() {
     for (reply, said) in [
         (r#"{"error":{"code":"not_granted"}}"#, "|refused declined"),
-        (r#"{"error":{"code":"rate_limited"}}"#, "|failed rate_limited"),
+        (r#"{"error":{"code":"rate_limited"}}"#, "|refused limited"),
         (r#"{"missing":"sample"}"#, "|refused notOffered"),
         ("garbage", "|failed the place's answer did not read"),
     ] {

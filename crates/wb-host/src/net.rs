@@ -3,6 +3,7 @@
 //! nothing to one this refuses. No message repeats a value of the request: a Program computed it, and a bad secret
 //! name may be a pasted key.
 
+use crate::limit::{Limit, without_limit};
 use wb_base::{Value, canonical};
 
 /// The most response headers an outcome carries (the request's own cap is the same).
@@ -189,7 +190,7 @@ pub fn endpoint_problem(endpoint: &Value) -> Option<&'static str> {
             return Some("an auth header is a header name the host does not set itself");
         }
     }
-    None
+    Limit::of(endpoint).problem()
 }
 
 /// An origin a Program may call and the secret it is sent there, if any: what a person reads before running it.
@@ -200,6 +201,7 @@ pub struct Scope {
     pub secret: Option<String>,
     /// The header that carries it, when it is not `Authorization: Bearer`.
     pub header: Option<String>,
+    pub limit: Limit,
 }
 
 impl std::fmt::Display for Scope {
@@ -210,6 +212,9 @@ impl std::fmt::Display for Scope {
         }
         if let Some(header) = &self.header {
             write!(f, " in header {header}")?;
+        }
+        if !self.limit.is_none() {
+            write!(f, ", {}", self.limit)?;
         }
         Ok(())
     }
@@ -227,6 +232,7 @@ pub fn scopes(destinations: &[Value]) -> Vec<Scope> {
                 origin: e.get("origin").and_then(Value::as_str).unwrap_or("").to_string(),
                 secret: secret.map(str::to_string),
                 header: header.map(str::to_string),
+                limit: Limit::of(e),
             }
         })
         .collect();
@@ -235,20 +241,22 @@ pub fn scopes(destinations: &[Value]) -> Vec<Scope> {
     out
 }
 
-/// Whether `endpoint` is one of `list`, by what it says: a list read back from a log has its fields in another order.
-pub fn holds_destination(list: &[Value], endpoint: &Value) -> bool {
-    let text = canonical(endpoint);
-    list.iter().any(|e| canonical(e) == text)
+/// Whether `list` covers the destination `dest`: it holds one equal to it in all but the limit, by what it says (a list
+/// read back from a log has its fields in another order), whose limit is no tighter than `dest`'s.
+pub fn holds_destination(list: &[Value], dest: &Value) -> bool {
+    let (text, limit) = (canonical(&without_limit(dest)), Limit::of(dest));
+    list.iter()
+        .any(|e| canonical(&without_limit(e)) == text && limit.no_looser_than(Limit::of(e)))
 }
 
 /// Why no place may perform `request` (a `Fetch` as the log writes it, its body `body_len` bytes), when `destinations`
 /// are the destinations of the build the run opened with. `None`: it may be performed.
 pub fn request_problem(request: &Value, destinations: &[Value], body_len: usize) -> Option<String> {
     let to = request.get("to").unwrap_or(&Value::Null);
-    // the whole endpoint, so a constant's secret is sent to that constant's origin and nowhere else
+    // the whole endpoint but its limit, so a constant's secret is sent to that constant's origin and nowhere else
     if !holds_destination(destinations, to) {
         return Some(
-            "`to` is none of the endpoints this run may call: the endpoint changed after the run opened, or was not \
+            "`to` is none of the endpoints this run may call: the endpoint (a `limit` raised or removed too) changed after the run opened, or was not \
              made in a top-level `let`. `wb check` lists them. To call another: in the page, edit the text and press Run \
              anyway on the card; headless, run it again"
                 .to_string(),

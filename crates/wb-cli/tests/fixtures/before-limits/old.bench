@@ -1,0 +1,42 @@
+bench 1
+use host { Endpoint, Model, Fetch, Fetched, Ask, Answered, get, asText }
+use view { Node, View, el, text }
+
+let api: Endpoint = Endpoint(origin: "https://a.example")
+let ai: Model = Model()
+
+record Go {}
+record State { said: String = "" }
+pub builder App { x: int = 0 }
+pub language App {
+  fn init(p: App) -> State { return State() }
+  fn step(st: inout State, p: App, go: [Go max 1], fetches: inout [Fetch max 4], got: [Fetched max 4], asks: inout [Ask max 4], answers: [Answered max 4]) {
+    for g in go {
+      fetches.push(api.get("/rate", "rate"))
+      asks.push(Ask(to: ai, messages: [.(from: .user, text: "hi")]))
+    }
+    for f in got {
+      match f {
+        .done(request, response) => st.said = st.said + "|fetched {response.status} " + (response.body.asText() ?? "?")
+        .refused(request, why) => st.said = st.said + "|refused {why}"
+        .failed(request, why) => st.said = st.said + "|failed " + why
+      }
+    }
+    for a in answers {
+      match a {
+        .done(request, answer) => st.said = st.said + "|answered " + answer.text
+        .refused(request, why) => st.said = st.said + "|refused {why}"
+        .failed(request, why) => st.said = st.said + "|failed " + why
+      }
+    }
+  }
+  fn text(st: State, p: App) -> String { return st.said }
+}
+pub let app = App()
+
+pub ui App {
+  /// Go
+  control go = .record
+  /// Board
+  fn board(st: State, p: App, v: View) -> Node { return el(.div, .(), [text(st.said)]) }
+}

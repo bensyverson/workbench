@@ -31,6 +31,7 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
     // a loop that did not settle is this command's warning, not its failure: the press played, and the
     // crossings stay pending for the next input
     rows.extend(host.run.take_unsettled().into_iter().map(Row::Warn));
+    host.notes.extend(host.run.take_waiting_note());
     if host.frame != frame && cmd.verb != Verb::Audio && !status.failed() {
         super::audio::after_clock_move(host, &mut rows);
     }
@@ -135,13 +136,23 @@ const MOST_LAST_NEW: u32 = 20_000;
 /// The end of a script: what was asked and not answered yet is answered now, so that every request gets its outcome
 /// (`[host.headless]`). `None` when nothing waited.
 pub(crate) fn finish(host: &mut Host) -> Option<Block> {
-    if host.files_out.held.is_empty() {
+    if host.files_out.held.is_empty() && host.run.waiting_answers() == 0 {
         return None;
     }
     host.opening = false;
     answer_rounds(host);
+    // what the run answers itself is a further round each time: what waits goes on, and then what it asked for
+    for _ in 0..LAST_ROUNDS {
+        if !host.run.release_answers() {
+            break;
+        }
+        let f = host.run.continue_frame();
+        host.carry_run_later(f);
+        host.settle();
+        answer_rounds(host);
+    }
     host.flush_kept();
-    let left = host.files_out.held.len();
+    let left = host.files_out.held.len() + host.run.waiting_answers();
     let status = if left == 0 {
         Status::Ok
     } else {
@@ -153,6 +164,7 @@ pub(crate) fn finish(host: &mut Host) -> Option<Block> {
     };
     let mut rows = std::mem::take(&mut host.files_out.rows);
     rows.append(&mut host.kept_rows);
+    host.notes.extend(host.run.take_waiting_note());
     rows.extend(host.notes.drain(..).map(Row::Note));
     Some(Block {
         line: None,

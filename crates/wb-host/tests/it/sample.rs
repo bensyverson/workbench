@@ -174,7 +174,6 @@ fn each_error_code_is_its_outcome() {
     }
     assert_eq!(of("prompt_too_large"), Reply::Refused(Stopped::TooLarge));
     for code in [
-        "rate_limited",
         "invalid_request",
         "cancelled",
         "session_expired",

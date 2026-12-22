@@ -14,9 +14,15 @@ use wb_run::Seconds;
 /// How many hex digits of a write's digest are kept: 128 bits.
 const DIGEST_DIGITS: usize = 32;
 
-/// What a write is to the tally.
+/// What a write is to the tally. Its destination's limit is no part of it: changing one sends nothing again.
 pub(crate) fn key(request: &Value) -> String {
-    let mut digest = sha256_hex(canonical(request).as_bytes());
+    let mut request = request.clone();
+    if let Value::Object(fields) = &mut request
+        && let Some(to) = fields.get("to").map(wb_host::without_limit)
+    {
+        fields.insert("to".to_owned(), to);
+    }
+    let mut digest = sha256_hex(canonical(&request).as_bytes());
     digest.truncate(DIGEST_DIGITS);
     digest
 }

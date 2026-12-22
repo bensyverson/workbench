@@ -222,7 +222,7 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     arg(
         &[Verb::Respond],
         "why",
-        "with refused, `notOffered`, `declined` or `tooLarge`; with failed, the words (quote them)",
+        "with refused, `notOffered`, `declined`, `tooLarge` or `limited`; with failed, the words (quote them)",
     ),
     arg(
         &[Verb::Respond],

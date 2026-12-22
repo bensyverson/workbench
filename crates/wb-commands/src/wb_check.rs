@@ -246,21 +246,28 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
 
 /// A model in `--json`'s `scopes`.
 fn model_json(m: &wb_host::ask::ModelScope) -> Value {
-    Value::object([
+    let mut fields = vec![
         ("tier", Value::string(m.tier.word())),
         ("search", Value::Bool(m.search)),
-    ])
+    ];
+    if !m.limit.is_none() {
+        fields.push(("limit", m.limit.to_json()));
+    }
+    Value::object(fields)
 }
 
-/// A scope in `--json`: the origin alone, or with the secret it is sent.
+/// A scope in `--json`: the origin alone, or with the secret it is sent and its limit.
 fn scope_json(s: &wb_host::Scope) -> Value {
-    let Some(secret) = &s.secret else {
+    if s.secret.is_none() && s.limit.is_none() {
         return Value::string(s.origin.clone());
-    };
-    let mut fields = vec![
-        ("origin", Value::string(s.origin.clone())),
-        ("secret", Value::string(secret.clone())),
-    ];
+    }
+    let mut fields = vec![("origin", Value::string(s.origin.clone()))];
+    if let Some(secret) = &s.secret {
+        fields.push(("secret", Value::string(secret.clone())));
+    }
+    if !s.limit.is_none() {
+        fields.push(("limit", s.limit.to_json()));
+    }
     if let Some(header) = &s.header {
         fields.push(("header", Value::string(header.clone())));
     }

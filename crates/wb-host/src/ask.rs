@@ -2,7 +2,8 @@
 //! (bench/HOST.md `[host.model]`, `[host.ask]`). Pure, so every place that asks a model judges alike. No message
 //! repeats a value of the request.
 
-use wb_base::{Value, canonical, parse};
+use crate::limit::Limit;
+use wb_base::{Value, parse};
 
 /// The most bytes of text an ask carries in all: `system` and every message.
 pub const MOST_TEXT: usize = 256 * 1024;
@@ -48,18 +49,26 @@ fn text_of<'v>(v: &'v Value, key: &str) -> &'v str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
+/// Why no place would ask the model `to`: its limit.
+pub fn model_problem(to: &Value) -> Option<&'static str> {
+    Limit::of(to).problem()
+}
+
 /// Why no place may perform `request` (an `Ask` as the log writes it), when `destinations` are what the run may call.
 /// `None`: it may be performed.
 pub fn problem(request: &Value, destinations: &[Value]) -> Option<Stop> {
     let fail = |why: &str| Some(Stop::Failed(why.to_string()));
-    let to = canonical(request.get("to").unwrap_or(&Value::Null));
-    // the whole model, so neither a higher tier nor a search passes for one the run opened with
-    if !destinations.iter().any(|d| canonical(d) == to) {
+    let to = request.get("to").unwrap_or(&Value::Null);
+    // the whole model but its limit, so neither a higher tier nor a search passes for one the run opened with
+    if !crate::net::holds_destination(destinations, to) {
         return fail(
-            "`to` is none of the models this run may ask: the model changed after the run opened, or was not made in a \
+            "`to` is none of the models this run may ask: the model (a `limit` raised or removed too) changed after the run opened, or was not made in a \
              top-level `let`. `wb check` lists them. To ask another: in the page, edit the text and press Run anyway on \
              the card; headless, run it again",
         );
+    }
+    if let Some(why) = model_problem(to) {
+        return fail(&format!("the model is refused: {why}"));
     }
     let messages = request.get("messages").and_then(Value::as_array).unwrap_or_default();
     let Some(last) = messages.last() else {
@@ -227,6 +236,7 @@ pub fn is_model(v: &Value) -> bool {
 pub struct ModelScope {
     pub tier: Tier,
     pub search: bool,
+    pub limit: Limit,
 }
 
 impl std::fmt::Display for ModelScope {
@@ -234,6 +244,9 @@ impl std::fmt::Display for ModelScope {
         f.write_str(self.tier.word())?;
         if self.search {
             f.write_str(" with search")?;
+        }
+        if !self.limit.is_none() {
+            write!(f, ", {}", self.limit)?;
         }
         Ok(())
     }
@@ -246,10 +259,11 @@ pub fn model_scopes(destinations: &[Value]) -> Vec<ModelScope> {
         .filter_map(|m| {
             let tier = Tier::parse(m.get("tier")?.as_str()?)?;
             let search = matches!(m.get("search"), Some(Value::Bool(true)));
-            Some(ModelScope { tier, search })
+            let limit = Limit::of(m);
+            Some(ModelScope { tier, search, limit })
         })
         .collect();
-    out.sort_by_key(|s| (s.tier.word(), s.search));
+    out.sort_by_key(|s| (s.tier.word(), s.search, s.limit));
     out.dedup();
     out
 }

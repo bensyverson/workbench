@@ -206,6 +206,7 @@ mod session_run_fetch;
 mod session_run_guard;
 mod session_run_handed;
 mod session_run_host;
+mod session_run_limit;
 mod session_run_lost;
 mod session_run_model;
 mod session_run_persist;

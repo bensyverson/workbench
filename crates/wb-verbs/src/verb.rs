@@ -609,7 +609,7 @@ fn element_rule(c: &Command) -> Result<(), VerbError> {
 
 /// `respond outcome=` is one of the outcome union's cases, and `why=` is what that case carries.
 fn respond_rule(c: &Command) -> Result<(), VerbError> {
-    const REFUSALS: [&str; 3] = ["notOffered", "declined", "tooLarge"];
+    const REFUSALS: [&str; 4] = ["notOffered", "declined", "tooLarge", "limited"];
     let why = c.get("why");
     if (c.has("status") || c.has("body")) && c.get("outcome") != Some("done") {
         return rule_error(

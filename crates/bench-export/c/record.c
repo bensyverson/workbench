@@ -519,7 +519,7 @@ static void bs_rec_outcome(bs_run *r, bs_rput put, const bs_req *q, u32 slot, u6
     bs_rec_text(r, put, "{\"refused\":");
     bs_rec_request(r, put, q, slot + q->req_refused, dg);
     bs_rec_text(r, put, ",\"why\":");
-    bs_rec_str(r, put, why == 1u ? "declined" : why == 2u ? "tooLarge" : "notOffered");
+    bs_rec_str(r, put, why == 1u ? "declined" : why == 2u ? "tooLarge" : why == 3u ? "limited" : "notOffered");
   }
   bs_rec_text(r, put, "}}}");
 }

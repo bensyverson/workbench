@@ -1,7 +1,8 @@
 //! The answers a headless run's fetches and asks get (bench/HOST.md `[host.responses]`): the rows of a response file,
 //! or the outcomes an earlier record holds. A request takes the first unused row of its kind that matches it.
 
-use wb_base::{Value, canonical, parse};
+use crate::session_run::writes;
+use wb_base::{Value, parse};
 use wb_host::ask::{self, Tier};
 use wb_run::{Refusal, RunRecord, WorkbenchRecord};
 
@@ -109,12 +110,31 @@ impl Responses {
                     Match::Ask { tier, contains, tag } => {
                         kind == "Ask" && ask_matches(request, *tier, contains.as_deref(), tag.as_deref())
                     }
-                    Match::Equal(recorded) => canonical(&with_defaults(recorded)) == canonical(&with_defaults(request)),
+                    Match::Equal(recorded) => same(recorded, request),
                 }
         })?;
         row.used = true;
         Some(row.answer.clone())
     }
+
+    /// A limit refused `request` before any row was asked: the first unused row of a record that holds that outcome
+    /// for it is used up, as the request the record was made of used it.
+    pub(crate) fn use_up_limited(&mut self, request: &Value) {
+        let row = self.rows.iter_mut().find(|r| {
+            !r.used
+                && matches!(r.answer, Answer::Refused(Refusal::Limited))
+                && matches!(&r.matches, Match::Equal(recorded) if same(recorded, request))
+        });
+        if let Some(row) = row {
+            row.used = true;
+        }
+    }
+}
+
+/// Whether a record's request and this one are one: a default may be left out, and a limit is no part of either, so a
+/// record serves the Program after its limits change.
+fn same(recorded: &Value, request: &Value) -> bool {
+    writes::key(&with_defaults(recorded)) == writes::key(&with_defaults(request))
 }
 
 /// `request` with each default field of a `Fetch`, or of an `Ask` and its `Model`, that it leaves out: a record may
@@ -230,7 +250,8 @@ fn row(r: &Value, body: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Row, String>
     let why = || text("why")?.ok_or_else(|| format!("a `{outcome}` row needs `why`"));
     let answer = match outcome {
         "refused" => Answer::Refused(
-            Refusal::parse(why()?).ok_or("`why` of a refusal is \"notOffered\", \"declined\" or \"tooLarge\"")?,
+            Refusal::parse(why()?)
+                .ok_or("`why` of a refusal is \"notOffered\", \"declined\", \"tooLarge\" or \"limited\"")?,
         ),
         "failed" => Answer::Failed(why()?.to_string()),
         _ if asks => {

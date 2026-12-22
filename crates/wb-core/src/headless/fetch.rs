@@ -49,6 +49,12 @@ impl Host {
     /// Answers the fetch or the ask under `tag`. Past the most one command answers, it waits for the next command: every request
     /// gets an outcome.
     pub(super) fn answer_fetch(&mut self, tag: u32) {
+        // what a limit refused takes its own row of a record first, so no later request is given it
+        for request in self.run.take_limit_refused() {
+            if let Some(rows) = self.responses.as_mut() {
+                rows.use_up_limited(&request);
+            }
+        }
         let Some(asked) = self.run.effect_of(tag).cloned() else {
             return;
         };

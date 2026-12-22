@@ -4,6 +4,8 @@
 //! recovery's replay is performed by nobody.
 
 use super::SessionRun;
+use super::answers::InARow;
+use super::counts::Counts;
 use super::frames::patches_frame;
 use super::handed::{self, Handed};
 use super::store::Stored;
@@ -12,7 +14,7 @@ use crate::downloads::Downloads;
 use std::collections::VecDeque;
 use wb_abi::schema::{picture_format, picture_outcome, save_outcome};
 use wb_abi::{Frame, LogEntry, LogTail, Patch, Request};
-use wb_base::{Value, canonical, parse};
+use wb_base::{Value, parse};
 use wb_host::sample::{Reply, Stopped};
 use wb_host::{Capability, MOST_PIXELS, PictureFormat, Place, auth_header, header_size, response_headers};
 use wb_run::{Answered, Asked, Outcome, Refusal, Seconds};
@@ -46,10 +48,12 @@ pub(super) struct Effects {
     waiting: Vec<(Option<u32>, Asked)>,
     /// The writes the file's runs handed over (`writes.rs`): kept from run to run.
     writes: Writes,
+    /// The requests counted against each destination's limit: the file's, as the writes are.
+    pub(super) counts: Counts,
     /// What this recovered run held before its worker was lost, to hold again as it pushes it again.
     held_before: Vec<(String, Seconds)>,
     /// What the editor core has yet to hear of the writes, in order.
-    notes: Vec<LogEntry>,
+    pub(super) notes: Vec<LogEntry>,
     /// What workers before this one handed to the performer and no outcome is logged for.
     remembered: Vec<Handed>,
     /// Nothing pushed up to here is performed: a worker before this one may have.
@@ -58,8 +62,11 @@ pub(super) struct Effects {
     any_handed: bool,
     /// The earliest branch the editor core has yet to hear of (`Some(None)`: from before the first instant).
     forget: Option<Option<Seconds>>,
-    /// Answers the run has not taken yet, oldest first.
-    due: VecDeque<(Asked, Outcome)>,
+    /// Answers the run has not taken yet, oldest first; true where the run made it itself.
+    due: VecDeque<(Asked, Outcome, bool)>,
+    pub(super) in_a_row: InARow,
+    /// The requests a limit refused that a headless host has yet to hear of.
+    pub(super) limit_refused: Vec<wb_base::Value>,
     /// What the next frame asks of the page.
     pub(super) out: Vec<Request>,
     journal: Vec<EffectEvent>,
@@ -75,6 +82,7 @@ impl Default for Effects {
             fetches: Vec::new(),
             waiting: Vec::new(),
             writes: Writes::default(),
+            counts: Counts::default(),
             held_before: Vec::new(),
             notes: Vec::new(),
             remembered: Vec::new(),
@@ -82,6 +90,8 @@ impl Default for Effects {
             any_handed: false,
             forget: None,
             due: VecDeque::new(),
+            in_a_row: InARow::default(),
+            limit_refused: Vec::new(),
             out: Vec::new(),
             journal: Vec::new(),
         }
@@ -93,6 +103,8 @@ impl Effects {
     pub(super) fn forget_run(&mut self) {
         self.pending.clear();
         self.due.clear();
+        self.in_a_row = InARow::default();
+        self.limit_refused.clear();
         self.out.clear();
         self.fetches.clear();
         self.waiting.clear();
@@ -163,18 +175,28 @@ impl Effects {
 
     /// The remembered request equal to `asked`, which the run has made again, is this one.
     fn recall(&mut self, asked: &Asked) {
-        let request = canonical(&asked.request);
+        // a lowered limit leaves it the same request
+        let request = writes::key(&asked.request);
         let at = self
             .remembered
             .iter()
-            .position(|h| h.port == asked.port && canonical(&h.request) == request);
+            .position(|h| h.port == asked.port && writes::key(&h.request) == request);
         if let Some(at) = at {
             self.remembered.remove(at);
         }
     }
 
-    fn answer(&mut self, asked: Asked, outcome: Outcome) {
-        self.due.push_back((asked, outcome));
+    /// An answer the run makes itself. One `interrupted` is not held: there are no more of those than were asked
+    /// before (`[host.outcome]`).
+    pub(super) fn answer(&mut self, asked: Asked, outcome: Outcome) {
+        let own = outcome != interrupted();
+        self.due.push_back((asked, outcome, own));
+    }
+
+    /// The answer of a performer or the store.
+    fn heard(&mut self, asked: Asked, outcome: Outcome) {
+        self.in_a_row.heard();
+        self.due.push_back((asked, outcome, false));
     }
 }
 
@@ -257,6 +279,9 @@ impl SessionRun {
             self.effects.journal.push(EffectEvent::Asked(asked.clone()));
             self.perform(asked);
         }
+        if self.waiting_answers() > 0 {
+            self.effects.in_a_row.wait();
+        }
     }
 
     /// Performs one request: a row of `bench_check::EFFECTS` is an arm here.
@@ -326,10 +351,14 @@ impl SessionRun {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
         if !wb_host::writes(&asked.request) {
-            return self.hand(asked);
+            let t = asked.t;
+            return self.pass_on(asked, t);
         }
         match self.stored() {
-            Stored::Yes => self.hand(asked),
+            Stored::Yes => {
+                let t = asked.t;
+                self.pass_on(asked, t);
+            }
             Stored::After(save) => self.effects.waiting.push((save, asked)),
             Stored::Never(why) => self.effects.answer(asked, unstored(&why)),
         }
@@ -349,7 +378,17 @@ impl SessionRun {
         if self.host.place() != Place::Headless && !performed {
             return self.effects.answer(asked, Outcome::Refused(Refusal::NotOffered));
         }
-        self.hand(asked)
+        let t = asked.t;
+        self.pass_on(asked, t);
+    }
+
+    /// The last of a request a place may perform, once nothing else keeps it: its limit, at the run's `t`, then whoever
+    /// performs it.
+    fn pass_on(&mut self, asked: Asked, t: Seconds) {
+        let Some(asked) = self.within_limit(asked, t) else {
+            return;
+        };
+        self.hand(asked);
     }
 
     /// Gives the request to whoever performs it: a headless host by tag, or the page's performer, which has the editor
@@ -408,6 +447,9 @@ impl SessionRun {
                     None => save.is_none(),
                 });
         self.effects.waiting = waiting;
+        if !ready.is_empty() {
+            self.effects.in_a_row.heard();
+        }
         for (_, asked) in ready {
             // a branch from before the request left it behind: nobody waits for it, so it is not performed
             let awaited = match (&self.live, &self.bench) {
@@ -419,8 +461,8 @@ impl SessionRun {
                 continue;
             }
             match outcome {
-                Err(why) => self.effects.answer(asked, unstored(why)),
-                Ok(()) if seq.is_some() => self.hand(asked),
+                Err(why) => self.effects.heard(asked, unstored(why)),
+                Ok(()) if seq.is_some() => self.pass_on(asked, self.run_t()),
                 // the store is read now: what is to be written for it is asked afresh
                 Ok(()) => self.fetch(asked),
             }
@@ -567,7 +609,7 @@ impl SessionRun {
             picture_outcome::DONE => Outcome::Failed("the picture's pixels did not match its size".to_string()),
             _ => Outcome::Failed(String::from_utf8_lossy(data).into_owned()),
         };
-        self.effects.answer(asked, outcome);
+        self.effects.heard(asked, outcome);
         true
     }
 
@@ -585,7 +627,7 @@ impl SessionRun {
                 }
                 self.effects.out.push(again);
             }
-            None => self.effects.answer(asked, outcome_of(outcome, code)),
+            None => self.effects.heard(asked, outcome_of(outcome, code)),
         }
         true
     }
@@ -600,7 +642,7 @@ impl SessionRun {
         if let Some(at) = self.effects.pending.iter().position(|(t, _)| *t == tag) {
             let (_, asked) = self.effects.pending.remove(at);
             self.effects.downloads.answer(tag, save_outcome::SAVED, "");
-            self.effects.answer(asked, outcome);
+            self.effects.heard(asked, outcome);
         }
         self.effects_frame()
     }
@@ -630,6 +672,7 @@ impl SessionRun {
             Reply::Refused(Stopped::NotOffered) => Outcome::Refused(Refusal::NotOffered),
             Reply::Refused(Stopped::Declined) => Outcome::Refused(Refusal::Declined),
             Reply::Refused(Stopped::TooLarge) => Outcome::Refused(Refusal::TooLarge),
+            Reply::Refused(Stopped::Limited) => Outcome::Refused(Refusal::Limited),
             Reply::Failed(why) => Outcome::Failed(why),
         };
         Some(self.effect_answered(tag, outcome))
@@ -650,14 +693,40 @@ impl SessionRun {
 
     /// Whether answers wait that the run can take now.
     pub(super) fn has_answers(&self) -> bool {
-        !self.effects.due.is_empty() && !self.replaying() && !self.holds_history()
+        let next = self.effects.due.front();
+        next.is_some_and(|(.., own)| !self.effects.in_a_row.holds(*own, self.answer_mark()))
+            && !self.replaying()
+            && !self.holds_history()
+    }
+
+    /// How many answers wait for something from outside (`answers.rs`).
+    pub fn waiting_answers(&self) -> usize {
+        let next = self.effects.due.front();
+        let held = next.is_some_and(|(.., own)| self.effects.in_a_row.holds(*own, self.answer_mark()));
+        if held { self.effects.due.len() } else { 0 }
+    }
+
+    /// The end of a headless script lets a further run of the waiting answers go; false when none waits.
+    pub(crate) fn release_answers(&mut self) -> bool {
+        let waiting = self.waiting_answers() > 0;
+        if waiting {
+            self.effects.in_a_row.heard();
+        }
+        waiting
+    }
+
+    /// The requests a limit refused since the last call (`wb run`'s response file).
+    pub(crate) fn take_limit_refused(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.effects.limit_refused)
     }
 
     /// Gives the run the answers that wait, and draws what came of them.
     pub(super) fn deliver_answers(&mut self) -> Vec<Patch> {
         let mut out = Vec::new();
+        let mark = self.answer_mark();
+        self.effects.in_a_row.resume(mark);
         while self.has_answers() {
-            let Some((asked, outcome)) = self.effects.due.pop_front() else {
+            let Some((asked, outcome, own)) = self.effects.due.pop_front() else {
                 break;
             };
             let (answered, patches) = match (self.live.as_mut(), self.bench.as_mut()) {
@@ -667,9 +736,13 @@ impl SessionRun {
             };
             out.extend(patches);
             match answered {
-                Answered::Logged(_) => self.effects.journal.push(EffectEvent::Answered(asked, outcome)),
+                Answered::Logged(_) => {
+                    let mark = self.answer_mark();
+                    self.effects.in_a_row.gave(own, mark);
+                    self.effects.journal.push(EffectEvent::Answered(asked, outcome));
+                }
                 Answered::Later => {
-                    self.effects.due.push_front((asked, outcome));
+                    self.effects.due.push_front((asked, outcome, own));
                     break;
                 }
                 Answered::Gone => {}

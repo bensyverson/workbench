@@ -4,7 +4,7 @@
 
 /** How long the host's `use("sample")`, or the `sample`'s `limits()`, may take before the ask is told it is missing.
  * Both are a handshake with the host, with nothing of the person's to wait for. The call itself has no timeout: the
- * first one waits for the person's consent, and an answer may take minutes. */
+ * first one may wait for the person's consent, and an answer may take minutes. */
 export const USE_MS = 10_000;
 
 /** A string with each lone surrogate replaced, which the core could not read as JSON. The replacement is

@@ -25,6 +25,7 @@ pub enum Stopped {
     NotOffered,
     Declined,
     TooLarge,
+    Limited,
 }
 
 /// What came of a call.
@@ -118,7 +119,8 @@ fn failed_code(error: &Value) -> Reply {
             Reply::Refused(Stopped::NotOffered)
         }
         "prompt_too_large" => Reply::Refused(Stopped::TooLarge),
-        // the words of `rate_limited` and every other code, unless it is no code at all
+        "rate_limited" => Reply::Refused(Stopped::Limited),
+        // the words of every other code, unless it is no code at all
         _ if !code.is_empty()
             && code.len() <= MOST_CODE
             && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') =>

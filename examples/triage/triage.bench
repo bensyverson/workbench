@@ -6,8 +6,8 @@ use view { Node, View, el, text, send, play }
 // A triage assistant: paste a message a customer sent, and a model says what it is about, how urgent it is, and drafts a
 // reply to them. In a Claude artifact the model is asked on the viewer's account; headless, `answers.json` stands in.
 
-/// Which model reads the messages.
-let sorter: Model = Model(tier: .balanced)
+/// Which model reads the messages, and how many a page may have read: it uses the viewer's own account.
+let sorter: Model = Model(tier: .balanced, limit: .(perHour: 60, perDay: 300))
 
 record Write { value: String = "" }
 record Go {}
@@ -76,11 +76,11 @@ pub language Triage {
 fn refusal(why: String) -> String {
   if why == "declined" { return "You said no to using Claude, so nothing was asked." }
   if why == "tooLarge" { return "This message is too long. Shorten it and try again." }
+  if why == "limited" { return "This page has asked as often as it may for now. Try again later." }
   return "No model is offered here. Open this page as a Claude artifact."
 }
 
 fn failure(why: String) -> String {
-  if why == "rate_limited" { return "Too many requests just now. Wait a moment and try again." }
   if why == "interrupted" { return "The request was interrupted. Try again." }
   return "Something went wrong asking the model ({why}). Try again."
 }
@@ -135,7 +135,7 @@ pub ui Triage {
   }
   preview noReply() -> (State, Triage) { return (State(message: "Our spring news", phase: .sorted, category: "other", urgency: "low"), Triage()) }
   preview refused() -> (State, Triage) { return (State(message: sampleText(), phase: .refused, why: refusal("declined")), Triage()) }
-  preview failed() -> (State, Triage) { return (State(message: sampleText(), phase: .failed, why: failure("rate_limited")), Triage()) }
+  preview failed() -> (State, Triage) { return (State(message: sampleText(), phase: .failed, why: failure("interrupted")), Triage()) }
 
   /// Desk
   fn desk(st: State, p: Triage, v: View) -> Node {

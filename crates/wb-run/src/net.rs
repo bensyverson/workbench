@@ -69,26 +69,35 @@ pub fn destinations(ck: &Checked, program: &Program) -> Vec<Value> {
     out
 }
 
-/// Why one of the built constants stops the Program from running: an `Endpoint` no place would call, or a `Secret`
-/// whose name is none (`[host.endpoint]`, `[host.secret]`). It names the first such `let` and its line, and repeats
+/// Why one of the built constants stops the Program from running: an `Endpoint` no place would call, a `Model` with a
+/// limit below 1, or a `Secret` whose name is none (`[host.endpoint]`, `[host.secret]`). It names the first such `let` and its line, and repeats
 /// no value: one may be a pasted key.
 pub fn refused_constant(ck: &Checked, program: &Program) -> Option<String> {
-    let ty = endpoint_ty(ck)?;
-    let TyKind::Record(endpoint) = ck.types.kind(ty) else {
-        return None;
+    let record = |ty: Option<TyId>| match ck.types.kind(ty?) {
+        TyKind::Record(decl) => Some((ty?, *decl)),
+        _ => None,
     };
+    let endpoint = record(endpoint_ty(ck));
+    let model = record(to_ty(ck, "Ask"));
     let secret = host_decl(ck, "Secret");
     let mut found: Vec<(DeclRef, bool, String)> = Vec::new();
     for (d, v) in program.constants() {
-        let mut held = Vec::new();
-        records(v, *endpoint, &mut held);
-        for r in &held {
-            if let Ok(j) = bench_eval::json::val_to_json(ck, ty, r)
-                && let Some(why) = wb_host::endpoint_problem(&j)
-            {
-                // the `let` that makes it is told before one that only holds it
-                let holds = !matches!(v, Val::Record(x) if x.decl == *endpoint);
-                found.push((d, holds, format!("an `Endpoint` is refused: {why}")));
+        for (ty, decl) in [endpoint, model].into_iter().flatten() {
+            let asked = Some((ty, decl)) == model;
+            let mut held = Vec::new();
+            records(v, decl, &mut held);
+            for r in &held {
+                if let Ok(j) = bench_eval::json::val_to_json(ck, ty, r)
+                    && let Some(why) = match asked {
+                        true => wb_host::model_problem(&j),
+                        false => wb_host::endpoint_problem(&j),
+                    }
+                {
+                    // the `let` that makes it is told before one that only holds it
+                    let holds = !matches!(v, Val::Record(x) if x.decl == decl);
+                    let kind = if asked { "a `Model`" } else { "an `Endpoint`" };
+                    found.push((d, holds, format!("{kind} is refused: {why}")));
+                }
             }
         }
         let mut secrets = Vec::new();

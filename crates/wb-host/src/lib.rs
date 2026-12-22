@@ -5,9 +5,12 @@ mod capability;
 mod decide;
 mod find;
 mod headless;
+mod limit;
 mod net;
 mod picture;
 pub mod sample;
+
+pub use ask::model_problem;
 
 pub use capability::{ArtifactNeed, Capability, CapabilitySet, DEFS, Def, Finder, Kind, Offered, Place, scope_texts};
 pub use decide::{Decision, Offers};
@@ -19,6 +22,7 @@ pub use headless::{
     DEFAULT_NOW_EPOCH_MS, DEFAULT_NOW_OFFSET_MINUTES, Settings, UnknownCapability, WallInstant, parse_denied,
     parse_instant,
 };
+pub use limit::{Limit, without_limit};
 pub use net::{
     Scope, auth_header, endpoint_problem, holds_destination, origin_problem, request_problem, response_headers, scopes,
     secret_name_problem, writes,

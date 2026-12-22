@@ -4,6 +4,6 @@
   "description": "The kit's host package: what a Program uses of the place it runs in (bench/HOST.md).",
   "modules": ["host.bench"],
   "files": {
-    "host.bench": "sha256-R7WujQ0QMghZoRAIwYvhAFrE0OQwo06ITxrGRQGtytc="
+    "host.bench": "sha256-o6MUMDsbRnZE6F6Cdd9vCosTIwgcjgxsHCivoWPehro="
   }
 }

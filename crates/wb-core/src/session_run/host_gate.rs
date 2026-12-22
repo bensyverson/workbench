@@ -7,7 +7,7 @@ use super::note;
 use crate::live::{HOST_HELD, OPEN_FAILED};
 use wb_abi::schema::{job_kind, severity};
 use wb_abi::{RunDiag, RunJob, RunReport};
-use wb_base::Value;
+use wb_base::{Value, canonical};
 use wb_host::{Capability, Offers, Place};
 
 /// What the gate decided for a text.
@@ -194,11 +194,8 @@ impl HostGate {
         }
         let mut notes = decision.anyway_notes;
         let destinations = added.map(|(destinations, new)| {
-            notes.extend(
-                wb_host::scope_texts(&new)
-                    .iter()
-                    .map(|(cap, s)| destination_note(*cap, s)),
-            );
+            let allowed = allowed.unwrap_or_default();
+            notes.extend(new.iter().flat_map(|dest| destination_notes(dest, allowed)));
             destinations
         });
         if lost {
@@ -249,13 +246,34 @@ impl HostGate {
     }
 }
 
-/// The card's line for a destination an edit adds: an origin by itself, a model by its capability too.
-fn destination_note(cap: Capability, scope: &str) -> String {
-    let named = match cap {
-        Capability::NetCall => scope.to_string(),
-        _ => format!("{} {scope}", cap.id()),
+/// The card's lines for a destination the run's list does not cover: an origin by itself, a model by its capability
+/// too. One the list holds under a tighter limit says the limit it had and the one it asks for.
+fn destination_notes(dest: &Value, allowed: &[Value]) -> Vec<String> {
+    let named = |dest: &Value| {
+        wb_host::scope_texts(std::slice::from_ref(dest))
+            .into_iter()
+            .map(|(cap, scope)| match cap {
+                Capability::NetCall => scope,
+                _ => format!("{} {scope}", cap.id()),
+            })
+            .collect::<Vec<_>>()
     };
-    format!("the edit adds a destination this run may not call: {named}")
+    let bare = canonical(&wb_host::without_limit(dest));
+    let held = allowed.iter().filter(|e| canonical(&wb_host::without_limit(e)) == bare);
+    // none of them covers it: each is said, since any may be the one the person had in mind
+    let held: Vec<String> = held.map(|e| wb_host::Limit::of(e).to_string()).collect();
+    let was = (!held.is_empty()).then(|| held.join(" or "));
+    let unlimited = wb_host::Limit::of(dest).is_none();
+    named(dest)
+        .into_iter()
+        .map(|named| match &was {
+            Some(was) => {
+                let none = if unlimited { ", with no limit" } else { "" };
+                format!("the edit loosens a limit this run holds ({was}): {named}{none}")
+            }
+            None => format!("the edit adds a destination this run may not call: {named}"),
+        })
+        .collect()
 }
 
 /// The destinations of the build of `ck`, and those among them a place would call that `allowed` lacks; `None` when it

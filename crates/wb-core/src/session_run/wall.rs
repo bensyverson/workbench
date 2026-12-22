@@ -59,7 +59,7 @@ pub enum WallSource {
 
 impl WallSource {
     /// What the clock reads when the run stands at `t`.
-    fn reading(self, t: Seconds) -> Option<WallReading> {
+    pub(super) fn reading(self, t: Seconds) -> Option<WallReading> {
         match self {
             WallSource::Unset => None,
             WallSource::Simulated {
@@ -114,7 +114,7 @@ impl SessionRun {
     }
 
     /// The T the run stands at: 0 when there is none.
-    fn run_t(&self) -> Seconds {
+    pub(super) fn run_t(&self) -> Seconds {
         match (&self.live, &self.bench) {
             (Some(l), _) => l.t_exact(),
             (None, Some(b)) => b.t_exact(),

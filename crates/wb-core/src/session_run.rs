@@ -7,7 +7,9 @@
 //! and its report carries the workbench's page tree. The packages are the job's files (`crate::sources`).
 
 mod action_run;
+pub(crate) mod answers;
 pub mod book;
+pub(crate) mod counts;
 mod debug;
 mod effects;
 mod files;
@@ -21,6 +23,7 @@ mod store;
 mod wall;
 pub(crate) mod writes;
 
+pub use answers::{ANSWERS_WAIT, MOST_OWN_ANSWERS};
 pub use effects::EffectEvent;
 pub(crate) use effects::fetched;
 pub use frames::MOST_BLOCKS_A_PULL;
@@ -198,6 +201,8 @@ pub struct SessionRun {
     /// The loop the editor core was last told of as unsettled: its Diagnostics row is sent when it appears,
     /// changes or goes.
     unsettled_told: Option<Unsettled>,
+    /// The editor core was told that answers have waited (`answers.rs`).
+    waiting_told: bool,
     /// What a played control still has to send, each with the display seconds until its time (`book.rs`).
     book_pending: Vec<(f64, Event)>,
     /// The files of a pick or drop the page is handing over (`files.rs`).
@@ -395,6 +400,7 @@ impl SessionRun {
         self.prune();
         self.seed_destinations(job);
         self.effects.start_writes(job.opens);
+        self.effects.in_a_row.heard();
         let report = run_job(job, compiler);
         let clean = report.diags.iter().all(|d| d.severity != severity::ERROR);
         // a person started a run after the one the log is of: that run starts, and the old one is not recovered
@@ -861,7 +867,7 @@ impl SessionRun {
             .log
             .entries
             .iter()
-            .filter(|e| !matches!(e.kind, log_kind::ALLOWED | log_kind::WRITES))
+            .filter(|e| !matches!(e.kind, log_kind::ALLOWED | log_kind::WRITES | log_kind::COUNTS))
             .cloned()
             .partition(|e| e.kind == log_kind::HANDED);
         let mut entries = VecDeque::from(rest);
@@ -1208,7 +1214,8 @@ impl SessionRun {
     }
 
     /// The editor core's slots, when what the run worker holds for them changed: the late findings of the views (WB002),
-    /// the failed package cases, the run's stops and a workbench's loop that did not settle (WB010), sent together
+    /// the failed package cases, the run's stops, a workbench's loop that did not settle (WB010) and answers that waited
+    /// (WB011), sent together
     /// because a `SLOTS` message writes the slots whole.
     pub fn take_slots(&mut self) -> Option<wb_abi::Request> {
         let late = self.live.as_mut().and_then(Live::take_late_findings);
@@ -1218,10 +1225,17 @@ impl SessionRun {
         // a workbench's loop that did not settle rides the run slot, sent when it appears, changes or goes,
         // so the Diagnostics pane shows it and drops it when the loop settles
         let unsettled = self.bench.as_ref().and_then(LiveBench::unsettled);
-        if late.is_none() && tests.is_none() && !unsent && halted == self.halts_told && unsettled == self.unsettled_told
+        let waited = self.effects.in_a_row.waited;
+        if late.is_none()
+            && tests.is_none()
+            && !unsent
+            && halted == self.halts_told
+            && unsettled == self.unsettled_told
+            && waited == self.waiting_told
         {
             return None;
         }
+        self.waiting_told = waited;
         self.halts_told.clone_from(&halted);
         self.unsettled_told.clone_from(&unsettled);
         let mut run = late.unwrap_or_else(|| {
@@ -1242,6 +1256,7 @@ impl SessionRun {
                 tip: u.tip(),
             });
         }
+        run.extend(self.waiting_row());
         let tests = tests.unwrap_or_else(|| self.packages.failures().to_vec());
         let slots = wb_abi::RunSlots { run, tests, halted };
         Some(wb_abi::Request::Slots { bytes: slots.encode() })
@@ -1612,6 +1627,7 @@ impl SessionRun {
         if job.tally && !self.tallied {
             self.tallied = true;
             self.last_run = self.last_run.max(self.effects.seed_writes(&job.log.entries));
+            self.effects.counts.seed(&job.log.entries);
         }
         for e in &job.log.entries {
             if let Some(list) = log::allowed_of(e) {
@@ -1682,7 +1698,7 @@ impl SessionRun {
 fn without_log(job: &RunJob, kind: u32) -> RunJob {
     let mut log = job.log.clone();
     log.entries
-        .retain(|e| matches!(e.kind, log_kind::ALLOWED | log_kind::WRITES));
+        .retain(|e| matches!(e.kind, log_kind::ALLOWED | log_kind::WRITES | log_kind::COUNTS));
     RunJob {
         kind,
         log,

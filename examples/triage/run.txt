@@ -7,7 +7,10 @@ expect state=urgency value=high
 respond to=asks outcome=refused why=declined
 control name=go
 expect state=phase value=refused
-respond to=asks outcome=failed why=rate_limited
+respond to=asks outcome=refused why=limited
+control name=go
+expect state=phase value=refused
+respond to=asks outcome=failed why=interrupted
 control name=go
 expect state=phase value=failed
 respond to=asks outcome=done text="Sorry, I cannot help with that."

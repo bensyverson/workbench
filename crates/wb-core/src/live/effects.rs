@@ -52,6 +52,11 @@ impl Live {
         patches
     }
 
+    /// Whether giving an answer steps the run: on a demand clock, and on no other.
+    pub(crate) fn answers_step(&self) -> bool {
+        self.inner.run.clock() == Clock::Demand
+    }
+
     /// The event outputs that take requests.
     pub fn request_ports(&self) -> Vec<(String, &'static str)> {
         self.inner.run.request_ports()

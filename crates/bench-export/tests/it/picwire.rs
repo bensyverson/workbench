@@ -1028,6 +1028,7 @@ fn refusal(why: Refusal) -> String {
     .notOffered => "notOffered"
     .declined => "declined"
     .tooLarge => "tooLarge"
+    .limited => "limited"
   }
 }
 

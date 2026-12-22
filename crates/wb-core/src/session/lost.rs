@@ -117,6 +117,7 @@ impl Session {
         job.log.entries = self.allowed_entries().collect();
         if !self.tally_taken {
             job.log.entries.extend(self.writes.entries());
+            job.log.entries.extend(self.counts.entries());
             job.tally = true;
             self.tally_job.get_or_insert(self.job + 1);
         }
@@ -126,9 +127,11 @@ impl Session {
         self.allowed.iter().map(|(name, list)| allowed_entry(name, list))
     }
 
-    /// What a recovery carries beside the log: each file's destinations and the writes handed over.
+    /// What a recovery carries beside the log: each file's destinations, the writes handed over and what is counted
+    /// against the limits.
     fn side_entries(&self) -> Vec<LogEntry> {
-        self.allowed_entries().chain(self.writes.entries()).collect()
+        let tallies = self.writes.entries().chain(self.counts.entries());
+        self.allowed_entries().chain(tallies).collect()
     }
 
     /// The `RunJob::opens` of the jobs made now.
@@ -194,6 +197,7 @@ impl Session {
         }
         self.last_tag = new.tag;
         self.writes.take_notes(&mut tail.entries);
+        self.counts.take_notes(&mut tail.entries);
         if let Some(key) = writes::tallied(&new.request) {
             let era = writes::Era {
                 run: new.run,
@@ -217,6 +221,7 @@ impl Session {
             return;
         }
         self.writes.take_notes(&mut tail.entries);
+        self.counts.take_notes(&mut tail.entries);
         tail.entries.retain(|e| {
             let list = allowed_of(e);
             let kept = list.is_none();

@@ -60,6 +60,8 @@ export enum Refusal {
   declined,
   /// The request or its result is past a limit of this place.
   tooLarge,
+  /// Past a limit the Program or the place sets on how many requests a destination takes.
+  limited,
 }
 
 /// Save a file to the person ([host.save]). `name` has its extension and no `/` or `\`.
@@ -116,8 +118,11 @@ export union Auth {
   header(name: String, key: Secret),
 }
 
+/// The most requests a destination takes ([host.limit]). Counted by the minute over the last hour and the last day.
+export record Limit { perHour: int? = none, perDay: int? = none }
+
 /// One origin a Program may call ([host.endpoint]): `https://<host>[:<port>]`. Made only at build time (A070).
-export record Endpoint { origin: String, auth: Auth = .none }
+export record Endpoint { origin: String, auth: Auth = .none, limit: Limit = Limit() }
 
 export enum Method { get, head, post, put, patch, delete }
 
@@ -157,7 +162,7 @@ export union Fetched {
 export enum Tier { fast, balanced, best }
 
 /// A model a Program may ask ([host.model]): how strong, and whether it may search. Made only at build time (A070).
-export record Model { tier: Tier = .balanced, search: bool = false }
+export record Model { tier: Tier = .balanced, search: bool = false, limit: Limit = Limit() }
 
 /// Who said a `Message`.
 export enum Speaker { user, assistant }

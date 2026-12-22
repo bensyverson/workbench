@@ -66,7 +66,9 @@ A terminal: each line runs when typed and a failure does not end the session.
                  `to`, `method`, `path` (the query is not matched), `tier`, `contains` and `tag` are optional. Or a run record. A request takes the
                  first unused row of its kind that matches; one that none matches is refused `notOffered`, listed, and exits 1. A file
                  that does not read exits 4. `respond` comes first. With no answer a fetch or an ask is refused `notOffered`. A run calls only the
-                 endpoints and asks only the models of the file as it was opened, and answers what still waits when the script ends
+                 endpoints and asks only the models of the file as it was opened, and answers what still waits when the script ends.
+                 Past a `limit` on the `Endpoint` or `Model`, a request is `.refused(why: .limited)` whatever `respond` or a row
+                 says; the windows follow the clock `now` sets
 --out <dir>      where a `Save` writes its files (the folder is made; the first save of a name replaces a file of that name from before the run, and a second save of one name within the run is numbered —
                  `report-2.csv`, then `report-3.csv`, skipping a number the run has used — so a run's own output is never lost), and where the files a command makes (`record file=`, `shot file=`) land. Without it a save
                  is listed (an `effect` row) and answered `done`, and nothing is written. `respond` answers otherwise;

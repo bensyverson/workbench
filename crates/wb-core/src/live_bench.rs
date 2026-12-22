@@ -884,12 +884,7 @@ impl LiveBench {
             return (answered, Vec::new());
         };
         // a clocked run takes the outcome at its next instant, and a paused one when it plays on
-        let clocked = i.run.audio_format().is_some()
-            || i.composed
-                .parts
-                .iter()
-                .any(|p| p.clock == "frame" || p.clock.starts_with("tick"));
-        if !clocked {
+        if !i.clocked() {
             i.run.run_until(at);
             let settled = run_crossings(&mut i.run);
             i.note_crossings(settled);
@@ -993,6 +988,15 @@ impl LiveBench {
     }
 
     /// Whether T follows the page's clock: a run on the display's clock, some part of it clocked, that plays.
+    /// Whether giving an answer steps the run: no part and no sound puts it on a clock.
+    pub(crate) fn answers_step(&self) -> bool {
+        !self.inner.clocked()
+    }
+
+    pub(crate) fn log_len(&self) -> usize {
+        self.inner.run.log().len()
+    }
+
     pub fn paces(&self) -> bool {
         let i = &*self.inner;
         let clocked = i
@@ -1082,6 +1086,16 @@ impl LiveBench {
 }
 
 impl<'a> Inner<'a> {
+    /// Whether a clock paces the run, so that it takes an outcome at its next instant.
+    fn clocked(&self) -> bool {
+        self.run.audio_format().is_some()
+            || self
+                .composed
+                .parts
+                .iter()
+                .any(|p| p.clock == "frame" || p.clock.starts_with("tick"))
+    }
+
     /// Puts `text` in force in the composed run, in place: nothing moves when it is refused (see [`LiveBench::retext`]).
     fn take_text(&mut self, text: &str) -> Result<(), String> {
         self.take_text_in(self.owned.now(), text)

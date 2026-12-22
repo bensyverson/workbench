@@ -6,6 +6,7 @@
 //! handed over.
 
 use super::log::{Start, log_kind, start_of};
+use super::writes;
 use wb_abi::LogEntry;
 use wb_base::{Value, canonical, parse};
 use wb_run::{Asked, Seconds};
@@ -146,11 +147,11 @@ fn answered<'e>(handed: &[Handed], entries: impl Iterator<Item = &'e LogEntry>) 
         let (Some(at), Some(request)) = (at, request) else {
             continue;
         };
-        let request = canonical(request);
+        let request = writes::key(request);
         let found = handed
             .iter()
             .zip(&done)
-            .position(|(h, done)| !done && h.answers == e.name && h.t < at && canonical(&h.request) == request);
+            .position(|(h, done)| !done && h.answers == e.name && h.t < at && writes::key(&h.request) == request);
         if let Some(i) = found {
             done[i] = true;
         }

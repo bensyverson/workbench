@@ -33,6 +33,10 @@ pub mod log_kind {
     pub const HELD_BACK: u32 = 11;
     /// In a tail: a person started the run anew, and a file's writes are forgotten.
     pub const FORGET_WRITES: u32 = 12;
+    /// The requests counted against each destination's limit, kept beside the log (`counts.rs`).
+    pub const COUNTS: u32 = 13;
+    /// In a tail: a request was counted, or the clock was found set back.
+    pub const COUNTED: u32 = 14;
 }
 
 fn kind_of(k: InputKind) -> u32 {

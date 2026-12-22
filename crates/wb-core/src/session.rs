@@ -130,6 +130,8 @@ pub struct Session {
     opens: u32,
     /// The writes the file's runs handed over since a person last started one (`session_run::writes`).
     writes: crate::session_run::writes::Writes,
+    /// The requests counted against each destination's limit (`session_run::counts`).
+    counts: crate::session_run::counts::Counts,
     /// The source range the Debugger's current step names, while the text it is against is the one shown.
     mark: Option<crate::mark::Mark>,
     /// Which text the page's box holds and how long it is, as the last frame left it; `None` until the page has loaded one
@@ -199,6 +201,7 @@ impl Session {
             unran: None,
             opens: 0,
             writes: Default::default(),
+            counts: Default::default(),
             mark: None,
             boxed: None,
             agent: agent::Agent::default(),

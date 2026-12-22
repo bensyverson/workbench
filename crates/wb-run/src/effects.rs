@@ -69,6 +69,8 @@ pub enum Refusal {
     NotOffered,
     Declined,
     TooLarge,
+    /// Past a limit the Program or the place sets.
+    Limited,
 }
 
 impl Refusal {
@@ -78,13 +80,19 @@ impl Refusal {
             Refusal::NotOffered => "notOffered",
             Refusal::Declined => "declined",
             Refusal::TooLarge => "tooLarge",
+            Refusal::Limited => "limited",
         }
     }
 
     pub fn parse(word: &str) -> Option<Refusal> {
-        [Refusal::NotOffered, Refusal::Declined, Refusal::TooLarge]
-            .into_iter()
-            .find(|r| r.word() == word)
+        [
+            Refusal::NotOffered,
+            Refusal::Declined,
+            Refusal::TooLarge,
+            Refusal::Limited,
+        ]
+        .into_iter()
+        .find(|r| r.word() == word)
     }
 }
 
