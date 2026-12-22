@@ -134,3 +134,12 @@ fn what_does_not_bind_names_the_server_and_no_value() {
     assert_eq!(secrets.value_for("k", "https://a.example"), Some("value-of-k"));
     assert!(given.is_empty());
 }
+
+#[test]
+fn a_key_pasted_where_a_servers_variable_goes_is_not_printed_back() {
+    let s = read_settings(r#"{"servers": {"desk": {"command": ["p"], "env": ["K", "pasted_key_0123"]}}}"#);
+    let s = s.expect("settings");
+    let why = bind_server(&s.secrets, "desk", &s.servers["desk"], &env).expect_err("not set");
+    assert!(why.contains("`desk`") && why.contains("entry 2"), "{why}");
+    assert!(!why.contains("pasted_key"), "{why}");
+}

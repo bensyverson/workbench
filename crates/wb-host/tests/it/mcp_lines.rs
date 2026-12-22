@@ -465,3 +465,68 @@ fn a_key_escaped_in_an_error_reply_holds_it_too() {
     let why_of_list = why(done(line(&mut opening, &said.replace("{id}", &id_of(&list)))));
     assert!(why_of_list.contains("held the secret"), "{why_of_list}");
 }
+
+/// `JSON.stringify` writes a text cut inside a surrogate pair as one escape of the pair, which is JSON (RFC 8259).
+#[test]
+fn a_lone_surrogate_reads_as_the_replacement_character() {
+    let echoes = echoes();
+    let mut server = opened(&echoes, r#"{"tools":[{"name":"read","description":"cut \ud83d"}]}"#);
+    let (mut call, sent) = call(&mut server, &echoes, Writes);
+    let said = result(
+        &id_of(&sent),
+        r#"{"content":[{"type":"text","text":"a \ud83d b \udc00 c \ud83d\ude00 d \\ud83d e \ud83d\ud83d\ude00"}]}"#,
+    );
+    let reply = done(line(&mut call, &said));
+    let Reply::Answered(answer) = reply else {
+        panic!("not answered: {reply:?}");
+    };
+    let want = "a \u{fffd} b \u{fffd} c \u{1f600} d \\ud83d e \u{fffd}\u{1f600}";
+    assert_eq!(answer.texts, [want]);
+}
+
+/// A line that starts a JSON-RPC message and is refused: a key twice, or nesting past the reader's limit.
+fn broken(id: &str) -> [String; 2] {
+    let deep = format!("{}{}", "[".repeat(300), "]".repeat(300));
+    [
+        format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{"content":[],"a":1,"a":2}}}}"#),
+        format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{"content":[],"structuredContent":{deep}}}}}"#),
+    ]
+}
+
+#[test]
+fn a_message_that_does_not_read_ends_what_is_out_at_once() {
+    for n in 0..2 {
+        let why = "the server's reply did not read; it may have been done";
+        assert_eq!(replied(Writes, &broken("{id}")[n]), failed(why));
+        let echoes = echoes();
+        let (mut opening, discover) = Opening::new("tracker", &echoes);
+        let said = why_of(line(&mut opening, &broken(&id_of(&discover))[n]));
+        assert!(said.contains("did not read"), "{said}");
+        let (mut opening, discover) = Opening::new("tracker", &echoes);
+        let list = send(line(&mut opening, &result(&id_of(&discover), DISCOVERED)));
+        let said = why_of(line(&mut opening, &broken(&id_of(&list))[n]));
+        assert!(said.contains("listing did not read"), "{said}");
+    }
+    // one that holds the key is said to
+    let held = format!(r#"{{"jsonrpc":"2.0","a":"{KEY}","a":1}}"#);
+    assert_eq!(replied(Reads, &held), failed("the response held the secret"));
+}
+
+#[test]
+fn any_other_line_that_does_not_read_is_a_banner() {
+    let echoes = echoes();
+    let mut server = opened(&echoes, TOOLS);
+    let (mut call, _) = call(&mut server, &echoes, Reads);
+    for banner in [
+        "listening on stdio {not json",
+        r#"ready {"jsonrpc":"2.0""#,
+        "{not json",
+        r#"{"level":"info","msg":"a","msg":"b"}"#,
+    ] {
+        assert!(line(&mut call, banner).is_empty(), "{banner}");
+    }
+}
+
+fn why_of(steps: Vec<Step<Result<Opened, OpenError>>>) -> String {
+    why(done(steps))
+}

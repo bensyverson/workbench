@@ -74,7 +74,8 @@ impl Format for Chat {
             return Some(Said::Declined);
         }
         let content = content(message)?;
-        let text = past_thinking(&content, came_apart(message)).to_string();
+        let truncated = matches!(finish, Some("length" | "model_length"));
+        let text = past_thinking(&content, came_apart(message), truncated).to_string();
         // no tool was offered, so a call with no text holds no answer
         if text.is_empty() && finish == Some("tool_calls") {
             return None;
@@ -82,7 +83,7 @@ impl Format for Chat {
         let usage = |key: &str| count(reply.get("usage").and_then(|u| u.get(key)));
         Some(Said::Text {
             text,
-            truncated: matches!(finish, Some("length" | "model_length")),
+            truncated,
             tokens_in: usage("prompt_tokens"),
             tokens_out: usage("completion_tokens"),
         })

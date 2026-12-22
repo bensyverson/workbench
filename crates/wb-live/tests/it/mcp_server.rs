@@ -303,7 +303,7 @@ fn status(status: &str, headers: &str, body: &str) -> String {
 }
 
 /// The same server over HTTP: `legacy` (else modern), `pages`, `events` (each reply as an event stream), `as-error`,
-/// `escapes`, `unicode`, and `echo=bearer`, where a call answers with the key it was sent.
+/// `escapes`, `unicode`, `never-answers`, and `echo=bearer`, where a call answers with the key it was sent.
 pub fn http(modes: &[&str]) -> Loopback {
     let modes = Modes(modes.iter().map(|m| m.to_string()).collect());
     let sessions = AtomicUsize::new(0);
@@ -313,6 +313,10 @@ pub fn http(modes: &[&str]) -> Loopback {
         let message = parse(body).unwrap_or(Value::Null);
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
         let legacy = modes.has("legacy");
+        if method == "tools/call" && modes.has("never-answers") {
+            std::thread::sleep(Duration::from_secs(3));
+            return;
+        }
         let response = if request.starts_with("DELETE") {
             status("200 OK", "", "")
         } else if legacy && method != "initialize" && !in_session {

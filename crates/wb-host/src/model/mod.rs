@@ -9,11 +9,14 @@ mod turns;
 
 use crate::Stopped;
 use crate::ask::{Answer, Tier, is_model_name, reply_text};
-use crate::live::{ECHOED, Failure, Method, PAST, Request, Response, Transport, Unanswered, exchange, own_headers};
+use crate::live::{
+    ECHOED, Failure, LATE, Method, PAST, Request, Response, Transport, Unanswered, exchange, own_headers,
+};
+use crate::mcp::parse_outside;
 use crate::secrets::Secrets;
 use std::time::Duration;
 use turns::Turns;
-use wb_base::{Value, canonical, parse};
+use wb_base::{Value, canonical};
 
 pub use row::{Api, Models, Row};
 pub(crate) use row::{base_of, rows_of};
@@ -129,6 +132,7 @@ pub fn perform(transport: &dyn Transport, ask: &Value, row: &Row, secrets: &Secr
         Err(Unanswered::Held(why)) => Outcome::Failed(why.to_string()),
         Err(Unanswered::Failure(Failure::NotSent(why))) => Outcome::Absent(Absent::NotSent(why)),
         Err(Unanswered::Failure(Failure::Unknown(why))) => Outcome::Failed(why),
+        Err(Unanswered::Failure(Failure::TimedOut)) => Outcome::Failed(LATE.to_string()),
         Err(Unanswered::Failure(Failure::TooLarge)) => Outcome::Failed(PAST.to_string()),
         Err(Unanswered::Failure(Failure::RequestTooLarge)) => Outcome::Refused(Stopped::TooLarge),
     };
@@ -173,7 +177,7 @@ fn with_code(mut why: String, reply: &Value) -> String {
 }
 
 fn outcome_of(ask: &Value, row: &Row, response: &Response) -> Outcome {
-    let reply = std::str::from_utf8(&response.body).ok().and_then(|t| parse(t).ok());
+    let reply = std::str::from_utf8(&response.body).ok().and_then(parse_outside);
     let error = reply.as_ref().unwrap_or(&Value::Null);
     let key = &row.key;
     match response.status {

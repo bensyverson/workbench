@@ -81,11 +81,16 @@ pub enum Failure {
     NotSent(String),
     /// It may have been sent, and done.
     Unknown(String),
+    /// Its time ran out: as `Unknown`, and the other side may be at it still.
+    TimedOut,
     /// The response's body passed `most`: it was sent.
     TooLarge,
     /// The request is past what this transport sends: nothing was sent.
     RequestTooLarge,
 }
+
+/// How `Failure::TimedOut` is said.
+pub const LATE: &str = "no answer in time";
 
 pub trait Transport {
     /// Sends `request` once, following no redirect. It returns: a transport has its own time limits.
@@ -251,6 +256,7 @@ pub fn perform(transport: &dyn Transport, fetch: &Value, body: Vec<u8>, secrets:
         Err(Unanswered::Held(why)) => failed(why, "it was sent"),
         Err(Unanswered::Failure(Failure::NotSent(why))) => Reply::Failed(why),
         Err(Unanswered::Failure(Failure::Unknown(why))) => failed(&why, "it may have been done"),
+        Err(Unanswered::Failure(Failure::TimedOut)) => failed(LATE, "it may have been done"),
         Err(Unanswered::Failure(Failure::TooLarge)) if write => failed(PAST, "it may have been done"),
         Err(Unanswered::Failure(Failure::TooLarge | Failure::RequestTooLarge)) => Reply::TooLarge,
     }

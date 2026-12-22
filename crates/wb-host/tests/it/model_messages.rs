@@ -64,15 +64,34 @@ fn the_text_is_every_text_block_in_order_and_every_other_block_is_read_past() {
 
 /// A server of another maker speaks this format too, and leaves its model's tags in the text.
 #[test]
-fn reasoning_left_in_the_text_is_never_the_answer() {
-    for content in [
-        r#"[{"type": "text", "text": "<think>hm</think>\n\nyes"}]"#,
-        r#"[{"type": "text", "text": "hm\n</think>\nyes"}]"#,
-    ] {
-        assert_eq!(read(content, r#""end_turn""#).0, "yes", "{content}");
-    }
+fn a_leading_block_that_closes_is_never_the_answer() {
+    let content = r#"[{"type": "text", "text": "<think>hm</think>\n\nyes"}]"#;
+    assert_eq!(read(content, r#""end_turn""#).0, "yes");
     let apart = r#"[{"type": "thinking", "thinking": "hm"}, {"type": "text", "text": "<think> is a tag"}]"#;
     assert_eq!(read(apart, r#""end_turn""#).0, "<think> is a tag");
+}
+
+#[test]
+fn a_tag_that_is_no_leading_block_is_the_answers_own() {
+    for answer in [
+        "End the block with:\n```\n</think>\n```\nThat is all.",
+        "Such a model ends its reasoning with this line:\n</think>\nStrip all up to it.",
+        "<think> is the tag some models put before reasoning.",
+    ] {
+        let text = canonical(&Value::string(answer));
+        let content = format!(r#"[{{"type": "text", "text": {text}}}]"#);
+        assert_eq!(read(&content, r#""end_turn""#).0, answer);
+    }
+    let cut = r#"[{"type": "text", "text": "<think>hm and"}]"#;
+    for stop in [r#""max_tokens""#, r#""model_context_window_exceeded""#] {
+        assert_eq!(read(cut, stop), (String::new(), true));
+    }
+}
+
+#[test]
+fn a_lone_surrogate_in_a_reply_reads() {
+    let content = r#"[{"type": "text", "text": "cut \ud83d"}]"#;
+    assert_eq!(read(content, r#""max_tokens""#).0, "cut \u{fffd}");
 }
 
 #[test]

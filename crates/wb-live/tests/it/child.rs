@@ -432,3 +432,43 @@ fn a_server_that_never_answers_a_call_is_given_up_on_each_time() {
         assert_eq!(failed(server.call(&invoke("read", "{}"), effect)), "no answer in time");
     }
 }
+
+#[test]
+fn a_key_pasted_where_a_variables_name_goes_is_not_printed_back() {
+    let home = Dir::new();
+    let env = [("A_NAME", "long-enough-value"), ("ghp_PASTEDKEY0123456789", "")];
+    let mut given = Given::new(&[]);
+    given.env = &env;
+    let why = given.open(&home).err().expect("refused");
+    let OpenError::Binds(why) = why else {
+        panic!("not the binding: {why:?}");
+    };
+    assert!(!why.contains("PASTEDKEY"), "{why}");
+    assert!(why.contains("entry 2 of `env`"), "{why}");
+}
+
+#[test]
+fn a_legacy_server_over_curl_that_is_late_is_told_to_stop() {
+    let loopback = mcp_server::http(&["legacy", "never-answers"]);
+    let url = format!("{}/mcp", loopback.origin());
+    let curl = Curl::new(
+        vars(&std::env::temp_dir(), &[]),
+        &[],
+        wb_live::Limits::default(),
+        std::env::temp_dir(),
+    );
+    let row = RemoteRow {
+        name: "tracker",
+        url: &url,
+        origin: &loopback.origin(),
+        secret: None,
+    };
+    let mut limits = limits();
+    limits.call = Duration::from_millis(400);
+    let began = Instant::now();
+    let mut server = Remote::open(row, Box::new(curl), Secrets::default(), limits, &|| began.elapsed()).expect("opens");
+    let why = failed(server.call(&invoke("read", "{}"), ToolEffect::Writes));
+    assert_eq!(why, "no answer in time; it may have been done");
+    let cancelled = |r: &&String| r.contains("notifications/cancelled");
+    assert_eq!(loopback.all().iter().filter(cancelled).count(), 1);
+}

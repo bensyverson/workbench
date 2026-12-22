@@ -287,10 +287,7 @@ fn a_server_that_never_answers_is_given_up_on() {
     let s = Server::new(|_| std::thread::sleep(Duration::from_secs(20)));
     let start = Instant::now();
     let got = curl_with(&[], SHORT, &std::env::temp_dir()).send(&hurried(format!("{}/", s.origin())));
-    assert!(
-        matches!(&got, Err(Failure::Unknown(why)) if why.contains("in time")),
-        "{got:?}"
-    );
+    assert!(matches!(&got, Err(Failure::TimedOut)), "{got:?}");
     // curl's own limit ends it, before the child would be killed
     assert!(start.elapsed() < Duration::from_secs(4));
 }

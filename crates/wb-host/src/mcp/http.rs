@@ -4,14 +4,14 @@ use super::echo::{ECHOED, Echoes};
 use super::listing::{Pager, Tools};
 use super::outcome;
 use super::rpc::{self, Answer, Incoming};
-use super::{Limits, MOST_REPLY, OpenError, Server, events, legacy, modern, params, server};
+use super::{Limits, MOST_REPLY, OpenError, Server, events, legacy, modern, params, parse_outside, server};
 use crate::caller::{Listing, Reply};
-use crate::live::{Failure, Method, Request, Response, Transport, Unanswered, exchange, own_headers};
+use crate::live::{Failure, LATE, Method, Request, Response, Transport, Unanswered, exchange, own_headers};
 use crate::secrets::Secrets;
 use crate::tool::ToolEffect;
 use crate::{origin_problem, secret_name_problem};
 use std::time::Duration;
-use wb_base::{Value, parse};
+use wb_base::Value;
 
 /// The longest session id that is kept.
 const MOST_SESSION: usize = 1024;
@@ -37,6 +37,8 @@ pub struct Remote {
     limits: Limits,
     speaking: Speaking,
     session: Option<String>,
+    /// The server answered 404 to the session: the next call opens another.
+    dropped: bool,
     ids: u64,
     tools: Tools,
 }
@@ -51,7 +53,7 @@ fn header<'r>(response: &'r Response, name: &str) -> Option<&'r str> {
 }
 
 fn json(bytes: &[u8]) -> Option<Value> {
-    parse(std::str::from_utf8(bytes).ok()?).ok()
+    parse_outside(std::str::from_utf8(bytes).ok()?)
 }
 
 /// The reply to the request `id` in a response's body, one JSON message or an event stream that holds it, with the
@@ -67,7 +69,7 @@ fn reply_in(response: &Response, id: u64) -> Option<(Value, Answer)> {
         "application/json" => ours(json(&response.body)?),
         "text/event-stream" => {
             let events = events::data(&response.body);
-            events.iter().find_map(|data| ours(parse(data).ok()?))
+            events.iter().find_map(|data| ours(parse_outside(data)?))
         }
         _ => None,
     }
@@ -93,8 +95,8 @@ enum Speaking {
 
 /// Why the start of a server stopped.
 enum Stop {
-    /// An answer that says the server may be a legacy one.
-    Legacy,
+    /// An answer of this status that says the server may be a legacy one.
+    Legacy(u16),
     Failed(String),
 }
 
@@ -136,6 +138,7 @@ impl Remote {
             limits,
             speaking: Speaking::Modern,
             session: None,
+            dropped: false,
             ids: 0,
             tools: Tools::default(),
         };
@@ -196,12 +199,13 @@ impl Remote {
     /// Sends one message of the start, within what is left of its time.
     fn starting(&self, method: &str, body: String, elapsed: &dyn Fn() -> Duration) -> Result<Response, Stop> {
         let left = self.limits.start.checked_sub(elapsed()).filter(|d| !d.is_zero());
-        let left = left.ok_or_else(|| Stop::Failed("no answer in time".to_string()))?;
+        let left = left.ok_or_else(|| Stop::Failed(LATE.to_string()))?;
         let request = self.request(Method::Post, self.era_headers(method, None), body, left);
         self.post(&request).map_err(|e| {
             Stop::Failed(match e {
                 Unanswered::Held(why) => why.to_string(),
                 Unanswered::Failure(Failure::NotSent(why) | Failure::Unknown(why)) => why,
+                Unanswered::Failure(Failure::TimedOut) => LATE.to_string(),
                 Unanswered::Failure(Failure::TooLarge) => "its reply passed the most this place takes".into(),
                 Unanswered::Failure(Failure::RequestTooLarge) => "the request is past what is sent".into(),
             })
@@ -220,7 +224,7 @@ impl Remote {
                 Some((_, Answer::Result(result))) => return Ok((result, response)),
                 // the first answer of all, before anything says that the server is modern
                 Some((_, Answer::Error { code: c, .. })) if id == 1 && !c.is_some_and(modern::is_error_code) => {
-                    return Err(Stop::Legacy);
+                    return Err(Stop::Legacy(response.status));
                 }
                 Some((_, Answer::Error { code: Some(c), .. })) => code(c),
                 _ => "its reply did not read".to_string(),
@@ -228,7 +232,7 @@ impl Remote {
             401 | 403 => "it refused the key, or wants a person to sign in, which `wb` does not do".to_string(),
             status @ (400 | 404 | 405) => match error_code(&response).filter(|c| modern::is_error_code(*c)) {
                 Some(c) if status == 400 => code(c),
-                _ => return Err(Stop::Legacy),
+                _ => return Err(Stop::Legacy(status)),
             },
             status => format!("it answered with status {status}"),
         };
@@ -284,18 +288,55 @@ impl Remote {
     }
 
     fn start(&mut self, elapsed: &dyn Fn() -> Duration) -> Result<(), String> {
-        let end = match self.list(elapsed) {
-            Err(Stop::Legacy) => self.handshake(elapsed).and_then(|()| self.list(elapsed)),
-            end => end,
-        };
-        end.map_err(|stop| match stop {
+        let neither = |stop| match stop {
             Stop::Failed(why) => why,
-            Stop::Legacy => "it refused both a modern request and `initialize`".to_string(),
-        })
+            Stop::Legacy(_) => "it refused both a modern request and `initialize`".to_string(),
+        };
+        match self.list(elapsed) {
+            Err(Stop::Legacy(_)) => {
+                self.handshake(elapsed).map_err(neither)?;
+                self.list(elapsed).map_err(|stop| match stop {
+                    Stop::Failed(why) => why,
+                    Stop::Legacy(status) => format!("it answered the listing with status {status}"),
+                })
+            }
+            end => end.map_err(neither),
+        }
+    }
+
+    /// Opens a session in a dropped one's place; the listing, and what was judged by it, stands.
+    fn renew(&mut self) -> Result<(), Reply> {
+        self.session = None;
+        // half the start's time for `initialize`, and half for its notification
+        let half = self.limits.start / 2;
+        self.handshake(&move || half).map_err(|stop| {
+            let why = match stop {
+                Stop::Failed(why) => why,
+                Stop::Legacy(status) => format!("it answered with status {status}"),
+            };
+            outcome::nothing_sent(&format!("no new session: {why}"))
+        })?;
+        self.dropped = false;
+        Ok(())
+    }
+
+    /// Tells a legacy server that nobody waits for the request `id`, and reads nothing of what it says.
+    fn cancel(&self, id: u64) {
+        let params = Value::object([("requestId", rpc::id_value(id))]);
+        let body = rpc::notification("notifications/cancelled", Some(params));
+        let headers = self.era_headers("", None);
+        let _ = self
+            .transport
+            .send(&self.request(Method::Post, headers, body, self.limits.end));
     }
 
     fn called(&mut self, request: &Value) -> Result<outcome::Came, Reply> {
         let (name, arguments) = server::asked(request, &self.name, &self.tools)?;
+        let name = name.to_string();
+        let name = name.as_str();
+        if self.dropped {
+            self.renew()?;
+        }
         let mut headers = self.era_headers("tools/call", Some(name));
         let marked = params::headers(self.tools.marks(name), &arguments);
         headers.extend(
@@ -306,7 +347,18 @@ impl Remote {
         let params = self.params(entries);
         let body = rpc::request(self.ids, "tools/call", params);
         let request = self.request(Method::Post, headers, body, self.limits.call);
-        Ok(match self.post(&request) {
+        let posted = self.post(&request);
+        if matches!(self.speaking, Speaking::Legacy(_)) {
+            match &posted {
+                Err(Unanswered::Failure(Failure::TimedOut)) => self.cancel(self.ids),
+                Ok(response) if response.status == 404 && self.session.is_some() => {
+                    self.session = None;
+                    self.dropped = true;
+                }
+                _ => {}
+            }
+        }
+        Ok(match posted {
             Err(Unanswered::Held(why)) => outcome::Came::Held(why),
             Err(Unanswered::Failure(failure)) => outcome::Came::Transport(failure),
             Ok(response) if self.held(&response) => outcome::Came::Echoed,

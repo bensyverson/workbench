@@ -19,6 +19,7 @@ What `wb run --live` ([bench/HOST.md](../../bench/HOST.md) `[host.live]`, `[host
 - `url` is the config's last line, so a config read in part asks nothing.
 - No redirect is followed, no certificate check can be turned off, and `send` returns: `curl`'s own limits (`max-time` is the request's `time`), then a kill.
 - No message holds what `curl` printed or a value of the request.
+- A time limit is said as `no answer in time`: `wb_host::mcp` cancels a legacy call by those words (a test holds them).
 
 A local server:
 

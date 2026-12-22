@@ -212,11 +212,25 @@ fn nothing_is_cut_from_an_answer_whose_reasoning_came_apart() {
         }
         // an empty field says nothing came apart
         let empty = format!(r#"{{"content": {text}, "reasoning_content": "", "reasoning": null}}"#);
-        assert_ne!(read(&empty, r#""stop""#).0, answer);
+        // (a block that never closes is kept either way, in a reply that ended of itself)
+        assert_eq!(read(&empty, r#""stop""#).0 == answer, answer.starts_with("<think>"));
     }
     // a whole block first is a second copy of the reasoning
     let twice = r#"{"content": "<think>hm</think>yes", "reasoning": "hm"}"#;
     assert_eq!(read(twice, r#""stop""#).0, "yes");
+}
+
+/// Losing part of an answer is as bad as showing reasoning: a block that never closes, in a reply that ended of itself,
+/// is the answer naming the tag.
+#[test]
+fn a_leading_block_that_never_closes_is_cut_only_from_a_reply_that_was_cut_short() {
+    let answer = "<think> is the tag some models put before reasoning.";
+    let message = format!(r#"{{"content": "{answer}"}}"#);
+    assert_eq!(read(&message, r#""stop""#).0, answer);
+    assert_eq!(read(&message, "null").0, answer);
+    assert_eq!(read(&message, r#""length""#).0, "");
+    let after = r#"{"content": "<think>hm</think><think> is a tag"}"#;
+    assert_eq!(read(after, r#""stop""#).0, "<think> is a tag");
 }
 
 /// Reasoning opened in the prompt may name the tag that opens it.
@@ -224,4 +238,9 @@ fn nothing_is_cut_from_an_answer_whose_reasoning_came_apart() {
 fn a_mention_of_the_open_tag_within_a_line_does_not_open_a_block() {
     let message = r#"{"content": "they ask what <think> does.\n</think>\n\nIt opens reasoning."}"#;
     assert_eq!(read(message, r#""stop""#).0, "It opens reasoning.");
+}
+
+#[test]
+fn a_lone_surrogate_in_a_reply_reads() {
+    assert_eq!(read(r#"{"content": "cut \ud83d"}"#, r#""length""#).0, "cut \u{fffd}");
 }

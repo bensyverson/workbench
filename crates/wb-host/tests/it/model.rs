@@ -207,7 +207,7 @@ fn a_transport_that_sent_nothing_leaves_another_model_to_be_asked() {
 
 #[test]
 fn any_other_failure_of_the_transport_is_the_asks_own() {
-    let lost = Err(Failure::Unknown("no answer in time".into()));
+    let lost = Err(Failure::TimedOut);
     failed_with(came("chat", &ask("{}"), lost), &["no answer in time"]);
     failed_with(came("chat", &ask("{}"), Err(Failure::TooLarge)), &["passed the most"]);
     let got = came("chat", &ask("{}"), Err(Failure::RequestTooLarge));

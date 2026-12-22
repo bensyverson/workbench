@@ -5,11 +5,11 @@ use super::listing::{Pager, Tools};
 use super::outcome::{self, nothing_sent};
 use super::probe::{Era, Heard, Probe, Probed};
 use super::rpc::{self, Answer, Incoming};
-use super::{OpenError, modern, server};
+use super::{OpenError, modern, parse_outside, server};
 use crate::caller::{Listing, Reply};
-use crate::live::Failure;
+use crate::live::{Failure, LATE};
 use crate::tool::ToolEffect;
-use wb_base::{Value, parse};
+use wb_base::Value;
 
 /// What came in, as whatever carries the lines saw it.
 pub enum Came<'a> {
@@ -40,11 +40,30 @@ pub trait Talk {
     fn feed(&mut self, came: Came) -> Vec<Step<Self::Done>>;
 }
 
-/// The message a line holds, as written and as read; `None` where it is none, as a banner is.
-fn read(line: &[u8]) -> Option<(Value, Incoming)> {
-    let message = parse(std::str::from_utf8(line).ok()?).ok()?;
-    let read = rpc::read(&message)?;
-    Some((message, read))
+/// What a line holds.
+#[allow(clippy::large_enum_variant, reason = "it is read once and taken apart")]
+enum Line {
+    /// The message, as written and as read.
+    Message(Value, Incoming),
+    /// It starts as a JSON-RPC message does and is not JSON this place reads.
+    Broken,
+    /// No message, as a banner is.
+    Noise,
+}
+
+fn read(line: &[u8]) -> Line {
+    let Some(message) = std::str::from_utf8(line).ok().and_then(parse_outside) else {
+        const MARK: &[u8] = b"\"jsonrpc\"";
+        let meant = line.starts_with(b"{") && line.windows(MARK.len()).any(|w| w == MARK);
+        return match meant {
+            true => Line::Broken,
+            false => Line::Noise,
+        };
+    };
+    match rpc::read(&message) {
+        Some(read) => Line::Message(message, read),
+        None => Line::Noise,
+    }
 }
 
 /// Whether a reply holds a secret's value, in its bytes or in a text of it.
@@ -93,6 +112,14 @@ impl<'a> Opening<'a> {
         vec![Step::Done(Err(OpenError::Server(why)))]
     }
 
+    /// A broken line while something was asked: its answer, as far as anyone can tell.
+    fn broken(&mut self, line: &[u8], why: &str) -> Vec<Step<Result<Opened, OpenError>>> {
+        match self.echoes.in_bytes(line) {
+            true => self.fail(super::echo::ECHOED),
+            false => self.fail(why),
+        }
+    }
+
     fn list(&mut self, era: Era, cursor: Option<String>, pager: Pager) -> Step<Result<Opened, OpenError>> {
         self.ids += 1;
         let params = match cursor {
@@ -126,11 +153,14 @@ impl<'a> Opening<'a> {
 
     fn page(&mut self, era: Era, id: u64, mut pager: Pager, line: &[u8]) -> Vec<Step<Result<Opened, OpenError>>> {
         let (message, answer) = match read(line) {
-            Some((message, Incoming::Reply { id: said, answer })) if said == rpc::id_value(id) => (message, answer),
+            Line::Message(message, Incoming::Reply { id: said, answer }) if said == rpc::id_value(id) => {
+                (message, answer)
+            }
+            Line::Broken => return self.broken(line, super::listing::UNREADABLE),
             other => {
                 self.phase = Phase::Listing { era, id, pager };
                 return match other {
-                    Some((_, Incoming::Request { id, method })) if matches!(era, Era::Legacy(_)) => {
+                    Line::Message(_, Incoming::Request { id, method }) if matches!(era, Era::Legacy(_)) => {
                         vec![Step::Send(rpc::to_their_request(id, &method))]
                     }
                     _ => Vec::new(),
@@ -173,16 +203,17 @@ impl Talk for Opening<'_> {
             return Vec::new();
         }
         match (came, phase) {
-            (Came::Late, _) => self.fail("no answer in time"),
+            (Came::Late, _) => self.fail(LATE),
             (Came::TooLong, _) => self.fail("it wrote a line past the most this place takes"),
             (Came::Line(line), Phase::Probing(probe)) => match read(line) {
-                Some((message, read)) => {
+                Line::Message(message, read) => {
                     if matches!(read, Incoming::Reply { .. }) && held(self.echoes, line, &message) {
                         return self.fail(super::echo::ECHOED);
                     }
                     self.probed(probe, Heard::Message(read))
                 }
-                None => {
+                Line::Broken => self.broken(line, "its reply did not read"),
+                Line::Noise => {
                     self.phase = Phase::Probing(probe);
                     Vec::new()
                 }
@@ -267,7 +298,7 @@ impl Call<'_> {
 
     fn line(&mut self, line: &[u8]) -> Vec<Step<Reply>> {
         match read(line) {
-            Some((message, Incoming::Reply { id, answer })) if id == rpc::id_value(self.id) => {
+            Line::Message(message, Incoming::Reply { id, answer }) if id == rpc::id_value(self.id) => {
                 let held = held(self.echoes, line, &message);
                 self.done(match answer {
                     _ if held => outcome::Came::Echoed,
@@ -276,7 +307,9 @@ impl Call<'_> {
                     Answer::Neither => outcome::Came::Unreadable,
                 })
             }
-            Some((_, Incoming::Request { id, method })) if self.legacy => {
+            Line::Broken if self.echoes.in_bytes(line) => self.done(outcome::Came::Echoed),
+            Line::Broken => self.done(outcome::Came::Unreadable),
+            Line::Message(_, Incoming::Request { id, method }) if self.legacy => {
                 vec![Step::Send(rpc::to_their_request(id, &method))]
             }
             _ => Vec::new(),
@@ -300,7 +333,7 @@ impl Talk for Call<'_> {
                 let params = Value::object([("requestId", rpc::id_value(self.id))]);
                 let cancelled = rpc::notification("notifications/cancelled", Some(params));
                 let mut out = vec![Step::Send(cancelled)];
-                out.extend(self.unanswered("no answer in time"));
+                out.extend(self.done(outcome::Came::Transport(Failure::TimedOut)));
                 out
             }
         }

@@ -94,6 +94,11 @@ The provider's own sentence is never repeated: it is outside text, and may hold 
 > row's `secret` that names no entry is not repeated, as it may be a pasted key. `--live-most` counts what is handed to
 > `curl`, a server that is down included: else a Program that asks again with every failure would never end.
 
+> **Ruled again after the next review (2026-12-22).** Losing part of a real answer is as bad as showing reasoning.
+> `messages` cuts only a leading block that closes: the lone-close cut is `chat`'s alone, as a provider of that format
+> with no thinking asked for gives no block, and its tags are the answer's. In both, a leading `<think>` that never
+> closes is kept where the reply ended of itself, and cut where it was cut short.
+
 ## The seam
 
 - **The page.** `wb_host::asker` is to asks what `wb_host::caller` is to tools: a trait with the call as text and the reply read, and one function from a `Place` to who that is. The artifact's `sample` is its first implementation. `session_run` names neither `sample` nor `Place::Artifact`.

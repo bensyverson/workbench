@@ -1,6 +1,6 @@
 //! Anthropic's Messages.
 
-use super::thinking::past_thinking;
+use super::thinking::leading_blocks;
 use super::turns::{Turns, turn};
 use super::{Format, Said, count};
 use wb_base::Value;
@@ -62,11 +62,12 @@ impl Format for Messages {
             .collect();
         // a server of another maker may speak this format and leave its model's tags in the text
         let came_apart = blocks.iter().any(|b| kind(b).ends_with("thinking"));
-        let text = past_thinking(&text, came_apart).to_string();
+        let truncated = matches!(stop, Some("max_tokens" | "model_context_window_exceeded"));
+        let text = leading_blocks(&text, came_apart, truncated).to_string();
         let usage = reply.get("usage").unwrap_or(&Value::Null);
         Some(Said::Text {
             text,
-            truncated: matches!(stop, Some("max_tokens" | "model_context_window_exceeded")),
+            truncated,
             tokens_in: tokens_in(usage),
             tokens_out: count(usage.get("output_tokens")),
         })

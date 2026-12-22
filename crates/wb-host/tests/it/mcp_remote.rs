@@ -1,6 +1,6 @@
 //! A server over HTTP, against a transport that answers as the test says.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 use wb_base::{Value, parse};
@@ -474,7 +474,7 @@ fn a_transport_that_fails_is_said_by_whether_the_call_may_have_left() {
     let why = "the connection failed; nothing was sent";
     assert_eq!(replied(Writes, not_sent), failed(why));
     assert_eq!(replied(Reads, not_sent), failed(why));
-    let unknown = |_: &Request| Err(Failure::Unknown("no answer in time".into()));
+    let unknown = |_: &Request| Err(Failure::TimedOut);
     assert_eq!(replied(Reads, unknown), failed("no answer in time"));
     assert_eq!(
         replied(Writes, unknown),
@@ -531,5 +531,161 @@ fn a_key_escaped_in_an_error_reply_holds_it_whatever_the_status() {
             failed("the response held the secret; it was sent"),
             "{status}"
         );
+    }
+}
+
+#[test]
+fn a_lone_surrogate_over_http_reads_in_a_body_and_in_an_event() {
+    for events in [false, true] {
+        let said = move |r: &Request| {
+            let body = format!(
+                r#"{{"jsonrpc":"2.0","id":{},"result":{{"content":[{{"type":"text","text":"cut \ud83d"}}]}}}}"#,
+                id(r)
+            );
+            match events {
+                true => response(200, "text/event-stream", &[], format!("data: {body}\n\n")),
+                false => response(200, "application/json", &[], body),
+            }
+        };
+        let reply = replied(Writes, said);
+        assert!(
+            matches!(&reply, Reply::Answered(a) if a.texts == ["cut \u{fffd}"]),
+            "{reply:?}"
+        );
+    }
+}
+
+#[test]
+fn a_tool_is_a_read_only_where_every_entry_of_its_name_says_so_marked_well_or_not() {
+    let good = r#"{"name":"a","annotations":{"readOnlyHint":true}}"#;
+    let bad = r#"{"name":"a","annotations":{"readOnlyHint":false},"inputSchema":{"x-mcp-header":"R"}}"#;
+    let bad_reads = r#"{"name":"a","annotations":{"readOnlyHint":true},"inputSchema":{"x-mcp-header":"R"}}"#;
+    for (entries, listed) in [
+        (format!("{good},{bad}"), Some(Listing::Silent)),
+        (format!("{bad},{good}"), Some(Listing::Silent)),
+        (format!("{good},{bad_reads}"), Some(Listing::ReadsOnly)),
+        (bad.to_string(), None),
+    ] {
+        let tools = format!(r#"{{"tools":[{entries}]}}"#);
+        let (server, _) = open(Box::new(move |r| json(r, &tools)));
+        assert_eq!(server.listing("a"), listed, "{entries}");
+    }
+}
+
+/// A legacy server that gives a new session at each `initialize`, and has dropped every one before `alive`.
+fn dropping(alive: Rc<Cell<u32>>, refuses_again: bool) -> Answering {
+    let given = Cell::new(0u32);
+    Box::new(move |r| {
+        if header(r, "Mcp-Method").is_some() {
+            return response(400, "text/plain", &[], "what".into());
+        }
+        match method(r).as_str() {
+            "initialize" if refuses_again && given.get() > 0 => response(503, "text/plain", &[], String::new()),
+            "initialize" => {
+                given.set(given.get() + 1);
+                let body = format!(
+                    r#"{{"jsonrpc":"2.0","id":{},"result":{{"protocolVersion":"2025-11-25"}}}}"#,
+                    id(r)
+                );
+                let session = format!("s{}", given.get());
+                response(200, "application/json", &[("mcp-session-id", &session)], body)
+            }
+            "notifications/initialized" => response(202, "text/plain", &[], String::new()),
+            _ if header(r, "Mcp-Session-Id") != Some(format!("s{}", alive.get()).as_str()) => {
+                response(404, "text/plain", &[], "SERVER WORDS".into())
+            }
+            "tools/list" => json(r, TOOLS),
+            _ => json(r, r#"{"content":[]}"#),
+        }
+    })
+}
+
+#[test]
+fn a_session_the_server_dropped_is_opened_again_before_the_next_call() {
+    let alive = Rc::new(Cell::new(1));
+    let (mut server, sent) = open(dropping(alive.clone(), false));
+    alive.set(2);
+    let why = "the server answered with status 404; it may have been done";
+    assert_eq!(server.call(&invoke("read", "{}"), Writes), failed(why));
+    let before = sent.borrow().len();
+    assert!(matches!(server.call(&invoke("read", "{}"), Writes), Reply::Answered(_)));
+    {
+        let sent = sent.borrow();
+        let after = &sent[before..];
+        let methods: Vec<String> = after.iter().map(method).collect();
+        assert_eq!(methods, ["initialize", "notifications/initialized", "tools/call"]);
+        assert_eq!(header(&after[0], "Mcp-Session-Id"), None);
+        assert_eq!(header(&after[2], "Mcp-Session-Id"), Some("s2"));
+        // the two share the start's time
+        assert!(after[0].time + after[1].time <= limits().start);
+    }
+    assert_eq!(calls(&sent).len(), 2, "nothing is sent twice");
+    drop(server);
+    let last = sent.borrow().last().cloned().expect("sent");
+    assert_eq!(
+        (last.method, header(&last, "Mcp-Session-Id")),
+        (Method::Delete, Some("s2"))
+    );
+}
+
+#[test]
+fn a_new_session_that_does_not_open_fails_the_call_with_nothing_sent() {
+    let alive = Rc::new(Cell::new(1));
+    let (mut server, sent) = open(dropping(alive.clone(), true));
+    alive.set(2);
+    server.call(&invoke("read", "{}"), Reads);
+    for _ in 0..2 {
+        let why = "no new session: it answered with status 503; nothing was sent";
+        assert_eq!(server.call(&invoke("read", "{}"), Writes), failed(why));
+    }
+    assert_eq!(calls(&sent).len(), 1);
+    drop(server);
+    assert!(sent.borrow().iter().all(|r| r.method != Method::Delete));
+}
+
+fn cancellations(sent: &Sent) -> Vec<Request> {
+    let sent = sent.borrow();
+    sent.iter()
+        .filter(|r| method(r) == "notifications/cancelled")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_legacy_call_past_its_time_is_cancelled_once() {
+    let late = |_: &Request| Err(Failure::TimedOut);
+    let answering = legacy(late);
+    let (mut server, sent) = open(Box::new(move |r| match header(r, "Mcp-Method") {
+        Some(_) => response(400, "text/plain", &[], "what".into()),
+        None => match method(r).as_str() {
+            "notifications/cancelled" => response(202, "text/plain", &[], String::new()),
+            _ => answering(r),
+        },
+    }));
+    let why = "no answer in time; it may have been done";
+    assert_eq!(server.call(&invoke("read", "{}"), Writes), failed(why));
+    let cancelled = cancellations(&sent);
+    assert_eq!(cancelled.len(), 1);
+    let request = message(&cancelled[0]);
+    let of = request.get("params").and_then(|p| p.get("requestId"));
+    assert_eq!(of.map(wb_base::canonical), Some(id(&calls(&sent)[0])));
+    assert_eq!(cancelled[0].time, limits().end);
+    assert_eq!(header(&cancelled[0], "Mcp-Session-Id"), Some("s1"));
+    // a modern server is told by the connection's end
+    let (mut server, sent) = open(modern(late));
+    server.call(&invoke("read", "{}"), Writes);
+    assert!(cancellations(&sent).is_empty());
+}
+
+#[test]
+fn a_status_after_initialize_succeeded_is_said_as_that_status() {
+    for status in [400, 404, 405] {
+        let answering = legacy(|r| json(r, "{}"));
+        let (why, _) = refused(Box::new(move |r| match method(r).as_str() {
+            "initialize" | "notifications/initialized" => answering(r),
+            _ => response(status, "text/plain", &[], "SERVER WORDS".into()),
+        }));
+        assert!(why.contains(&format!("status {status}")), "{why}");
+        assert!(!why.contains("initialize"), "{why}");
     }
 }

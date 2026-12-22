@@ -19,19 +19,26 @@ fn past_lone_close(text: &str) -> Option<&str> {
     None
 }
 
-/// `text` without the reasoning it is led with. Where the reasoning `came_apart` from it, only a whole block is taken
-/// for a second copy: any other tag is the answer's own. Else reasoning that was cut short leaves nothing.
-pub(super) fn past_thinking(text: &str, came_apart: bool) -> &str {
-    let mut rest = match came_apart {
-        true => text,
-        false => past_lone_close(text).unwrap_or(text),
-    };
+/// `text` without the reasoning it is led with: each block that closes, and one that never does where the reply was
+/// `cut_short`. Else that one is the answer naming the tag, as is any tag where the reasoning `came_apart`.
+pub(super) fn leading_blocks(text: &str, came_apart: bool, cut_short: bool) -> &str {
+    let mut rest = text;
     while let Some(inside) = rest.trim_start().strip_prefix(THINK) {
         match inside.split_once(THOUGHT) {
             Some((_, after)) => rest = after.trim_start(),
-            None if came_apart => break,
-            None => return "",
+            None if cut_short && !came_apart => return "",
+            None => break,
         }
     }
     rest
+}
+
+/// [`leading_blocks`] for a format whose servers may open the block in the prompt, so that the text holds only its
+/// close: where nothing came apart, all up to that line goes too.
+pub(super) fn past_thinking(text: &str, came_apart: bool, cut_short: bool) -> &str {
+    let rest = match came_apart {
+        true => text,
+        false => past_lone_close(text).unwrap_or(text),
+    };
+    leading_blocks(rest, came_apart, cut_short)
 }

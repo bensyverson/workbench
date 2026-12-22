@@ -4,7 +4,7 @@ use super::echo::ECHOED;
 use super::result::{self, ToolSaid};
 use crate::Stopped;
 use crate::caller::Reply;
-use crate::live::Failure;
+use crate::live::{Failure, LATE};
 use crate::tool::ToolEffect;
 use wb_base::Value;
 
@@ -61,6 +61,7 @@ pub(crate) fn reply(came: Came, effect: ToolEffect, server: &str) -> Reply {
         Came::Status(status) => doubtful(&format!("the server answered with status {status}")),
         Came::Transport(Failure::NotSent(why)) => nothing_sent(&why),
         Came::Transport(Failure::Unknown(why)) => doubtful(&why),
+        Came::Transport(Failure::TimedOut) => doubtful(LATE),
         Came::Transport(Failure::TooLarge) => too_large(),
         Came::Transport(Failure::RequestTooLarge) => Reply::Refused(Stopped::TooLarge),
         Came::Held(why) => failed(why.to_string(), "it was sent"),

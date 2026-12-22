@@ -10,6 +10,28 @@ use wb_base::{Value, parse};
 /// A value's length: at least 8, so that the echo search does not match by chance.
 const VALUE_BYTES: std::ops::RangeInclusive<usize> = 8..=8192;
 
+/// A variable's name as a message may repeat it: not one with a lowercase letter, which may be a key pasted where the
+/// name goes.
+fn shown_variable(name: &str) -> Option<&str> {
+    (!name.bytes().any(|b| b.is_ascii_lowercase())).then_some(name)
+}
+
+/// The variable of a secret's entry, in a message's words.
+fn its_variable(name: &str) -> String {
+    match shown_variable(name) {
+        Some(name) => format!("the variable {name}"),
+        None => "the variable its `env` names".to_string(),
+    }
+}
+
+/// The variable `name`, entry `at` (from 0) of a server row's `env`, in a message's words.
+pub fn row_variable(at: usize, name: &str) -> String {
+    match shown_variable(name) {
+        Some(name) => format!("the variable {name}"),
+        None => format!("the variable of entry {} of `env`", at + 1),
+    }
+}
+
 /// What the settings say of one secret: the one origin it may be sent to and the variable that holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
@@ -189,9 +211,9 @@ fn row_secret(
     };
     if binding.origin != origin {
         return Err(format!(
-            "{what} sends secret `{name}` to {origin}, and `secrets` gives it to another origin (its variable is \
-             {}): it is not sent",
-            binding.env
+            "{what} sends secret `{name}` to {origin}, and `secrets` gives it to another origin ({}): it is not \
+             sent",
+            its_variable(&binding.env)
         ));
     }
     held(name, binding, env).map_err(|why| format!("{what}: {why}"))
@@ -216,9 +238,11 @@ pub fn bind_server(
         } => secrets.held.push(row_secret(bindings, &what, secret, origin, env)?),
         ServerRow::Url { secret: None, .. } => {}
         ServerRow::Command { env: variables, .. } => {
-            for variable in variables {
-                let value = usable(env(variable))
-                    .ok_or_else(|| format!("{what}: the variable {variable} is not set to {}", a_value()))?;
+            for (at, variable) in variables.iter().enumerate() {
+                let value = usable(env(variable)).ok_or_else(|| {
+                    let which = row_variable(at, variable);
+                    format!("{what}: {which} is not set to {}", a_value())
+                })?;
                 secrets.search_for(value.clone());
                 given.push((variable.clone(), value));
             }
@@ -245,7 +269,8 @@ fn held(name: &str, binding: &Binding, env: &dyn Fn(&str) -> Option<String>) -> 
     let (origin, variable) = (&binding.origin, &binding.env);
     let value = usable(env(variable)).ok_or_else(|| {
         format!(
-            "secret `{name}` for {origin}: the variable {variable} is not set to {}",
+            "secret `{name}` for {origin}: {} is not set to {}",
+            its_variable(variable),
             a_value()
         )
     })?;
@@ -273,11 +298,11 @@ pub fn bind(
                  \"{origin}\", \"env\": \"<VARIABLE>\"}}` under `secrets`"
             ));
         };
-        let variable = &binding.env;
         if binding.origin != *origin {
             return Err(format!(
-                "the Program sends secret `{name}` to {origin}, and the settings give it to another origin (its \
-                 variable is {variable}): it is not sent"
+                "the Program sends secret `{name}` to {origin}, and the settings give it to another origin ({}): it \
+                 is not sent",
+                its_variable(&binding.env)
             ));
         }
         out.held.push(held(name, binding, env)?);

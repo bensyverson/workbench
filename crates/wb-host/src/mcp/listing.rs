@@ -50,6 +50,8 @@ pub(crate) struct Pager {
     pages: usize,
     bytes: usize,
     cursors: BTreeSet<String>,
+    /// The names that some entry, listed or not, does not say only reads.
+    doubted: BTreeSet<String>,
     /// Whether `x-mcp-header` is read, as it must be over HTTP.
     marked: bool,
 }
@@ -92,12 +94,15 @@ impl Pager {
         let Some(name) = tool.get("name").and_then(Value::as_str).filter(|n| is_tool_name(n)) else {
             return;
         };
+        let hint = hint(tool);
+        if hint != Hint::ReadsOnly {
+            self.doubted.insert(name.to_string());
+        }
         let marks = match self.marked {
             true => params::marks(tool.get("inputSchema")),
             false => Some(Vec::new()),
         };
         let Some(marks) = marks else { return };
-        let hint = hint(tool);
         match self.tools.0.get_mut(name) {
             // listed twice: a read only where both say so
             Some(entry) if entry.hint != hint => entry.hint = Hint::Silent,
@@ -109,6 +114,11 @@ impl Pager {
     }
 
     pub(crate) fn finish(&mut self) -> Tools {
+        for name in std::mem::take(&mut self.doubted) {
+            if let Some(entry) = self.tools.0.get_mut(&name).filter(|e| e.hint == Hint::ReadsOnly) {
+                entry.hint = Hint::Silent;
+            }
+        }
         std::mem::take(&mut self.tools)
     }
 }

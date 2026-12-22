@@ -15,8 +15,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 use wb_base::Value;
 use wb_host::caller::{Listing, Reply};
+use wb_host::live::LATE;
 use wb_host::mcp::{Came, Echoes, Limits, MOST_REPLY, OpenError, Opened, Opening, Server, Step, Talk};
-use wb_host::secrets::Secrets;
+use wb_host::secrets::{Secrets, row_variable};
 use wb_host::tool::ToolEffect;
 
 /// The variables a server is given beside the proxy's, the certificates' and its row's.
@@ -267,13 +268,14 @@ fn environment(spawn: &Spawn) -> Result<BTreeMap<OsString, OsString>, String> {
     let mut out: BTreeMap<OsString, OsString> = process::environment(vars, &PASSED, spawn.withheld)
         .into_iter()
         .collect();
-    for (name, value) in spawn.env {
+    for (at, (name, value)) in spawn.env.iter().enumerate() {
         if !is_variable(name) {
             return Err("`env` names environment variables (letters, digits and `_`)".to_string());
         }
         if !VALUE_BYTES.contains(&value.len()) || !value.bytes().all(|b| b.is_ascii_graphic()) {
+            let which = row_variable(at, name);
             return Err(format!(
-                "the variable {name} is not set to a value of {} to {} visible ASCII characters",
+                "{which} is not set to a value of {} to {} visible ASCII characters",
                 VALUE_BYTES.start(),
                 VALUE_BYTES.end()
             ));
@@ -390,6 +392,6 @@ impl Server for Local {
             self.process = None;
         }
         // a call says its outcome once it is told the time is past
-        reply.unwrap_or_else(|| Reply::Failed("no answer in time; it may have been done".to_string()))
+        reply.unwrap_or_else(|| Reply::Failed(format!("{LATE}; it may have been done")))
     }
 }

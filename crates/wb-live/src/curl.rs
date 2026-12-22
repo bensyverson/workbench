@@ -234,11 +234,11 @@ fn failure(code: Option<i32>) -> Failure {
         Some(60) => not_sent("the server's certificate was not accepted"),
         Some(63) => Failure::TooLarge,
         Some(18) => unknown("the reply broke off"),
-        Some(28) => unknown("no answer in time"),
+        Some(28) => Failure::TimedOut,
         Some(52) => unknown("the reply was empty"),
         Some(55 | 56) => unknown("the connection broke"),
         Some(n) => Failure::Unknown(format!("curl ended with exit code {n}")),
-        None => unknown("no answer in time"),
+        None => Failure::TimedOut,
     }
 }
 

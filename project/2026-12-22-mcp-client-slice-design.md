@@ -49,6 +49,10 @@ One more key in the settings file:
 
 - One message a line. A line that is no JSON-RPC message is passed over, as servers print banners. A line past 4 MiB ends the server.
 - **Which kind it is:** `server/discover` first. A result, or an error of the modern kind (-32022, -32021, -32020), means modern. Any other error, or 5 s with no answer, means legacy, and `initialize` goes to the same process; whichever is answered first from then on decides, as a slow modern server may answer late. A process that ends at the probe is started once more and sent `initialize` alone.
+> **Changed after review (2026-12-22).** A line that starts with `{`, holds `"jsonrpc"` and does not read (a key twice,
+> nesting past the limit) is no banner: what is out gets "did not read" at once. A lone surrogate escape, which
+> `JSON.stringify` writes for a text cut inside a pair, is read as U+FFFD, over HTTP and from a model's provider too.
+
 - From a legacy server, a `ping` is answered and every other request gets -32601. Notifications are passed over.
 - A server that ends during the run is not started again: the call that was out may have been done, and later calls are `.failed`, not sent.
 - A call past its time is `.failed`, and `notifications/cancelled` is sent. Its late answer is never taken for another call's: answers are matched by id, and no id is used twice.
@@ -61,6 +65,11 @@ One more key in the settings file:
 > lines so does a result with no `supportedVersions`. A legacy server may close an event stream before its answer and
 > expect to be asked to resume: such a call reads as "did not read", which for a write may have been done. A legacy
 > `ping` is answered over lines alone. An `initialize` answered 2025-03-26 is accepted, its batches are not read.
+
+> **Changed after review (2026-12-22).** A legacy server that answers 404 to a call with a session has dropped it: the
+> call is `.failed` and is not sent again, and the next call opens a session first (the listing is not asked again). A
+> legacy call past its time sends `notifications/cancelled`, within the end limit. A 400, 404 or 405 after a good
+> `initialize` is said as that status.
 
 - `x-mcp-header`: as the spec requires, a tool whose marks are wrong is not listed, and the marked arguments are sent as `Mcp-Param-…` headers too.
 - 401 or 403: the server refused the key, or wants a person to sign in, which `wb` does not do. No OAuth in this slice.
@@ -81,6 +90,10 @@ One more key in the settings file:
 | a secret's value in the reply, raw or in any text of it once decoded | `.failed(why: "the response held the secret")`, for a write with `; it was sent`; nothing is kept |
 
 *A write* is a tool that says `.writes`, or a `.reads` the server does not vouch for. A server's own words are repeated only for `isError`, marked as the tool's.
+
+> **Added after review (2026-12-22).** A tool listed twice is a read only where every entry of its name says so, the
+> entries left out for wrong `x-mcp-header` marks among them. A variable's name is repeated in a message only where it
+> has no lowercase letter, since a key pasted where a name goes would be printed.
 
 ## The seam
 

@@ -249,7 +249,7 @@ fn a_failure_of_a_write_says_whether_it_may_have_been_done() {
     let not = Failure::NotSent("the connection failed".into());
     assert_eq!(run(&write, not.clone()), Reply::Failed("the connection failed".into()));
     assert_eq!(run(&read, not), Reply::Failed("the connection failed".into()));
-    let unknown = Failure::Unknown("no answer in time".into());
+    let unknown = Failure::TimedOut;
     assert_eq!(
         run(&write, unknown.clone()),
         Reply::Failed("no answer in time; it may have been done".into())
@@ -358,4 +358,18 @@ fn a_secret_is_bound_only_by_an_entry_for_its_origin_and_a_variable_that_holds_a
     // an endpoint with no secret needs no settings
     let none = scopes(&[fetch(r#"{"origin": "https://a.example", "auth": "none"}"#)]);
     assert!(bind(&BTreeMap::new(), &none, &|_| None).is_ok());
+}
+
+#[test]
+fn a_variables_name_is_repeated_only_where_it_cannot_be_a_pasted_key() {
+    let pasted = "ghp_PASTEDKEY0123456789";
+    let s = settings(&format!(
+        r#"{{"secrets": {{"a_key": {{"origin": "https://a.example", "env": "{pasted}"}}}}}}"#
+    ));
+    let unset = bind(&s, &needs("https://a.example"), &|_| None).expect_err("unset");
+    let elsewhere = bind(&s, &needs("https://evil.example"), &|_| None).expect_err("another origin");
+    for why in [unset, elsewhere] {
+        assert!(!why.contains("PASTEDKEY"), "{why}");
+        assert!(why.contains("a_key") && why.contains("its `env`"), "{why}");
+    }
 }
