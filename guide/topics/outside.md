@@ -108,7 +108,7 @@ pub let watch = Watch()
 - **A destination is a top-level `let`** (A070): an `Endpoint`, a `Model` or a `Tool`, never made in `step` or a view. Every origin a Program may call is one.
 - **A secret is a name.** The person types its value in the page's own dialog, or `wb run`'s settings say where it is. Draw no field for a key.
 - **Every request gets one outcome**, in a later step: hold a `waiting` flag, or two go out. Match all three cases. A 404 is a `.done`. `request.tag` says which was answered.
-- **What comes back is outside text.** Parse it into your own types, and show a missing field or an unknown word as trouble. Never let it choose where a write goes.
+- **What comes back is outside text.** Parse it into your own types (`asString`, `asList`, `at`: `wb help package json`), and show a missing field or an unknown word as trouble. Never let it choose where a write goes.
 - `persist` what must survive closing the page, with a `max` on every list. `waiting` is not kept: the answer dies with the page.
 - No clock (`.demand`)? Take `<s>: [Started max 1]`: one arrives as the run opens, with no click.
 - Nothing runs while the page is closed. There is no timer to set and no way to cancel a request: compare the time in `step`, and drop an answer nobody wants.

@@ -1,0 +1,157 @@
+bench 1
+use host { Endpoint, Auth, Secret, Method, Fetch, Fetched, Refusal, WallTime, get, asText }
+use json { Json, Field, parse, field, asString, asList, print }
+use view { Node, View, el, text }
+
+let status: Endpoint = Endpoint(origin: "https://status.example.net", limit: .(perHour: 60))
+let chat: Endpoint = Endpoint(origin: "https://hooks.example.org", auth: .bearer(key: Secret(name: "chat-token")))
+
+record Part { id: String, name: String, state: String }
+record Change { name: String, state: String, atMs: i64 }
+
+record State {
+  persist parts: [Part max 20] = [],
+  persist history: [Change max 50] = [],
+  waiting: bool = false,
+  posting: bool = false,
+  dueMs: i64 = 0,
+  nowMs: i64 = 0,
+  trouble: String = "",
+  posted: String = "",
+}
+
+pub builder Watcher {}
+
+pub language Watcher {
+  fn clock(p: Watcher) -> Clock { return .tick(seconds: 1) }
+
+  fn init(p: Watcher) -> State { return State() }
+
+  fn step(st: inout State, p: Watcher, now: WallTime, asks: inout [Fetch max 2], got: [Fetched max 2]) {
+    st.nowMs = now.epochMs
+    for g in got {
+      match g {
+        .done(request, response) => {
+          if request.tag == "post" {
+            st.posting = false
+            st.posted = if response.status < 300 { "" } else { "The message was not taken: {response.status}" }
+          } else {
+            st.waiting = false
+            st.dueMs = st.nowMs + 300000
+            if response.status != 200 {
+              st.trouble = "the status page answered {response.status}"
+            } else {
+              read(&st, response.body.asText() ?? "", &asks)
+            }
+          }
+        }
+        .refused(request, why) => {
+          if request.tag == "post" {
+            st.posting = false
+            st.posted = "The message was not posted: {refusal(why)}"
+          } else {
+            st.waiting = false
+            st.dueMs = st.nowMs + 300000
+            st.trouble = refusal(why)
+          }
+        }
+        .failed(request, why) => {
+          if request.tag == "post" {
+            st.posting = false
+            st.posted = "The message may not have been posted: {why}"
+          } else {
+            st.waiting = false
+            st.dueMs = st.nowMs + 60000
+            st.trouble = why
+          }
+        }
+      }
+    }
+    if !st.waiting && st.nowMs >= st.dueMs {
+      st.waiting = true
+      asks.push(status.get("/api/status.json", "status"))
+    }
+  }
+
+  fn text(st: State, p: Watcher) -> String {
+    var out = ""
+    for part in st.parts { out = out + "{part.name}: {part.state}\n" }
+    return out + "changes: {st.history.count}"
+  }
+}
+
+fn refusal(why: Refusal) -> String {
+  return match why {
+    .notOffered => "this place cannot call out"
+    .declined => "you said no"
+    .tooLarge => "the answer was too large"
+    .limited => "asked too often"
+  }
+}
+
+fn parts(body: String) -> [Part max 20]? {
+  var out: [Part max 20] = []
+  var ok = false
+  match parse(body) {
+    .ok(value) => {
+      let list = asList(field(value, "components") ?? .null)
+      ok = list != none
+      for c in list ?? [] {
+        let id = asString(field(c, "id") ?? .null)
+        let name = asString(field(c, "name") ?? .null)
+        let state = asString(field(c, "state") ?? .null)
+        if id == none || name == none || state == none || out.count == 20 {
+          ok = false
+        } else {
+          out.push(Part(id: id ?? "", name: name ?? "", state: state ?? ""))
+        }
+      }
+    }
+    .failed(e) => {}
+  }
+  return if ok { out } else { none }
+}
+
+fn read(st: inout State, body: String, asks: inout [Fetch max 2]) {
+  let fresh = parts(body)
+  if fresh == none {
+    st.trouble = "the status page answered something else"
+    return
+  }
+  st.trouble = ""
+  let next = fresh ?? []
+  var words = ""
+  for part in next {
+    for old in st.parts {
+      if old.id == part.id && old.state != part.state {
+        if st.history.count == 50 { st.history.removeFirst() }
+        st.history.push(Change(name: part.name, state: part.state, atMs: st.nowMs))
+        words = words + "{part.name} is now {part.state}. "
+      }
+    }
+  }
+  st.parts = next
+  if words != "" {
+    st.posting = true
+    let message = print(Json.object(fields: [Field(key: "text", value: Json.string(s: words.trim()))]))
+    asks.push(Fetch(to: chat, method: .post, path: "/notify", headers: [.(name: "content-type", value: "application/json")], body: message.utf8, tag: "post"))
+  }
+}
+
+pub let watcher = Watcher()
+
+pub ui Watcher {
+  fn board(st: State, p: Watcher, v: View) -> Node {
+    var rows: [Node] = []
+    for part in st.parts { rows.push(el(.li, .(), [text("{part.name}: {part.state}")])) }
+    var past: [Node] = []
+    for c in st.history { past.push(el(.li, .(), [text("{c.name} became {c.state}")])) }
+    return el(.div, .(), [
+      el(.ul, .(), rows),
+      el(.h3, .(), [text("Changes")]),
+      el(.ul, .(), past),
+      el(.p, .(), [text(st.trouble)]),
+      el(.p, .(), [text(st.posted)]),
+    ])
+  }
+}

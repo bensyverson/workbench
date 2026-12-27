@@ -1,0 +1,151 @@
+bench 1
+use host { Endpoint, Auth, Secret, Fetch, Fetched, Refusal, WallTime, get, asText }
+use json { Json, parse, field, asNumber, asString }
+use view { Node, View, el, text }
+
+let rates: Endpoint = Endpoint(origin: "https://rates.example.net", auth: .header(name: "X-Api-Key", key: Secret(name: "rates-key")), limit: .(perHour: 30))
+
+enum Currency { eur, usd, gbp, jpy, chf, sek, cad }
+
+record Amount { value: f64 in 0...1000000 = 100.0 }
+record From { value: Currency = .eur }
+record To { value: Currency = .usd }
+record Rate { code: String, value: f64 }
+
+record State {
+  persist rates: [Rate max 40] = [],
+  persist atMs: i64 = 0,
+  persist amount: f64 = 100.0,
+  persist from: Currency = .eur,
+  persist to: Currency = .usd,
+  waiting: bool = false,
+  retryMs: i64 = 0,
+  nowMs: i64 = 0,
+  trouble: String = "",
+}
+
+pub builder Converter {}
+
+pub language Converter {
+  fn clock(p: Converter) -> Clock { return .tick(seconds: 1) }
+
+  fn init(p: Converter) -> State { return State() }
+
+  fn step(st: inout State, p: Converter, now: WallTime, amount: [Amount last 1], from: [From last 1], to: [To last 1], asks: inout [Fetch max 1], got: [Fetched max 1]) {
+    st.nowMs = now.epochMs
+    for a in amount { st.amount = a.value }
+    for f in from { st.from = f.value }
+    for t in to { st.to = t.value }
+    for g in got {
+      st.waiting = false
+      st.retryMs = st.nowMs + 60000
+      match g {
+        .done(request, response) => {
+          let fresh = readRates(response.body.asText() ?? "")
+          if response.status != 200 {
+            st.trouble = "the service answered {response.status}"
+          } else if fresh.count == 0 {
+            st.trouble = "the answer had no rates"
+          } else {
+            st.rates = fresh
+            st.atMs = st.nowMs
+            st.trouble = ""
+          }
+        }
+        .refused(request, why) => {
+          st.trouble = refusal(why)
+          st.retryMs = st.nowMs + 3600000
+        }
+        .failed(request, why) => { st.trouble = why }
+      }
+    }
+    let due = if st.rates.count == 0 { 0 } else { st.atMs + 86400000 }
+    if !st.waiting && st.nowMs >= max(due, st.retryMs) {
+      st.waiting = true
+      asks.push(Fetch(to: rates, path: "/v1/latest", query: [.(name: "base", value: "EUR")], tag: "latest"))
+    }
+  }
+
+  fn text(st: State, p: Converter) -> String { return words(st) }
+}
+
+fn rateOf(list: [Rate max 40], c: Currency) -> f64? {
+  if c == .eur { return 1.0 }
+  for r in list {
+    if r.code == codeOf(c) { return r.value }
+  }
+  return none
+}
+
+fn codeOf(c: Currency) -> String {
+  return match c {
+    .eur => "EUR"
+    .usd => "USD"
+    .gbp => "GBP"
+    .jpy => "JPY"
+    .chf => "CHF"
+    .sek => "SEK"
+    .cad => "CAD"
+  }
+}
+
+fn readRates(body: String) -> [Rate max 40] {
+  var out: [Rate max 40] = []
+  match parse(body) {
+    .ok(value) => {
+      let table = field(value, "rates") ?? .null
+      for c in [Currency.usd, Currency.gbp, Currency.jpy, Currency.chf, Currency.sek, Currency.cad] {
+        let n = asNumber(field(table, codeOf(c)) ?? .null)
+        if n != none && (n ?? 0.0) > 0.0 && out.count < 40 { out.push(Rate(code: codeOf(c), value: n ?? 0.0)) }
+      }
+    }
+    .failed(e) => {}
+  }
+  return out
+}
+
+fn refusal(why: Refusal) -> String {
+  return match why {
+    .notOffered => "this place cannot call out"
+    .declined => "you said no"
+    .tooLarge => "the answer was too large"
+    .limited => "asked too often; it will try later"
+  }
+}
+
+fn line(st: State) -> String {
+  let a = rateOf(st.rates, st.from)
+  let b = rateOf(st.rates, st.to)
+  if a != none && b != none {
+    let out = st.amount / (a ?? 1.0) * (b ?? 1.0)
+    return "{st.amount} {codeOf(st.from)} = {out:.2} {codeOf(st.to)}"
+  }
+  return "no rate yet for {codeOf(st.to)}"
+}
+
+fn age(st: State) -> String {
+  return if st.rates.count == 0 { "rates: none" } else { "rates: {(st.nowMs - st.atMs) / 3600000} h old" }
+}
+
+fn words(st: State) -> String {
+  return "{line(st)}\n{age(st)}"
+}
+
+pub let converter = Converter()
+
+pub ui Converter {
+  /// Amount
+  control amount = .number(shows: (st) => st.amount)
+  /// From
+  control from = .choice(shows: (st) => st.from)
+  /// To
+  control to = .choice(shows: (st) => st.to)
+
+  fn board(st: State, p: Converter, v: View) -> Node {
+    return el(.div, .(), [
+      el(.p, .(), [text(line(st))]),
+      el(.p, .(), [text(age(st))]),
+      el(.p, .(), [text(st.trouble)]),
+    ])
+  }
+}

@@ -231,6 +231,9 @@ if [ -n "$page" ]; then
     # The page prints each finding to the console; a note (a layout finding, Ben 2026-12-08) is information, not a failure.
     if con="$(sleepy console "$url" "${wait[@]}" --format text 2>&1)"; then
       bad="$(printf '%s\n' "$con" | grep -E '^(error|warn)' || true)"
+      if [ -f "$leg.run/outside.txt" ]; then
+        bad="$(printf '%s\n' "$bad" | node "$here/outside/console.js" "$(cat "$leg.run/outside.txt")")"
+      fi
       notes="$(printf '%s\n' "$con" | grep -c '^info' || true)"
       if [ -z "$bad" ]; then
         step PASS "console: no errors or warnings ($notes note(s))"
@@ -263,6 +266,23 @@ if [ -f "$leg.run/ladder.txt" ]; then
         *) [ -z "$line" ] || step FAIL "ladder/check-$rung.js: $line" ;;
       esac
     done < <(node "$here/ladder/check-$rung.js" "$leg" "$wb" "$run_entry" "$leg.run" 2>&1)
+  fi
+fi
+
+# An outside task (tasks/<task>.outside): the checks of its calls (outside/check-<task>.js), on copies of the leg's sources.
+if [ -f "$leg.run/outside.txt" ]; then
+  task="$(cat "$leg.run/outside.txt")"
+  if [ -z "$run_entry" ]; then
+    step FAIL "outside $task checks: no Program file"
+  else
+    while IFS= read -r line; do
+      case "$line" in
+        PASS\ *) step PASS "${line#PASS }" ;;
+        FAIL\ *) step FAIL "${line#FAIL }" ;;
+        NOTE\ *) echo "$line" | tee -a "$log" ;;
+        *) [ -z "$line" ] || step FAIL "outside/check-$task.js: $line" ;;
+      esac
+    done < <(node "$here/outside/check-$task.js" "$leg" "$wb" "$run_entry" "$leg.run" 2>&1)
   fi
 fi
 
