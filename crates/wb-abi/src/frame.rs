@@ -282,6 +282,10 @@ pub enum Request {
         origin: String,
         secret: String,
     },
+    /// A person opened `file`: the page drops the keys it holds under the name (`schema::request::FORGET_KEYS`).
+    ForgetKeys {
+        file: String,
+    },
     /// Ask the page what `server` lists (`schema::request::LIST_TOOLS`); `tag` names the answer.
     ListTools {
         tag: u32,
@@ -540,6 +544,10 @@ impl Frame {
                     let (a, b) = blob.put(bytes);
                     let (c, d) = blob.put(call.as_bytes());
                     [s::request::PERFORM, a, b, c, d, by.word(), *tag]
+                }
+                Request::ForgetKeys { file } => {
+                    let (a, b) = blob.put(file.as_bytes());
+                    [s::request::FORGET_KEYS, a, b, 0, 0, 0, 0]
                 }
                 Request::AskKey {
                     tag,
@@ -869,6 +877,9 @@ impl Frame {
                         tag: c[6],
                     }
                 }
+                s::request::FORGET_KEYS => Request::ForgetKeys {
+                    file: text(c[1], c[2])?,
+                },
                 s::request::LIST_TOOLS => Request::ListTools {
                     server: text(c[1], c[2])?,
                     tag: c[6],

@@ -515,13 +515,31 @@ fn write_store_temp(beside: &str, now: &str, sync: Option<&SyncFile>) -> std::io
 }
 
 /// `page` with `file`'s answers; a row's body file is named from the folder `file` is in.
-fn with_responses(page: Page, file: &str) -> Result<Page, String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("cannot be read: {e}"))?;
+fn with_responses(page: Page, file: &str, text: &str) -> Result<Page, String> {
     let folder = std::path::Path::new(file).parent().map(std::path::Path::to_path_buf);
-    page.with_responses(&text, move |name| {
+    page.with_responses(text, move |name| {
         let path = folder.as_deref().map_or_else(|| name.into(), |f| f.join(name));
         wb_core::files::read_capped(&path.to_string_lossy())
     })
+}
+
+/// A file the command line names, read once: the page may be opened twice, and a pipe holds its text once.
+struct Named<'a> {
+    path: &'a str,
+    text: Result<String, String>,
+}
+
+impl<'a> Named<'a> {
+    fn read(path: &'a str) -> Named<'a> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("cannot be read: {e}"));
+        Named { path, text }
+    }
+}
+
+/// What the command line names for the page to hold to.
+struct Files<'a> {
+    responses: Option<Named<'a>>,
+    policy: Option<Named<'a>>,
 }
 
 /// The page of `a`'s file with what the command line gives it, but what is live: `kept` is the store's text, or why
@@ -532,6 +550,7 @@ fn open_page(
     gathered: &Gathered,
     c: Option<&'static dyn Backend>,
     kept: Option<&Result<String, String>>,
+    files: &Files,
     reads: LiveReads,
     landed: &Landed,
 ) -> Result<Page, Exit> {
@@ -551,17 +570,18 @@ fn open_page(
         })?
         .with_files(wb_core::files::read_capped)
         .with_codecs(crate::pictures::Codecs);
-    if let Some(file) = a.responses {
-        page = with_responses(page, file).map_err(|why| {
+    if let Some(Named { path: file, text }) = &files.responses {
+        let read = text.as_ref().map_err(String::clone);
+        page = read.and_then(|text| with_responses(page, file, text)).map_err(|why| {
             complain(&format!(
                 "`--responses {file}`: {why}. Nothing ran; fix it or name another file.\n"
             ));
             Exit::Target
         })?;
     }
-    if let Some(file) = a.policy {
-        let read = std::fs::read_to_string(file).map_err(|e| format!("cannot be read: {e}"));
-        page = read.and_then(|text| page.with_policy(&text)).map_err(|why| {
+    if let Some(Named { path: file, text }) = &files.policy {
+        let read = text.as_ref().map_err(String::clone);
+        page = read.and_then(|text| page.with_policy(text)).map_err(|why| {
             complain(&format!(
                 "`--policy {file}`: {why}. Nothing ran; fix it or name another file.\n"
             ));
@@ -625,7 +645,11 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         .map(|s| s.as_ref().map(|s| s.text.clone()).map_err(String::clone));
     // where the numbered saves land, for the output to name them (see `say_landed`)
     let landed: Landed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let open = |reads| open_page(&a, &gathered, c, kept.as_ref(), reads, &landed);
+    let files = Files {
+        responses: a.responses.map(Named::read),
+        policy: a.policy.map(Named::read),
+    };
+    let open = |reads| open_page(&a, &gathered, c, kept.as_ref(), &files, reads, &landed);
     let mut page = match open(LiveReads::default()) {
         Ok(page) => page,
         Err(exit) => return exit as i32,

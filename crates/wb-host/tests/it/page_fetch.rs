@@ -175,7 +175,7 @@ fn a_key_gone_before_the_sending_is_no_key_and_nothing_left() {
 
 #[test]
 fn a_request_the_editor_core_did_not_take_was_not_sent() {
-    let Came::Unsent(why) = came(&fetch("post", NONE, "[]"), r#"{"why": "not_remembered"}"#, 0, 10) else {
+    let Came::Unrecorded(why) = came(&fetch("post", NONE, "[]"), r#"{"why": "not_remembered"}"#, 0, 10) else {
         panic!("not unsent")
     };
     assert!(why.contains("nothing was sent"), "{why}");

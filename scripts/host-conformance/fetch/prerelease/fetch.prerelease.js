@@ -117,7 +117,7 @@ await forEachEngine("a plain page performs a Program's fetches and keeps the key
     });
     await t.test("a key typed goes to its own origin alone, is asked again after a 401, and no echo of it is kept", () => {
       assert.equal(r.dialogs.length, 2, r.said);
-      assert.deepEqual(r.dialogs.map((d) => [d.focused, d.onTop]), [[true, true], [true, true]], "the dialog is over everything and has the focus");
+      assert.deepEqual(r.dialogs.map((d) => [d.focused, d.kept, d.onTop]), [[true, true, true], [true, true, true]], "the dialog has the focus, not its field, keeps it, and is over everything");
       assert.match(r.dialogs[1].text, /refused the last one/);
       assert.match(outcome("me"), /^done 200 /);
       assert.match(outcome("denied"), /^done 401 /);

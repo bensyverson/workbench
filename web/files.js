@@ -15,10 +15,11 @@ const FILES = "Files";
 
 /**
  * @param {Document} doc
- * @param {{ idOf: (el: Element) => number | undefined, give: (node: number, control: string, files: GivenFile[]) => void, say: (text: string) => void }} hooks
- *   `idOf` is the core's id of an element, `give` hands the files of one pick or drop to the run worker.
+ * @param {{ idOf: (el: Element) => number | undefined, give: (node: number, control: string, files: GivenFile[]) => void, say: (text: string) => void, sealed?: (ev: any) => boolean }} hooks
+ *   `idOf` is the core's id of an element, `give` hands the files of one pick or drop to the run worker, and `sealed`
+ *   says whether a click is a key's dialog's (web/secrets.js).
  */
-export function createFiles(doc, { idOf, give, say }) {
+export function createFiles(doc, { idOf, give, say, sealed }) {
   /** The input of the picker last opened: a cancelled one is left behind until the next. @type {HTMLInputElement | null} */
   let open = null;
 
@@ -71,7 +72,7 @@ export function createFiles(doc, { idOf, give, say }) {
 
   doc.addEventListener("click", (e) => {
     const hit = named(e.target, "data-wb-pick");
-    if (!hit) return;
+    if (!hit || sealed?.(e)) return;
     open?.remove();
     const input = /** @type {HTMLInputElement} */ (doc.createElement("input"));
     input.type = "file";

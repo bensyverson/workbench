@@ -744,3 +744,30 @@ fn a_run_lost_and_not_recovered_waits_for_the_person_where_it_calls_tools() {
     let (card, markup) = held(artifact, &[Capability::Tool]);
     assert!(!markup.contains("may repeat"), "{card} {markup}");
 }
+
+/// The memory of what was handed over takes every tool call, so a `.reads` nothing vouches for, held for the person as
+/// a write, is said to be already sent like one, after an edit and after a lost worker too.
+#[test]
+fn an_unvouched_read_handed_over_is_said_to_be_already_sent_after_a_restart() {
+    let text = once("find");
+    let restarted = text.replace("/// Board", "/// Panel");
+    let mut p = open(&text);
+    list(&mut p, SILENT);
+    assert!(!dialog(&p).contains("already sent"), "{}", dialog(&p));
+    p.press(HeldAct::Send);
+    assert_eq!(p.tags(), ["a"]);
+    assert_eq!(p.edit(&restarted, 10_000.0), Taken::Restarted);
+    p.frames(2.0);
+    list(&mut p, SILENT);
+    assert!(dialog(&p).contains("already sent"), "{}", dialog(&p));
+    assert!(dialog(&p).contains(UNVOUCHED), "{}", dialog(&p));
+    // by the tally the editor core keeps, for a worker that has none
+    p.press(HeldAct::Decline);
+    p.trap();
+    p.edit(&text, 40_000.0);
+    p.loaded(Some("{}"));
+    p.frames(2.0);
+    list(&mut p, SILENT);
+    assert!(dialog(&p).contains("already sent"), "{}", dialog(&p));
+    assert_eq!(p.performed.len(), 1);
+}

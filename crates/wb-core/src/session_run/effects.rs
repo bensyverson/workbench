@@ -164,6 +164,24 @@ impl Effects {
         self.held_before = self.writes.held_by(file, run);
     }
 
+    /// The page says `asked`, a write of run `run` of `file` that was tallied as handed over, never left it. With
+    /// `recorded`, the editor core tallied it too and is told.
+    fn never_left(&mut self, asked: &Asked, file: &str, run: u32, recorded: bool) {
+        let Some(key) = writes::tallied(&asked.request) else {
+            return;
+        };
+        let era = writes::Era {
+            run,
+            restarts: asked.restarts,
+        };
+        if recorded {
+            let note = self.writes.never_left(file, era, &key);
+            self.notes.push(note);
+        } else {
+            self.writes.take_back(file, era, &key);
+        }
+    }
+
     /// Whether an earlier run or era of `file` handed over a write equal to `asked`, and run `run` in its era has not.
     pub(super) fn sent_before(&self, asked: &Asked, file: &str, run: u32) -> bool {
         let era = writes::Era {
@@ -784,14 +802,26 @@ impl SessionRun {
 
     /// What the page's performer said of the fetch under `tag`: `reply` as `wb_host::page_fetch` reads it, `body` the
     /// response's. `None` when the tag is no fetch this run waits on. An outcome that says nothing was sent is logged
-    /// as any other: the editor core was told of the request before the page had it, and waits for its one outcome.
+    /// as any other, as the editor core was told of the request before the page had it and waits for its one outcome;
+    /// a note beside it takes the request off the tally of what was handed over.
     pub fn fetched_frame(&mut self, tag: u32, reply: &str, body: Vec<u8>) -> Option<Frame> {
         let asked = self
             .effect_of(tag)
-            .filter(|a| tag > FIRST_FETCH_TAG && a.effect.request == "Fetch")?;
-        let outcome = match page_fetch::came(&asked.request, reply, body.len() as u64, MAX_BLOB_BYTES) {
-            Came::Done { status, headers } => fetched(asked, status, &headers, body),
-            Came::Unsent(why) | Came::Failed(why) => Outcome::Failed(why),
+            .filter(|a| tag > FIRST_FETCH_TAG && a.effect.request == "Fetch")?
+            .clone();
+        let came = page_fetch::came(&asked.request, reply, body.len() as u64, MAX_BLOB_BYTES);
+        // whether it never left, and if so whether the editor core tallied it
+        let never_left = match came {
+            Came::Unsent(_) | Came::NoKey => Some(true),
+            Came::Unrecorded(_) => Some(false),
+            _ => None,
+        };
+        if let Some(recorded) = never_left {
+            self.effects.never_left(&asked, &self.name, self.run_id, recorded);
+        }
+        let outcome = match came {
+            Came::Done { status, headers } => fetched(&asked, status, &headers, body),
+            Came::Unsent(why) | Came::Unrecorded(why) | Came::Failed(why) => Outcome::Failed(why),
             Came::NoKey => Outcome::Refused(Refusal::Declined),
             Came::TooLarge => Outcome::Refused(Refusal::TooLarge),
         };

@@ -409,3 +409,97 @@ fn a_workbench_s_part_fetches_as_a_program_does() {
         "{events}"
     );
 }
+
+/// A write the person said *Send* to, the page's answer to it, and then an edit that restarts the run, which pushes an
+/// equal write and shows it.
+fn sent_then_restarted(reply: &str, key: bool) -> (Page, String) {
+    let text = if key { keyed(POST) } else { app(POST) };
+    // opened through the editor core, so that its edits are the run's next jobs
+    let mut p = Page::new();
+    p.sends = false;
+    let units: Vec<u16> = text.encode_utf16().collect();
+    p.core.load("app.bench", &units, 0.0);
+    let j = settled(&mut p.core, None, 1000.0);
+    p.take(&j);
+    p.loaded(Some("{}"));
+    p.frames(1.5);
+    p.confirm(Ok(()));
+    if key {
+        p.keyed(0, true);
+        p.confirm(Ok(()));
+    }
+    p.press(HeldAct::Send);
+    p.fetched(0, reply, b"");
+    p.frames(1.5);
+    assert!(p.said().starts_with('|'), "one outcome: {}", p.said());
+    let restarted = text.replace("/// Board", "/// Panel");
+    restart(&mut p, &restarted, 10_000.0, key);
+    (p, restarted)
+}
+
+fn restart(p: &mut Page, text: &str, now: f64, key: bool) {
+    let asked = p.keys.len();
+    assert_eq!(p.edit(text, now), Taken::Restarted);
+    p.loaded(Some("{}"));
+    p.frames(2.0);
+    if key {
+        p.keyed(asked, true);
+    }
+    p.confirm(Ok(()));
+    assert!(shows(p), "{}", p.run.held_markup());
+}
+
+fn already_sent(p: &Page) -> bool {
+    p.run.held_markup().contains("already sent")
+}
+
+/// `[host.outcome]`: what the page says never left it is not tallied as handed over, in the worker or the editor core.
+#[test]
+fn a_write_that_never_left_the_page_is_not_said_to_be_already_sent() {
+    for (reply, key) in [
+        (r#"{"why": "unsent", "url": true}"#, false),
+        (r#"{"why": "noKey"}"#, true),
+    ] {
+        let (mut p, restarted) = sent_then_restarted(reply, key);
+        assert!(!already_sent(&p), "{reply}: {}", p.run.held_markup());
+        // by the editor core's tally too, which a fresh worker goes by
+        p.press(HeldAct::Decline);
+        p.trap();
+        let again = restarted.replace("/// Panel", "/// Third");
+        p.edit(&again, 40_000.0);
+        p.loaded(Some("{}"));
+        p.frames(2.0);
+        if key {
+            p.keyed(p.keys.len() - 1, true);
+        }
+        p.confirm(Ok(()));
+        assert!(shows(&p), "{reply}: {}", p.said());
+        assert!(!already_sent(&p), "{reply}: {}", p.run.held_markup());
+    }
+}
+
+/// The editor core did not take it, so it counts nothing and the worker alone takes its own count back.
+#[test]
+fn a_write_the_editor_core_did_not_record_is_not_said_to_be_already_sent() {
+    let (p, _) = sent_then_restarted(r#"{"why": "not_remembered"}"#, false);
+    assert!(!already_sent(&p), "{}", p.run.held_markup());
+}
+
+#[test]
+fn a_write_that_may_have_left_is_still_said_to_be_already_sent() {
+    for reply in [OK, r#"{"why": "unread"}"#, r#"{"why": "redirect"}"#, "nonsense"] {
+        let (p, _) = sent_then_restarted(reply, false);
+        assert!(already_sent(&p), "{reply}: {}", p.run.held_markup());
+    }
+}
+
+/// One of two equal writes that never left takes back its own count and not the other's.
+#[test]
+fn an_unsent_write_does_not_take_back_one_that_left() {
+    let (mut p, restarted) = sent_then_restarted(OK, false);
+    p.press(HeldAct::Send);
+    p.fetched(1, r#"{"why": "unsent", "url": true}"#, b"");
+    p.frames(1.5);
+    restart(&mut p, &restarted.replace("/// Panel", "/// Third"), 20_000.0, false);
+    assert!(already_sent(&p), "{}", p.run.held_markup());
+}

@@ -57,9 +57,13 @@ The page, in a module of its own:
 > **Corrected in the build (2026-12-22).** The call's `auth` names the file too, as a key is held for one. *Not now* is
 > forgotten wherever `Tools` is, so an edit that restarts the run and a lost worker ask again too. The browser's top
 > layer is in the order dialogs are shown, so the page puts the key's dialog back on top when another opens, and takes no
-> click for half a second after it closes: the second of a double click would press *Send* beneath it. An outcome that
-> says nothing was sent is still counted as handed over, so after an edit restarts the run an equal write says that it
-> was already sent.
+> click for half a second after it closes: the second of a double click would press *Send* beneath it.
+>
+> **Corrected again (2026-12-26).** An outcome that says nothing was sent was still counted as handed over; it is now
+> taken off the tally ([host.outcome]), by a note beside the outcome, which is logged as before. After the dual review:
+> a header value is visible ASCII, spaces and tabs; the key's dialog keeps the focus from a write's dialog that opens
+> beneath and gives it back once it goes; Escape waits the same half second as the buttons; a press that begins just
+> after it has gone is held back as a click is; and a restart of the editor core forgets every key.
 
 ## Outcomes
 

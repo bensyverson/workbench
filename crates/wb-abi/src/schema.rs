@@ -192,6 +192,8 @@ table! {
         LIST_TOOLS = 44,
         /// A fetch of an endpoint with an `auth` waits for a key (additive, no `VERSION` bump): `a`/`b` the file's name, `c`/`d` the endpoint's origin and the secret's name with a space between them (neither holds one), `f` the question's tag. The page answers the run worker's `live_keyed` with whether it holds a value, never the value, and asks the person where it holds none.
         ASK_KEY = 45,
+        /// A person opened a file in the editor core (additive, no `VERSION` bump): `a`/`b` its name. The page drops every key it holds under that name, as what was typed for an earlier file of it is not this one's.
+        FORGET_KEYS = 46,
     }
 }
 

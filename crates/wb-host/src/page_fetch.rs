@@ -53,6 +53,8 @@ pub enum Came {
     },
     /// `.failed`, and nothing was sent.
     Unsent(String),
+    /// As `Unsent`, and the editor core did not take the request as remembered, so it has tallied nothing.
+    Unrecorded(String),
     /// `.refused(why: .declined)`: no key was held when it was to leave. Nothing was sent.
     NoKey,
     /// `.refused(why: .tooLarge)`: a read's response.
@@ -106,7 +108,7 @@ pub fn came(fetch: &Value, reply: &str, body: u64, most: u64) -> Came {
         "tooLarge" => too_large(),
         "echo" => failed(ECHOED, SENT),
         "noKey" => Came::NoKey,
-        "not_remembered" => Came::Unsent("the request could not be recorded first; nothing was sent".to_string()),
+        "not_remembered" => Came::Unrecorded("the request could not be recorded first; nothing was sent".to_string()),
         _ => failed(UNREADABLE, MAY),
     }
 }

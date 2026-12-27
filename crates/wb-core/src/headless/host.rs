@@ -261,7 +261,9 @@ impl Host {
                 | Request::Console { .. }
                 | Request::NeedWasm
                 | Request::Sample { .. }
-                | Request::SampleAbort { .. } => {}
+                | Request::SampleAbort { .. }
+                // headless reads its keys from the settings, by name and origin, and holds none that was typed
+                | Request::ForgetKeys { .. } => {}
                 // a book link's command for the run worker: done on what it drew, as the page's relay hands it over
                 Request::Book { url } => {
                     let f = self.run.book_url_frame(&url);

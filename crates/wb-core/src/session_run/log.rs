@@ -37,6 +37,8 @@ pub mod log_kind {
     pub const COUNTS: u32 = 13;
     /// In a tail: a request was counted, or the clock was found set back.
     pub const COUNTED: u32 = 14;
+    /// In a tail: the page says a write handed over never left it, and it is taken off the tally.
+    pub const NEVER_LEFT: u32 = 15;
 }
 
 fn kind_of(k: InputKind) -> u32 {

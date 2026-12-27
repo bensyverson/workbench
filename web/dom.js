@@ -120,8 +120,8 @@ export function fitRect(w, h, aspect) {
 
 /**
  * @param {HTMLElement} root the element node id 0 names
- * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array, node?: number, kind?: number, replaces?: boolean) => void, key?: (instance: number, event: Uint8Array) => void, sealed?: (ev: any) => boolean, raised?: () => void }} hooks
- *   `raised`: a dialog of the page's was just opened, over whatever was.
+ * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array, node?: number, kind?: number, replaces?: boolean) => void, key?: (instance: number, event: Uint8Array) => void, sealed?: (ev: any) => boolean, raised?: (el: any, show: () => void) => void }} hooks
+ *   `raised`: the dialog `el` of the page's is to be opened, over whatever is: it calls `show`, which opens and focuses it.
  *   `sealed`: whether an event is a key's dialog's (web/secrets.js), so that nothing here acts on it.
  *   `key`: a key the page routes to an instance (`INSTANCE`) as an encoded `KEY_DOWN`, `KEY_UP` or `BLUR` event; see `setKeys`.
  *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is the page's viewport (`encodeSeen`), which the core judges a release off the page by; the third is the node the event came from, which says whose it is (the editor core's chrome or a live view's).
@@ -464,6 +464,9 @@ export function createDom(root, hooks) {
     measureHeld(dialog);
   };
 
+  /** Opens a dialog of the page's: a key's dialog stays over everything. @param {any} el @param {() => void} show */
+  const shown = (el, show) => (hooks.raised ? hooks.raised(el, show) : show());
+
   /**
    * The dialog that holds a write (`HELD_MARK`): shown modal, in the browser's top layer with the page inert beneath, the
    * focus on the dialog itself so that no button is the default, and told to the core once it has been painted. Escape
@@ -482,14 +485,13 @@ export function createDom(root, hooks) {
       el.addEventListener("cancel", (/** @type {any} */ ev) => ev.preventDefault?.());
       // a browser closes a dialog on a second Escape whatever its `cancel` said
       el.addEventListener("close", () => {
-        if (el.isConnected && !el.open) el.showModal?.();
+        if (el.isConnected && !el.open) shown(el, () => el.showModal?.());
       });
     }
     const opened = !el.open;
-    if (opened) el.showModal?.();
-    el.focus?.();
-    // a key's dialog stays over everything
-    if (opened) hooks.raised?.();
+    if (opened) shown(el, () => { el.showModal?.(); el.focus?.(); });
+    // beneath a key's dialog this dialog is inert, and takes no focus
+    else el.focus?.();
     watchHeld(el);
     const id = ids.get(el);
     const serial = el.getAttribute(HELD_MARK.SHOWN);
@@ -503,7 +505,7 @@ export function createDom(root, hooks) {
   /** @param {number} id @param {number} kind */
   const listen = (id, kind) => {
     const el = /** @type {Element} */ (need(id));
-    if (kind === EVENT.CLICK) el.addEventListener("click", () => hooks.event(id, kind, 0));
+    if (kind === EVENT.CLICK) el.addEventListener("click", (ev) => { if (!hooks.sealed?.(ev)) hooks.event(id, kind, 0); });
     else if (kind === EVENT.CHANGE) {
       el.addEventListener("change", () => hooks.event(id, kind, /** @type {HTMLSelectElement} */ (el).selectedIndex));
     } else if (POINTER_EVENTS.has(kind)) {
@@ -514,6 +516,8 @@ export function createDom(root, hooks) {
         el.addEventListener("contextmenu", (/** @type {any} */ ev) => ev.preventDefault?.());
       }
       el.addEventListener(/** @type {string} */ (POINTER_EVENTS.get(kind)), (/** @type {any} */ ev) => {
+        // a press that was meant for a key's dialog; its release is let through, as nothing may stay held
+        if (kind === EVENT.POINTER_DOWN && hooks.sealed?.(ev)) return;
         // a move over a hold element is the slide of a pointer held there: a hover is nothing (`[gesture.hold]`)
         if (kind === EVENT.POINTER_MOVE && el.hasAttribute?.(HOLD_MARK.ATTR) && !captured.has(ev.pointerId)) return;
         // the nearest handle captures: a nearer element that only forwards (a sender inside the handle) must not stop it

@@ -162,6 +162,29 @@ impl Writes {
         earlier && !later
     }
 
+    /// The write `era` of `file` handed over never left: it is not counted. The answer is the note of it for a log tail,
+    /// which takes it off the editor core's tally.
+    pub fn never_left(&mut self, file: &str, era: Era, key: &str) -> LogEntry {
+        self.take_back(file, era, key);
+        entry(
+            log_kind::NEVER_LEFT,
+            file,
+            [
+                ("opens", Value::Number(f64::from(self.opens))),
+                ("run", Value::Number(f64::from(era.run))),
+                ("restarts", Value::Number(f64::from(era.restarts))),
+                ("key", Value::string(key)),
+            ],
+        )
+    }
+
+    /// One fewer of what `era` of `file` handed over. The tally stays, as its run number is one the file has had.
+    pub fn take_back(&mut self, file: &str, era: Era, key: &str) {
+        if let Some(t) = self.tallies.get_mut(&(file.to_owned(), key.to_owned(), era)) {
+            t.written = t.written.saturating_sub(1);
+        }
+    }
+
     /// `era` held the write it pushed at `t`; the answer is the note of it for a log tail.
     pub fn hold(&mut self, file: &str, era: Era, key: &str, t: Seconds) -> LogEntry {
         self.tally(file, era, key).held.push(t);
@@ -238,6 +261,15 @@ impl Writes {
                     let at = read.value.get("T").and_then(Value::as_str).and_then(Seconds::parse);
                     if let Some(at) = at.filter(|_| read.opens == self.opens) {
                         self.tally(&e.name, read.era, &read.key).held.push(at);
+                    }
+                }
+                false
+            }
+            log_kind::NEVER_LEFT => {
+                if let Some(read) = Read::of(e) {
+                    self.start(read.opens);
+                    if read.opens == self.opens {
+                        self.take_back(&e.name, read.era, &read.key);
                     }
                 }
                 false

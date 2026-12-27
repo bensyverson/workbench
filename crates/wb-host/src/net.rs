@@ -304,8 +304,11 @@ pub fn request_problem(request: &Value, destinations: &[Value], body_len: usize)
         if secret && PARTIAL.contains(&normal(&lower).as_str()) {
             return Some("an endpoint with an `auth` is asked for no part of a response: leave out `Range`".into());
         }
-        if value.chars().any(|c| c.is_control() && c != '\t') {
-            return Some("a header's value has no line break or control character".to_string());
+        // a browser sends a header as Latin-1 and `curl` as UTF-8: past ASCII, other bytes than were shown would leave
+        if !value.bytes().all(|b| b == b'\t' || (b' '..=b'~').contains(&b)) {
+            return Some(format!(
+                "the header `{name}`: its value is visible ASCII characters, spaces and tabs"
+            ));
         }
     }
     if body_len > 0 && matches!(request.get("method").and_then(Value::as_str), Some("get" | "head")) {

@@ -3,7 +3,7 @@
 // so it must stay one self-contained function.
 
 /**
- * @typedef {{ said: string, key: string, dialogs: { text: string, focused: boolean, onTop: boolean, sentByTyping: string[], eventsOpen: boolean }[], writes: number, found: Record<string, boolean>, planted: Record<string, boolean>, errors: string[] }} Report
+ * @typedef {{ said: string, key: string, dialogs: { text: string, focused: boolean, kept: boolean, onTop: boolean, sentByTyping: string[], eventsOpen: boolean }[], writes: number, found: Record<string, boolean>, planted: Record<string, boolean>, errors: string[] }} Report
  */
 
 /** @param {string} planted a word the page is given to find, to show the search finds what is there */
@@ -56,13 +56,13 @@ export async function driver(planted) {
   /** Types the key into the dialog shown, key by key, and presses Return. @param {HTMLDialogElement} box */
   async function type(box) {
     const field = /** @type {HTMLInputElement} */ (box.querySelector("input"));
-    const shown = { text: box.textContent ?? "", focused: document.activeElement === box, sentByTyping: /** @type {string[]} */ ([]), eventsOpen: !!document.getElementById("wb-events"), onTop: false };
+    const shown = { text: box.textContent ?? "", focused: document.activeElement === box, kept: false, sentByTyping: /** @type {string[]} */ ([]), eventsOpen: !!document.getElementById("wb-events"), onTop: false };
     dialogs.push(shown);
     // a dialog takes no press in its first half second, and whatever else opens meanwhile does not cover it
     await sleep(700);
     const middle = field.getBoundingClientRect();
     shown.onTop = document.elementFromPoint(middle.x + middle.width / 2, middle.y + middle.height / 2) === field;
-    shown.focused = box.contains(document.activeElement);
+    shown.kept = box.contains(document.activeElement);
     typing = shown.sentByTyping;
     field.focus();
     const press = (/** @type {string} */ k, /** @type {string} */ code, /** @type {KeyboardEventInit} */ more = {}) => {

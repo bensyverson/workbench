@@ -272,6 +272,8 @@ impl Session {
             .into_iter()
             .map(|(path, bytes)| crate::texts::Doc { path, bytes })
             .collect();
+        // every file a person opens comes through here, and ahead of the job that runs it
+        self.requests.push(Request::ForgetKeys { file: name.clone() });
         Some(self.load_texts(
             Open {
                 program: Some((name, text)),

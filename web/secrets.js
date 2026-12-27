@@ -4,7 +4,10 @@
 // view's reaches it.
 import { KEY_VALUE } from "./abi.js";
 
-/** How long a dialog is shown before it takes a press, so that one meant for the page beneath does not answer it. */
+/**
+ * How long a dialog is shown before it takes a press or an Escape, so that one meant for the page beneath does not
+ * answer it; and how long after it has gone a press or a click is still its.
+ */
 const KEY_GUARD_MS = 500;
 
 /** The dialogs made, open or gone: what lands on one is its own. */
@@ -45,6 +48,12 @@ export function createSecrets(env) {
   let open = null;
   /** When a dialog last went. */
   let closedAt = -Infinity;
+  /** What had the focus before the first dialog of those asked in turn. @type {any} */
+  let before = null;
+  /** The held write's dialog last shown under a key's. @type {any} */
+  let beneath = null;
+  /** The pointers whose press began while it was a dialog's: their click is its too, however late. @type {Set<number>} */
+  const sealedPresses = new Set();
   /** The keys pressed in a dialog, whose key-up is its too, wherever the focus has gone. @type {Set<string>} */
   const swallowed = new Set();
 
@@ -68,12 +77,22 @@ export function createSecrets(env) {
     box.remove();
   };
 
+  /** The dialog on the question next asked, or, when none is, the focus back where the person was. */
+  const next = () => {
+    if (open) return;
+    if (queue.length) return show();
+    // a held write's dialog is modal: with one open nothing else takes the focus
+    const back = [beneath?.open ? beneath : null, before].find((el) => el?.isConnected);
+    before = beneath = null;
+    back?.focus?.();
+  };
+
   /** Answers the question on the dialog. @param {boolean} held */
   const answer = (held) => {
     const asked = queue.shift();
     close();
     for (const done of asked?.done ?? []) done(held);
-    if (queue.length && !open) show();
+    next();
   };
 
   /** Puts `box` in the browser's top layer. @param {any} box */
@@ -81,6 +100,17 @@ export function createSecrets(env) {
     document.body.appendChild(box);
     if (box.showModal) box.showModal();
     else box.setAttribute("open", "");
+  };
+
+  /** Takes the dialog out and puts it back on top, the focus in its field (`typing`) or on itself. @param {boolean} typing */
+  const reshow = (typing) => {
+    if (!open) return;
+    const { box, field } = open;
+    // the top layer is in the order things were shown
+    box.removeAttribute("open");
+    box.remove();
+    present(box);
+    (typing ? field : box).focus?.();
   };
 
   /** Draws the dialog for the first question. The names are set as text. */
@@ -111,7 +141,7 @@ export function createSecrets(env) {
     const shownAt = now();
     const ready = () => now() - shownAt >= KEY_GUARD_MS;
     const current = () => open?.box === box;
-    const notNow = () => { if (current()) answer(false); };
+    const notNow = () => { if (current() && ready()) answer(false); };
     const use = () => {
       if (!current() || !ready()) return;
       const value = String(field.value).replace(/^ +| +$/g, "");
@@ -125,7 +155,7 @@ export function createSecrets(env) {
     };
 
     const buttons = make("div", undefined, "wb-secret-buttons");
-    for (const [label, press] of /** @type {[string, () => void][]} */ ([["Not now", () => { if (ready()) notNow(); }], ["Use this key", use]])) {
+    for (const [label, press] of /** @type {[string, () => void][]} */ ([["Not now", notNow], ["Use this key", use]])) {
       const button = /** @type {any} */ (make("button", label));
       button.type = "button";
       button.addEventListener("click", press);
@@ -145,9 +175,13 @@ export function createSecrets(env) {
     });
     box.addEventListener("cancel", (/** @type {any} */ ev) => { ev.preventDefault?.(); notNow(); });
     // a browser closes a dialog on a second Escape whatever its `cancel` said
-    box.addEventListener("close", notNow);
+    box.addEventListener("close", () => {
+      if (ready()) notNow();
+      else if (current()) reshow(!!field.value);
+    });
 
     open = { box, field };
+    before ??= document.activeElement;
     present(box);
     // the dialog, not the field: what a person was typing elsewhere must not land in it
     box.focus?.();
@@ -166,20 +200,23 @@ export function createSecrets(env) {
         const waiting = queue.find((q) => q.id === id);
         if (waiting) waiting.done.push(done);
         else queue.push({ id, ask: { file: ask.file, origin: ask.origin, secret: ask.secret }, done: [done] });
-        if (!open) show();
+        next();
       });
     },
 
-    /** Something else was opened over the page: the dialog goes on top of it again, as it was. */
-    raise() {
-      if (!open) return;
-      const { box, field } = open;
-      const typing = document.activeElement === field;
-      // out and in again: the top layer is in the order things were shown
-      box.removeAttribute("open");
-      box.remove();
-      present(box);
-      (typing ? field : box).focus?.();
+    /**
+     * Shows a held write's dialog (`show` opens `el` modal and focuses it) under the key's, if one is up: the key's goes
+     * on top again as it was, and a person typing in its field still is.
+     * @param {any} el
+     * @param {() => void} show
+     */
+    raise(el, show) {
+      if (!open) return show();
+      // asked before `show` takes the focus
+      const typing = document.activeElement === open.field;
+      beneath = el;
+      show();
+      reshow(typing);
     },
 
     /** The value held for a request of `file` to `origin`, for web/fetch.js alone. @param {string} file @param {string} origin @param {string} secret */
@@ -205,22 +242,41 @@ export function createSecrets(env) {
       if (gone.includes(queue[0])) close();
       for (const q of gone) queue.splice(queue.indexOf(q), 1);
       for (const q of gone) for (const done of q.done) done(false);
-      if (queue.length && !open) show();
+      next();
+    },
+
+    /** Drops every key and question: the page no longer knows which file a name stands for. */
+    forgetAll() {
+      for (const file of new Set([...values.values()].map((k) => k.file).concat(queue.map((q) => q.ask.file)))) this.forget(file);
+      refusedOnes.clear();
     },
 
     /**
      * Whether an event is the dialog's, so that nothing beneath may act on it: a key pressed in it (and that key's
-     * repeats and key-up, wherever they land), a pointer on it, or a click so soon after it has gone that it is the
-     * second of a double click on its button. A key held since before the dialog still lets go.
+     * repeats and key-up, wherever they land), a pointer on it, or a press or a click so soon after it has gone that it
+     * is the second of a double click on its button, with the click of such a press. A release or a cancel elsewhere, and
+     * a key held since before the dialog, still let go.
      * The page's listeners ask before they act, as theirs run before the dialog's own.
      * @param {any} ev
      */
     holds(ev) {
       if (ev.type === "keyup") return swallowed.has(ev.code);
       const inside = !!open || inSecretDialog(ev.target);
-      if (ev.type === "click") return inside || now() - closedAt < KEY_GUARD_MS;
+      const soon = now() - closedAt < KEY_GUARD_MS;
+      if (ev.type === "pointerdown") {
+        if (inside || soon) sealedPresses.add(ev.pointerId);
+        else sealedPresses.delete(ev.pointerId);
+        return inside || soon;
+      }
+      if (ev.type === "click") return inside || soon || sealedPresses.has(ev.pointerId);
       if (ev.type !== "keydown") return inside;
-      if (ev.repeat) return inside || swallowed.has(ev.code);
+      if (ev.repeat) {
+        if (inside) return true;
+        const its = swallowed.has(ev.code);
+        // a repeat would press whatever the focus went back to
+        if (its) ev.preventDefault?.();
+        return its;
+      }
       if (inside) swallowed.add(ev.code);
       else swallowed.delete(ev.code);
       return inside;

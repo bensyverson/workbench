@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { REQUEST, PERFORMER } from "../abi.js";
-import { relayFromRun } from "../relay.js";
+import { relayFromCore, relayFromRun } from "../relay.js";
 import { makeCore } from "../host.js";
 import { instantiateCore } from "./wasm.mjs";
 
@@ -129,12 +129,20 @@ test("a key's answer for a run worker that is gone is dropped", async () => {
   assert.deepEqual(to.log, []);
 });
 
-test("a person opening a file has the page forget the keys of its name, before the core opens it", async () => {
+test("the core saying a person opened a file has the page forget the keys of its name", () => {
+  const to = sinks();
+  to.forgetKeys = (file) => to.log.push(["forget", file]);
+  const f = { blob: bytes, str: () => "a.bench" };
+  assert.equal(relayFromCore(f, { kind: REQUEST.FORGET_KEYS, a: 0, b: 7, c: 0, d: 0, e: 0, f: 0 }, to), true);
+  assert.deepEqual(to.log, [["forget", "a.bench"]]);
+});
+
+test("the run worker's Open is carried to the core, which says what to forget", () => {
   const to = sinks();
   to.forgetKeys = (file) => to.log.push(["forget", file]);
   const f = { blob: bytes, str: (a) => (a === 0 ? "lib" : "a.bench") };
   assert.equal(relayFromRun(f, { kind: REQUEST.OPEN, a: 0, b: 3, c: 3, d: 7, e: 1, f: 0 }, to), true);
-  assert.deepEqual(to.log, [["forget", "a.bench"], ["core", "openfile", "lib", "a.bench", 1]]);
+  assert.deepEqual(to.log, [["core", "openfile", "lib", "a.bench", 1]]);
 });
 
 test("the core takes the calls: bytes that are nothing are refused, an answer for no request says nothing", async () => {

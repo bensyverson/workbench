@@ -27,7 +27,7 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<Doc>) {
 }
 
 /// Lens Bench as a bundled page carries it: the entry, its packages and its book.
-fn lens_bench() -> Open {
+pub(crate) fn lens_bench() -> Open {
     let root = examples().join("lens-bench");
     let text = std::fs::read_to_string(root.join("lens-bench.bench")).expect("the entry");
     let mut labels: Vec<_> = std::fs::read_dir(root.join("packages"))

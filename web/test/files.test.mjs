@@ -20,7 +20,7 @@ function element(attrs, parent = null) {
   return el;
 }
 
-function rig() {
+function rig(sealed) {
   const listeners = {};
   const inputs = [];
   const doc = {
@@ -39,7 +39,7 @@ function rig() {
   const given = [];
   const said = [];
   const ids = new Map();
-  createFiles(doc, { idOf: (el) => ids.get(el), give: (node, control, files) => given.push({ node, control, files }), say: (t) => said.push(t) });
+  createFiles(doc, { idOf: (el) => ids.get(el), give: (node, control, files) => given.push({ node, control, files }), say: (t) => said.push(t), sealed });
   const fire = (type, ev) => { const e = { preventDefault() { e.prevented = true; }, ...ev }; for (const f of listeners[type] || []) f(e); return e; };
   return { fire, inputs, given, said, ids };
 }
@@ -47,6 +47,14 @@ function rig() {
 const file = (name, type, text) => ({ name, type, arrayBuffer: async () => new TextEncoder().encode(text).buffer });
 const settled = () => new Promise((r) => setTimeout(r, 0));
 const VIEW = 1 << 24;
+
+test("a click that is a dialog's opens no picker", () => {
+  const r = rig((ev) => ev.type === "click");
+  const row = element({ "data-wb-pick": "sheet" });
+  r.ids.set(row, VIEW + 5);
+  r.fire("click", { target: row, type: "click" });
+  assert.equal(r.inputs.length, 0);
+});
 
 test("a click on a picker element opens a native input inside the click, filtered as the Control says", async () => {
   const r = rig();

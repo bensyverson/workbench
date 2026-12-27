@@ -308,3 +308,25 @@ fn a_path_with_a_dot_segment_is_refused() {
         assert_eq!(problem(&path(p)), None, "{p:?}");
     }
 }
+
+/// `[host.fetch-request]`: a browser sends a header as Latin-1 and `curl` as UTF-8, so a value past ASCII would leave
+/// as other bytes than a person was shown. The header is named, and its value is not repeated.
+#[test]
+fn a_header_value_is_visible_ascii_spaces_and_tabs() {
+    for fine in [
+        "",
+        "a b",
+        "a\tb",
+        "Bearer x.y~z",
+        " !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ ",
+    ] {
+        assert_eq!(problem(&header(PLAIN, "X-Name", fine)), None, "{fine:?}");
+    }
+    for bad in ["caf\u{e9}", "\u{2603}", "a\u{a0}b", "a\u{7f}b", "a\nb", "a\u{0}b"] {
+        let why = problem(&header(PLAIN, "X-Name", bad)).expect("refused");
+        assert_eq!(
+            why, "the header `X-Name`: its value is visible ASCII characters, spaces and tabs",
+            "{bad:?}"
+        );
+    }
+}

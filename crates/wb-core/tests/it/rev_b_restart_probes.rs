@@ -71,7 +71,7 @@ fn a_reopen_swallowed_by_a_recovery_lets_a_later_edit_repeat() {
 fn a_write_with_a_body_and_headers_is_held_by_a_fresh_worker() {
     let text = STARTED.replace(
         "tag: \"start\"))",
-        "tag: \"start\", headers: [Header(name: \"x-a\", value: \"é\\\"\\\\\")], body: Bytes(count: 5)))",
+        "tag: \"start\", headers: [Header(name: \"x-a\", value: \"e\\\"\\\\\")], body: Bytes(count: 5)))",
     );
     let text = text.replace("Fetched, Started }", "Fetched, Header, Started }");
     let mut p = Page::new();

@@ -268,12 +268,7 @@ export function relayFromRun(f, r, to) {
     // a book link the run worker could not do: the editor core's Book pane says why
     case REQUEST.BOOK_REFUSED: void to.core("bookrefused", [f.str(r.a, r.b)]); return true;
     case REQUEST.SAY: to.say(f.str(r.a, r.b)); return true;
-    case REQUEST.OPEN: {
-      const path = f.str(r.c, r.d);
-      to.forgetKeys?.(path);
-      void to.core("openfile", [f.str(r.a, r.b), path, r.e]);
-      return true;
-    }
+    case REQUEST.OPEN: void to.core("openfile", [f.str(r.a, r.b), f.str(r.c, r.d), r.e]); return true;
     case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.RUN, b));
     case REQUEST.GPU_PROGRAM: return carry(f, r.c, r.d, (b) => to.gpu.program(r.e, f.str(r.a, r.b), b));
     case REQUEST.GPU_DRAW: return carry(f, r.e, r.f, (b) => to.gpu.draw(r.a, r.b, r.c, r.d, b));
@@ -330,6 +325,8 @@ export function relayFromCore(f, r, to) {
     case REQUEST.SAMPLE_ABORT: to.agent.abort(r.a); return true;
     // a book link the editor core resolved: the run worker plays it (a control, an action, its clock)
     case REQUEST.BOOK: void to.live("livebook", [f.str(r.a, r.b)]); return true;
+    // a person opened a file, here or through the run worker's Open: what was typed for its name before is not its
+    case REQUEST.FORGET_KEYS: to.forgetKeys?.(f.str(r.a, r.b)); return true;
     case REQUEST.CONSOLE: to.console(r.c, f.str(r.a, r.b)); return true;
     default: return false;
   }

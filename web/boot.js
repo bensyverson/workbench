@@ -196,7 +196,7 @@ const queue = createQueues();
 
 const dom = createDom(root, {
   sealed: (ev) => secrets.holds(ev),
-  raised: () => secrets.raise(),
+  raised: (el, show) => secrets.raise(el, show),
   // a click or change on a node the chrome made is the editor core's; a node the run worker's live views made (an id from the
   // view range up) is heard through `view` below, never here
   event: (node, kind, value) => {
@@ -237,6 +237,7 @@ createFiles(document, {
   idOf: (el) => dom.idOf(el),
   give: (node, control, files) => queue.run.submit({ node, kind: 0, run: () => live("livefiles", [node, control, files]) }),
   say,
+  sealed: (ev) => secrets.holds(ev),
 });
 
 /** The page's own storage for the editor core, which asks by key and bytes. */
@@ -521,6 +522,8 @@ async function recover(message) {
   const over = restarts.length >= RESTART_CAP;
   restarts.push(t);
   editor = null;
+  // the text comes back under the first file's name, though it may be another's (a Preset's): no key kept by name stays
+  secrets.forgetAll();
   dom.reset();
   forgetRun();
   gpu.reset();

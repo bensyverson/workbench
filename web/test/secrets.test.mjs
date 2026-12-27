@@ -115,6 +115,7 @@ test("Not now, Escape, and a dialog the browser closes all leave no key and no d
   for (const [how, f] of Object.entries(leave)) {
     const s = make();
     const got = s.ask();
+    s.clock.t += 600;
     f(s);
     await settle();
     assert.deepEqual(got, [false], how);
@@ -182,6 +183,20 @@ test("any held value is found in bytes, and nothing else is", () => {
   assert.equal(s.secrets.found(bytes("a late-one-00 here"), "late-one-00"), true);
 });
 
+test("forgetting every file drops every key and question", async () => {
+  const s = make();
+  const other = { ...ASK, file: "b.bench" };
+  s.ask();
+  s.press("Use this key", KEY);
+  s.ask(other);
+  s.press("Use this key", KEY);
+  const waiting = [s.ask({ ...ASK, secret: "b_key" }), s.ask({ ...other, secret: "b_key" })];
+  s.secrets.forgetAll();
+  await settle();
+  assert.deepEqual([value(s), value(s, other), waiting], [null, null, [[false], [false]]]);
+  assert.equal(s.document.body.find("dialog").length, 0);
+});
+
 test("forgetting a file drops its keys and its questions, and no other's", async () => {
   const s = make();
   const other = { ...ASK, file: "b.bench" };
@@ -219,6 +234,18 @@ test("a key pressed in the dialog is the dialog's, its key-up too, wherever that
   assert.equal(s.secrets.holds(up(page, "Enter")), false);
 });
 
+test("a Return still held once the dialog has gone presses nothing where the focus went back to", () => {
+  const s = make();
+  const button = new El("button");
+  s.ask();
+  s.secrets.holds(down(s.field(), "Enter"));
+  s.press("Use this key", KEY);
+  let prevented = 0;
+  const repeat = down(button, "Enter", { repeat: true, preventDefault: () => prevented++ });
+  assert.equal(s.secrets.holds(repeat), true);
+  assert.equal(prevented, 1, "the browser would click a focused button");
+});
+
 test("a key held since before the dialog still lets go", () => {
   const s = make();
   const page = new El("div");
@@ -236,6 +263,7 @@ test("a pointer on the dialog is the dialog's, and one on the page is not", () =
   assert.equal(s.secrets.holds({ type: "pointerdown", target: button }), true);
   s.press("Not now");
   assert.equal(s.secrets.holds({ type: "pointerdown", target: button }), true, "a button of a dialog that has gone");
+  s.clock.t += 500;
   assert.equal(s.secrets.holds({ type: "pointerdown", target: page }), false);
 });
 
@@ -246,8 +274,8 @@ test("a dialog something else opened over is put on top again, unanswered, with 
   const box = s.dialog();
   const shown = [];
   box.showModal = () => shown.push("modal");
-  s.document.body.appendChild(new El("dialog"));
-  s.secrets.raise();
+  const other = new El("dialog");
+  s.secrets.raise(other, () => s.document.body.appendChild(other));
   await settle();
   assert.equal(s.document.body.children.at(-1), box);
   assert.deepEqual(shown, ["modal"]);

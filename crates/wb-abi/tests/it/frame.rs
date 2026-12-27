@@ -259,13 +259,18 @@ fn a_perform_says_its_performer_and_a_listing_round_trips() {
 
 /// A question for a key names the file, the origin and the secret, and never a value.
 #[test]
-fn a_question_for_a_key_round_trips() {
-    let requests = vec![Request::AskKey {
-        tag: 11,
-        file: "my app \u{e9}.bench".into(),
-        origin: "https://a.example:8443".into(),
-        secret: "a_key-2".into(),
-    }];
+fn a_question_for_a_key_and_a_word_to_forget_a_files_round_trip() {
+    let requests = vec![
+        Request::ForgetKeys {
+            file: "my app \u{e9}.bench".into(),
+        },
+        Request::AskKey {
+            tag: 11,
+            file: "my app \u{e9}.bench".into(),
+            origin: "https://a.example:8443".into(),
+            secret: "a_key-2".into(),
+        },
+    ];
     let frame = Frame {
         requests: requests.clone(),
         ..Frame::default()
