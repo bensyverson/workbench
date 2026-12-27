@@ -10,7 +10,7 @@ A workbench is a page where a person writes short Programs in a small language a
 
 A Program is the text a person types: your domain's words, a chain of builder steps. Write that first, then the language reading it.
 
-A workbench is one person's page; a request needing a network, other users, accounts, a microphone or video gets the workbench *about* it (`wb help limits`).
+A workbench is one person's page; a request needing other users, sign-in, a microphone or video gets the workbench *about* it (`wb help limits`).
 
 ```bench-shape
 pub let <name> = <Domain>()
@@ -118,6 +118,7 @@ pub fn demo(xs: [f64]) -> String {
     proof it works: logs, samples, presets             guide/topics/testing.md
     a Quick Start or book that teaches the page        guide/topics/book.md
     a person's file or photo, today, memory, saving    guide/topics/host.md
+    calls a web service, a model or a connector    guide/topics/outside.md
     a catalog or data files, CSV, JSON, dates          guide/topics/data-files.md
     casing, caseless search, regex                 guide/topics/{text,regex}.md
     no page: a sweep, a render, a Program run with args    guide/topics/batch.md

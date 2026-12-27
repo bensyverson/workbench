@@ -67,4 +67,6 @@ With "Call an origin" in `topics/host.md` (leaf `wKkFqm`, 2026-12-21), by the te
 
 With what the 90-minute rung 4c leg missed in `topics/gpu.md` (leaf `ApoLVo`, 2026-12-22), by the test's estimate: `topics/gpu.md` about 3,580 (with `topics/host.md`, the largest), and the first read 8,800, exactly its budget: what an agent can look up with `wb help` was cut to fit. Not measured by the API counter.
 
+With `topics/outside.md` (leaf `CuJ2Jn`, 2026-12-26), by the test's estimate: `topics/outside.md` about 3,960 (over its 2,500 target: a warning; the largest topic page: its checked Program is half of it), `topics/host.md` 2,830 (it gave up "Call an origin" and "Ask a model"), and the first read about 9,205 under a budget of 9,250. Not measured by the API counter.
+
 Measure with `node scripts/count-tokens/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

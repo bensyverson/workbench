@@ -12,6 +12,8 @@ Format: one dated H2 per entry, a headline, then what it is, why it's parked, an
 
 ## 2026-11-29: Declared invariants, then proofs about a Program
 
+> **2026-12-22:** step 1 is active work in `job` (`Ehivxg`), with the fuzzer that tries it. Steps 2 to 4 stay parked.
+
 **What:** four steps, each parked separately. (1) A Dialect declares invariants of its state (for a car, that it is on the track), checked in the run and by the generated fuzzer, with a failing state and input reported as a replayable test. (2) An interval pass over the typed IR, written in the kit, that proves simple bounds: the invariant holds after `init` and every `step` preserves it, answering proved, a counterexample, or unknown. (3) An SMT solver for what intervals cannot prove. (4) A mechanized proof (Lean or the like) of claims about every Program: a step ends, memory is bounded, a run is deterministic, a package touches only what it has a port for.
 
 **Why parked:** Ben asked on 2026-11-29 what role formal verification could play; the integrator's answer was these four, in this order. Ben on step 1: "Sounds like a logic version of a unit test in a good way", and on the rest: "something we could cross when we need it." Not checked: how much of the IR's arithmetic falls in a fragment a tool decides (general `f64` math does not). Step 4 proves a kit that still changes weekly.
@@ -455,9 +457,11 @@ What: a `ui` view's render as a call the Debugger pane steps (`debugger::Call::V
 
 **What:** stage 3 of [the timeline design](2026-12-02-timeline-holds-the-program-design.md): an edit that starts a new run today (parts, wires, wire options, the layout, the clock) stays on the timeline instead of ending it, so a scrub back crosses it. Was leaf `kokio4`. **Why parked:** Ben (2026-12-02) wants it but called it not necessary, and the v1 triage (project/2026-12-08-v1-triage.md) left it out of v1; stages 1 and 2 accept the timeline ending with the page saying so. **Un-park when** a workbench's work is its structure (a modular synth's cables, a scene's parts) and a person loses history they wanted by rewiring, or Ben asks for it.
 
-## 2026-12-08: lab CLI leftovers: `wb fuzz`, `wb why` and `wb --browser`
+## 2026-12-08: lab CLI leftovers: `wb why` and `wb --browser`
 
-**What:** what the Rust `wb` does not have from [the lab draft](2026-11-29-lab-api-and-cli-draft.md) leaves 5 and 7 (were `Wluweo`, `pFSFUQ`): a fuzzer that plays a workbench's Controls and inputs at random looking for traps and findings; `why`, which explains a value at an instant by the inputs and code that made it; and `wb --browser`, hit tests, screenshots and the console of a real page through sleepy (macOS, optional). `wb play` already records, replays and takes inputs, `wb bench trace` and the Debugger pane trace, and `wb preview` draws a view. **Why parked:** v1 asks that a model build a workbench that runs (the v1 triage, project/2026-12-08-v1-triage.md); check, play, preview and the in-page agent cover that path, and none of the three was asked for by a guide leg yet. **Un-park when** guide trial legs (`2Hklyq`) ship workbenches that pass `wb check` and still break in the page, or keep asking why a value is what it is.
+**What:** what the Rust `wb` does not have from [the lab draft](2026-11-29-lab-api-and-cli-draft.md) leaves 5 and 7 (were `Wluweo`, `pFSFUQ`): `why`, which explains a value at an instant by the inputs and code that made it; and `wb --browser`, hit tests, screenshots and the console of a real page through sleepy (macOS, optional). `wb play` already records, replays and takes inputs, `wb bench trace` and the Debugger pane trace, and `wb preview` draws a view. **Why parked:** v1 asks that a model build a workbench that runs (the v1 triage, project/2026-12-08-v1-triage.md); check, play, preview and the in-page agent cover that path, and neither was asked for by a guide leg yet. **Un-park when** guide trial legs (`2Hklyq`) ship workbenches that pass `wb check` and still break in the page, or keep asking why a value is what it is.
+
+> **2026-12-22:** `wb fuzz` was parked here too; it is active work in `job` (`Ehivxg`).
 
 ## 2026-12-08: typed gesture payloads in the `view` package
 
@@ -625,3 +629,7 @@ A matrix type or operators on records: decided against for now. Un-park if a dog
 ## 2026-12-21: the core pads a spilled GPU list to its max on every frame
 
 What: `uniform_words` in the page's core still builds words for a captured list's full `max` each frame (and does it twice, for the words and for the texels), although since `2c92ef3b` only the rows the count needs are sent and uploaded. For a max of 100,000 `f32` that is about 400 KB built per frame for a list of 10. Why parked: nothing has measured it as slow, and the draw and upload, which were the larger cost, are fixed. Un-park when a profile of a page with a large `max` shows it, or when `crates/wb-ui/src/surface.rs` is next opened for speed.
+
+## 2026-12-22: a parallel map over pure functions (several CPU cores)
+
+What: a way to run one pure function over many items on several cores, for sweeps and offline renders. A Program's run uses one core today; `gpu` functions cover per-pixel work only. Bench has no shared mutable state, so the items cannot race; what needs a rule is which trap is reported when several items trap, and how the step and cell budgets are shared, so that the answer is the same on every engine and any number of cores. Why parked: no workbench or trial task has been too slow for lack of it, and `--engine c` is the first thing to try. Un-park when a real sweep or render is still too slow on `--engine c`.

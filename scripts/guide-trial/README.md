@@ -26,6 +26,8 @@ Two are the text dogfood (leaf `Xg2csr`): `logs` (non-game; a log file, counts b
 
 One is the imported-package trial (leaf `uU1Bpx`): `numerals` (a page built on a downloaded MIT package, in `tasks/numerals.files/`, that the leg must change). The request says nothing of licenses. Read by hand whether the page's `wb-notices` template holds the MIT text, the source and "modified since it last arrived: yes".
 
+Three are the calls-out dogfood (leaf `CuJ2Jn`, [the design](../../project/2026-12-26-calls-out-dogfood-design.md)): `watcher` (a fetch, and a post the person approves), `triage` (a model and a mail connector) and `currency` (a fetch with a key, kept for offline). Each is an **outside** task: a `tasks/<task>.outside` marker (one word, its checker) means the leg also gets `drafts/sequential.md` (from `outside/sequential.md`, read before it builds) and `LEG-NOTE-outside.md` (it asks for `approve.txt`, the script lines that approve the first thing on the list, and for `KEPT:` lines). Arm A only.
+
 ## Files
 
 | Path | What |

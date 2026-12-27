@@ -45,6 +45,10 @@ ladder_rung() { tr -d '[:space:]' < "$trial_here/tasks/$1.ladder"; }
 is_esp32() { is_ladder "${1:-}" && [ "$(ladder_rung "$1")" = tracer-esp32 ]; }
 is_macapp() { is_ladder "$1" && [ "$(ladder_rung "$1")" = tracer-mac ]; }
 
+# An outside task (tasks/<task>.outside: one word, its checker) is a page that calls outside itself. The leg also gets
+# drafts/sequential.md, the unbuilt second way to write it (outside/sequential.md). Arm a only.
+is_outside() { [ -f "$trial_here/tasks/$1.outside" ]; }
+
 # A native task (tasks/<task>.native: line one the repo-relative Bench file, line two the Program's prefix in C) gives the
 # leg the folder `wb export c` writes from that file, with the source hidden; it delivers main.c, no page.
 is_native() { [ -f "$trial_here/tasks/$1.native" ]; }
@@ -60,6 +64,7 @@ leg_note() { # leg_note <task>
   if is_esp32 "${1:-}"; then echo "$trial_here/LEG-NOTE-esp32.md"; return; fi
   if is_macapp "${1:-}"; then echo "$trial_here/LEG-NOTE-ladder-mac.md"; return; fi
   if is_ladder "${1:-}"; then echo "$trial_here/LEG-NOTE-ladder.md"; return; fi
+  if is_outside "${1:-}"; then echo "$trial_here/LEG-NOTE-outside.md"; return; fi
   if is_macos "${1:-}"; then echo "$trial_here/LEG-NOTE-macos.md"; return; fi
   if is_native "${1:-}"; then echo "$trial_here/LEG-NOTE-native.md"; return; fi
   case "$(trial_arm)" in b) echo "$trial_here/LEG-NOTE-b.md" ;; e) echo "$trial_here/LEG-NOTE-e.md" ;; *) echo "$trial_here/LEG-NOTE.md" ;; esac
@@ -74,6 +79,7 @@ check_task() {
   if is_native "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a native task: arm a only"; return 2; fi
   if is_tool "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a tool task: arm a only"; return 2; fi
   if is_ladder "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is a ladder task: arm a only"; return 2; fi
+  if is_outside "$1" && [ "$(trial_arm)" != a ]; then echo "$1 is an outside task: arm a only"; return 2; fi
 }
 
 check_model() {

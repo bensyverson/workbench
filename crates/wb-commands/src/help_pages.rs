@@ -87,6 +87,11 @@ pub(crate) const PAGES: &[Page] = &[
         "a person's own file, today's date, memory between visits, saving; csv, json, png, date, wav"
     ),
     page!(
+        "outside",
+        "topics/outside.md",
+        "call an origin, ask a model, call a tool; a person's yes to a write; canned answers"
+    ),
+    page!(
         "composing",
         "topics/composing.md",
         "several packages or parts in one page"

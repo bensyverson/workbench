@@ -8,8 +8,9 @@ A workbench is one person's page. For a request that needs something below, offe
 
 ## Out
 
-    other people    no network, server, sync, chat or shared data
-    secrets         no accounts, passwords, keys or payments
+    other people    no server, sync, chat or shared data
+    accounts        no sign-in, passwords or payments; a key for a service it calls is fine (outside.md)
+    alone           nothing runs while the page is closed
     media           no microphone, camera or video; pictures are PNG and JPEG (host.md)
     devices         no serial, USB or Bluetooth; MIDI comes in and does not go out
     GPU             no meshes or compute, and no pass that reads the last frame's picture (gpu.md: a mean over passes)
@@ -18,6 +19,7 @@ A workbench is one person's page. For a request that needs something below, offe
 ## In, though you might guess otherwise
 
     a person's own file, today's date, values kept between visits, saving a file   host.md
+    calling a web service, a model or a connector                                  outside.md
     files the package ships, text or `Bytes`                                       data-files.md
     a grid of pixels computed each step: `image(<w>, <h>, <rgba>)`                 reference/VIEWS.md `[image.node]`
 

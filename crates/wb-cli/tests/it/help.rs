@@ -42,8 +42,13 @@ fn limits_says_what_is_out_and_what_to_offer_instead() {
     assert_eq!(o.status.code(), Some(0));
     let text = out(&o);
     assert!(
-        text.contains("no network") && text.contains("about"),
+        text.contains("no server") && text.contains("about"),
         "what is out, and the workbench about the domain: {text}"
+    );
+    // a page calls a service itself, so the network is not what it lacks
+    assert!(
+        !text.contains("no network") && text.contains("outside.md"),
+        "calling out is in, and its page is named: {text}"
     );
     assert!(
         out(&wb(&["help", "start"])).contains("wb help limits"),

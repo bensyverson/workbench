@@ -100,6 +100,11 @@ fi
 if [ -d "$here/tasks/$task.files" ]; then cp -R "$here/tasks/$task.files/." "$leg/"; fi
 run="$(run_dir "$leg")"
 mkdir -p "$run"
+if is_outside "$task"; then
+  mkdir -p "$leg/drafts"
+  cp "$here/outside/sequential.md" "$leg/drafts/sequential.md"
+  tr -d '[:space:]' < "$here/tasks/$task.outside" > "$run/outside.txt"
+fi
 # Carried packages (tasks/<task>.carry: one path per line, `<leg folder>/packages/<name>`; a relative path is under the trial dir; a line starting # is a comment)
 # are copied into the leg's packages/, and their sha256 per file goes to <leg>.run/carried.json for ladder/carry-diff.js.
 if [ -f "$here/tasks/$task.carry" ]; then

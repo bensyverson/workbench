@@ -1,0 +1,3 @@
+Make me a page with bensyverson/wb that watches our vendor's status and tells the team when something changes.
+
+The status is at https://status.example.net, path /api/status.json. Check it every five minutes while the page is open, show me the current state, and keep a history of the changes that is still there when I come back days later. When a component's state changes, post one short message that names it to our team's chat (https://hooks.example.org, path /notify, a JSON body with a "text" field); that one wants a token, which I keep under the name chat-token. What the status page answers is in status.json, and an hour later in status-later.json. I want its text to say one line for each component, `<name>: <state>`, and then `changes: <how many the history holds>`.

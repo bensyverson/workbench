@@ -2,6 +2,8 @@
 
 Everything is on `main` and pushed. `npm run test:prerelease` on `6a635c1f`: js 563 s and doc 31 s passed; rust (405 s) passed but for one of 106, `transport::a_child_that_does_not_end_is_stopped`, which still named the error a time limit had before `302d7005`. The test is corrected and passes by itself; the whole suite was not run again. Nothing is in flight.
 
+> **Added 2026-12-22, after the handoff:** a talk with Ben about Blood, Rust, Rattle and Swift. No code changed, and the order below stands. New leaves: `UxtZId` (request groups), `Ehivxg` (declared rules and `wb fuzz`), `puCCez` (typed holes), `szrDQk` (dropped results), `ov2Uow` (the guarantees page), `wJ9EEd` (which package wants access), `AkcSIp` (typed JSON), `JHPlmb` (hostile input), `Fr35pB` (a study of the nearest languages). `CuJ2Jn`, `jNxuBv` and `pQVZNO` gained criteria and notes: read them before starting any of the three. These edits (this file, the backlog, the `job` log) are uncommitted and go in with the next code commit.
+
 ## Start here
 
 1. **One dual review of the plain page's fetch** (`dy7Hf0`, `88bdacd5`), two Sonnet seats, against "What must never happen" in [its design](2026-12-22-page-fetch-slice-design.md). It is built and green, and nobody but its author and the integrator has read it. Point them at: every way a person opens a file (does each forget that name's keys?), what a view or a book link can do while the dialog is up, and focus. Then close the leaf.

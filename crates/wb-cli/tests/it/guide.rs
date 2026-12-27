@@ -205,7 +205,9 @@ const TOPIC_BUDGET: usize = 2_500;
 // the ESP32-C3 export (three sentences; the rest is `wb help export` and the folder's README).
 // 8,800 since 2026-12-15 (leaves lEwTFu, 3wturo): `topics/native.md`, still the largest topic page, gained the macOS app
 // (one paragraph; the flags, the seams and the keys are `wb help export`, wb_macos.h and the folder's README).
-const FIRST_READ_BUDGET: usize = 8_800;
+// 9,250 since 2026-12-26 (leaf CuJ2Jn): `topics/outside.md` is the largest topic page. Its one checked Program holds what a
+// shape cannot show (one request at a time, a reply that lacks its field, an age, a retry), and paper legs got each wrong.
+const FIRST_READ_BUDGET: usize = 9_250;
 
 fn tokens(path: &Path) -> usize {
     let text = std::fs::read(path).expect("read guide page");

@@ -1,0 +1,3 @@
+Make me a page with bensyverson/wb that works through my support mail with me.
+
+My mail connector is called Support Mail; its tools and what they take are in mail-tools.json, and what list_messages answers is in messages.json. For each message, have the model sort it (urgent, question or other) and draft a reply, as JSON in the form of model-answer.json. I read each draft, change it if I like, and approve or skip it; an approved one is sent to whoever wrote to me. Never bring back a message I have dealt with, even days later. I want its text to say one line for each message still on my list, `<id>: <sort>`, with `waiting` for one the model has not sorted and `trouble` for one it could not, and then `sent: <how many>`.

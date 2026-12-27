@@ -1,0 +1,8 @@
+{"server": "Support Mail", "tools": [
+  {"name": "list_messages", "description": "The newest messages in the support inbox, newest first.",
+   "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "description": "How many, 1 to 50."}}, "required": []},
+   "annotations": {"readOnlyHint": true}},
+  {"name": "send_message", "description": "Send a message from the support address.",
+   "inputSchema": {"type": "object", "properties": {"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["to", "subject", "body"]},
+   "annotations": {"readOnlyHint": false}}
+]}
